@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Express",
   "short_name": "Express",
-  "description": "Express Entregas. Pedidos, entregas, cotações e rastreamento.",
+  "description": "Express Entregas 2.1.8 Beta. Pedidos, cotações, Express Rotas e ajuda.",
   "lang": "pt-BR",
   "start_url": "./",
   "scope": "./",

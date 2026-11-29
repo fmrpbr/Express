@@ -1,0 +1,44 @@
+.express-support-dialog {
+  box-sizing:border-box;width:min(92vw,480px);max-height:86dvh;overflow:auto;
+  border:1px solid #dce5df;border-radius:18px;padding:clamp(16px,4vw,26px);
+  background:#fff;color:#102c31;box-shadow:0 20px 55px #071f3038;
+  font:inherit;text-align:left;
+}
+.express-support-dialog::backdrop {background:#0a202a8c}
+.express-support-dialog header {display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}
+.express-support-dialog h2 {margin:0;font-size:clamp(1.15rem,4vw,1.45rem);line-height:1.2}
+.express-support-dialog [data-support-close] {
+  flex:none;width:42px;height:42px;border:1px solid #dce5df;border-radius:12px;
+  background:#f0f5f2;color:#123934;font:inherit;font-size:24px;cursor:pointer;
+}
+.express-support-dialog form,.express-support-dialog label,.express-support-dialog .support-field {display:grid;gap:6px}
+.express-support-dialog form {gap:12px}
+.express-support-dialog label,.express-support-dialog [data-support-number] {font-weight:700}
+.express-support-dialog :is(input:not([type="checkbox"]),select,textarea) {
+  display:block;width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #baccc3;
+  border-radius:9px;background:#f6f8f6;color:#102c31;font:inherit;
+}
+.express-support-dialog :is(input,select) {min-height:42px}
+.express-support-dialog .support-check {display:flex;align-items:center;gap:8px}
+.express-support-dialog input[type="checkbox"] {width:18px;height:18px;min-height:0;accent-color:#17594b}
+.express-support-dialog textarea {resize:vertical}
+.express-support-dialog p {margin:7px 0;line-height:1.45}
+.express-support-dialog p:empty {display:none}
+.support-hint,.express-support-dialog small {color:#496260;font-size:0.875rem}
+.express-support-dialog .support-primary {
+  display:inline-flex;align-items:center;justify-content:center;min-height:44px;
+  padding:7px 16px;margin:6px 0 0;border:0;border-radius:10px;background:#a9142d;
+  color:#fff;font:inherit;font-weight:750;text-decoration:none;cursor:pointer;text-align:center;
+}
+.express-support-dialog [hidden] {display:none!important}
+.express-support-dialog :focus-visible {outline:2px solid #176556;outline-offset:2px}
+.support-settings-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:14px}
+.support-settings-grid h2 {margin-top:0}
+.support-entry-row {display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.toast [data-help-support] {background:none;color:inherit;border:0;margin:0 0 0 8px;padding:4px 2px;text-decoration:underline;font:inherit;cursor:pointer}
+.support-error-page {margin:0;min-height:100dvh;display:grid;place-items:center;background:#f3f6f3;color:#102c31;font:16px/1.5 system-ui,sans-serif}
+.support-error-page main {box-sizing:border-box;width:min(92vw,480px);padding:clamp(22px,6vw,38px);border:1px solid #dce5df;border-radius:18px;background:#fff}
+.support-error-page main header {display:flex;align-items:center;gap:10px;font-weight:750}
+.support-error-page main header img {border-radius:10px}
+.support-error-page main h1 {margin:18px 0 4px;font-size:clamp(1.5rem,6vw,2rem)}
+.support-error-page main a {color:#a9142d;font-weight:650}

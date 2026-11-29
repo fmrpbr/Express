@@ -1,7 +1,7 @@
 {
-  "notes": "Origem e destino no aviso de corrida, aceite corrigido no app e histórico com contato, favoritos e avaliação do motoboy.",
-  "version": "2.1.6",
-  "display_version": "2.1.6 Beta",
+  "notes": "Express Rotas, cotações fora da tabela, ordens de serviço, privacidade de localização, Central de Ajuda e revisão do Web Push.",
+  "version": "2.1.8",
+  "display_version": "2.1.8 Beta",
   "name": "Express Entregas",
   "channel": "beta"
 }

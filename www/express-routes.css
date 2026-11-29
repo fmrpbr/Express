@@ -1,0 +1,51 @@
+.express-routes-page{max-width:1180px;margin:auto;min-width:0}
+.express-routes-page h1,.express-routes-page h3{overflow-wrap:anywhere}
+.express-routes-page p{margin:.55em 0;line-height:1.45}
+.express-routes-tabs,.express-routes-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;align-items:center}
+.express-routes-tabs [aria-pressed="true"]{color:#125749;background:#e7f3eb;border-color:#9bbdb0;font-weight:750}
+.express-routes-tabs button,.express-routes-actions button{max-width:100%;white-space:normal;overflow-wrap:anywhere;min-height:44px}
+.express-routes-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin-top:12px}
+.express-routes-card{min-width:0;overflow-wrap:anywhere;background:#fff;border:1px solid #dce6df;border-radius:16px;padding:clamp(12px,3vw,20px);color:#102c31}
+.express-routes-card h3{margin:0 0 8px}
+.express-routes-person{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.express-routes-person img{border-radius:50%;object-fit:cover}
+.express-routes-card dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr));gap:8px;margin:12px 0}
+.express-routes-card dt{font-weight:750}
+.express-routes-card dd{margin:2px 0 0}
+.express-routes-filters,.express-routes-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,152px),1fr));gap:10px;align-items:end}
+.express-routes-filters{border:1px solid #dce6df;background:#fff;border-radius:14px;padding:12px;margin:12px 0;color:#102c31}
+.express-routes-filters label,.express-routes-fields label{display:block;font-weight:650;min-width:0}
+.express-routes-filters :is(input,select),.express-routes-fields :is(input:not([type=checkbox]):not([type=radio]),select,textarea){
+  display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;min-height:44px;
+  margin:4px 0 0;border:1px solid #baccc3;border-radius:9px;padding:7px;background:#f6faf7;color:#102c31;font:inherit;font-weight:400
+}
+.express-routes-fields fieldset,.express-routes-fields>p{grid-column:1/-1;margin:0;min-width:0}
+.express-routes-fields fieldset{border:1px solid #baccc3;border-radius:9px;padding:8px 10px;display:flex;flex-wrap:wrap;gap:10px}
+.express-routes-fields :is([type=checkbox],[type=radio]){width:auto;min-width:15px;height:auto;min-height:15px;margin:0}
+.express-routes-fields label:has(textarea){grid-column:1/-1}
+.express-routes-dialog{width:min(94vw,600px);max-height:calc(90dvh - env(safe-area-inset-bottom));padding:clamp(14px,3vw,22px)}
+.express-routes-dialog h2{margin-top:0}
+.express-routes-proposals{padding-inline-start:22px}
+.express-routes-proposals li{padding:8px 0;border-bottom:1px solid #e8eee9}
+.express-routes-empty{padding:12px 0}
+.express-routes-identity{overflow-wrap:anywhere}
+.express-routes-page :focus-visible,.express-routes-dialog :focus-visible{outline:2px solid #176556;outline-offset:2px}
+.context-help{display:flex;justify-content:flex-end;margin:0 0 4px;min-width:0}
+.context-help a{display:inline-flex;align-items:center;gap:6px;min-height:36px}
+
+.store-active-deliveries .store-active-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;align-items:start}
+.store-active-deliveries .store-active-details{min-width:0;display:grid;gap:3px}
+.store-active-deliveries .store-active-details :is(strong,small){overflow-wrap:anywhere;white-space:normal}
+.store-active-deliveries .store-active-code{font-family:inherit;white-space:nowrap;font-size:.8em;align-self:start}
+.store-active-deliveries .store-tracking-actions{
+  grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:7px;width:100%;min-width:0
+}
+.store-active-deliveries .store-tracking-actions button{min-height:44px;min-width:0;max-width:100%;white-space:normal;text-align:left;justify-content:flex-start}
+.express-workspace,.express-workspace .content,.store-page,.store-page-surface,.store-overview-section{min-width:0}
+.express-workspace :is(.store-order-location,.store-order-detail,.ihub-panel,.account-status-content) :is(b,p,small,strong){overflow-wrap:anywhere}
+.express-workspace dialog :is(input,textarea,select){max-width:100%}
+@media(max-width:480px){
+  .express-routes-dialog .dialog-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr))}
+  .express-routes-tabs button{flex:1 1 8rem}
+  .store-page-heading{flex-wrap:wrap}
+}

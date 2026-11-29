@@ -1,81 +1,29 @@
-name: Gerar APK Android - V2 Teste
-on:
-  push:
-    branches: [v2.0-testes-reais]
-    paths: ['.github/workflows/build-android-apk.yml']
-  workflow_dispatch:
-    inputs:
-      upload_apk:
-        description: 'Disponibilizar APK de teste após autorização e validações'
-        type: boolean
-        default: false
-permissions:
-  contents: read
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/v2.0-testes-reais'
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - run: npm ci
-      - run: npm ci --prefix functions
-      - run: npm ci --prefix tests/firebase-rules
-      - run: npm ci --prefix tests/security
-      - run: npm run check && npm test && npm test --prefix tests/firebase-rules
-      - run: npm run build:web
-      - run: cp www/firebase-config.example.js www/firebase-config.js
-      - run: npx cap add android
-      - run: cp google-services.json android/app/google-services.json
-      - run: node scripts/prepare-android.mjs
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-read-only: ${{ github.event_name == 'pull_request' }}
-      - run: npx cap sync android
-      - name: Restaurar assinatura estável dos testes
+name: Gerar APK Android - Express Entregas 2.1.8 Beta\non:\n  push:\n    branches: [android/express-2.1.8-build]\n    paths: ['.github/workflows/build-android-apk.yml']\n  workflow_dispatch:\n    inputs:\n      upload_apk:\n        description: 'Disponibilizar APK de teste após autorização e validações'\n        type: boolean\n        default: false\npermissions:\n  contents: read\njobs:\n  build:\n    runs-on: ubuntu-latest\n    if: github.ref == 'refs/heads/android/express-2.1.8-build'\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 22\n          cache: npm\n      - uses: actions/setup-java@v4\n        with:\n          distribution: temurin\n          java-version: '21'\n      - uses: android-actions/setup-android@v3\n        with:\n          packages: platform-tools\n      - run: npm ci\n      - run: npm ci --prefix functions\n      - run: npm ci --prefix tests/firebase-rules\n      - run: npm ci --prefix tests/security\n      - run: npm run check && npm test && npm test --prefix tests/firebase-rules\n      - run: npm run build:web\n      - run: cp www/firebase-config.example.js www/firebase-config.js\n      - run: npx cap add android\n      - run: cp google-services.json android/app/google-services.json\n      - run: node scripts/prepare-android.mjs\n      - uses: gradle/actions/setup-gradle@v4\n        with:\n          cache-read-only: ${{ github.event_name == 'pull_request' }}\n      - run: npx cap sync android\n      - name: Restaurar assinatura estável dos testes\n        if: inputs.upload_apk || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Publicar APK V2 de teste autorizado'))\n        env:\n          ANDROID_TEST_KEYSTORE_BASE64: ${{ secrets.ANDROID_TEST_KEYSTORE_BASE64 }}\n        run: |\n          python3 - <<'PY'\n          import base64, os, pathlib\n          key = os.environ.get('ANDROID_TEST_KEYSTORE_BASE64', '')\n          if not key:\n              raise SystemExit('Configure ANDROID_TEST_KEYSTORE_BASE64 com um debug.keystore estável antes de disponibilizar APKs atualizáveis.')\n          path = pathlib.Path.home() / '.android' / 'debug.keystore'\n          path.parent.mkdir(parents=True, exist_ok=True)\n          path.write_bytes(base64.b64decode(key, validate=True))\n          path.chmod(0o600)\n          PY\n      - name: Compilar o APK do Express Entregas 2.1.8 Beta\n        working-directory: android\n        run: |\n          chmod +x gradlew\n          ./gradlew --no-daemon --max-workers=2 --init-script ../scripts/central-mirror.init.gradle assembleDebug\n      - name: Assinar e verificar APK de teste\n        if: inputs.upload_apk || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Publicar APK V2 de teste autorizado'))\n        run: |\n          APK_SIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"\n          test -n "$APK_SIGNER"\n          "$APK_SIGNER" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out android/app/build/outputs/apk/debug/express-signed.apk android/app/build/outputs/apk/debug/app-debug.apk\n          "$APK_SIGNER" verify --verbose --print-certs android/app/build/outputs/apk/debug/express-signed.apk > /tmp/express-apk-signature.txt\n          cat /tmp/express-apk-signature.txt\n          grep -Fqi 'd4e736f9a49620a3152b8cc0a506d73f0ca065dd82fb558daf4e7150b5cc75b6' /tmp/express-apk-signature.txt\n          mv android/app/build/outputs/apk/debug/express-signed.apk android/app/build/outputs/apk/debug/app-debug.apk\n      - name: Conferir atualização, conteúdo e integridade do APK
         if: inputs.upload_apk || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Publicar APK V2 de teste autorizado'))
-        env:
-          ANDROID_TEST_KEYSTORE_BASE64: ${{ secrets.ANDROID_TEST_KEYSTORE_BASE64 }}
+        shell: bash
         run: |
-          python3 - <<'PY'
-          import base64, os, pathlib
-          key = os.environ.get('ANDROID_TEST_KEYSTORE_BASE64', '')
-          if not key:
-              raise SystemExit('Configure ANDROID_TEST_KEYSTORE_BASE64 com um debug.keystore estável antes de disponibilizar APKs atualizáveis.')
-          path = pathlib.Path.home() / '.android' / 'debug.keystore'
-          path.parent.mkdir(parents=True, exist_ok=True)
-          path.write_bytes(base64.b64decode(key, validate=True))
-          path.chmod(0o600)
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
+          test -n "$AAPT"
+          curl --fail --silent --show-error --location 'https://www.expressentregas.com.br/downloads/Express-Entregas-V2-2.1.6.apk' --output /tmp/express-previous.apk
+          echo 'ac00e3ad3fbbc4aa8ddabc6a4a688d9c8a391185f2b449d1f5b24048475b3390  /tmp/express-previous.apk' | sha256sum --check
+          PREVIOUS="$("$AAPT" dump badging /tmp/express-previous.apk | sed -n '1p')"
+          CURRENT="$("$AAPT" dump badging "$APK" | sed -n '1p')"
+          echo "$PREVIOUS"
+          echo "$CURRENT"
+          grep -Fq "name='com.fmrpbr.express.v2'" <<< "$CURRENT"
+          grep -Fq "versionName='2.1.8-beta'" <<< "$CURRENT"
+          OLD_CODE="$(sed -En "s/.*versionCode='([0-9]+)'.*/\1/p" <<< "$PREVIOUS")"
+          NEW_CODE="$(sed -En "s/.*versionCode='([0-9]+)'.*/\1/p" <<< "$CURRENT")"
+          test -n "$OLD_CODE" && test -n "$NEW_CODE" && test "$NEW_CODE" -gt "$OLD_CODE"
+          python3 - "$APK" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              base = 'assets/public/'
+              assert 'Versão 2.1.8 Beta' in apk.read(base + 'index.html').decode()
+              for name in ['support.js', 'express-routes-ui.js', 'web-push-environment.js']:
+                  assert apk.getinfo(base + name).file_size > 0, name
           PY
-      - name: Compilar o APK do Express Entregas 2.1.6
-        working-directory: android
-        run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon --max-workers=2 --init-script ../scripts/central-mirror.init.gradle assembleDebug
-      - name: Assinar e verificar APK de teste
-        if: inputs.upload_apk || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Publicar APK V2 de teste autorizado'))
-        run: |
-          APK_SIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
-          test -n "$APK_SIGNER"
-          "$APK_SIGNER" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out android/app/build/outputs/apk/debug/express-signed.apk android/app/build/outputs/apk/debug/app-debug.apk
-          "$APK_SIGNER" verify --verbose --print-certs android/app/build/outputs/apk/debug/express-signed.apk > /tmp/express-apk-signature.txt
-          cat /tmp/express-apk-signature.txt
-          grep -Fqi 'd4e736f9a49620a3152b8cc0a506d73f0ca065dd82fb558daf4e7150b5cc75b6' /tmp/express-apk-signature.txt
-          mv android/app/build/outputs/apk/debug/express-signed.apk android/app/build/outputs/apk/debug/app-debug.apk
-      - uses: actions/upload-artifact@v4
-        if: inputs.upload_apk || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Publicar APK V2 de teste autorizado'))
-        with:
-          name: Express-Entregas-2.0-TESTE-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 30
+          sha256sum "$APK"
+      - uses: actions/upload-artifact@v4\n        if: inputs.upload_apk || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Publicar APK V2 de teste autorizado'))\n        with:\n          name: Express-Entregas-2.1.8-Beta-APK\n          path: android/app/build/outputs/apk/debug/app-debug.apk\n          if-no-files-found: error\n          retention-days: 30\n
