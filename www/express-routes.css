@@ -12,10 +12,37 @@
 .express-routes-card dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr));gap:8px;margin:12px 0}
 .express-routes-card dt{font-weight:750}
 .express-routes-card dd{margin:2px 0 0}
-.express-routes-filters,.express-routes-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,152px),1fr));gap:10px;align-items:end}
-.express-routes-filters{border:1px solid #dce6df;background:#fff;border-radius:14px;padding:12px;margin:12px 0;color:#102c31}
-.express-routes-filters label,.express-routes-fields label{display:block;font-weight:650;min-width:0}
-.express-routes-filters :is(input,select),.express-routes-fields :is(input:not([type=checkbox]):not([type=radio]),select,textarea){
+.express-route-catalog-header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 12px;margin-top:16px}
+.express-route-catalog-header h2{margin:0;color:var(--store-text);font-size:clamp(18px,2.2vw,24px)}
+.express-route-catalog-header .express-routes-actions{margin:0}
+.express-route-offers{grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr));margin-top:10px}
+.express-route-offer{
+  display:flex;flex-direction:column;gap:8px;border-color:var(--store-border);border-inline-start:4px solid var(--store-teal);
+  background:var(--store-surface);color:var(--store-text);box-shadow:0 3px 12px #102e3010
+}
+.express-route-offer header{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
+.express-route-offer h3{margin:0;font-size:clamp(19px,2.25vw,24px);line-height:1.18}
+.express-route-offer h3 span,.express-route-offer-price{color:var(--store-teal)}
+.express-route-offer-price{font-size:15px}
+.express-route-offer dl{
+  grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin:0;padding:8px 10px;
+  border-radius:10px;background:var(--store-soft)
+}
+.express-route-offer dt{font-size:12px;color:var(--store-muted)}
+.express-route-offer dd{font-size:14px;font-weight:700}
+.express-route-offer .express-route-offer-services{margin:0;color:var(--store-muted);font-size:13px}
+.express-route-offer .express-routes-person{margin:0;font-size:14px}
+.express-route-offer .express-routes-actions{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr));margin:auto 0 0;padding-top:4px
+}
+.express-route-offer .express-routes-actions .btn{padding-inline:8px}
+.express-route-tools{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;margin-top:22px;
+  padding-top:10px;border-top:1px solid var(--store-border);color:var(--store-muted);font-size:13px
+}
+.express-routes-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,152px),1fr));gap:10px;align-items:end}
+.express-routes-fields label{display:block;font-weight:650;min-width:0}
+.express-routes-fields :is(input:not([type=checkbox]):not([type=radio]),select,textarea){
   display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;min-height:44px;
   margin:4px 0 0;border:1px solid #baccc3;border-radius:9px;padding:7px;background:#f6faf7;color:#102c31;font:inherit;font-weight:400
 }

@@ -36,11 +36,15 @@
   const empty = caption => '<p class="express-routes-empty">' + html(caption) + '</p>';
   const card = (title, body) => '<article class="express-routes-card"><h3>' + html(title) + '</h3>' + body + '</article>';
   let options, session, role, config, tab = '', stops = [], markets = [], locationStops = [], focused = '', gps, configLoaded, dismissedInvite;
+  let catalogLoaded = false;
+  let catalogCount = 0;
   let lists = {};
   let filters = {};
   const canQuote = () => config?.externalQuotes === true;
   const enabled = () => config?.enabled === true;
   const category = () => (config?.categories || []).map(item => [item, item]);
+  const availableAds = (now = Date.now()) => entries(lists.catalog).filter(([, ad]) =>
+    ad.status === 'active' && ad.validUntil > now && ad.departure > now);
   const active = service => ['awaiting_pickup', 'to_pickup', 'picked', 'to_destination'].includes(service?.status);
   const invite = () => new URLSearchParams(location.hash.slice(1)).get('express-invite');
   const repaint = () => options.refresh();
@@ -57,6 +61,7 @@
     stopGps();
     document.querySelector('dialog.express-routes-dialog[open]')?.close();
     lists = {}; filters = {}; focused = ''; tab = ''; config = null; configLoaded = false; session = ''; role = ''; dismissedInvite = '';
+    catalogLoaded = false; catalogCount = 0;
   }
 
   function bind(uid, profile) {
@@ -68,6 +73,7 @@
       group.push(options.listen('expressRoutes/' + path, data => {
         if (session !== uid) return;
         lists[key] = data || {};
+        if (key === 'catalog') { catalogLoaded = true; catalogCount = availableAds().length; }
         if (key === 'services' && gps && (lists.services[gps.id]?.privacy !== gps.mode || !active(lists.services[gps.id]))) stopGps();
         repaint();
       }, query));
@@ -76,7 +82,9 @@
       if (session !== uid) return;
       config = data || {};
       configLoaded = true;
+      if (role === 'store' && enabled() && markets.length) { repaint(); return; }
       markets.forEach(stop => stop()); markets = [];
+      catalogLoaded = false; catalogCount = 0; delete lists.catalog;
       if (role === 'store' && enabled()) watch('catalog', 'catalog', ['departure', Date.now()], markets);
       if (role === 'courier' && canQuote()) watch('board', 'quoteBoard', ['plannedAt', Date.now() - 43200000], markets);
       repaint();
@@ -92,14 +100,14 @@
     }
   }
 
-  function showDialog(title, body, submit) {
+  function showDialog(title, body, submit, submitLabel = 'Confirmar') {
     document.querySelector('dialog.express-routes-dialog[open]')?.close();
     const dialog = document.createElement('dialog');
     dialog.className = 'express-dialog express-routes-dialog';
     dialog.setAttribute('aria-label', title);
     dialog.innerHTML = '<form><h2>' + html(title) + '</h2><div class="express-routes-fields">' + body +
       '</div><p role="status"></p><div class="dialog-actions"><button class="btn secondary" type="button" data-route-close>Fechar</button>' +
-      (submit ? '<button class="btn primary" type="submit">Confirmar</button>' : '') + '</div></form>';
+      (submit ? '<button class="btn primary" type="submit">' + html(submitLabel) + '</button>' : '') + '</div></form>';
     dialog.querySelector('[data-route-close]').onclick = () => dialog.close();
     dialog.addEventListener('close', () => dialog.remove(), { once: true });
     let signature, requestId;
@@ -172,7 +180,8 @@
       select('direction', 'Disponível na', [['out', 'Ida'], ['back', 'Volta'], ['both', 'Ida e volta']], ad.direction) +
       '<fieldset><legend>Serviços</legend>' + category().map(([item]) => '<label><input type="checkbox" name="services" value="' + html(item) + '"' +
         (ad.services?.includes(item) ? ' checked' : '') + '> ' + html(item) + '</label>').join('') + '</fieldset>' +
-      text('capacity', 'Capacidade de transporte', true, ad.capacity) + text('weight', 'Limite de peso', false, ad.weight) +
+      text('capacity', 'Capacidade de transporte', true, ad.capacity, 'text', 'placeholder="Baú de 45 litros" maxlength="120"') +
+      text('weight', 'Limite de peso', false, ad.weight) +
       text('dimensions', 'Limite de dimensões', false, ad.dimensions) +
       select('pricing', 'Modalidade de preço', [['quote', 'Sob consulta'], ['fixed', 'Valor fixo'], ['from', 'Valor a partir de']], ad.pricing) +
       text('price', 'Valor anunciado (R$)', false, ad.price || '', 'number', 'min="1" step="0.01"') +
@@ -210,14 +219,22 @@
       memo('conditions', 'Condições do serviço', bid.conditions), values => options.command('expressBid', { ...values, id, amount: Number(values.amount) }));
   }
 
-  function adInfo(ad, expanded = false) {
+  function adPrice(ad) {
+    return ad.pricing === 'quote' ? 'Sob consulta' : (ad.pricing === 'from' ? 'A partir de ' : '') + cash(ad.price);
+  }
+
+  function adCourier(ad) {
     return '<p class="express-routes-person">' +
       (ad.photo ? '<img src="' + html(ad.photo) + '" alt="" width="32" height="32" loading="lazy" referrerpolicy="no-referrer">' : '') +
-      '<strong>' + html(ad.courierName) + '</strong>' + (ad.rating?.count ? ' · ' + html(ad.rating.average.toFixed(1)) + ' ★' : '') + '</p><dl>' +
+      '<strong>' + html(ad.courierName) + '</strong>' + (ad.rating?.count ? ' · ' + html(ad.rating.average.toFixed(1)) + ' ★' : '') + '</p>';
+  }
+
+  function adInfo(ad, expanded = false) {
+    return adCourier(ad) + '<dl>' +
       '<div><dt>Saída</dt><dd>' + html(dateTime(ad.departure)) + '</dd></div><div><dt>Chegada</dt><dd>' + html(dateTime(ad.arrival)) + '</dd></div>' +
       (ad.back ? '<div><dt>Retorno</dt><dd>' + html(dateTime(ad.back)) + '</dd></div>' : '') +
       '<div><dt>Disponibilidade</dt><dd>' + html(label[ad.direction]) + '</dd></div><div><dt>Serviços</dt><dd>' + html((ad.services || []).join(', ')) +
-      '</dd></div><div><dt>Valor</dt><dd>' + html(ad.pricing === 'quote' ? 'Sob consulta' : (ad.pricing === 'from' ? 'A partir de ' : '') + cash(ad.price)) + '</dd></div>' +
+      '</dd></div><div><dt>Valor</dt><dd>' + html(adPrice(ad)) + '</dd></div>' +
       (expanded ? '<div><dt>Capacidade</dt><dd>' + html([ad.capacity, ad.weight, ad.dimensions].filter(Boolean).join(' · ')) +
        '</dd></div><div><dt>Validade</dt><dd>' + html(dateTime(ad.validUntil)) + '</dd></div>' : '') + '</dl>' +
       (expanded && ad.intermediate ? '<p>Via ' + html(ad.intermediate) + '</p>' : '') + (expanded && ad.notes ? '<p>' + html(ad.notes) + '</p>' : '');
@@ -230,22 +247,49 @@
     return states.map(([state, title]) => btn('adStatus/' + state, title, id)).join('');
   }
 
-  function catalog() {
+  function openCatalogFilters() {
     const field = (name, title, type = 'text') => text(name, title, false, filters[name], type, type === 'number' ? 'min="0" step="0.01"' : '');
-    const ads = entries(lists.catalog).filter(([, ad]) => ad.validUntil > Date.now() && ad.departure > Date.now() &&
+    const dialog = showDialog('Filtrar deslocamentos',
+      field('originCity', 'Origem') + field('destinationCity', 'Destino') + field('date', 'Data', 'date') +
+      select('category', 'Serviço', [['', 'Todos'], ...category()], filters.category) +
+      select('direction', 'Disponibilidade', [['', 'Todas'], ['out', 'Ida'], ['back', 'Volta']], filters.direction) +
+      field('min', 'Valor mínimo', 'number') + field('max', 'Valor máximo', 'number'), values => {
+        filters = Object.fromEntries(entries(values).map(([key, value]) => [key, value.trim()]));
+        repaint();
+      }, 'Aplicar filtros');
+    dialog.addEventListener('close', () => document.querySelector('[data-express-route-action="filters"]')?.focus(), { once: true });
+  }
+
+  function offerCard(id, ad) {
+    return '<article class="express-routes-card express-route-offer"><header>' +
+      '<h3>' + html(ad.originCity) + ' <span>→</span> ' + html(ad.destinationCity) + '</h3>' +
+      '<strong class="express-route-offer-price">' + html(adPrice(ad)) + '</strong></header>' +
+      '<dl><div><dt>Saída</dt><dd>' + html(dateTime(ad.departure)) + '</dd></div>' +
+      '<div><dt>Chegada prevista</dt><dd>' + html(dateTime(ad.arrival)) + '</dd></div></dl>' +
+      '<p class="express-route-offer-services">' + html([label[ad.direction], ...(ad.services || [])].filter(Boolean).join(' · ')) + '</p>' +
+      adCourier(ad) + '<div class="express-routes-actions">' + btn('details', 'Ver detalhes', id) +
+      btn('contact', 'Contato pelo WhatsApp', id, true) + '</div></article>';
+  }
+
+  function catalog() {
+    const offers = availableAds();
+    const filtered = Object.values(filters).some(Boolean);
+    const ads = offers.filter(([, ad]) =>
       (!filters.originCity || norm(ad.originCity).includes(norm(filters.originCity))) &&
       (!filters.destinationCity || norm(ad.destinationCity).includes(norm(filters.destinationCity))) &&
       (!filters.date || local(ad.departure).startsWith(filters.date)) && (!filters.category || ad.services.includes(filters.category)) &&
       (!filters.direction || ad.direction === 'both' || filters.direction === ad.direction) &&
       (!filters.min || ad.pricing !== 'quote' && ad.price >= Number(filters.min)) &&
       (!filters.max || ad.pricing !== 'quote' && ad.price <= Number(filters.max))).sort(([, a], [, b]) => a.departure - b.departure);
-    return '<form data-route-filter class="express-routes-filters">' + field('originCity', 'Origem') + field('destinationCity', 'Destino') +
-      field('date', 'Data', 'date') + select('category', 'Serviço', [['', 'Todos'], ...category()], filters.category) +
-      select('direction', 'Disponibilidade', [['', 'Todas'], ['out', 'Ida'], ['back', 'Volta']], filters.direction) +
-      field('min', 'Valor mínimo', 'number') + field('max', 'Valor máximo', 'number') + '<button class="btn secondary">Filtrar</button></form>' +
-      (ads.length ? '<div class="express-routes-grid">' + ads.map(([id, ad]) => card(ad.originCity + ' → ' + ad.destinationCity,
-        adInfo(ad) + '<div class="express-routes-actions">' + btn('details', 'Ver detalhes', id) +
-        btn('contact', 'Contato pelo WhatsApp', id, true) + '</div>')).join('') + '</div>' : empty('Nenhum deslocamento para estes filtros.'));
+    const count = filtered ? ads.length + ' de ' + (offers.length >= 250 ? '250+' : offers.length) + ' ofertas' :
+      ads.length === 1 ? '1 oferta disponível' : (ads.length >= 250 ? '250+' : ads.length) + ' ofertas disponíveis';
+    const result = !catalogLoaded ? empty('Carregando ofertas…') : ads.length
+      ? '<div class="express-routes-grid express-route-offers">' + ads.map(([id, ad]) => offerCard(id, ad)).join('') + '</div>'
+      : empty(filtered ? 'Nenhuma oferta combina com os filtros.' : 'Nenhum deslocamento anunciado no momento.');
+    return '<section aria-label="Ofertas de deslocamento"><header class="express-route-catalog-header">' +
+      (catalogLoaded ? '<h2>' + html(count) + '</h2>' : '<h2>Ofertas disponíveis</h2>') +
+      '<div class="express-routes-actions">' + btn('filters', 'Filtrar') + (filtered ? btn('clearFilters', 'Limpar filtros') : '') +
+      '</div></header>' + result + '</section>';
   }
 
   function quoteList() {
@@ -362,8 +406,8 @@
     const navigation = '<nav class="express-routes-tabs" aria-label="Áreas do Express Rotas">' +
       tabs.map(([id, name]) => '<button type="button" class="btn secondary" data-express-route-action="tab" aria-pressed="' +
         (tab === id) + '" data-route-id="' + id + '">' + name + '</button>').join('') + '</nav>';
-    const optionsPanel = role === 'store' ? '<p class="express-routes-identity">Código da sua loja <code>' + html(session) + '</code></p>' +
-      btn('simulate', 'Modo de simulação') : '';
+    const optionsPanel = role === 'store' ? '<footer class="express-route-tools"><p class="express-routes-identity">Código da sua loja <code>' +
+      html(session) + '</code></p>' + btn('simulate', 'Modo de simulação') + '</footer>' : '';
     const ads = named(lists.ads);
     const owned = (enabled() ? btn('ad', 'Anunciar deslocamento', '', true) : '') + (ads.length ?
       '<div class="express-routes-grid">' + ads.map(([id, ad]) => card(ad.originCity + ' → ' + ad.destinationCity,
@@ -373,7 +417,7 @@
       empty('Seus deslocamentos publicados aparecem aqui.'));
     const content = tab === 'catalog' ? (enabled() ? catalog() : empty('Consulte suas ordens e seus contatos.')) :
       tab === 'ads' ? owned : tab === 'quotes' ? quoteList() : tab === 'contacts' ? contactList() : serviceList();
-    return '<div class="express-routes-page">' + heading + status + inviteCode + optionsPanel + navigation + content + '</div>';
+    return '<div class="express-routes-page">' + heading + status + inviteCode + navigation + content + optionsPanel + '</div>';
   }
 
   function openServiceDetails(id) {
@@ -440,6 +484,13 @@
     const [verb, value] = command.split('/');
     const call = (name, input = {}) => options.command('express' + name, { id, ...input });
     if (verb === 'tab') { tab = id; focused = ''; repaint(); return; }
+    if (verb === 'catalog') return navigateTab('catalog');
+    if (verb === 'filters') return openCatalogFilters();
+    if (verb === 'clearFilters') {
+      filters = {}; repaint();
+      document.querySelector('[data-express-route-action="filters"]')?.focus();
+      return;
+    }
     if (verb === 'quote') return openQuote();
     if (verb === 'ad') return openAd(id);
     if (verb === 'service') return openService(id);
@@ -542,22 +593,28 @@
     Promise.resolve(action(trigger.dataset.expressRouteAction, trigger.dataset.routeId || ''))
       .catch(error => options.toast(error.message || 'Não foi possível concluir esta ação.', 'warn')).finally(() => { trigger.disabled = false; });
   });
-  document.addEventListener('submit', event => {
-    if (!event.target.matches('[data-route-filter]')) return;
-    event.preventDefault();
-    filters = Object.fromEntries(new FormData(event.target));
-    repaint();
-  });
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopGps(); });
   setInterval(() => {
     const position = lists.location?.[focused];
-    if (position && position.expiresAt <= Date.now()) { delete lists.location[focused]; repaint(); }
+    const now = Date.now();
+    if (position && position.expiresAt <= now) { delete lists.location[focused]; repaint(); }
+    if (role === 'store' && enabled() && catalogLoaded) {
+      const count = availableAds(now).length;
+      if (count !== catalogCount) { catalogCount = count; repaint(); }
+    }
   }, 15000);
+
+  function navigateTab(target) {
+    tab = target; focused = '';
+    if (target === 'catalog') filters = {};
+    options.navigate();
+  }
 
   window.ExpressRoutesUI = {
     configure(value) { options = value; },
     bind, reset, view, openQuote, openServiceDetails,
-    navigateTab(target) { tab = target; focused = ''; options.navigate(); },
+    offerCount: () => enabled() && catalogLoaded ? catalogCount : null,
+    navigateTab,
     pending() { return role === 'store' && (Object.values(lists.services || {}).filter(item => item.status === 'awaiting').length || /^[a-f\d]{64}$/.test(invite() || '')) ?
       '<div class="info">Há ordens ou convites para revisar. <button type="button" class="btn secondary tiny" data-nav="express-routes">Ver ordens de serviço</button></div>' : ''; }
   };

@@ -1,7 +1,7 @@
-name: Gerar APK Android - Express Entregas 2.1.8 Beta
+name: Gerar APK Android - Express Entregas 2.1.9 Beta
 on:
   push:
-    branches: [android/express-2.1.8-build]
+    branches: [android/express-2.1.9-build]
     paths: ['.github/workflows/build-android-apk.yml']
   workflow_dispatch:
     inputs:
@@ -14,7 +14,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/android/express-2.1.8-build'
+    if: github.ref == 'refs/heads/android/express-2.1.9-build'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -57,7 +57,7 @@ jobs:
           path.write_bytes(base64.b64decode(key, validate=True))
           path.chmod(0o600)
           PY
-      - name: Compilar o APK do Express Entregas 2.1.8 Beta
+      - name: Compilar o APK do Express Entregas 2.1.9 Beta
         working-directory: android
         run: |
           chmod +x gradlew
@@ -80,14 +80,14 @@ jobs:
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
           test -n "$AAPT"
-          curl --fail --silent --show-error --location 'https://www.expressentregas.com.br/downloads/Express-Entregas-V2-2.1.6.apk' --output /tmp/express-previous.apk
-          echo 'ac00e3ad3fbbc4aa8ddabc6a4a688d9c8a391185f2b449d1f5b24048475b3390  /tmp/express-previous.apk' | sha256sum --check
+          curl --fail --silent --show-error --location 'https://www.expressentregas.com.br/downloads/Express-Entregas-V2-2.1.8.apk' --output /tmp/express-previous.apk
+          echo '6274657ea214e920f6396751e6f98f1784c157492d3b7ee70cd3a0b1d86b7df5  /tmp/express-previous.apk' | sha256sum --check
           PREVIOUS="$("$AAPT" dump badging /tmp/express-previous.apk | sed -n '1p')"
           CURRENT="$("$AAPT" dump badging "$APK" | sed -n '1p')"
           echo "$PREVIOUS"
           echo "$CURRENT"
           grep -Fq "name='com.fmrpbr.express.v2'" <<< "$CURRENT"
-          grep -Fq "versionName='2.1.8-beta'" <<< "$CURRENT"
+          grep -Fq "versionName='2.1.9-beta'" <<< "$CURRENT"
           OLD_CODE="$(sed -En "s/.*versionCode='([0-9]+)'.*/\1/p" <<< "$PREVIOUS")"
           NEW_CODE="$(sed -En "s/.*versionCode='([0-9]+)'.*/\1/p" <<< "$CURRENT")"
           test -n "$OLD_CODE" && test -n "$NEW_CODE" && test "$NEW_CODE" -gt "$OLD_CODE"
@@ -95,7 +95,12 @@ jobs:
           import sys, zipfile
           with zipfile.ZipFile(sys.argv[1]) as apk:
               base = 'assets/public/'
-              assert 'Versão 2.1.8 Beta' in apk.read(base + 'index.html').decode()
+              app = apk.read(base + 'index.html').decode()
+              assert 'Versão 2.1.9 Beta' in app and 'store-route-offers' in app and 'Ofertas do Express Rotas' in app
+              catalog = apk.read(base + 'express-routes-ui.js').decode()
+              assert 'express-route-catalog-header' in catalog and 'Baú de 45 litros' in catalog and 'Aplicar filtros' in catalog
+              styles = apk.read(base + 'store-dashboard.css').decode()
+              assert '.store-route-offers.has-offers' in styles
               for name in ['support.js', 'express-routes-ui.js', 'web-push-environment.js']:
                   assert apk.getinfo(base + name).file_size > 0, name
           PY
@@ -103,7 +108,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: inputs.upload_apk || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Publicar APK V2 de teste autorizado'))
         with:
-          name: Express-Entregas-2.1.8-Beta-APK
+          name: Express-Entregas-2.1.9-Beta-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30

@@ -33,7 +33,8 @@ self.addEventListener('notificationclick', event => {
   else if(event.notification.data?.type==='alert')target.hash='alerts';
   else if(event.notification.data?.type==='announcement')target.hash='notices';
   else if(event.notification.data?.type==='platform-order')target.hash='platform-orders';
-  else if(event.notification.data?.type==='express-route')target.hash=/^[A-Za-z0-9_-]{1,128}$/.test(orderId||'')?'express-service='+orderId:'express-routes';
+  else if(event.notification.data?.type==='express-route')target.hash=event.notification.data.offer==='1'?'express-routes-offers':
+    /^[A-Za-z0-9_-]{1,128}$/.test(orderId||'')?'express-service='+orderId:'express-routes';
   else if(event.notification.data?.type==='test')target.hash='push-test';
   else if(/^[A-Za-z0-9_-]{1,128}$/.test(orderId || ''))target.hash='order='+orderId;
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async clients => {

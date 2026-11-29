@@ -1,7 +1,7 @@
 {
-  "notes": "Express Rotas, cotações fora da tabela, ordens de serviço, privacidade de localização, Central de Ajuda e revisão do Web Push.",
-  "version": "2.1.8",
-  "display_version": "2.1.8 Beta",
+  "notes": "Express Rotas com ofertas na tela inicial do lojista, contador em tempo real, avisos de novos deslocamentos e filtros recolhidos. Formulário de ativação corrigido.",
+  "version": "2.1.9",
+  "display_version": "2.1.9 Beta",
   "name": "Express Entregas",
   "channel": "beta"
 }

@@ -92,6 +92,15 @@
 .store-workspace .dashboard-actions .btn.primary:hover { background: var(--store-accent-hover); }
 .store-workspace .dashboard-actions .btn.secondary { border: 1px solid var(--store-border); background: var(--store-surface); color: var(--store-text); }
 .store-workspace .dashboard-actions .btn.secondary:hover { background: var(--store-soft); }
+.store-dashboard .dashboard-actions .store-route-offers { grid-column: 1 / -1; }
+.store-workspace .dashboard-actions .store-route-offers.has-offers {
+  border-color: var(--store-teal); background: var(--store-soft); color: var(--store-teal);
+}
+.store-route-count {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 22px; min-height: 22px;
+  padding: 0 5px; border-radius: 999px; background: var(--store-soft); color: var(--store-teal); font-weight: 800;
+}
+.store-route-offers.has-offers .store-route-count { background: var(--store-teal); color: #fff; }
 
 .store-overview-section {
   min-width: 0;
@@ -301,7 +310,8 @@
   .express-workspace .hero-stats { padding: 8px; }
   .express-workspace .hero-stat { flex-direction: row; justify-content: center; gap: 6px; }
   .express-workspace.compact-web .main > .content { padding-block: clamp(24px, 4vh, 40px); }
-  .store-workspace .dashboard-actions { width: auto; grid-template-columns: auto auto; }
+  .store-workspace .dashboard-actions { width: auto; grid-template-columns: repeat(3, auto); }
+  .store-dashboard .dashboard-actions .store-route-offers { grid-column: auto; }
   .store-workspace .dashboard-actions .btn { padding-inline: 16px; }
   .store-workspace .store-stat { padding-inline: 14px; }
   .store-workspace .store-stat + .store-stat { padding-inline-start: 18px; }

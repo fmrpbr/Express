@@ -670,7 +670,7 @@
         </label>
       </details>
     </div>
-    <div class="login-install"><small class="login-version" data-app-version>Versão 2.1.8 Beta</small><button type="button" data-express-install hidden>Instalar Express</button></div>
+    <div class="login-install"><small class="login-version" data-app-version>Versão 2.1.9 Beta</small><button type="button" data-express-install hidden>Instalar Express</button></div>
   </div>
   </div>
 </div>
@@ -978,9 +978,9 @@
 <script src="./express-routes-ui.js"></script>
 <script src="./web-push-environment.js"></script>
 <script type="module">
-  const APP_VERSION="2.1.8";
+  const APP_VERSION="2.1.9";
   window.EXPRESS_APP_VERSION=APP_VERSION;
-  document.querySelectorAll("[data-app-version]").forEach(el=>el.textContent="Versão 2.1.8 Beta");
+  document.querySelectorAll("[data-app-version]").forEach(el=>el.textContent="Versão 2.1.9 Beta");
   const { initializeApp, getDatabase, ref, set, update, push, get, onValue, query, orderByChild, equalTo, limitToFirst, limitToLast, startAt, onDisconnect, serverTimestamp,
     getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, getIdTokenResult, sendPasswordResetEmail,
     getFunctions, httpsCallable, connectDatabaseEmulator, connectAuthEmulator, connectFunctionsEmulator } = window.ExpressFirebase;
@@ -1215,6 +1215,7 @@
     else if(extra.type==='platform-order'&&role==='store'){view='dashboard';storeOrderOrigin='platform';render();}
     else if(extra.type==='express-route'){
       if(extra.orderId)expressRoutes.openServiceDetails(extra.orderId);
+      else if(extra.offer==='1'&&role==='store')expressRoutes.navigateTab('catalog');
       else {view='express-routes';render();}
     }
     else if(extra.orderId){
@@ -1333,6 +1334,7 @@
     if(hash==='#notices'&&currentUser){view='tariffs';render();}
     if(hash==='#platform-orders'&&currentUser&&role==='store'){view='dashboard';storeOrderOrigin='platform';render();}
     if(hash.startsWith('#express-service=')&&currentUser)expressRoutes.openServiceDetails(hash.slice(17));
+    if(hash==='#express-routes-offers'&&currentUser&&role==='store')expressRoutes.navigateTab('catalog');
     if((hash==='#express-routes'||hash.startsWith('#express-invite='))&&currentUser){view='express-routes';render();}
     if(hash==='#push-test'&&currentUser&&accountAllowed())void openPushSettings();
     if(hash.startsWith('#ajuda-view=')&&role==='store'&&currentUser&&accountAllowed()) {
@@ -1500,7 +1502,8 @@
     const target = e.target;
     const rateForm=target?.closest('#tariff-form,#rain-form,#admin-filter-form,#store-profile-form,#pix-profile-form,#ihub-link-form,#ihub-authorization-form,#anota-link-form');if(rateForm)rateForm.dataset.dirty='true';
     // Campos de login e criação de conta preservam a digitação original, inclusive nomes e senhas.
-    if (target && !target.hasAttribute("data-preserve-case") && !target.closest("#auth-form") && (target.matches('input:not([type="email"]):not([type="password"]):not([type="url"]):not([type="hidden"]):not([type="number"]):not([type="date"]):not([type="time"]), textarea'))) {
+    if (target?.matches("input, textarea") && !target.hasAttribute("data-preserve-case") && !target.closest("#auth-form") &&
+        !target.matches('input:is([type="email"], [type="password"], [type="url"], [type="hidden"], [type="number"], [type="date"], [type="time"], [type="checkbox"], [type="radio"])')) {
       const upper = target.value.toLocaleUpperCase("pt-BR");
       if (upper !== target.value) {
         const start = target.selectionStart, end = target.selectionEnd;
@@ -3150,9 +3153,16 @@
     const recent = visibleOrders.filter(order => ["done", "cancelled", "cancelado_cotacao", "route_done", "route_cancelled"].includes(order.status))
       .sort((a, b) => Number(b.completed || b.cancelledAt || b.created || 0) - Number(a.completed || a.cancelledAt || a.created || 0)).slice(0, 5);
     const store = person();
+    const offerCount = expressRoutes.offerCount?.() ?? null;
+    const offerLabel = offerCount === null ? '' : offerCount === 1 ? ', 1 oferta disponível' :
+      ', ' + (offerCount >= 250 ? '250 ou mais' : offerCount) + ' ofertas disponíveis';
     return '<div class="store-dashboard"><header class="store-welcome"><h1>' + esc(store?.name || "Minha loja") + '</h1>' +
       '<div class="dashboard-actions"><button type="button" class="btn primary" data-open-sheet data-sheet-mode="delivery">' + storeIcon("delivery") + 'Pedir motoboy</button>' +
-      '<button type="button" class="btn secondary" data-open-sheet data-sheet-mode="quote">' + storeIcon("quotes") + 'Pedir cotação</button></div></header>' +
+      '<button type="button" class="btn secondary" data-open-sheet data-sheet-mode="quote">' + storeIcon("quotes") + 'Pedir cotação</button>' +
+      '<button type="button" class="btn secondary store-route-offers' + (offerCount > 0 ? ' has-offers' : '') +
+      '" data-express-route-action="catalog" aria-label="Express Rotas' + offerLabel + '">' + storeIcon('express-routes') +
+      'Express Rotas' + (offerCount === null ? '' : '<span class="store-route-count" aria-hidden="true">' +
+        (offerCount >= 250 ? '250+' : offerCount) + '</span>') + '</button></div></header>' +
       storeActiveDeliveries(orders) + (!store?.address ? '<div class="info">Cadastre o endereço da loja em <a href="#" data-nav="profile">Perfil da loja</a>.</div>' : '') +
       '<section class="store-overview-section" aria-labelledby="store-summary-title"><h2 id="store-summary-title">Resumo de pedidos</h2><div class="store-summary-grid">' +
       summaries.map(([id, label, count]) => '<button type="button" class="store-stat" data-nav="' + id + '"><span class="store-stat-icon" aria-hidden="true">' + storeIcon(id) + '</span><span>' + label + '</span><strong>' + count + '</strong></button>').join("") +
@@ -5568,7 +5578,14 @@
     if(document.querySelector('[data-notification-dialog]'))return;
     const native=window.Capacitor?.isNativePlatform?.();
     const dialog=document.createElement('dialog');dialog.className='express-dialog';dialog.dataset.notificationDialog='true';dialog.setAttribute('aria-label','Notificações e som');
-    dialog.innerHTML='<form><h2>Notificações e som</h2><p data-push-status role="status">Conferindo este dispositivo...</p><div data-android-diagnostics></div><button type="button" class="btn primary full" data-push-enable>Ativar neste dispositivo</button><label for="push-category" style="display:block;margin-top:18px">Categoria para testar</label><select id="push-category">'+Object.entries(NotificationPolicy.LABELS).map(([k,v])=>'<option value="'+k+'" '+(k==='update'?'selected':'')+'>'+v+'</option>').join('')+'</select><div class="dialog-actions"><button type="button" class="btn secondary" data-local-test>'+(native?'Testar aviso e som no aparelho':'Testar som nesta tela')+'</button><button type="button" class="btn primary" data-push-test>Testar recebimento</button></div><p>O teste remoto vai somente para este dispositivo. Para testar em segundo plano, toque no botão e minimize o Express. O teste local confere o aparelho sem depender do servidor.</p>'+(native?'<button type="button" class="btn secondary full" data-sound-settings>Som da categoria selecionada</button>':'<p>O navegador controla o som do push em segundo plano. O teste de som nesta tela depende do volume de mídia e não comprova recebimento remoto. Abra o site diretamente no Chrome ou Edge.</p>')+(role==='courier'?[['enabled','Receber novas ofertas'],['orders','Novos pedidos'],['quotes','Novas cotações'],['reminders','Lembretes a cada 5 minutos']].map(([k,v])=>'<label style="display:flex;gap:10px;margin:14px 0"><input style="width:auto" type="checkbox" name="'+k+'" '+(pushPreferences[k]!==false?'checked':'')+'>'+v+'</label>').join(''):'')+'<label style="display:flex;gap:10px;margin:14px 0"><input style="width:auto" type="checkbox" name="alerts" '+(pushPreferences.alerts!==false?'checked':'')+'>Receber alertas operacionais</label><p>Atualizações das entregas continuam quando novas ofertas estão pausadas. O GPS permanece silencioso.</p><p data-feedback role="status" style="white-space:pre-line"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-refresh>Conferir novamente</button><button type="button" class="btn secondary" data-close>Fechar</button><button type="submit" class="btn primary">Salvar preferências</button></div></form>';
+    const preferenceOptions = role === 'courier'
+      ? [['enabled', 'Receber novas ofertas'], ['orders', 'Novos pedidos'], ['quotes', 'Novas cotações'], ['reminders', 'Lembretes a cada 5 minutos']]
+      : role === 'store' ? [['expressRouteOffers', 'Ofertas do Express Rotas']] : [];
+    preferenceOptions.push(['alerts', 'Receber alertas operacionais']);
+    const preferenceFields = preferenceOptions.map(([key, label]) =>
+      '<label style="display:flex;gap:10px;margin:14px 0"><input style="width:auto" type="checkbox" name="' + key + '" ' +
+      (pushPreferences[key] !== false ? 'checked' : '') + '>' + label + '</label>').join('');
+    dialog.innerHTML='<form><h2>Notificações e som</h2><p data-push-status role="status">Conferindo este dispositivo...</p><div data-android-diagnostics></div><button type="button" class="btn primary full" data-push-enable>Ativar neste dispositivo</button><label for="push-category" style="display:block;margin-top:18px">Categoria para testar</label><select id="push-category">'+Object.entries(NotificationPolicy.LABELS).map(([k,v])=>'<option value="'+k+'" '+(k==='update'?'selected':'')+'>'+v+'</option>').join('')+'</select><div class="dialog-actions"><button type="button" class="btn secondary" data-local-test>'+(native?'Testar aviso e som no aparelho':'Testar som nesta tela')+'</button><button type="button" class="btn primary" data-push-test>Testar recebimento</button></div><p>O teste remoto vai somente para este dispositivo. Para testar em segundo plano, toque no botão e minimize o Express. O teste local confere o aparelho sem depender do servidor.</p>'+(native?'<button type="button" class="btn secondary full" data-sound-settings>Som da categoria selecionada</button>':'<p>O navegador controla o som do push em segundo plano. O teste de som nesta tela depende do volume de mídia e não comprova recebimento remoto. Abra o site diretamente no Chrome ou Edge.</p>')+preferenceFields+'<p>Atualizações das entregas continuam quando novas ofertas estão pausadas. O GPS permanece silencioso.</p><p data-feedback role="status" style="white-space:pre-line"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-refresh>Conferir novamente</button><button type="button" class="btn secondary" data-close>Fechar</button><button type="submit" class="btn primary">Salvar preferências</button></div></form>';
     const feedback=dialog.querySelector('[data-feedback]');
     const owner=currentUser.uid;
     const enable=dialog.querySelector('[data-push-enable]');
@@ -5667,7 +5684,7 @@
     dialog.querySelector('[data-sound-settings]')?.addEventListener('click',()=>run(dialog.querySelector('[data-sound-settings]'),()=>window.ExpressNativePush.NotificationSettings.settings({channel:nativePushChannel(category())})));
     dialog.querySelector('[data-refresh]').onclick=()=>refresh();
     dialog.querySelector('[data-close]').onclick=()=>dialog.close();
-    dialog.querySelector('form').onsubmit=async event=>{event.preventDefault();try{if(currentUser?.uid!==owner)throw new Error('A sessão mudou.');const preferences={...pushPreferences,...(role==='courier'?Object.fromEntries(['enabled','orders','quotes','reminders'].map(k=>[k,dialog.querySelector('[name="'+k+'"]').checked])):{}),alerts:dialog.querySelector('[name=alerts]').checked};await set(ref(db,'pushPreferences/'+owner),preferences);if(currentUser?.uid===owner)rememberPushPreferences(owner,preferences);dialog.close();toast('Preferências salvas.');}catch(error){feedback.textContent=pushError(error);}};
+    dialog.querySelector('form').onsubmit=async event=>{event.preventDefault();try{if(currentUser?.uid!==owner)throw new Error('A sessão mudou.');const preferences = Object.fromEntries(preferenceOptions.map(([key]) => [key, dialog.querySelector('[name="' + key + '"]').checked]));await update(ref(db,'pushPreferences/'+owner),preferences);if(currentUser?.uid===owner)rememberPushPreferences(owner,{...pushPreferences,...preferences});dialog.close();toast('Preferências salvas.');}catch(error){feedback.textContent=pushError(error);}};
     const onVisible=()=>{if(document.visibilityState==='visible')refresh();};document.addEventListener('visibilitychange',onVisible);
     dialog.addEventListener('close',()=>{closed=true;document.removeEventListener('visibilitychange',onVisible);dialog.remove();},{once:true});
     document.body.appendChild(dialog);dialog.showModal();refresh();
