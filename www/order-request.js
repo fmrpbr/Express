@@ -67,7 +67,7 @@
       validateAddress = checkAddress;
       panels[0].querySelector('h2').textContent = form.dataset.mode === 'quote' ? 'Local do serviço' : 'Cliente e endereço';
       addressExtras.open = Boolean(form.elements.clientReference.value || form.elements.selectedZone.value || form.elements.selectedZone.required);
-      extras.open = Boolean(form.elements.notes.value || form.elements.fragile.checked || form.elements.importantNotes.checked || form.elements.bag.checked || form.elements.bank.checked);
+      extras.open = Boolean(form.elements.manualOrigin?.value || form.elements.notes.value || form.elements.fragile.checked || form.elements.importantNotes.checked || form.elements.bag.checked || form.elements.bank.checked);
       screen.inert = true;
       overlay.classList.add('active');
       showStep(0, false);

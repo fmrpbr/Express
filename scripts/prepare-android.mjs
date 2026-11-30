@@ -14,8 +14,9 @@ for(const name of ['ExpressOfferMessagingService','ExpressOfferNotice','ExpressO
 }
 await copyFile('native/ExpressPrintPlugin.java', 'android/app/src/main/java/com/fmrpbr/express/v2/ExpressPrintPlugin.java');
 await copyFile('native/MainActivity.java', 'android/app/src/main/java/com/fmrpbr/express/v2/MainActivity.java');
-// Bundled notification tone; no external file, media playback or DND bypass.
+// Bundle the same bell as the web app. Keep the previous sounds for existing Android channels.
 await mkdir('android/app/src/main/res/raw',{recursive:true});
+await copyFile('www/express_bell.mp3', 'android/app/src/main/res/raw/express_bell.mp3');
 await writeFile('android/app/src/main/res/raw/express_alert.wav', standardAlertTone());
 await writeFile('android/app/src/main/res/raw/express_offer.wav', courierOfferTone());
 const path='android/app/src/main/AndroidManifest.xml';

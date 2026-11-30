@@ -328,3 +328,30 @@
   .express-workspace :is(.side, .store-side-inner) { transition: none; }
   #store-menu.store-menu-popover { animation: none; }
 }
+
+
+.store-overview-section .store-summary-grid { align-items: stretch; }
+.store-overview-section .store-stat { display: grid; grid-template-rows: auto minmax(2.5em,auto) auto; align-content: start; gap: 5px; min-width: 0; }
+.store-overview-section .store-stat > span:not(.store-stat-icon) { line-height: 1.25; }
+.store-overview-section .store-stat-changed { color: #147249; background: #e0f4e8; animation: store-status-pulse 1s ease-in-out 6; animation-delay: var(--store-pulse-delay,0ms); }
+.store-overview-section .store-stat-waiting { color: #775000; background: #ffe8a5; animation: store-status-pulse 2s ease-in-out infinite; }
+@keyframes store-status-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .58; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .store-overview-section .store-stat-changed, .store-overview-section .store-stat-waiting { animation: none; }
+}
+.store-source-filters button[data-connection="online"] { color: #166440; }
+.store-source-filters button[data-connection="offline"] { color: #a51d30; }
+.store-source-filters button[data-connection]::before { content: ""; display: inline-block; width: .45em; height: .45em; border-radius: 50%; background: currentColor; margin-right: .4em; vertical-align: .12em; }
+.store-source-filters button[data-connection="pending"]::before { opacity: .42; }
+.store-order-options { align-self: start; }
+.store-order-options > summary { cursor: pointer; font-weight: 650; color: #265b50; }
+.store-order-options .ihub-queue-actions { margin-top: 6px; }
+.order-urgency { margin-block: 12px; }
+.order-urgency[hidden], .order-urgency [hidden] { display: none !important; }
+.order-urgency input[name="urgentAmount"] { display: block; margin-top: 4px; }
+.order-urgency [data-urgent-breakdown] { color: #762435; font-weight: 700; margin: 3px 0 0; }
+.urgent-order-price { display: grid; gap: 3px; margin-block: 8px; padding: 8px 10px; border-radius: 8px; background: #fff0f1; color: #a51d30; }
+.urgent-order-price small { color: #61383e; }

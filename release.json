@@ -1,7 +1,7 @@
 {
-  "notes": "Express Rotas com ofertas na tela inicial do lojista, contador em tempo real, avisos de novos deslocamentos e filtros recolhidos. Formulário de ativação corrigido.",
-  "version": "2.1.9",
-  "display_version": "2.1.9 Beta",
+  "notes": "Pedidos manuais sem telefone e unificação de cadastros por nome e endereço. Filtros do iFood e Anota.ai com estado da conexão, urgência a partir de R$ 3,00 e campainha padrão nas notificações.",
+  "version": "2.1.10",
+  "display_version": "2.1.10 Beta",
   "name": "Express Entregas",
   "channel": "beta"
 }

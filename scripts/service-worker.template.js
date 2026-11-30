@@ -1,5 +1,5 @@
 const CACHE_NAME = 'express-beta-__VERSION__';
-const APP_SHELL = ['./index.html', './brand.css', './login.css', './order-request.css', './store-dashboard.css', './courier-workspace.css', './admin-workspace.css', './express-install.css', './express-install.js', './phone-customers.js', './order-by-phone.js', './notice-policy.js', './notification-policy.js', './platform-order-alerts.js', './order-request.js', './payments.js', './tariffs.js', './admin-dashboard.js', './support.css', './support.js', './express-routes.css', './express-routes-ui.js', './web-push-environment.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './vendor/firebase.bundle.js', './vendor/native-push.bundle.js'];
+const APP_SHELL = ['./index.html', './brand.css', './login.css', './order-request.css', './store-dashboard.css', './courier-workspace.css', './admin-workspace.css', './express-install.css', './express-install.js', './phone-customers.js', './order-by-phone.js', './notice-policy.js', './notification-policy.js', './express_bell.mp3', './platform-order-alerts.js', './order-request.js', './payments.js', './tariffs.js', './admin-dashboard.js', './support.css', './support.js', './express-routes.css', './express-routes-ui.js', './web-push-environment.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './vendor/firebase.bundle.js', './vendor/native-push.bundle.js'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)));
   self.skipWaiting();
@@ -18,12 +18,39 @@ self.addEventListener('fetch', event => {
     return response;
   }).catch(async () => (await caches.match(request)) || (request.mode === 'navigate' ? caches.match('./index.html') : Response.error())));
 });
+async function playBellInOpenWindow() {
+  const windows = await self.clients.matchAll({ type: 'window' });
+  const active = windows.find(client => client.focused && client.visibilityState === 'visible' &&
+    client.url.startsWith(self.registration.scope));
+  if (!active) return false;
+  return new Promise(resolve => {
+    const channel = new MessageChannel();
+    const finish = played => {
+      clearTimeout(timer);
+      channel.port1.close();
+      resolve(played);
+    };
+    const timer = setTimeout(() => finish(false), 350);
+    channel.port1.onmessage = event => finish(event.data === true);
+    try {
+      active.postMessage({ type: 'express-bell' }, [channel.port2]);
+    } catch (_) {
+      finish(false);
+    }
+  });
+}
+
 self.addEventListener('push', event => {
   let payload = {}; try { payload = event.data?.json() || {}; } catch (_) {}
-  event.waitUntil(self.registration.showNotification(payload.title || 'Express Entregas', {
-    body: payload.body || 'Há uma nova solicitação disponível.', icon: './icons/icon-192.png', badge: './icons/icon-192.png',
-    tag: payload.tag || 'express-push', silent:false, vibrate:[200,100,200], renotify:false, data: { orderId: payload.orderId, type: payload.type, noticeId:payload.noticeId, alertId:payload.alertId }
-  }));
+  event.waitUntil((async () => {
+    const playedInWindow = await playBellInOpenWindow().catch(() => false);
+    await self.registration.showNotification(payload.title || 'Express Entregas', {
+      body: payload.body || 'Há uma nova solicitação disponível.', icon: './icons/icon-192.png', badge: './icons/icon-192.png',
+      tag: payload.tag || 'express-push', ...(playedInWindow ? { silent: true } : { silent: false, vibrate: [200, 100, 200] }),
+      renotify: false, data: { orderId: payload.orderId, type: payload.type, noticeId: payload.noticeId,
+        alertId: payload.alertId }
+    });
+  })());
 });
 self.addEventListener('notificationclick', event => {
   event.notification.close();

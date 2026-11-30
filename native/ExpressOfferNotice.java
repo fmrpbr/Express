@@ -1,6 +1,5 @@
 package com.fmrpbr.express.v2;
 
-import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
@@ -23,9 +22,6 @@ final class ExpressOfferNotice {
     static final String ACCEPT = "com.fmrpbr.express.v2.ACCEPT_OFFER";
     static final String DECLINE = "com.fmrpbr.express.v2.DECLINE_OFFER";
     private static final String OWNER = "courier";
-    private static final String ORDER_CHANNEL = "express_orders_sound_v1";
-    private static final String OFFER_CHANNEL = "express_courier_offers_v2";
-    private static final String REMINDER_CHANNEL = "express_reminders_sound_v1";
     private static final int NOTIFICATION_ID = 3701;
 
     private ExpressOfferNotice() {}
@@ -67,21 +63,6 @@ final class ExpressOfferNotice {
         }
     }
 
-    private static String channel(Context context, String channelId) {
-        if (!OFFER_CHANNEL.equals(channelId) && !REMINDER_CHANNEL.equals(channelId)) channelId = ORDER_CHANNEL;
-        if (Build.VERSION.SDK_INT >= 26) {
-            NotificationManager manager = context.getSystemService(NotificationManager.class);
-            if (manager.getNotificationChannel(channelId) != null) return channelId;
-            channelId = ORDER_CHANNEL;
-            if (manager.getNotificationChannel(ORDER_CHANNEL) == null) {
-                NotificationChannel fallback = new NotificationChannel(ORDER_CHANNEL, "Novos pedidos", NotificationManager.IMPORTANCE_HIGH);
-                fallback.enableVibration(true);
-                manager.createNotificationChannel(fallback);
-            }
-        }
-        return channelId;
-    }
-
     static synchronized void show(Context context, Map<String, String> payload) {
         String uid = payload.get("owner");
         if (uid == null || uid.isEmpty() || !uid.equals(state(context).getString(OWNER, "")) ||
@@ -111,7 +92,7 @@ final class ExpressOfferNotice {
         } catch (JSONException invalid) {
             return;
         }
-        String androidChannel = channel(context, notice.optString("channelId"));
+        String androidChannel = ExpressNotificationsPlugin.offerChannel(context, notice.optString("channelId"));
         String title = notice.optString("title", "Nova oferta de corrida");
         String route = notice.optString("body", "Confira a oferta no Express.");
         android.app.Notification lockScreen = new NotificationCompat.Builder(context, androidChannel)
@@ -137,7 +118,7 @@ final class ExpressOfferNotice {
             .addAction(0, "Aceitar", action(context, ACCEPT, tag, ticket, test))
             .addAction(0, "Recusar", action(context, DECLINE, tag, ticket, test));
         if (Build.VERSION.SDK_INT < 26) {
-            alert.setSound(Uri.parse("android.resource://" + context.getPackageName() + "/raw/express_offer"));
+            alert.setSound(ExpressNotificationsPlugin.bell(context));
             alert.setVibrate(new long[]{0, 180, 80, 180, 80, 180});
         }
         try {
