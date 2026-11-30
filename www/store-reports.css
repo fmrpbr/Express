@@ -19,6 +19,14 @@
 .store-report :is(.store-report-month-heading, .store-report-history > header) { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
 .store-report :is(.store-report-month-heading h2, .store-report-history > header h2) { margin: 0; font-size: 18px; letter-spacing: -.025em; }
 .store-report-month-heading { margin-bottom: 8px; }
+.admin-operation .store-report-month { padding: 14px; border: 1px solid var(--store-border); border-radius: 12px; background: var(--store-surface); }
+.admin-operation .store-report-month-heading h2 { margin: 0; }
+.admin-operation .store-report-due { border-color: #e4cb91; background: #fbf3df; }
+.dashboard-deliveries { margin-block: 12px; }
+.dashboard-deliveries .grid.stats { margin-bottom: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 122px), 1fr)); }
+.dashboard-store-location { margin: 0; color: var(--store-muted); font-size: 13px; }
+#store-report-scope { max-width: 100%; }
+.store-report-filters .field:has(#store-report-scope) { grid-column: 1 / -1; }
 .store-report-month-heading h2::first-letter { text-transform: uppercase; }
 .store-report-month-heading span, .store-report-payment-note { color: var(--store-muted); font-size: 12px; }
 .store-report .store-report-stats { margin: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

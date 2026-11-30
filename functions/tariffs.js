@@ -13,6 +13,24 @@
     return plan?{id:plan[0],...plan[1].rates}:{id:'legacy',...defaults,...config.rates,zones:{...defaults.zones,...config.rates?.zones}};
   }
   function rain(config={},now=Date.now()) {const p=latest(config.rainPlans,{},now);return {id:p?.[0]||'none',enabled:p?.[1].enabled===true&&!!latest(config.tariffPlans,config.tariffCancellations,now)};}
+  function neighborhoodName(value) {
+    return String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+  function mismatchedNeighborhoodZones(input, rates, previous) {
+    const neighborhood = neighborhoodName(input.clientNeighborhood);
+    if (!neighborhood || (previous && neighborhoodName(previous.clientNeighborhood) === neighborhood)) return [];
+    const zones = Object.keys(rates?.zones || {}).filter(zone => zone !== SEDE);
+    const exact = zones.filter(zone => neighborhoodName(zone) === neighborhood);
+    const matching = exact.length ? exact : zones.filter(zone =>
+      neighborhoodName(zone.replace(/\s*\([^)]*\)\s*$/, '')) === neighborhood);
+    return matching.includes(input.selectedZone) ? [] : matching;
+  }
+  function neighborhoodTariffMessage(zones, editing) {
+    if (editing) return 'O novo bairro usa outra região de tarifa. Cancele e crie um novo pedido para corrigir o valor.';
+    return zones.length === 1 ? 'Use a região correspondente ao bairro antes de continuar.'
+      : 'Este bairro tem mais de uma tarifa. Escolha o trecho correto antes de continuar.';
+  }
   function price(input,rates,weather,now=Date.now()){
     const zone=input.selectedZone||SEDE;
     let fee=Number(rates.zones?.[zone]);
@@ -53,5 +71,6 @@
     if(weather&&(!weather[1].enabled||current))changed=notice(state,'rain_active_'+weather[0],weather[1].enabled?'TAXA DIA DE CHUVA ATIVADA':'Taxa de chuva desativada','Somente novos pedidos da sede seguem esta condição. Pedidos registrados e outras regiões mantêm seus valores.',now,now+86400000)||changed;
     return changed?state:null;
   }
-  return {SEDE,MIN_NOTICE,toInput,fromInput,latest,head,resolve,rain,price,validate,notice,settle};
+  return {SEDE,MIN_NOTICE,toInput,fromInput,latest,head,resolve,rain,price,validate,notice,settle,
+    mismatchedNeighborhoodZones,neighborhoodTariffMessage};
 });

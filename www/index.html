@@ -670,7 +670,7 @@
         </label>
       </details>
     </div>
-    <div class="login-install"><small class="login-version" data-app-version>Versão 2.1.10 Beta</small><button type="button" data-express-install hidden>Instalar Express</button></div>
+    <div class="login-install"><small class="login-version" data-app-version>Versão 2.1.11 Beta</small><button type="button" data-express-install hidden>Instalar Express</button></div>
   </div>
   </div>
 </div>
@@ -765,6 +765,10 @@
                 <input name="clientNeighborhood" id="input-neighborhood" required placeholder="Bairro ou localidade" autocomplete="off">
               </div>
               <div class="field" id="field-city"><label for="quote-city">Cidade</label><input id="quote-city" name="city" placeholder="Cidade do serviço"></div>
+            </div>
+            <div id="order-neighborhood-tariff" class="order-tariff-warning" tabindex="-1" hidden>
+              <p data-tariff-message role="status"></p>
+              <div data-tariff-options></div>
             </div>
             <details class="order-service-options" id="order-address-options">
               <summary>Referência e região</summary>
@@ -995,9 +999,9 @@
 <script src="./express-routes-ui.js"></script>
 <script src="./web-push-environment.js"></script>
 <script type="module">
-  const APP_VERSION="2.1.10";
+  const APP_VERSION="2.1.11";
   window.EXPRESS_APP_VERSION=APP_VERSION;
-  document.querySelectorAll("[data-app-version]").forEach(el=>el.textContent="Versão 2.1.10 Beta");
+  document.querySelectorAll("[data-app-version]").forEach(el=>el.textContent="Versão 2.1.11 Beta");
   const { initializeApp, getDatabase, ref, set, update, push, get, onValue, query, orderByChild, equalTo, limitToFirst, limitToLast, startAt, onDisconnect, serverTimestamp,
     getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, getIdTokenResult, sendPasswordResetEmail,
     getFunctions, httpsCallable, connectDatabaseEmulator, connectAuthEmulator, connectFunctionsEmulator } = window.ExpressFirebase;
@@ -1333,7 +1337,8 @@
   let view = "dashboard";
   let storeOrderOrigin = "all";
   let storeRunChangedAt = 0;
-  const storeReportPeriod = { month: "", day: "" };
+  const reportPeriod = { scope: 'current', month: '', day: '' };
+  let operationsStartedAt = 0, operationPeriodReady = false, adminOrderScope = 'current';
   const storeAlertDraft = { open: false, message: "" };
   const alertPublishers = new Set();
   let watchId = null;
@@ -1341,6 +1346,8 @@
   let trackingOrderId = null;
   let gpsGeneration = 0;
   let gpsBlockedOrderId = null;
+  let gpsBlockReason = '';
+  let appleGpsOwner = '';
   let gpsStartInterrupted = localStorage.getItem("express_gps_start_pending") === "1";
   localStorage.removeItem("express_gps_start_pending");
   let lastGpsWriteAt = 0;
@@ -1683,7 +1690,8 @@
     stopDataListeners();
     await signOut(auth);
     currentUser = null; actor = ""; role = "store"; storeOrderOrigin = "all"; data.orders = []; data.stores = []; data.couriers = [];
-    storeReportPeriod.month = ""; storeReportPeriod.day = "";
+    Object.assign(reportPeriod, { scope: 'current', month: '', day: '' });
+    operationsStartedAt = 0; operationPeriodReady = false; adminOrderScope = 'current';
     document.getElementById("login-screen").style.display = "flex";
   };
 
@@ -1761,6 +1769,7 @@
       const active = regular.find(o => o.id === trackingOrderId) || regular[0];
       if(active && gpsStartInterrupted) {
         gpsStartInterrupted = false; gpsBlockedOrderId = active.id;
+        gpsBlockReason = 'interrupted';
         toast("O início do GPS foi interrompido. Confira a permissão e toque em Tentar GPS na corrida.", "warn");
       }
       if(active && !document.hidden && trackingOrderId !== active.id && gpsBlockedOrderId !== active.id) startGpsTracking(active.id);
@@ -1860,6 +1869,11 @@
     pushPreferences=restorePushPreferences(currentUser.uid);
     if (!currentUser || !accountAllowed()) return;
     expressRoutes.bind(currentUser.uid, role);
+    unsubscribers.push(onValue(ref(db, 'config/operationsStartedAt'), snap => {
+      operationsStartedAt = Number(snap.val()) || 0;
+      operationPeriodReady = true;
+      render();
+    }));
     if (role === 'admin' || role === 'manager') {
       const city = role === 'manager' ? managerCity : '';
       const permissionPath = 'support/managerPermissions' + (city ? '/' + city : '');
@@ -2205,7 +2219,7 @@
       if(prepareSheet(editId,mode||'delivery',confirmedOrder)===false)return;
       recalculateMobileFee();
       phoneOrders?.open(form.dataset.mode==='quote',editId);
-      window.ExpressOrderRequest.open(()=>phoneOrders?.validate()??true);
+      window.ExpressOrderRequest.open(() => validateOrderNeighborhood() && (phoneOrders?.validate() ?? true));
     }catch(error){
       window.ExpressOrderRequest.close();
       console.warn('Falha ao abrir a solicitação',error.name);
@@ -2347,9 +2361,50 @@
     breakdown.textContent = cents && base > 0 ? cash(base) + ' + ' + cash(cents / 100) + ' = ' + cash(priceWithUrgency(base, cents)) : '';
   }
 
+  function updateNeighborhoodTariff(form, rates, prior) {
+    const panel = document.getElementById('order-neighborhood-tariff');
+    const tariffs = window.ExpressTariffs;
+    const choices = rates ? tariffs.mismatchedNeighborhoodZones({
+      clientNeighborhood: form.elements.clientNeighborhood.value,
+      selectedZone: form.elements.selectedZone.value
+    }, rates, prior) : [];
+    panel.hidden = choices.length === 0;
+    const optionsKey = JSON.stringify([Boolean(prior), choices]);
+    if (panel.dataset.options !== optionsKey) {
+      panel.dataset.options = optionsKey;
+      panel.querySelector('[data-tariff-message]').textContent = choices.length
+        ? tariffs.neighborhoodTariffMessage(choices, Boolean(prior)) : '';
+      panel.querySelector('[data-tariff-options]').replaceChildren(...(prior ? [] : choices).map(zone => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn secondary tiny';
+        button.textContent = 'Usar ' + zone;
+        button.onclick = () => {
+          const field = form.elements.selectedZone;
+          field.value = zone;
+          field.dispatchEvent(new Event('change', { bubbles: true }));
+          document.getElementById('order-address-options').open = true;
+          if (field.getClientRects().length) field.focus();
+        };
+        return button;
+      }));
+    }
+    return choices.length !== 0;
+  }
+
+  function validateOrderNeighborhood() {
+    recalculateMobileFee();
+    const panel = document.getElementById('order-neighborhood-tariff');
+    if (panel.hidden) return true;
+    window.ExpressOrderRequest.showAddress();
+    (panel.querySelector('button') || panel).focus();
+    return false;
+  }
+
   function recalculateMobileFee() {
     const form = document.getElementById("mobile-order-form");
     if (ihubSheet) {
+      updateNeighborhoodTariff(form);
       document.getElementById('field-store-unit').hidden = true;
       document.getElementById('field-favorite-courier').hidden = true;
       document.getElementById('field-manual-origin').hidden = true;
@@ -2373,6 +2428,7 @@
     document.getElementById('field-manual-origin').hidden = isQuote;
 
     if(isQuote) {
+      updateNeighborhoodTariff(form);
       priceBox.style.display = "none";
       btnSubmit.textContent = editId ? "Salvar cotação" : "Publicar cotação";
       if(!form.dataset.requestSubmitting)btnSubmit.disabled=false;
@@ -2384,8 +2440,10 @@
       let k = document.getElementById("chk-bank-mob").checked;
       let zoneVal = document.getElementById("zone-select-mobile").value;
       const prior = data.orders.find(o => o.id === editId);
-      const city=storeUnits[document.getElementById('order-store-unit').value]?.cityId || activeCity();
+      const city=prior?.operationCityId || storeUnits[document.getElementById('order-store-unit').value]?.cityId || activeCity();
       const waitingRates=!prior&&city!=='aracruz'&&!localCityRates[city];
+      const checkingTariff = !waitingRates && !form.dataset.agreedFee && form.dataset.completingQuote !== 'true';
+      const tariffMismatch = updateNeighborhoodTariff(form, checkingTariff ? resolvedOrderRates(city) : null, prior);
       const base = waitingRates ? 0 : prior && prior.status !== 'cotacao' ? prior.fee
         : Number(form.dataset.agreedFee || 0) || calculateFee(p, false, b, k, zoneVal);
       const total = priceWithUrgency(base, urgency);
@@ -2396,10 +2454,11 @@
         const first = prior?.roundtripSchema ? prior.fee : completing ? Math.floor(sum * 100 / 2) / 100 : total;
         document.getElementById('quote-price-mobile').textContent = cash(first) + ' + ' + cash(Math.round((sum - first) * 100) / 100) + ' = ' + cash(sum);
       } else document.getElementById('quote-price-mobile').textContent = cash(total);
-      showUrgencyBreakdown(form, dual ? base * 2 : base, urgency);
-      form.dataset.expectedFee = String(total);
+      showUrgencyBreakdown(form, tariffMismatch ? 0 : dual ? base * 2 : base, urgency);
+      form.dataset.expectedFee = tariffMismatch ? '' : String(total);
       if (waitingRates) document.getElementById('quote-price-mobile').textContent = 'Consultando tarifa…';
-      if (!form.dataset.requestSubmitting) btnSubmit.disabled = waitingRates || urgency === null;
+      if (tariffMismatch) document.getElementById('quote-price-mobile').textContent = 'Confirme a região';
+      if (!form.dataset.requestSubmitting) btnSubmit.disabled = waitingRates || tariffMismatch || urgency === null;
       const roundOption=document.querySelector('#service-type-select option[value=roundtrip]');roundOption.disabled=!logisticsReady||Boolean(prior&&prior.status==='open'&&!prior.roundtripSchema&&prior.serviceType!=='roundtrip');
       if(addingRouteDelivery){document.getElementById('service-type-select').value='delivery';document.getElementById('service-type-select').disabled=true;btnSubmit.textContent='Salvar entrega no rascunho da rota';}else document.getElementById('service-type-select').disabled=false;
     }
@@ -2407,7 +2466,7 @@
 
   document.getElementById("mobile-order-form").addEventListener("change", recalculateMobileFee);
   document.getElementById("mobile-order-form").addEventListener("input", event => {
-    if (event.target.name === 'urgentAmount') recalculateMobileFee();
+    if (event.target.name === 'urgentAmount' || event.target.name === 'clientNeighborhood') recalculateMobileFee();
   });
 
   function calculateFee(paymentMethod, isRain, isBag, isBank, selectedZone) {
@@ -2528,7 +2587,29 @@
     void notifyCourierArrival(monitor, owner);
   }
 
-  async function startGpsTracking(orderId) {
+  function appleWebGps(){
+    return !window.Capacitor?.isNativePlatform?.() && webPushEnvironment().apple;
+  }
+
+  function gpsPermissionMessage(reason = gpsBlockReason){
+    if (appleWebGps()) {
+      return reason === 'apple-consent'
+        ? 'Toque em Ativar GPS e permita a localização. Mantenha o Express aberto para atualizar o rastreio.'
+        : 'No iPhone, confira Ajustes → Privacidade e Segurança → Serviços de Localização. Permita a localização no Safari ou no Express e toque em Tentar GPS.';
+    }
+    if (reason === 'android-notifications') return 'Permita as notificações do Express no Android e toque em Tentar GPS.';
+    if (window.Capacitor?.isNativePlatform?.()) return 'Confira a permissão de localização do Express no Android e toque em Tentar GPS.';
+    return 'Permita a localização para o Express nas configurações do navegador e toque em Tentar GPS.';
+  }
+
+  function pauseGpsForPermission(orderId, reason){
+    gpsBlockedOrderId = orderId;
+    gpsBlockReason = reason;
+    stopGpsTracking();
+    render();
+  }
+
+  async function startGpsTracking(orderId, userInitiated = false) {
     if (data.orders.some(order => order.id === orderId && order.expressService)) return;
     const background = window.Capacitor?.isNativePlatform?.() ? window.ExpressNativePush?.BackgroundGeolocation : null;
     if (!background && !navigator.geolocation) { toast("GPS indisponível neste aparelho.", "warn"); return; }
@@ -2536,16 +2617,27 @@
     stopGpsTracking();
     const generation = gpsGeneration;
     const trackingUser=currentUser;
+    const apple = appleWebGps();
     const stillCurrent = () => gpsGeneration === generation && trackingOrderId === orderId && currentUser?.uid === trackingUser?.uid;
     trackingOrderId = orderId;
     lastGpsWriteAt = 0;
     lastGpsCoords = null;
     gpsWriteInFlight = false;
+    if (apple && !userInitiated && appleGpsOwner !== trackingUser?.uid) {
+      let permission;
+      try { permission = await navigator.permissions?.query({ name: 'geolocation' }); } catch { }
+      if (!stillCurrent()) return;
+      if (permission?.state !== 'granted') {
+        pauseGpsForPermission(orderId, permission?.state === 'denied' ? 'permission' : 'apple-consent');
+        return;
+      }
+    }
     const onPosition = async (position) => {
       if (!stillCurrent()) return;
       const now = Date.now();
       const { latitude, longitude, accuracy } = position.coords;
       if(!Number.isFinite(latitude)||!Number.isFinite(longitude))return;
+      if (apple) appleGpsOwner = trackingUser?.uid || '';
       const coords = { lat: latitude, lng: longitude, ...(Number.isFinite(accuracy) ? {accuracy} : {}) };
       void checkCourierArrival(coords, now, trackingUser?.uid);
       if (gpsWriteInFlight) return;
@@ -2568,6 +2660,10 @@
         lastGpsCoords = coords;
       } catch (err) {
         if(!stillCurrent())return;
+        if (err.code === 'functions/resource-exhausted') {
+          lastGpsWriteAt = now;
+          return;
+        }
         if(!gpsErrorShown) { toast("Localização não enviada. Verifique conexão e autorização.", "warn"); gpsErrorShown = true; }
         if(["functions/permission-denied", "functions/failed-precondition"].includes(err.code)) stopGpsTracking();
       } finally {
@@ -2576,8 +2672,15 @@
     };
     const onGpsError = error => {
       if(!stillCurrent()) return;
-      if(!gpsErrorShown) { toast((error.code === 1 || error.code === "NOT_AUTHORIZED") ? "Feche as bolhas sobre a tela, permita a localização e toque em Tentar GPS na corrida." : "GPS sem posição recente. Verifique o sinal.", "warn"); gpsErrorShown = true; }
-      if(error.code === 1 || error.code === "NOT_AUTHORIZED") { gpsBlockedOrderId = orderId; stopGpsTracking(); }
+      if (error.code === 1 || error.code === "NOT_AUTHORIZED") {
+        if (apple) appleGpsOwner = '';
+        if (!gpsErrorShown) toast(gpsPermissionMessage('permission'), 'warn');
+        gpsErrorShown = true;
+        pauseGpsForPermission(orderId, 'permission');
+      } else if (!gpsErrorShown) {
+        toast(apple ? "GPS sem posição recente. Mantenha o Express aberto e confira o sinal." : "GPS sem posição recente. Verifique o sinal.", "warn");
+        gpsErrorShown = true;
+      }
     };
     if(background) {
       try {
@@ -2586,7 +2689,11 @@
         if(!stillCurrent()) return;
         if(permission.receive !== "granted") permission = await pushApi.requestPermissions();
         if(!stillCurrent()) return;
-        if(permission.receive !== "granted") { toast("Feche as bolhas sobre a tela e permita avisos do Express no Android. Depois toque em Tentar GPS.", "warn"); gpsBlockedOrderId = orderId; stopGpsTracking(); return; }
+        if(permission.receive !== "granted") {
+          toast(gpsPermissionMessage('android-notifications'), 'warn');
+          pauseGpsForPermission(orderId, 'android-notifications');
+          return;
+        }
         if(document.visibilityState !== "visible") { stopGpsTracking(); return; }
         localStorage.setItem("express_gps_start_pending", "1");
         const watcher = await background.addWatcher({ backgroundTitle: "Corrida em andamento", backgroundMessage: "Localização ativa durante esta entrega.", requestPermissions: true, stale: false, distanceFilter: 0 }, (location, error) => {
@@ -2595,13 +2702,28 @@
         });
         if(stillCurrent()) nativeGpsWatcher = watcher;
         else await background.removeWatcher({ id: watcher });
-      } catch(error) { if(stillCurrent()) { gpsBlockedOrderId = orderId; onGpsError(error); stopGpsTracking(); } }
+      } catch(error) {
+        if (stillCurrent()) {
+          onGpsError(error);
+          if (stillCurrent()) pauseGpsForPermission(orderId, 'interrupted');
+        }
+      }
       finally { if(gpsGeneration === generation || !trackingOrderId) localStorage.removeItem("express_gps_start_pending"); }
-    } else watchId = navigator.geolocation.watchPosition(onPosition, onGpsError, { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 });
+    } else {
+      try {
+        watchId = navigator.geolocation.watchPosition(onPosition, onGpsError, { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 });
+      } catch {
+        pauseGpsForPermission(orderId, 'permission');
+      }
+    }
   }
 
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden||role!=='courier'||!currentUser)return;
+    if (role !== 'courier' || !currentUser) return;
+    if (document.hidden) {
+      if (appleWebGps() && trackingOrderId) stopGpsTracking();
+      return;
+    }
     const active=courierRunningOrders()[0];
     if(active&&!trackingOrderId&&gpsBlockedOrderId!==active.id)void startGpsTracking(active.id);
   });
@@ -3305,20 +3427,23 @@
     const queueOrders = visibleOrders.concat([...ihub.orders, ...ihub.anota.orders].filter(order =>
       storeOrderMatchesOrigin(order) && !dispatched.has(order.externalOrder.provider + ":" + order.externalOrder.id)));
     const payments = window.ExpressPayments;
-    const review = payments.summary(orders);
-    const pendingCount = orders.filter(order => order.status === "done" && payments.paymentState(order) !== "confirmed").length;
+    const current = operationOrders(orders);
+    const review = payments.summary(current);
+    const pendingCount = current.filter(order => order.status === "done" && payments.paymentState(order) !== "confirmed").length;
     const summaries = [
       ["run", "Em execução", orders.filter(order => ["run", "route_run"].includes(order.status)).length],
       ["open", "Em aberto no Express", orders.filter(order => ["open", "route_open", "return_priority", "awaiting_return", "awaiting_quote_return"].includes(order.status)).length],
       ["quotes", "Cotações", orders.filter(order => ["cotacao", "cotacao_aceita"].includes(order.status)).length]
     ];
-    const recent = visibleOrders.filter(order => ["done", "cancelled", "cancelado_cotacao", "route_done", "route_cancelled"].includes(order.status))
+    const recent = operationOrders(visibleOrders).filter(order => ["done", "cancelled", "cancelado_cotacao", "route_done", "route_cancelled"].includes(order.status))
       .sort((a, b) => Number(b.completed || b.cancelledAt || b.created || 0) - Number(a.completed || a.cancelledAt || a.created || 0)).slice(0, 5);
     const store = person();
     const offerCount = expressRoutes.offerCount?.() ?? null;
     const offerLabel = offerCount === null ? '' : offerCount === 1 ? ', 1 oferta disponível' :
       ', ' + (offerCount >= 250 ? '250 ou mais' : offerCount) + ' ofertas disponíveis';
+    const locationLabel = [store?.neighborhood, cityDirectory[activeCity()]?.name || store?.city].filter(Boolean).join(' · ');
     return '<div class="store-dashboard"><header class="store-welcome"><h1>' + esc(store?.name || "Minha loja") + '</h1>' +
+      (locationLabel ? '<p class="dashboard-store-location">' + esc(locationLabel) + '</p>' : '') +
       '<div class="dashboard-actions"><button type="button" class="btn primary" data-open-sheet data-sheet-mode="delivery">' + storeIcon("delivery") + 'Pedir motoboy</button>' +
       '<button type="button" class="btn secondary" data-open-sheet data-sheet-mode="quote">' + storeIcon("quotes") + 'Pedir cotação</button>' +
       '<button type="button" class="btn secondary store-route-offers' + (offerCount > 0 ? ' has-offers' : '') +
@@ -3336,7 +3461,8 @@
           '"><span class="store-stat-icon' + icon + '"' + delay + ' aria-hidden="true">' + storeIcon(id) +
           '</span><span>' + label + '</span><strong>' + count + '</strong></button>';
       }).join('') +
-      '</div>' + storeOrderQueue(queueOrders) + '</section><div class="store-overview-details"><section class="store-overview-section store-finances" aria-labelledby="store-finances-title"><h2 id="store-finances-title">Pagamentos</h2>' +
+      '</div>' + storeOrderQueue(queueOrders) + '</section>' + dashboardDeliveryOverview(current) +
+      '<div class="store-overview-details"><section class="store-overview-section store-finances" aria-labelledby="store-finances-title"><h2 id="store-finances-title">Pagamentos</h2>' +
       (pendingCount ? '<button type="button" class="store-pending" data-nav="reports"><strong class="store-pending-amount">' + cash(review.pending) + '</strong><span>' + pendingCount +
         (pendingCount === 1 ? ' pedido a acertar' : ' pedidos a acertar') + '</span>' + storeIcon("next") + '</button>' : '<p>Nenhum pagamento pendente.</p>') +
       '</section><section class="store-overview-section store-activity" aria-labelledby="store-activity-title"><header><h2 id="store-activity-title">Atividade recente</h2><button type="button" class="store-text-button" data-nav="done">Ver concluídos</button></header><div class="list">' +
@@ -3507,9 +3633,31 @@
   }
 
   function arrivalButton(order, phase){
-    return order.arrivedAt && order.arrivalPhase === phase
-      ? '<span class="tag green">Chegada avisada</span>'
-      : '<button type="button" class="btn secondary tiny" data-action="arrived" data-id="'+esc(order.id)+'">Avisar chegada</button>';
+    const id = esc(order.id);
+    if (!order.arrivedAt || order.arrivalPhase !== phase) {
+      return '<button type="button" class="btn secondary tiny" data-action="arrived" data-id="' + id + '">Avisar chegada</button>';
+    }
+    const alerts = order.arrivalAlerts;
+    const count = Object.keys(alerts?.attempts || {}).length;
+    const state = alerts?.enabled === false ? 'Avisos desativados pelo cliente' :
+      order.trackingExpiresAt <= serverNow() || !order.trackingExpiresAt ? 'Chegada registrada · link indisponível' :
+      count ? 'Avisos registrados no link · ' + count + '/3' : 'Chegada registrada';
+    const canSend = alerts?.enabled !== false && order.trackingExpiresAt > serverNow() && count < 3;
+    return '<span class="tag green">' + state + '</span>' + (canSend ?
+      '<button type="button" class="btn secondary tiny" data-action="resend-arrival" data-id="' + id + '">' +
+      (count ? 'Reenviar aviso' : 'Enviar aviso de chegada') + '</button>' : '');
+  }
+
+  function arrivalNoticeHistory(order){
+    const alerts = order.arrivalAlerts;
+    if (!alerts) return '';
+    const entries = Object.values(alerts.attempts || {}).map(item => [item.at, 'Aviso ' + item.number + ' de 3 registrado no link']);
+    if (alerts.disabledAt) entries.push([alerts.disabledAt, 'Avisos desativados pelo cliente no link']);
+    if (alerts.enabledAt > alerts.disabledAt) entries.push([alerts.enabledAt, 'Avisos reativados no link']);
+    if (alerts.lastSuppressedAt) entries.push([alerts.lastSuppressedAt, 'Tentativa com avisos desativados']);
+    if (!entries.length) return '';
+    return '<section class="order-notes"><b>Avisos de chegada</b><ul>' +
+      entries.sort((a,b) => a[0] - b[0]).map(([at,label]) => '<li>' + esc(label) + ' · ' + esc(date(at)) + '</li>').join('') + '</ul></section>';
   }
 
   function card(o, history = false){
@@ -3635,13 +3783,13 @@
         '<div class="courier-run-actions">'+(o.expressService?'<button type="button" class="btn primary" data-express-route-action="viewService" data-route-id="'+esc(o.id)+'">Abrir no Express Rotas</button>':runNavigation+(reminder ? "" : action))+'</div>'+
         (o.expressService?'':arrivalActions+arrival)+returnHtml+
         '<details class="courier-run-details" data-recent-id="'+esc(o.id)+'"><summary>Contatos e ações da corrida</summary><div class="courier-run-details-body">' +
-        (o.phone ? '<p>Telefone do cliente · '+esc(o.phone)+'</p>' : '')+'<div class="meta"><span>Data: '+esc(formatServiceDate(o.serviceDate))+'</span>'+runDurationHtml+times+'</div><div class="buttons">'+callButtons(o)+runCancel+'</div>'+recordActions(o)+
+        (o.phone ? '<p>Telefone do cliente · '+esc(o.phone)+'</p>' : '')+'<div class="meta"><span>Data: '+esc(formatServiceDate(o.serviceDate))+'</span>'+runDurationHtml+times+'</div><div class="buttons">'+callButtons(o)+runCancel+'</div>'+arrivalNoticeHistory(o)+recordActions(o)+
         '</div></details></article>';
     }
     const heading = history
       ? '<div class="history-addresses">' + historyStops(o).map(({label, address}) => '<div><small>' + label + '</small><strong>' + esc(address || 'Endereço indisponível') + '</strong></div>').join('') + '</div><div class="order-store">' + clientLine + '</div>'
       : '<div class="order-top"><div><div class="id">'+esc(o.orderCode || o.id)+' · '+date(o.created)+' '+serviceBadge+'</div><h3>📍 '+locationLine+'</h3><div class="order-store">'+clientLine+'</div></div><div style="text-align:right"><span class="tag '+tag+'">'+st+'</span><div class="fee">'+(o.status==="cotacao"?"A definir":cash(o.fee))+'</div></div></div>';
-    return '<article data-order-id="'+esc(o.id)+'" class="order '+queueClass+'">'+heading+urgentOrderPrice(o)+queueBadge+'<div class="meta"><span>📅 Data: '+esc(formatServiceDate(o.serviceDate))+'</span><span>🔧 Serviço: '+esc(serviceTypeLabel(o.serviceType))+'</span>'+(history?'':'<span>🏪 Loja: '+esc(o.storeName)+'</span><span>♙ Motoboy: '+esc(o.courierName||"Aguardando")+'</span>')+' '+pickupTimerHtml+' '+runDurationHtml+times+'</div>'+returnHtml+careDetails(o)+trackingShareHtml+bidsHtml+gpsTrackingInfo+(o.status === "done" ? paymentDetails(o, history) : '')+recordActions(o, history)+'<div class="footer"><div class="buttons">'+action+callButtons(o)+'</div></div></article>';
+    return '<article data-order-id="'+esc(o.id)+'" class="order '+queueClass+'">'+heading+urgentOrderPrice(o)+queueBadge+'<div class="meta"><span>📅 Data: '+esc(formatServiceDate(o.serviceDate))+'</span><span>🔧 Serviço: '+esc(serviceTypeLabel(o.serviceType))+'</span>'+(history?'':'<span>🏪 Loja: '+esc(o.storeName)+'</span><span>♙ Motoboy: '+esc(o.courierName||"Aguardando")+'</span>')+' '+pickupTimerHtml+' '+runDurationHtml+times+'</div>'+returnHtml+careDetails(o)+trackingShareHtml+bidsHtml+gpsTrackingInfo+arrivalNoticeHistory(o)+(o.status === "done" ? paymentDetails(o, history) : '')+recordActions(o, history)+'<div class="footer"><div class="buttons">'+action+callButtons(o)+'</div></div></article>';
   }
 
   function renderAccountStatus(panel, entering){
@@ -3767,7 +3915,8 @@
     const availabilityPanel = courierWorkspace ? courierAvailabilityPanel(presence.availableForWork === true, workSlots, activeRoute) : '';
     const preferencesOpen=document.querySelector("[data-browser-preferences]")?.open===true;
     const ihubFinishedOpen = document.getElementById("ihub-finished")?.open === true;
-    const review = window.ExpressPayments.summary(mine());
+    const currentOrders = operationOrders(mine());
+    const review = window.ExpressPayments.summary(currentOrders);
     const paymentNotice = courierWorkspace && review.reportedCount
       ? '<button type="button" class="courier-payment" data-nav="reports"><b>' + review.reportedCount +
         (review.reportedCount === 1 ? ' pagamento para conferir' : ' pagamentos para conferir') +
@@ -3795,7 +3944,9 @@
       (view !== "run" || courierDetailId && courierDetailId !== arrivalMonitor.orderId)
       ? '<div class="courier-arrival"><strong role="status">' + (isPickupStage(arrivalMonitor.stage) ? "Chegou ao local da retirada?" : "Chegou ao destino?") +
         '</strong><button type="button" class="btn secondary tiny" data-action="open-arrival-order" data-id="' + esc(arrivalMonitor.orderId) + '">Ver corrida</button></div>' : "";
-    content.innerHTML = availabilityPanel + tariffBanner + paymentNotice + arrivalShortcut + contextHelp() + (storeOverview ? expressRoutes.pending() + storeDashboard() : overdueNotice + show()) + quickActions;
+    const courierOverview = courierWorkspace && view === 'available' ? dashboardDeliveryOverview(currentOrders) : '';
+    content.innerHTML = availabilityPanel + tariffBanner + paymentNotice + arrivalShortcut + contextHelp() +
+      (storeOverview ? expressRoutes.pending() + storeDashboard() : overdueNotice + courierOverview + show()) + quickActions;
     for (const id of openAlertHistory) document.getElementById(id).open = true;
     if (focusedAlertControl) {
       const control = document.getElementById(focusedAlertControl.id);
@@ -3929,60 +4080,90 @@
       '<section class="panel report-payment-list" id="store-report-confirmed"><div class="panel-head"><h2>Histórico de pagamentos confirmados</h2></div><div class="list">' + (done.filter(o => payments.paymentState(o) === "confirmed").map(financialCard).join('') || empty("Sem recebimentos confirmados", "Nenhum pagamento confirmado no período.")) + '</div></section>';
   }
 
-  function reportSummary(totals, monthly){
-    return '<div class="grid stats' + (monthly ? ' store-report-stats' : '') + '">' +
+  function reportSummary(totals){
+    return '<div class="grid stats store-report-stats">' +
       stat("Total de entregas", totals.count, "Finalizadas", "▣") + stat("Valor das entregas", cash(totals.total), "Concluídas", "R$") +
-      stat(monthly ? "Pagamento confirmado" : "Recebido", cash(totals.received), monthly ? "Das entregas do mês" : "Inclui registros antigos já pagos", "✓") +
-      (monthly ? '<div class="stat store-report-due"><div class="stat-top">A acertar</div><div class="stat-value">' + cash(totals.pending) + '</div><div class="stat-sub">Inclui pagamentos a confirmar</div></div>' :
-        stat("A receber", cash(totals.pending), "Inclui valores informados pela loja", "R$")) +
+      stat("Pagamento confirmado", cash(totals.received), "No período", "✓") +
+      '<div class="stat store-report-due"><div class="stat-top">A acertar</div><div class="stat-value">' + cash(totals.pending) + '</div><div class="stat-sub">Inclui pagamentos a confirmar</div></div>' +
       stat("Para confirmar", cash(totals.reported), totals.reportedCount + (totals.reportedCount === 1 ? " pagamento informado" : " pagamentos informados"), "◷") +
       stat("Dias anteriores", cash(totals.overdue), totals.overdueCount + (totals.overdueCount === 1 ? " pendência anterior" : " pendências anteriores"), "!") + '</div>';
   }
 
-  function reportsView(){
+  const reportMonthFormat = new Intl.DateTimeFormat('pt-BR', {
+    month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo'
+  });
+  const reportMonthName = key => reportMonthFormat.format(new Date(key + '-15T12:00:00Z'));
+  const operationOrders = (orders, scope = 'current') => window.ExpressAdmin.operationOrders(orders, operationsStartedAt, scope);
+
+  function dashboardDeliveryOverview(orders) {
     const payments = window.ExpressPayments;
-    const now = Date.now();
-    const done = mine().filter(o => o.status === "done").sort((a,b) => Number(b.completed || b.created) - Number(a.completed || a.created));
-    if(role !== "store") return '<div class="head"><div><h1>Relatórios e Caixa</h1><p>Entregas concluídas e pagamentos. Valores acumulados, sem apagar pendências na virada do dia.</p></div></div>' +
-      reportSummary(payments.summary(done, now), false) + '<p class="info">Somente o motoboy confirma o recebimento, depois de conferir o pagamento. Pendências financeiras não bloqueiam novas corridas.</p>' +
-      (role === "courier" ? '<button type="button" class="btn secondary" data-nav="profile">Cadastrar ou alterar meu Pix</button>' : '') + reportPaymentLists(done);
-
-    const currentMonth = payments.dayKey(now).slice(0, 7);
-    const dated = done.map(order => ({ order, day: payments.completedDay(order) }));
-    const monthKeys = [...new Set([currentMonth, ...dated.map(({ day }) => day.slice(0, 7)).filter(Boolean)])].sort().reverse();
-    const month = storeReportPeriod.month === "all" || monthKeys.includes(storeReportPeriod.month) ? storeReportPeriod.month : currentMonth;
-    const ranged = month === "all" ? dated : dated.filter(item => item.day.startsWith(month));
-    const dayKeys = [...new Set(ranged.map(({ day }) => day).filter(Boolean))].sort().reverse();
-    const selectedDay = dayKeys.includes(storeReportPeriod.day) ? storeReportPeriod.day : "";
-    const scoped = ranged.filter(item => !selectedDay || item.day === selectedDay).map(item => item.order);
-    const monthFormatter = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "America/Sao_Paulo" });
-    const monthName = key => monthFormatter.format(new Date(key + "-15T12:00:00Z"));
-    const option = (value, label, selected) => '<option value="' + esc(value) + '"' + (selected ? ' selected' : '') + '>' + esc(label) + '</option>';
-    const monthOptions = monthKeys.map(key => option(key, monthName(key), key === month)).join("") + option("all", "Todos os meses", month === "all");
-    const dayOptions = option("", "Todos os dias", !selectedDay) + dayKeys.map(key => option(key, formatServiceDate(key), key === selectedDay)).join("");
-    const current = dated.filter(item => item.day.startsWith(currentMonth)).map(item => item.order);
-
-    return '<div class="store-report"><header class="store-report-heading"><h1>Relatórios e Caixa</h1></header>' +
-      '<section class="store-report-month" aria-labelledby="store-report-month-title"><div class="store-report-month-heading"><h2 id="store-report-month-title">' + esc(monthName(currentMonth)) + '</h2><span>Mês atual</span></div>' +
-      reportSummary(payments.summary(current, now), true) + '</section>' +
-      '<section class="store-report-history" aria-labelledby="store-report-history-title"><header><h2 id="store-report-history-title">Histórico</h2><div class="store-report-filters">' +
-      '<div class="field"><label for="store-report-filter-month">Mês da entrega</label><select id="store-report-filter-month" data-store-report-filter="month">' + monthOptions + '</select></div>' +
-      '<div class="field"><label for="store-report-filter-day">Dia da entrega</label><select id="store-report-filter-day" data-store-report-filter="day"' + (dayKeys.length ? '' : ' disabled') + '>' + dayOptions + '</select></div>' +
-      '</div></header><p class="store-report-payment-note">O motoboy confirma o recebimento após conferir o pagamento.</p>' + reportPaymentLists(scoped) + '</section></div>';
+    const now = serverNow();
+    const today = payments.dayKey(now);
+    const month = today.slice(0, 7);
+    const done = orders.filter(order => order.status === 'done');
+    const day = payments.summary(done.filter(order => payments.completedDay(order) === today), now);
+    const monthly = payments.summary(done.filter(order => payments.completedDay(order).startsWith(month)), now);
+    return '<section class="dashboard-deliveries panel" aria-labelledby="dashboard-deliveries-title"><div class="panel-head">' +
+      '<h2 id="dashboard-deliveries-title">' + (role === 'courier' ? 'Minhas corridas' : 'Entregas da loja') +
+      '</h2><button type="button" class="store-text-button" data-nav="reports">Ver relatórios</button></div><div class="grid stats">' +
+      stat('Concluídas hoje', day.count, cash(day.total) + ' em entregas', '✓') +
+      stat('Concluídas no mês', monthly.count, cash(monthly.total) + ' em entregas', '▣') +
+      stat(role === 'courier' ? 'Recebido no mês' : 'Pago no mês', cash(monthly.received), 'Pagamentos confirmados', 'R$') + '</div></section>';
   }
 
-  document.getElementById("content").addEventListener("change", event => {
-    const control = event.target.closest("select[data-store-report-filter]");
-    if(!control || role !== "store" || view !== "reports") return;
-    if(control.dataset.storeReportFilter === "month") {
-      storeReportPeriod.month = control.value;
-      storeReportPeriod.day = "";
+  function reportFilters(period) {
+    const option = (value, label, selected) => '<option value="' + esc(value) + '"' + (selected ? ' selected' : '') + '>' + esc(label) + '</option>';
+    return '<div class="store-report-filters">' +
+      (operationsStartedAt ? '<div class="field"><label for="store-report-scope">Operação</label><select id="store-report-scope" data-store-report-filter="scope">' +
+        option('current', 'Operação atual', reportPeriod.scope === 'current') +
+        option('previous', 'Histórico anterior', reportPeriod.scope === 'previous') + '</select></div>' : '') +
+      '<div class="field"><label for="store-report-filter-month">Mês da entrega</label><select id="store-report-filter-month" data-store-report-filter="month">' +
+      period.months.map(key => option(key, reportMonthName(key), key === period.month)).join('') +
+      option('all', 'Todos os meses', period.month === 'all') + '</select></div>' +
+      '<div class="field"><label for="store-report-filter-day">Dia da entrega</label><select id="store-report-filter-day" data-store-report-filter="day"' +
+      (period.days.length ? '' : ' disabled') + '>' + option('', 'Todos os dias', !period.day) +
+      period.days.map(key => option(key, formatServiceDate(key), key === period.day)).join('') + '</select></div></div>';
+  }
+
+  function reportMonthlyCards(period, now) {
+    return '<section class="store-report-month" aria-labelledby="store-report-month-title">' +
+      '<div class="store-report-month-heading"><h2 id="store-report-month-title">' + esc(reportMonthName(period.currentMonth)) +
+      '</h2><span>' + (operationsStartedAt ? 'Mês atual · operação atual' : 'Mês atual') + '</span></div>' +
+      reportSummary(window.ExpressPayments.summary(period.current, now)) + '</section>';
+  }
+
+  function reportsView() {
+    const now = serverNow();
+    const orders = mine().sort((a, b) => Number(b.completed || b.created) - Number(a.completed || a.created));
+    const model = window.ExpressAdmin;
+    const current = model.deliveryPeriod(operationOrders(orders), {}, now);
+    const history = model.deliveryPeriod(operationOrders(orders, reportPeriod.scope), reportPeriod, now);
+    return '<div class="store-report"><header class="store-report-heading"><h1>Relatórios e Caixa</h1></header>' +
+      reportMonthlyCards(current, now) +
+      '<section class="store-report-history" aria-labelledby="store-report-history-title"><header><h2 id="store-report-history-title">Histórico</h2>' +
+      reportFilters(history) + '</header>' +
+      '<p class="store-report-payment-note">O motoboy confirma o recebimento após conferir o pagamento.</p>' +
+      (role === 'courier' ? '<button type="button" class="btn secondary tiny" data-nav="profile">Meu Pix</button>' : '') +
+      reportSummary(window.ExpressPayments.summary(history.selected, now)) + reportPaymentLists(history.selected) + '</section></div>';
+  }
+
+  document.getElementById('content').addEventListener('change', event => {
+    const control = event.target.closest('select[data-store-report-filter], #admin-order-scope');
+    if (!control) return;
+    if (control.id === 'admin-order-scope') {
+      adminOrderScope = control.value === 'previous' ? 'previous' : 'current';
     } else {
-      storeReportPeriod.day = control.value;
+      const field = control.dataset.storeReportFilter;
+      reportPeriod[field] = control.value;
+      if (field === 'scope') reportPeriod.month = control.value === 'previous' ? 'all' : '';
+      if (field !== 'day') reportPeriod.day = '';
     }
+    adminPage = 0;
+    adminSelectedOrderId = null;
     render();
     document.getElementById(control.id)?.focus({ preventScroll: true });
   });
+
 
   function paymentActions(order) {
     const state = window.ExpressPayments.paymentState(order);
@@ -4165,7 +4346,7 @@
       return;
     }
     if(e.target.id==='admin-filter-form'){
-      e.preventDefault();if(role!=='admin')return;
+      e.preventDefault();if(!['admin','manager'].includes(role))return;
       const form=e.target,values=Object.fromEntries(new FormData(form));
       if(values.period==='custom'&&(!values.from||!values.to||values.from>values.to)){form.querySelector('#admin-filter-feedback').textContent='Informe o início e o fim do intervalo, com a data final igual ou posterior à inicial.';return;}
       adminFilters={...window.ExpressAdmin.defaults(),...values};adminPage=0;adminSelectedOrderId=null;delete form.dataset.dirty;render();return;
@@ -4265,16 +4446,31 @@
   function adminTime(value){return value?new Date(Number(value)).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}):'Não registrado';}
   function adminStatus(order){return ({route_open:'Rota aberta',route_done:'Rota concluída',route_cancelled:'Rota cancelada',route_draft:'Rascunho de rota',grouped:'Agrupado em rota',return_priority:'Devolução prioritária',awaiting_return:'Aguardando liberação da loja',awaiting_quote_return:'Aguardando nova cotação',open:'Aberto',run:'Em execução',done:'Concluído',cancelled:'Cancelado',cancelado_cotacao:'Cotação cancelada',cotacao:'Aguardando cotação',cotacao_aceita:'Cotação contratada'})[order.status]||'Estado não identificado';}
 
-  function adminFiltersHtml(){
+  function adminFiltersHtml(mode){
     const f=adminFilters;
     const select=(name,label,entries)=>'<div class="field"><label for="admin-'+name+'">'+label+'</label><select id="admin-'+name+'" name="'+name+'">'+entries.map(([value,text])=>'<option value="'+esc(value)+'" '+(f[name]===value?'selected':'')+'>'+esc(text)+'</option>').join('')+'</select></div>';
     return '<form id="admin-filter-form" class="panel admin-filters"><h2>Filtros</h2><div class="admin-filter-fields">'+
       select('store','Loja',[['','Todas as lojas'],...data.stores.map(s=>[s.id,s.name])])+select('courier','Motoboy',[['','Todos os motoboys'],...data.couriers.map(c=>[c.id,c.name])])+
-      select('period','Período de criação',[['all','Todo o histórico'],['today','Hoje em Aracruz'],['7','Últimos 7 dias'],['30','Últimos 30 dias'],['custom','Intervalo de datas']])+
-      select('status','Situação do pedido',[['all','Todas'],['open','Aberto'],['run','Em execução'],['done','Concluído'],['cancelled','Cancelado'],['quotes','Cotações']])+
+      (mode === 'reports' ? '' : select('period','Período de criação',[['all','Todos os dias'],['today','Hoje'],['7','Últimos 7 dias'],['30','Últimos 30 dias'],['custom','Intervalo de datas']])+
+        select('status','Situação do pedido',[['all','Todas'],['open','Aberto'],['run','Em execução'],['done','Concluído'],['cancelled','Cancelado'],['quotes','Cotações']]))+
       select('payment','Pagamento de concluídos',[['all','Todos'],['pending','Ainda não informado'],['reported','Informado, aguardando confirmação'],['confirmed','Confirmado']])+
       select('alert','Atenção necessária',[['all','Todos os pedidos'],['any','Qualquer alerta'],['waiting','Aberto há 15 minutos'],['pickup','Retirada após 25 minutos'],['gps','GPS sem atualização'],['payment','Pendência de dia anterior']])+
-      '<div class="field"><label for="admin-from">De (intervalo)</label><input type="date" name="from" id="admin-from" value="'+esc(f.from)+'"></div><div class="field"><label for="admin-to">Até (intervalo)</label><input type="date" name="to" id="admin-to" value="'+esc(f.to)+'"></div></div><div class="field full"><label for="admin-search">Buscar código, nome ou bairro</label><input id="admin-search" name="search" maxlength="120" value="'+esc(f.search)+'"></div><p>Datas pela criação do pedido, no horário de Aracruz. Os indicadores, alertas e valores abaixo seguem os filtros aplicados.</p><div class="buttons"><button class="btn primary" type="submit">Aplicar filtros</button><button class="btn secondary" type="button" data-action="admin-reset">Limpar filtros</button><button type="button" class="btn secondary tiny" data-action="admin-export">Exportar CSV</button></div><p id="admin-filter-feedback" role="status"></p></form>';
+      (mode === 'reports' ? '' : '<div class="field"><label for="admin-from">De (intervalo)</label><input type="date" name="from" id="admin-from" value="'+esc(f.from)+'"></div><div class="field"><label for="admin-to">Até (intervalo)</label><input type="date" name="to" id="admin-to" value="'+esc(f.to)+'"></div>')+
+      '</div><div class="field full"><label for="admin-search">Buscar código, nome ou bairro</label><input id="admin-search" name="search" maxlength="120" value="'+esc(f.search)+'"></div><p>' +
+      (mode === 'reports' ? 'Datas pela conclusão da entrega.' : 'Datas pela criação do pedido.') +
+      ' Horário de Brasília.</p><div class="buttons"><button class="btn primary" type="submit">Aplicar filtros</button><button class="btn secondary" type="button" data-action="admin-reset">Limpar filtros</button><button type="button" class="btn secondary tiny" data-action="admin-export">Exportar CSV</button></div><p id="admin-filter-feedback" role="status"></p></form>';
+  }
+
+  function filteredAdminOrders(mode, now) {
+    const model = window.ExpressAdmin;
+    if (mode !== 'reports') return {
+      selected: model.filterOrders(operationOrders(data.orders, adminOrderScope), adminFilters, now)
+    };
+    const filters = { ...adminFilters, status: 'done', period: 'all' };
+    const current = model.deliveryPeriod(model.filterOrders(operationOrders(data.orders), filters, now), {}, now);
+    const archive = model.filterOrders(operationOrders(data.orders, reportPeriod.scope), filters, now);
+    const period = model.deliveryPeriod(archive, reportPeriod, now);
+    return { current, period, selected: period.selected };
   }
 
   function adminDashboard(mode){
@@ -4290,16 +4486,29 @@
       (adminLastDataAt?'<small>Último recebimento: '+esc(adminTime(adminLastDataAt))+'</small>':'')+'</div></header>';
     if(!ready)return '<div class="admin-operation">'+heading+(errors?'<div><button class="btn secondary" type="button" data-action="admin-reload">Reabrir painel</button></div>':'')+'</div>';
     const model=window.ExpressAdmin,now=Date.now()+adminServerOffset;
-    const selected=model.filterOrders(data.orders,adminFilters,now),summary=model.overview(selected,now),staff=model.team(data.couriers,data.orders,data.presence,connections,now);
+    const { selected, current, period } = filteredAdminOrders(mode, now);
+    const summary=model.overview(selected,now),staff=model.team(data.couriers,data.orders,data.presence,connections,now);
     const metric=(id,label,value,help,filter)=>'<div data-admin-stat="'+id+'">'+stat(label,value,help,'')+(filter?'<button type="button" class="store-text-button" data-action="admin-filter" data-id="'+filter+'" aria-label="Ver pedidos: '+esc(label)+'">Ver pedidos</button>':'')+'</div>';
     const pendingAccounts=[...data.stores,...data.couriers].filter(p=>p.accessStatus==='pending').length;
     const approvals='<section class="admin-approvals" data-pending="'+(pendingAccounts>0)+'" aria-labelledby="admin-approvals-title"><div>'+storeIcon('registry')+'</div>'+
       '<div><h2 id="admin-approvals-title">Cadastros e acessos</h2><p>'+(pendingAccounts===0?'Nenhum cadastro aguardando aprovação':pendingAccounts===1?'1 cadastro aguardando aprovação':pendingAccounts+' cadastros aguardando aprovação')+'</p></div>'+
       '<button type="button" class="btn '+(pendingAccounts?'primary':'secondary')+'" data-nav="registry">Gerenciar acessos</button></section>';
-    let html='<div class="admin-operation">'+heading+(mode==='dashboard'?approvals:adminFiltersHtml());
+    const operationControl = role === 'admin' && mode === 'dashboard' && operationPeriodReady ?
+      '<section class="panel"><h2>Operação real</h2>' + (operationsStartedAt ?
+        '<p>Iniciada em ' + esc(adminTime(operationsStartedAt)) + '. Consulte os pedidos anteriores pelo filtro de operação.</p>' :
+        '<p>Inicie os acumulados a partir de agora e mantenha as corridas de teste no histórico anterior.</p>' +
+        '<button type="button" class="btn secondary" data-action="admin-start-live">Iniciar operação real · zerar acumulados</button>') + '</section>' : '';
+    const orderScope = operationsStartedAt && mode !== 'reports' ?
+      '<div class="field panel"><label for="admin-order-scope">Operação</label><select id="admin-order-scope">' +
+      '<option value="current"' + (adminOrderScope === 'current' ? ' selected' : '') + '>Operação atual</option>' +
+      '<option value="previous"' + (adminOrderScope === 'previous' ? ' selected' : '') + '>Histórico anterior</option></select></div>' : '';
+    let html='<div class="admin-operation">'+heading+operationControl+orderScope+
+      (mode==='dashboard'?approvals:mode==='reports'?reportMonthlyCards(current,now)+
+      '<section class="panel"><h2>Histórico de entregas</h2>'+reportFilters(period)+'</section>'+adminFiltersHtml(mode):adminFiltersHtml(mode));
     if(mode!=='reports')html+='<section class="panel"><h2>Pedidos na seleção</h2><div class="grid stats">'+metric('orders-total','Selecionados',summary.total,'Todos os estados')+metric('orders-open','Abertos',summary.open,'Aguardando aceite','status:open')+metric('orders-run','Em execução',summary.run,'Corridas ativas','status:run')+metric('orders-done','Concluídos',summary.done,'Entregas finalizadas','status:done')+metric('orders-cancelled','Cancelados',summary.cancelled,'Inclui cotações canceladas','status:cancelled')+metric('orders-quotes','Cotações',summary.quotes,'Pendentes ou contratadas','status:quotes')+'</div></section>';
-    if(mode==='dashboard')html+=adminFiltersHtml();
-    if(mode!=='all')html+='<section class="panel" style="margin-top:14px"><h2>Financeiro da seleção</h2><p>Apenas entregas concluídas. Informar pagamento não confirma recebimento.</p><div class="grid stats">'+metric('finance-total','Valor das entregas',cash(summary.finance.total),summary.done+' concluída(s)')+metric('finance-pending','Não informado',cash(summary.unreportedValue),summary.pending+' pagamento(s)','payment:pending')+metric('finance-reported','Para conferir',cash(summary.finance.reported),summary.reported+' informado(s)','payment:reported')+metric('finance-confirmed','Confirmados',cash(summary.finance.received),summary.confirmed+' recebido(s)','payment:confirmed')+metric('finance-receivable','A acertar',cash(summary.finance.pending),'Inclui os informados')+metric('finance-overdue','Dias anteriores',cash(summary.finance.overdue),summary.finance.overdueCount+' pendência(s)')+'</div></section>';
+    if(mode==='dashboard')html+=adminFiltersHtml(mode);
+    if (mode === 'reports') html += '<section class="panel"><h2>Totais do período selecionado</h2>' + reportSummary(summary.finance) + '</section>';
+    if(mode==='dashboard')html+='<section class="panel" style="margin-top:14px"><h2>Financeiro da seleção</h2><p>Apenas entregas concluídas. Informar pagamento não confirma recebimento.</p><div class="grid stats">'+metric('finance-total','Valor das entregas',cash(summary.finance.total),summary.done+' concluída(s)')+metric('finance-pending','Não informado',cash(summary.unreportedValue),summary.pending+' pagamento(s)','payment:pending')+metric('finance-reported','Para conferir',cash(summary.finance.reported),summary.reported+' informado(s)','payment:reported')+metric('finance-confirmed','Confirmados',cash(summary.finance.received),summary.confirmed+' recebido(s)','payment:confirmed')+metric('finance-receivable','A acertar',cash(summary.finance.pending),'Inclui os informados')+metric('finance-overdue','Dias anteriores',cash(summary.finance.overdue),summary.finance.overdueCount+' pendência(s)')+'</div></section>';
     if(mode==='dashboard'){
       html+='<section class="panel" style="margin-top:14px"><h2>Atenção necessária · '+summary.issues.length+'</h2><p>Alertas para conferência. Eles não cancelam corridas nem bloqueiam usuários.</p><div class="list">'+(summary.issues.slice(0,10).map(issue=>'<article class="chip" style="display:block;overflow-wrap:anywhere"><b>'+esc(issue.order.orderCode||issue.order.id)+'</b><p>'+esc(issue.label)+'</p><small>'+esc(issue.order.storeName||'Loja')+' · '+esc(issue.order.courierName||'Sem motoboy')+'</small><div><button type="button" class="btn secondary tiny" data-action="admin-detail" data-id="'+esc(issue.order.id)+'">Conferir pedido</button></div></article>').join('')||empty('Nenhum alerta na seleção','Os critérios são 15 minutos em aberto, 25 sem retirada, mais de 2 sem GPS e pagamentos de dias anteriores.'))+'</div>'+(summary.issues.length>10?'<button class="btn secondary tiny" type="button" data-action="admin-filter" data-id="alert:any">Ver todos os pedidos com alerta</button>':'')+'</section>';
       html+='<section class="panel" style="margin-top:14px"><h2>Equipe agora</h2><p>Situação atual de todos os motoboys, independente dos filtros dos pedidos. Conexão e ON/OFF são informações diferentes. Vagas contam corridas aceitas e reservas.</p><div class="grid stats">'+metric('team-total','Cadastrados',staff.total,'Equipe completa')+metric('team-online','Online',staff.online,'Sessão vista em menos de 90s')+metric('team-offline','Offline',staff.offline,'Sem sessão recente')+metric('team-zero','Sem vagas ocupadas',staff.zero,'Inclui offline e pausados')+metric('team-one','Uma vaga ocupada',staff.one,'Corrida ou reserva')+metric('team-two','Duas ou mais vagas',staff.two,'Corridas ou reservas')+'</div><details id="admin-team"><summary>Ver equipe e ocupação</summary><div class="list">'+(staff.roster.map(member=>'<article class="chip" style="display:block;overflow-wrap:anywhere"><b>'+esc(member.name)+'</b><p>'+(member.online?'ONLINE':'OFFLINE')+' · '+(member.slots>0?'OCUPADO':member.available?'DISPONÍVEL':'PAUSADO')+' · '+member.slots+'/2 VAGAS · '+(member.available?'OFERTAS ATIVADAS':'OFERTAS PAUSADAS')+'</p><small>'+member.running+' corrida(s) em execução</small>'+(member.location?'<p>Último GPS: '+esc(adminTime(member.location.updatedAt))+'</p>':'')+'<div><button class="btn secondary tiny" type="button" data-action="admin-courier" data-id="'+esc(member.id)+'">Filtrar pedidos deste motoboy</button></div></article>').join('')||empty('Nenhum motoboy cadastrado','Os cadastros aparecerão aqui.'))+'</div></details></section>';
@@ -4529,7 +4738,9 @@
     const t = status === "open" ? courier ? "Ofertas de corrida" : "Disponíveis" : status === "run" ? "Em execução" : "Concluídos";
     const courierOffers = courier && status === "open";
     const legend = role === "courier" && status === "open" ? '<div class="queue-legend"><span><i class="queue-dot green"></i> Verde: até 5 min</span><span><i class="queue-dot yellow"></i> Amarelo: 5 a 14 min</span><span><i class="queue-dot red"></i> Vermelho: 15 min ou mais</span><b>Ordem automática: maior espera primeiro</b></div>' : "";
-    const gpsNotice = role === "courier" && status === "run" && arr.some(o => o.id === gpsBlockedOrderId) ? '<div class="info">GPS pausado. Confira as permissões de localização e notificações no Android. <button type="button" class="btn secondary tiny" data-action="retry-gps" data-id="'+esc(gpsBlockedOrderId)+'">Tentar GPS</button></div>' : "";
+    const gpsNotice = role === "courier" && status === "run" && arr.some(o => o.id === gpsBlockedOrderId) ?
+      '<div class="info">' + esc(gpsPermissionMessage()) + ' <button type="button" class="btn secondary tiny" data-action="retry-gps" data-id="' +
+      esc(gpsBlockedOrderId) + '">' + (gpsBlockReason === 'apple-consent' ? 'Ativar GPS' : 'Tentar GPS') + '</button></div>' : "";
     if (courier && status === "run" && courierDetailId) {
       const selected = arr.find(order => order.id === courierDetailId);
       if (selected || pendingCourierRunId === courierDetailId) {
@@ -5311,8 +5522,7 @@
       }
       if(action === "open-report-pending") {
         if(role !== "store") return;
-        storeReportPeriod.month = "all";
-        storeReportPeriod.day = "";
+        Object.assign(reportPeriod, { scope: 'current', month: 'all', day: '' });
         view = "reports";
         render();
         const pending = document.getElementById("store-report-pending");
@@ -5490,12 +5700,23 @@
       if(action.startsWith('admin-')){
         if(!['admin','manager'].includes(role))throw Error('Acesso administrativo necessário.');
         if(action==='admin-reload'){location.reload();return;}
+        if (action === 'admin-start-live') {
+          if (role !== 'admin' || !operationPeriodReady || operationsStartedAt) return;
+          if (!await confirmInApp('Iniciar operação real', 'Os acumulados vão começar do zero para todos os perfis. Os pedidos registrados até agora continuam no histórico anterior com valores e pagamentos. A data de início é registrada uma única vez.', 'Iniciar operação real')) return;
+          const result = await command('startLiveOperations', null, { confirm: true });
+          operationsStartedAt = result.operationsStartedAt;
+          adminOrderScope = 'current';
+          Object.assign(reportPeriod, { scope: 'current', month: '', day: '' });
+          toast('Início da operação real registrado.');
+          render();
+          return;
+        }
         if(action==='admin-reset'){adminFilters=window.ExpressAdmin.defaults();adminPage=0;adminSelectedOrderId=null;document.getElementById('admin-filter-form')?.removeAttribute('data-dirty');}
         else if(action==='admin-export'){
-          const rows=window.ExpressAdmin.filterOrders(data.orders,adminFilters,Date.now());
+          const rows=filteredAdminOrders(view,serverNow()).selected;
           const csvCell=value=>'"'+String(value??'').replace(/^[=+@\-\t\r]/, match=>"'"+match).replace(/"/g,'""')+'"';
-          const header=['Pedido','Criado em','Cidade','Loja','Motoboy','Situação','Valor','Pagamento','Espera (ms)','Execução (ms)','Total (ms)','Ocorrências','Comprovante'];
-          const lines=[header,...rows.map(item=>[item.orderCode||item.id,adminTime(item.created),item.city||'',item.storeName||'',item.courierName||'',item.status,Number(item.fee||0).toFixed(2),window.ExpressPayments.paymentState(item),item.queueDurationMs??'',item.durationMs??'',item.totalDurationMs??'',Number(item.occurrenceCount||0),item.deliveryProofAt?'Sim':'Não'])].map(row=>row.map(csvCell).join(';')).join('\r\n');
+          const header=['Pedido','Criado em','Concluído em','Cidade','Loja','Motoboy','Situação','Valor','Pagamento','Espera (ms)','Execução (ms)','Total (ms)','Ocorrências','Comprovante'];
+          const lines=[header,...rows.map(item=>[item.orderCode||item.id,adminTime(item.created),item.completed?adminTime(item.completed):'',item.city||'',item.storeName||'',item.courierName||'',item.status,Number(item.fee||0).toFixed(2),window.ExpressPayments.paymentState(item),item.queueDurationMs??'',item.durationMs??'',item.totalDurationMs??'',Number(item.occurrenceCount||0),item.deliveryProofAt?'Sim':'Não'])].map(row=>row.map(csvCell).join(';')).join('\r\n');
           const url=URL.createObjectURL(new Blob(['\ufeff',lines],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='express-relatorio-'+new Date().toISOString().slice(0,10)+'.csv';document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);toast(rows.length+' registro(s) exportado(s) sem endereço ou telefone de cliente.');return;
         }
         else if(action==='admin-detail'){if(!order)throw Error('Pedido não encontrado.');adminSelectedOrderId=id;}
@@ -5554,14 +5775,21 @@
       }
       if(action === "retry-gps") {
         if(role !== "courier" || order.courierId !== actor || order.status !== "run") return;
-        gpsBlockedOrderId = null; gpsErrorShown = false;
-        await startGpsTracking(id); render(); return;
+        gpsBlockedOrderId = null; gpsBlockReason = ''; gpsErrorShown = false;
+        await startGpsTracking(id, true); render(); return;
       }
-      if(action === "arrived") {
+      if(action === "arrived" || action === "resend-arrival") {
         if (role !== "courier" || order.courierId !== actor) return;
-        if (!await confirmInApp("Avisar chegada", "Você está no local do cliente? O rastreio mostrará a sua chegada.")) return;
-        await command("arrived", id);
-        toast("Chegada registrada no rastreio.", "success");
+        if (action === "arrived" && !await confirmInApp("Avisar chegada", "Você está no local do cliente?")) return;
+        const { arrivalNotice: notice } = await command(action, id);
+        const messages = {
+          published: "Aviso " + notice?.count + " de 3 registrado no link de rastreio.",
+          disabled: "Tentativa registrada. O cliente desativou os avisos.",
+          limit: "O limite de três avisos foi atingido.",
+          "no-link": "Chegada registrada. O link precisa estar ativo para receber avisos."
+        };
+        toast(messages[notice?.status] || "Chegada registrada.");
+        render();
         return;
       }
       if(action === "decline-offer") {
@@ -5976,6 +6204,7 @@
     if(isQuote && (!city || !clientNeighborhood || !f.serviceDate.value)) return toast("Informe cidade, bairro e data do serviço.", "warn");
     if(!isQuote && f.importantNotes.checked && !f.notes.value.trim())return toast("Preencha a observação importante.","warn");
     if(!isQuote && (!clientStreet || !clientNumber || !clientNeighborhood || !clientName)) return toast("Preencha os dados do cliente e o endereço completo.", "warn");
+    if (!validateOrderNeighborhood()) return;
     let selectedZone = f.selectedZone.value;
     let p = f.paymentMethod.value;
     let b = f.bag.checked;
@@ -6053,7 +6282,7 @@
     owner:()=>role==='store'&&accountAllowed()?currentUser?.uid:null,
     lookup:async(uid,phone)=>(await get(ref(db,'storeCustomers/'+uid+'/'+phone))).val(),
     save:async s=>{if(currentUser?.uid!==s.uid)throw Error('Sessão alterada');await set(ref(db,'storeCustomers/'+s.uid+'/'+s.key),{...s.data,phone:s.key,revision:s.revision+1,updatedAt:serverTimestamp()});},
-    recalculate:recalculateMobileFee,toast
+    recalculate: recalculateMobileFee, validateTariff: validateOrderNeighborhood, toast
   });
   checkUrlTracking();
   window.__expressModuleReady = true;

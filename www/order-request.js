@@ -62,6 +62,7 @@
   });
 
   window.ExpressOrderRequest = {
+    showAddress() { if (step !== 0) showStep(0, false); },
     open(checkAddress) {
       opener = document.activeElement;
       validateAddress = checkAddress;

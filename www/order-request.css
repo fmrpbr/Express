@@ -87,6 +87,12 @@
 #phone-customer-panel button, [data-order-address-actions] button { min-height: 38px; }
 [data-phone-save-label] { flex-basis: 100%; }
 
+.order-tariff-warning { padding: 10px 12px; border: 1px solid #e4cb91; border-radius: 9px; background: #fbf3df; color: #594319; }
+.order-tariff-warning p { margin: 0; font-size: 13px; font-weight: 650; }
+[data-tariff-options] { display: flex; flex-wrap: wrap; gap: 6px; }
+[data-tariff-options]:not(:empty) { margin-top: 8px; }
+[data-tariff-options] button { min-height: 40px; }
+
 .order-service-options { border-top: 1px solid var(--store-border); margin-top: 4px; }
 #mobile-order-form[data-mode="quote"] .order-service-options { display: none; }
 .order-service-options summary { cursor: pointer; padding-block: 10px; color: var(--store-teal); font-weight: 650; }

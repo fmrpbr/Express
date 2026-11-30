@@ -77,7 +77,14 @@
       return true;
     }
     let lookupFailed=false;
-    function accept(){if(!validateFields())return;lookupFailed=lookupState==='error';confirmed=fingerprint(read());lookupState='confirmed';ctx.recalculate();draw();}
+    function accept(){
+      if (!validateFields() || ctx.validateTariff?.() === false) return;
+      lookupFailed = lookupState === 'error';
+      confirmed = fingerprint(read());
+      lookupState = 'confirmed';
+      ctx.recalculate();
+      draw();
+    }
     use.onclick=accept;confirm.onclick=accept;
     edit.onclick=()=>{confirmed=null;lookupState=record?'editing':'new';save.checked=false;draw();fields.name.focus();};
     return {

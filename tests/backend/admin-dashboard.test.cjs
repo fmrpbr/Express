@@ -62,3 +62,20 @@ test('GPS inválido nunca gera coordenadas confiáveis para o painel',()=>{
  for(const loc of [null,{lat:999,lng:0,updatedAt:now},{lat:'-19',lng:0,updatedAt:now},{lat:0,lng:0,updatedAt:now+60001}])assert.equal(A.validLocation(loc,now),false);
  assert.equal(A.validLocation({lat:0,lng:0,updatedAt:now},now),true);
 });
+
+test('delivery day follows completion in Brasília and the live period follows order creation', () => {
+ const start = Date.parse('2026-11-16T03:00:00Z');
+ const os = [
+  order({ id: 'archived', created: start - 1, completed: start + 1, fee: 7 }),
+  order({ id: 'first', created: start, completed: start + 1, fee: 10 }),
+  order({ id: 'second', created: start + 1, completed: start + 86400000 + 1, fee: 20 }),
+  order({ id: 'open', created: start, status: 'run' })
+ ];
+ assert.deepEqual(A.operationOrders(os, start, 'previous').map(o => o.id), ['archived']);
+ const live = A.operationOrders(os, start);
+ const report = A.deliveryPeriod(live, { month: '2026-11', day: '2026-11-16' }, start);
+ assert.deepEqual(report.days, ['2026-11-17', '2026-11-16']);
+ assert.deepEqual(report.selected.map(o => o.id), ['first']);
+ assert.equal(A.overview(report.selected, start).finance.total, 10);
+ assert.equal(A.overview(report.current, start).finance.total, 30);
+});

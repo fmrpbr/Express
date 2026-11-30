@@ -1,7 +1,7 @@
 {
-  "notes": "Pedidos manuais sem telefone e unificação de cadastros por nome e endereço. Filtros do iFood e Anota.ai com estado da conexão, urgência a partir de R$ 3,00 e campainha padrão nas notificações.",
-  "version": "2.1.10",
-  "display_version": "2.1.10 Beta",
+  "notes": "Validação da tarifa pelo bairro, relatórios por mês e dia e início da operação real com histórico separado. GPS no iPhone, mapa no rastreio e até três avisos de chegada.",
+  "version": "2.1.11",
+  "display_version": "2.1.11 Beta",
   "name": "Express Entregas",
   "channel": "beta"
 }

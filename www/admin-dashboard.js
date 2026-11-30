@@ -6,6 +6,25 @@
   'use strict';
   const defaults=()=>({store:'',courier:'',period:'all',from:'',to:'',status:'all',payment:'all',alert:'all',search:''});
   const cancelled=o=>['cancelled','cancelado_cotacao','route_cancelled'].includes(o.status);
+  function operationOrders(orders, startedAt, scope = 'current') {
+    if (!(startedAt > 0)) return scope === 'previous' ? [] : orders;
+    return orders.filter(order => (Number(order.created || 0) >= startedAt) === (scope === 'current'));
+  }
+  function deliveryPeriod(orders, selection = {}, now = Date.now()) {
+    const currentMonth = payments.dayKey(now).slice(0, 7);
+    const dated = orders.filter(order => order.status === 'done')
+      .map(order => ({ order, day: payments.completedDay(order) }));
+    const months = [...new Set([currentMonth, ...dated.map(item => item.day.slice(0, 7)).filter(Boolean)])].sort().reverse();
+    const month = selection.month === 'all' || months.includes(selection.month) ? selection.month : currentMonth;
+    const inMonth = month === 'all' ? dated : dated.filter(item => item.day.startsWith(month));
+    const days = [...new Set(inMonth.map(item => item.day).filter(Boolean))].sort().reverse();
+    const day = days.includes(selection.day) ? selection.day : '';
+    return {
+      currentMonth, month, months, day, days,
+      current: dated.filter(item => item.day.startsWith(currentMonth)).map(item => item.order),
+      selected: inMonth.filter(item => !day || item.day === day).map(item => item.order)
+    };
+  }
   const cents=o=>Math.round(Number(o.fee||0)*100);
   const validLocation=(loc,now)=>!!loc&&Number.isFinite(loc.lat)&&Number.isFinite(loc.lng)&&Math.abs(loc.lat)<=90&&Math.abs(loc.lng)<=180&&Number(loc.updatedAt)>0&&Number(loc.updatedAt)<=now+60000;
   function alerts(order,now=Date.now()){
@@ -70,5 +89,5 @@
     }).sort((a,b)=>Number(b.online)-Number(a.online)||b.slots-a.slots||a.name.localeCompare(b.name,'pt-BR'));
     return {roster,total:roster.length,online:roster.filter(r=>r.online).length,offline:roster.filter(r=>!r.online).length,zero:roster.filter(r=>r.slots===0).length,one:roster.filter(r=>r.slots===1).length,two:roster.filter(r=>r.slots>=2).length,available:roster.filter(r=>r.online&&r.available&&r.slots<2).length};
   }
-  return {defaults,filterOrders,overview,alerts,team,validLocation,cancelled};
+  return {defaults,filterOrders,overview,alerts,team,validLocation,cancelled,operationOrders,deliveryPeriod};
 });

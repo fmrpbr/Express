@@ -20,16 +20,16 @@ function harness(overrides = {}) {
     ...overrides.push
   };
   const context = vm.createContext({
-    window: { Capacitor: { isNativePlatform: () => true }, ExpressNativePush: { BackgroundGeolocation: background, PushNotifications: push, CapacitorHttp:overrides.http } },
-    document: { visibilityState:'visible',addEventListener(event,handler){listeners[event]=handler;} }, navigator: {},
+    window: { Capacitor: { isNativePlatform: () => !overrides.apple }, ExpressNativePush: { BackgroundGeolocation: background, PushNotifications: push, CapacitorHttp:overrides.http } },
+    document: { visibilityState:'visible',addEventListener(event,handler){listeners[event]=handler;} }, navigator: overrides.navigator || {},
     trackingOrderId: null, nativeGpsWatcher: null, watchId: null,
-    gpsGeneration: 0, gpsBlockedOrderId: null, gpsErrorShown: false,
+    gpsGeneration: 0, gpsBlockedOrderId: null, gpsBlockReason: '', appleGpsOwner: '', gpsErrorShown: false,
     lastGpsWriteAt: 0, lastGpsCoords: null, gpsWriteInFlight: false, arrivalMonitor: null,
     currentUser: { uid:'courier',getIdToken:async()=> 'fixture-user-token' }, data: { orders: [{ id: 'ride', status: 'run', courierId: 'courier' }] },
     localEmulator:false,crypto:{randomUUID:()=> 'local-request'},role:'courier',storeTrackingDialog:null,
     courierRunningOrders:()=>[{id:'ride'}],
     localStorage: { setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k) },
-    toast() {}, command: async () => {}, Date,
+    toast() {}, render() {}, webPushEnvironment: () => ({ apple: !!overrides.apple }), command: async () => {}, Date,
   });
   vm.runInContext(nativeUpload+source, context);
   return { context, calls, removed, storage, listeners };
@@ -93,6 +93,22 @@ test('backgrounded app waits until visible to start the location service', async
   h.listeners.visibilitychange();
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(h.calls.length,1);
+});
+test('iPhone Web waits for a tap and gives iOS instructions after denied location', async () => {
+  let watcher;
+  const h = harness({ apple: true, navigator: {
+    permissions: { query: async () => ({ state: 'prompt' }) },
+    geolocation: { watchPosition(_ready, denied) { watcher = denied; return 1; }, clearWatch() {} }
+  } });
+  await h.context.startGpsTracking('ride');
+  assert.equal(watcher, undefined);
+  assert.equal(h.context.gpsBlockReason, 'apple-consent');
+  h.context.gpsBlockedOrderId = null;
+  await h.context.startGpsTracking('ride', true);
+  watcher({ code: 1 });
+  assert.equal(h.context.gpsBlockReason, 'permission');
+  assert.match(h.context.gpsPermissionMessage(), /iPhone.*Serviços de Localização/);
+  assert.doesNotMatch(h.context.gpsPermissionMessage(), /Android|bolhas/);
 });
 test('native watcher sends positions through the Android HTTP transport', async () => {
   const sent=[];
