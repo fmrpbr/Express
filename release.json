@@ -1,7 +1,7 @@
 {
-  "notes": "Validação da tarifa pelo bairro, relatórios por mês e dia e início da operação real com histórico separado. GPS no iPhone, mapa no rastreio e até três avisos de chegada.",
-  "version": "2.1.11",
-  "display_version": "2.1.11 Beta",
+  "notes": "Pedidos e aceites mais rápidos em horários de pico, envio de GPS otimizado, relatórios administrativos por período e atalho direto para as pendências de pagamento.",
+  "version": "2.1.12",
+  "display_version": "2.1.12 Beta",
   "name": "Express Entregas",
   "channel": "beta"
 }

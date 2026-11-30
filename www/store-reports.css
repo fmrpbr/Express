@@ -49,7 +49,7 @@
 .store-report-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: min(100%, 385px); }
 .store-report-filters .field { min-width: 0; }
 .store-report-filters label { color: var(--store-muted); font-size: 12px; font-weight: 650; }
-.store-report-filters select { width: 100%; min-height: 42px; padding: 6px 8px; border: 1px solid var(--store-border); border-radius: 8px; background: var(--store-surface); color: var(--store-text); font: 14px var(--store-font); }
+.store-report-filters :is(select,input) { width: 100%; min-height: 42px; padding: 6px 8px; border: 1px solid var(--store-border); border-radius: 8px; background: var(--store-surface); color: var(--store-text); font: 14px var(--store-font); }
 .store-report-payment-note { margin: 8px 0; }
 .report-payment-list { margin-top: 14px; scroll-margin-top: 12px; }
 .report-payment-group { margin-block: 12px; }

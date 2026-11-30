@@ -15,10 +15,10 @@
     const dated = orders.filter(order => order.status === 'done')
       .map(order => ({ order, day: payments.completedDay(order) }));
     const months = [...new Set([currentMonth, ...dated.map(item => item.day.slice(0, 7)).filter(Boolean)])].sort().reverse();
-    const month = selection.month === 'all' || months.includes(selection.month) ? selection.month : currentMonth;
+    const month = selection.month === 'all' || /^\d{4}-(0[1-9]|1[0-2])$/.test(selection.month || '') ? selection.month : currentMonth;
     const inMonth = month === 'all' ? dated : dated.filter(item => item.day.startsWith(month));
     const days = [...new Set(inMonth.map(item => item.day).filter(Boolean))].sort().reverse();
-    const day = days.includes(selection.day) ? selection.day : '';
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(selection.day || '') && (month === 'all' || selection.day.startsWith(month+'-')) ? selection.day : '';
     return {
       currentMonth, month, months, day, days,
       current: dated.filter(item => item.day.startsWith(currentMonth)).map(item => item.order),
@@ -27,6 +27,22 @@
   }
   const cents=o=>Math.round(Number(o.fee||0)*100);
   const validLocation=(loc,now)=>!!loc&&Number.isFinite(loc.lat)&&Number.isFinite(loc.lng)&&Math.abs(loc.lat)<=90&&Math.abs(loc.lng)<=180&&Number(loc.updatedAt)>0&&Number(loc.updatedAt)<=now+60000;
+  function shiftCalendarDay(day, amount) {
+    return new Date(Date.parse(day + 'T00:00:00Z') + amount * 86400000).toISOString().slice(0,10);
+  }
+  function monthWindow(month) {
+    const first = month + '-01';
+    const next = new Date(first + 'T00:00:00Z');
+    next.setUTCMonth(next.getUTCMonth()+1);
+    return { first, last: shiftCalendarDay(next.toISOString().slice(0,10), -1) };
+  }
+  function orderWindow(filters, now) {
+    const today = payments.dayKey(now);
+    if (filters.period === 'month') return monthWindow(today.slice(0,7));
+    const first = filters.period === 'today' ? today : filters.period === '7' ? shiftCalendarDay(today,-6) :
+      filters.period === '30' ? shiftCalendarDay(today,-29) : filters.period === 'custom' ? filters.from : '';
+    return { first, last: filters.period === 'custom' ? filters.to : filters.period === 'all' ? '' : today };
+  }
   function alerts(order,now=Date.now()){
     const result=[];
     if(['open','route_open','return_priority'].includes(order.status)&&(order.requestedAt||order.created)>0&&now-(order.requestedAt||order.created)>=900000)result.push({kind:'waiting',priority:2,label:'Pedido aberto há 15 minutos ou mais'});
@@ -41,9 +57,7 @@
   }
   function filterOrders(orders,filters={},now=Date.now()){
     const f={...defaults(),...filters};
-    const today=payments.dayKey(now);
-    const first=f.period==='today'?today:f.period==='7'?payments.dayKey(now-6*86400000):f.period==='30'?payments.dayKey(now-29*86400000):f.period==='custom'?f.from:'';
-    const last=f.period==='custom'?f.to:f.period==='all'?'':today;
+    const { first, last } = orderWindow(f, now);
     const search=String(f.search||'').trim().toLocaleUpperCase('pt-BR');
     return orders.filter(o=>{
       if(f.store&&o.storeId!==f.store)return false;
@@ -89,5 +103,6 @@
     }).sort((a,b)=>Number(b.online)-Number(a.online)||b.slots-a.slots||a.name.localeCompare(b.name,'pt-BR'));
     return {roster,total:roster.length,online:roster.filter(r=>r.online).length,offline:roster.filter(r=>!r.online).length,zero:roster.filter(r=>r.slots===0).length,one:roster.filter(r=>r.slots===1).length,two:roster.filter(r=>r.slots>=2).length,available:roster.filter(r=>r.online&&r.available&&r.slots<2).length};
   }
-  return {defaults,filterOrders,overview,alerts,team,validLocation,cancelled,operationOrders,deliveryPeriod};
+  return {defaults,filterOrders,overview,alerts,team,validLocation,cancelled,operationOrders,deliveryPeriod,
+    orderWindow,monthWindow,shiftCalendarDay};
 });

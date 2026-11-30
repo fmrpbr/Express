@@ -670,7 +670,7 @@
         </label>
       </details>
     </div>
-    <div class="login-install"><small class="login-version" data-app-version>Versão 2.1.11 Beta</small><button type="button" data-express-install hidden>Instalar Express</button></div>
+    <div class="login-install"><small class="login-version" data-app-version>Versão 2.1.12 Beta</small><button type="button" data-express-install hidden>Instalar Express</button></div>
   </div>
   </div>
 </div>
@@ -999,10 +999,10 @@
 <script src="./express-routes-ui.js"></script>
 <script src="./web-push-environment.js"></script>
 <script type="module">
-  const APP_VERSION="2.1.11";
+  const APP_VERSION="2.1.12";
   window.EXPRESS_APP_VERSION=APP_VERSION;
-  document.querySelectorAll("[data-app-version]").forEach(el=>el.textContent="Versão 2.1.11 Beta");
-  const { initializeApp, getDatabase, ref, set, update, push, get, onValue, query, orderByChild, equalTo, limitToFirst, limitToLast, startAt, onDisconnect, serverTimestamp,
+  document.querySelectorAll("[data-app-version]").forEach(el=>el.textContent="Versão 2.1.12 Beta");
+  const { initializeApp, getDatabase, ref, set, update, push, get, onValue, query, orderByChild, equalTo, limitToFirst, limitToLast, startAt, endAt, onDisconnect, serverTimestamp,
     getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, getIdTokenResult, sendPasswordResetEmail,
     getFunctions, httpsCallable, connectDatabaseEmulator, connectAuthEmulator, connectFunctionsEmulator } = window.ExpressFirebase;
 
@@ -1093,7 +1093,8 @@
   let pickupRoute = null;
   let logisticsReady=false,logisticsChecked=false,routeSelection=[],addingRouteDelivery=false,prioritySubscribed=false;
   let tariffConfig = {}, systemNotices = [], rainSignals = {};
-  let adminFilters=window.ExpressAdmin.defaults(),adminPage=0,adminSelectedOrderId=null;
+  const defaultAdminFilters = () => ({ ...window.ExpressAdmin.defaults(), period: 'month' });
+  let adminFilters=defaultAdminFilters(),adminPage=0,adminSelectedOrderId=null, adminOrderSubscription=null;
   let adminHealth={},adminLastDataAt=0,adminConnected=false,adminServerOffset=0;
   function adminReceived(name){if(role==='admin'){adminHealth[name]='ready';adminLastDataAt=Date.now();}}
   function adminLoadError(name){if(role==='admin'){adminHealth[name]='error';render();}}
@@ -1731,7 +1732,8 @@
     integrationConfigs={};
     ihub=emptyIhubState();
     logisticsReady=false;logisticsChecked=false;prioritySubscribed=false;routeSelection=[];addingRouteDelivery=false;
-    adminHealth={};adminLastDataAt=0;adminConnected=false;adminServerOffset=0;adminFilters=window.ExpressAdmin.defaults();adminPage=0;adminSelectedOrderId=null;
+    closeAdminOrderQueries();
+    adminHealth={};adminLastDataAt=0;adminConnected=false;adminServerOffset=0;adminFilters=defaultAdminFilters();adminPage=0;adminSelectedOrderId=null;
     tariffConfig={};systemNotices=[];rainSignals={};
     storeAlertDraft.open = false; storeAlertDraft.message = "";
     unsubscribers.forEach(fn => { try { fn(); } catch (_) {} }); unsubscribers = [];
@@ -1804,6 +1806,93 @@
       if(sourceKey==='admin')adminReceived('orders');
       mergeOrders();
     }, error => {if(sourceKey==='admin')adminLoadError('orders');toast("Não foi possível carregar seus pedidos: " + error.message, "warn");}));
+  }
+
+  function closeAdminOrderQueries() {
+    const subscription = adminOrderSubscription;
+    adminOrderSubscription = null;
+    subscription?.detach.forEach(stop => stop());
+  }
+
+  function syncAdminOrderQueries() {
+    const admin = ['admin','manager'].includes(role);
+    if (!admin || !['dashboard','all','reports'].includes(view)) {
+      if (adminOrderSubscription) {
+        closeAdminOrderQueries();
+        data.orders = [];
+      }
+      return;
+    }
+    const model = window.ExpressAdmin, now = serverNow();
+    const month = window.ExpressPayments.dayKey(now).slice(0,7);
+    const target = role === 'admin' ? 'orders' : 'cityOperations/' + managerCity + '/orders';
+    const ranges = new Map();
+    const dateAt = day => window.ExpressTariffs.fromInput(day + 'T00:00');
+    const range = (field, { first, last }, scope, legacy = false) => {
+      let since = first ? dateAt(first) : null;
+      let until = last ? dateAt(model.shiftCalendarDay(last,1))-1 : null;
+      if (field === 'created' && operationsStartedAt) {
+        if (scope === 'current') since = Math.max(since || 0, operationsStartedAt);
+        if (scope === 'previous') until = Math.min(until ?? Infinity, operationsStartedAt-1);
+      }
+      if (since !== null && until !== null && since > until) return;
+      ranges.set(JSON.stringify([field,since,until,legacy]), { field,since,until,legacy });
+    };
+    if (view === 'reports') {
+      const selectedMonth = reportPeriod.month || month;
+      const day = reportPeriod.day.startsWith(selectedMonth+'-') ? reportPeriod.day : '';
+      const spans = [{ window:model.monthWindow(month), scope:'current' },
+        { window:day ? {first:day,last:day} : model.monthWindow(selectedMonth), scope:reportPeriod.scope }];
+      for (const span of spans) {
+        range('completed', span.window, span.scope);
+        range('created', span.window, span.scope, true);
+      }
+    } else {
+      range('created', model.orderWindow(adminFilters,now), adminOrderScope);
+      if (view === 'dashboard') {
+        for (const status of ['run','open','cotacao_aceita']) {
+          ranges.set(status,{field:'status',status});
+        }
+      }
+    }
+    const signature = JSON.stringify([target,view,...ranges.keys()]);
+    if (adminOrderSubscription?.signature === signature) return;
+    closeAdminOrderQueries();
+    const subscription = { signature, detach: [], orders: new Map(), failed: new Set(), active: [] };
+    adminOrderSubscription = subscription;
+    adminHealth.orders = ranges.size ? 'loading' : 'ready';
+    data.orders = [];
+    for (const [key, spec] of ranges) {
+      const limits = [orderByChild(spec.field)];
+      if (spec.status) limits.push(equalTo(spec.status));
+      if (spec.since !== null && spec.since !== undefined) limits.push(startAt(spec.since));
+      if (spec.until !== null && spec.until !== undefined) limits.push(endAt(spec.until));
+      subscription.detach.push(onValue(query(ref(db,target),...limits), snap => {
+        if (adminOrderSubscription !== subscription) return;
+        const orders = Object.entries(snap.val() || {}).map(([id,order]) => ({id,...order}));
+        subscription.orders.set(key,spec.legacy ? orders.filter(order => order.status === 'done' && !order.completed) : orders);
+        subscription.failed.delete(key);
+        const active = new Map();
+        const merged = new Map();
+        for (const [entry, items] of subscription.orders) for (const order of items) {
+          if (ranges.get(entry).status) active.set(order.id,order);
+          const prior = merged.get(order.id);
+          const revision = Number(order.revision || 0) - Number(prior?.revision || 0);
+          if (!prior || revision > 0 || revision === 0 && Number(order.location?.updatedAt || 0) >= Number(prior.location?.updatedAt || 0))
+            merged.set(order.id,order);
+        }
+        subscription.active = [...active.values()];
+        data.orders = [...merged.values()];
+        adminHealth.orders = subscription.failed.size ? 'error' : subscription.orders.size === ranges.size ? 'ready' : 'loading';
+        adminLastDataAt = Date.now();
+        render();
+      }, () => {
+        if (adminOrderSubscription !== subscription) return;
+        subscription.failed.add(key);
+        adminHealth.orders = 'error';
+        render();
+      }));
+    }
   }
 
   async function initializeSession(user) {
@@ -1893,7 +1982,7 @@
       data.stores = []; data.couriers = []; data.presence = []; connections = {};
       Object.assign(adminHealth, {orders:'loading',stores:'loading',couriers:'loading',presence:'ready',connections:'ready'});
       unsubscribers.push(onValue(ref(db,'.info/connected'),snap=>{adminConnected=snap.val()===true;render();}));
-      for (const key of ['stores','couriers','orders']) unsubscribers.push(onValue(ref(db,path+'/'+key), snap => {
+      for (const key of ['stores','couriers']) unsubscribers.push(onValue(ref(db,path+'/'+key), snap => {
         data[key] = Object.entries(snap.val()||{}).map(([id,value])=>({id,...value}));
         adminHealth[key] = 'ready'; adminLastDataAt = Date.now(); render();
       }, () => {adminHealth[key]='error';render();}));
@@ -1926,7 +2015,6 @@
         adminReceived('couriers');
         render();
       },()=>adminLoadError('couriers')));
-      listenOrders("admin", "orders");
     } else if (role === "store") {
       unsubscribers.push(onValue(ref(db,'storeUnits/'+actor),snap=>{storeUnits=snap.val()||{};render();}));
       unsubscribers.push(onValue(ref(db,'storeFavorites/'+actor),snap=>{storeFavorites=snap.val()||{};render();}));
@@ -3863,6 +3951,7 @@
     const storeWorkspace = role === "store" && allowed;
     const courierWorkspace = role === "courier" && allowed;
     const adminWorkspace = (role === "admin" || role === 'manager') && allowed;
+    if (adminWorkspace) syncAdminOrderQueries();
     const restricted = !!currentUser && !allowed;
     appLayout.classList.toggle("compact-web", allowed);
     appLayout.classList.toggle("express-workspace", allowed);
@@ -3918,7 +4007,7 @@
     const currentOrders = operationOrders(mine());
     const review = window.ExpressPayments.summary(currentOrders);
     const paymentNotice = courierWorkspace && review.reportedCount
-      ? '<button type="button" class="courier-payment" data-nav="reports"><b>' + review.reportedCount +
+      ? '<button type="button" class="courier-payment" data-action="open-report-pending"><b>' + review.reportedCount +
         (review.reportedCount === 1 ? ' pagamento para conferir' : ' pagamentos para conferir') +
         '</b><strong>' + cash(review.reported) + '</strong>' + storeIcon("next") + '</button>'
       : '';
@@ -4117,12 +4206,15 @@
       (operationsStartedAt ? '<div class="field"><label for="store-report-scope">Operação</label><select id="store-report-scope" data-store-report-filter="scope">' +
         option('current', 'Operação atual', reportPeriod.scope === 'current') +
         option('previous', 'Histórico anterior', reportPeriod.scope === 'previous') + '</select></div>' : '') +
+      (['admin','manager'].includes(role) ?
+        '<div class="field"><label for="store-report-filter-month">Mês da entrega</label><input type="month" id="store-report-filter-month" data-store-report-filter="month" value="' + esc(reportPeriod.month || period.currentMonth) + '"></div>' +
+        '<div class="field"><label for="store-report-filter-day">Dia da entrega</label><input type="date" id="store-report-filter-day" data-store-report-filter="day" value="' + esc(reportPeriod.day) + '"></div></div>' :
       '<div class="field"><label for="store-report-filter-month">Mês da entrega</label><select id="store-report-filter-month" data-store-report-filter="month">' +
       period.months.map(key => option(key, reportMonthName(key), key === period.month)).join('') +
       option('all', 'Todos os meses', period.month === 'all') + '</select></div>' +
       '<div class="field"><label for="store-report-filter-day">Dia da entrega</label><select id="store-report-filter-day" data-store-report-filter="day"' +
       (period.days.length ? '' : ' disabled') + '>' + option('', 'Todos os dias', !period.day) +
-      period.days.map(key => option(key, formatServiceDate(key), key === period.day)).join('') + '</select></div></div>';
+      period.days.map(key => option(key, formatServiceDate(key), key === period.day)).join('') + '</select></div></div>');
   }
 
   function reportMonthlyCards(period, now) {
@@ -4148,14 +4240,17 @@
   }
 
   document.getElementById('content').addEventListener('change', event => {
-    const control = event.target.closest('select[data-store-report-filter], #admin-order-scope');
+    const control = event.target.closest('[data-store-report-filter], #admin-order-scope');
     if (!control) return;
     if (control.id === 'admin-order-scope') {
       adminOrderScope = control.value === 'previous' ? 'previous' : 'current';
     } else {
       const field = control.dataset.storeReportFilter;
+      if (control.value && control.type === 'month' && !/^\d{4}-(0[1-9]|1[0-2])$/.test(control.value)) return;
+      if (control.value && control.type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(control.value)) return;
       reportPeriod[field] = control.value;
-      if (field === 'scope') reportPeriod.month = control.value === 'previous' ? 'all' : '';
+      if (field === 'scope') reportPeriod.month = control.value === 'previous' && !['admin','manager'].includes(role) ? 'all' : '';
+      if (field === 'day' && control.type === 'date' && control.value) reportPeriod.month = control.value.slice(0,7);
       if (field !== 'day') reportPeriod.day = '';
     }
     adminPage = 0;
@@ -4349,7 +4444,7 @@
       e.preventDefault();if(!['admin','manager'].includes(role))return;
       const form=e.target,values=Object.fromEntries(new FormData(form));
       if(values.period==='custom'&&(!values.from||!values.to||values.from>values.to)){form.querySelector('#admin-filter-feedback').textContent='Informe o início e o fim do intervalo, com a data final igual ou posterior à inicial.';return;}
-      adminFilters={...window.ExpressAdmin.defaults(),...values};adminPage=0;adminSelectedOrderId=null;delete form.dataset.dirty;render();return;
+      adminFilters={...defaultAdminFilters(),...values};adminPage=0;adminSelectedOrderId=null;delete form.dataset.dirty;render();return;
     }
     if(['tariff-form','rain-form'].includes(e.target.id)){
       e.preventDefault();if(role!=='admin')return;
@@ -4451,7 +4546,7 @@
     const select=(name,label,entries)=>'<div class="field"><label for="admin-'+name+'">'+label+'</label><select id="admin-'+name+'" name="'+name+'">'+entries.map(([value,text])=>'<option value="'+esc(value)+'" '+(f[name]===value?'selected':'')+'>'+esc(text)+'</option>').join('')+'</select></div>';
     return '<form id="admin-filter-form" class="panel admin-filters"><h2>Filtros</h2><div class="admin-filter-fields">'+
       select('store','Loja',[['','Todas as lojas'],...data.stores.map(s=>[s.id,s.name])])+select('courier','Motoboy',[['','Todos os motoboys'],...data.couriers.map(c=>[c.id,c.name])])+
-      (mode === 'reports' ? '' : select('period','Período de criação',[['all','Todos os dias'],['today','Hoje'],['7','Últimos 7 dias'],['30','Últimos 30 dias'],['custom','Intervalo de datas']])+
+      (mode === 'reports' ? '' : select('period','Período de criação',[['month','Mês atual'],['today','Hoje'],['7','Últimos 7 dias'],['30','Últimos 30 dias'],['custom','Intervalo de datas'],['all','Todo o histórico']])+
         select('status','Situação do pedido',[['all','Todas'],['open','Aberto'],['run','Em execução'],['done','Concluído'],['cancelled','Cancelado'],['quotes','Cotações']]))+
       select('payment','Pagamento de concluídos',[['all','Todos'],['pending','Ainda não informado'],['reported','Informado, aguardando confirmação'],['confirmed','Confirmado']])+
       select('alert','Atenção necessária',[['all','Todos os pedidos'],['any','Qualquer alerta'],['waiting','Aberto há 15 minutos'],['pickup','Retirada após 25 minutos'],['gps','GPS sem atualização'],['payment','Pendência de dia anterior']])+
@@ -4484,10 +4579,13 @@
     const heading='<header class="admin-page-heading"><div><h1>'+(mode==='reports'?'Financeiro da operação':mode==='all'?'Pedidos da operação':'Painel da operação')+'</h1>'+(role==='manager'?'<p>'+esc(cityDirectory[managerCity]?.name||managerCity)+'</p>':'')+'</div>'+
       '<div class="admin-sync" role="status" data-admin-sync data-state="'+syncState+'"><b>'+syncLabel+'</b>'+(syncDescription?'<p>'+syncDescription+'</p>':'')+
       (adminLastDataAt?'<small>Último recebimento: '+esc(adminTime(adminLastDataAt))+'</small>':'')+'</div></header>';
-    if(!ready)return '<div class="admin-operation">'+heading+(errors?'<div><button class="btn secondary" type="button" data-action="admin-reload">Reabrir painel</button></div>':'')+'</div>';
+    if(!ready)return '<div class="admin-operation">'+heading+
+      (mode === 'reports' ? '<section class="panel"><h2>Histórico de entregas</h2>' +
+        reportFilters(window.ExpressAdmin.deliveryPeriod([],reportPeriod,serverNow())) + '</section>' : '') +
+      (errors?'<div><button class="btn secondary" type="button" data-action="admin-reload">Reabrir painel</button></div>':'')+'</div>';
     const model=window.ExpressAdmin,now=Date.now()+adminServerOffset;
     const { selected, current, period } = filteredAdminOrders(mode, now);
-    const summary=model.overview(selected,now),staff=model.team(data.couriers,data.orders,data.presence,connections,now);
+    const summary=model.overview(selected,now),staff=model.team(data.couriers,adminOrderSubscription?.active || data.orders,data.presence,connections,now);
     const metric=(id,label,value,help,filter)=>'<div data-admin-stat="'+id+'">'+stat(label,value,help,'')+(filter?'<button type="button" class="store-text-button" data-action="admin-filter" data-id="'+filter+'" aria-label="Ver pedidos: '+esc(label)+'">Ver pedidos</button>':'')+'</div>';
     const pendingAccounts=[...data.stores,...data.couriers].filter(p=>p.accessStatus==='pending').length;
     const approvals='<section class="admin-approvals" data-pending="'+(pendingAccounts>0)+'" aria-labelledby="admin-approvals-title"><div>'+storeIcon('registry')+'</div>'+
@@ -5521,7 +5619,7 @@
         return;
       }
       if(action === "open-report-pending") {
-        if(role !== "store") return;
+        if(!["store", "courier"].includes(role)) return;
         Object.assign(reportPeriod, { scope: 'current', month: 'all', day: '' });
         view = "reports";
         render();
@@ -5711,8 +5809,9 @@
           render();
           return;
         }
-        if(action==='admin-reset'){adminFilters=window.ExpressAdmin.defaults();adminPage=0;adminSelectedOrderId=null;document.getElementById('admin-filter-form')?.removeAttribute('data-dirty');}
+        if(action==='admin-reset'){adminFilters=defaultAdminFilters();adminPage=0;adminSelectedOrderId=null;document.getElementById('admin-filter-form')?.removeAttribute('data-dirty');}
         else if(action==='admin-export'){
+          if (adminHealth.orders !== 'ready') throw Error('Aguarde o carregamento das entregas antes de exportar.');
           const rows=filteredAdminOrders(view,serverNow()).selected;
           const csvCell=value=>'"'+String(value??'').replace(/^[=+@\-\t\r]/, match=>"'"+match).replace(/"/g,'""')+'"';
           const header=['Pedido','Criado em','Concluído em','Cidade','Loja','Motoboy','Situação','Valor','Pagamento','Espera (ms)','Execução (ms)','Total (ms)','Ocorrências','Comprovante'];
@@ -5722,7 +5821,7 @@
         else if(action==='admin-detail'){if(!order)throw Error('Pedido não encontrado.');adminSelectedOrderId=id;}
         else if(action==='admin-close-detail')adminSelectedOrderId=null;
         else if(action==='admin-page')adminPage+=id==='next'?1:-1;
-        else if(action==='admin-courier'){adminFilters={...window.ExpressAdmin.defaults(),courier:id};adminPage=0;adminSelectedOrderId=null;view='all';document.getElementById('admin-filter-form')?.removeAttribute('data-dirty');}
+        else if(action==='admin-courier'){adminFilters={...defaultAdminFilters(),courier:id};adminPage=0;adminSelectedOrderId=null;view='all';document.getElementById('admin-filter-form')?.removeAttribute('data-dirty');}
         else if(action==='admin-filter'){
           const [field,value]=id.split(':');
           if(!['status','payment','alert'].includes(field))throw Error('Filtro inválido.');

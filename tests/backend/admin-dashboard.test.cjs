@@ -79,3 +79,17 @@ test('delivery day follows completion in Brasília and the live period follows o
  assert.equal(A.overview(report.selected, start).finance.total, 10);
  assert.equal(A.overview(report.current, start).finance.total, 30);
 });
+
+test('an empty report month or day stays selected instead of showing current deliveries', () => {
+ const orders = [order({})];
+ const past = A.deliveryPeriod(orders,{month:'2026-10'},now);
+ assert.equal(past.month,'2026-10');
+ assert.deepEqual(past.selected,[]);
+ assert.equal(past.current.length,1);
+ const emptyDay = A.deliveryPeriod(orders,{month:'2026-11',day:'2026-11-09'},now);
+ assert.equal(emptyDay.day,'2026-11-09');
+ assert.deepEqual(emptyDay.selected,[]);
+ assert.deepEqual(A.monthWindow('2026-12'),{first:'2026-12-01',last:'2026-12-31'});
+ assert.deepEqual(A.monthWindow('2024-02'),{first:'2024-02-01',last:'2024-02-29'});
+ assert.deepEqual(A.orderWindow({period:'month'},now),{first:'2026-11-01',last:'2026-11-30'});
+});
