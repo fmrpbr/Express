@@ -80,14 +80,15 @@ jobs:
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
           test -n "$AAPT"
-          curl --fail --silent --show-error --location 'https://express-v2-web-fmrpbr.web.app/downloads/Express-Entregas-V2-2.1.12.apk' --output /tmp/express-previous.apk
-          echo '9f492a81ecb9b9a11b3003c242f99188c0c185c62909314e503e3676b8f1078a  /tmp/express-previous.apk' | sha256sum --check
+          curl --fail --silent --show-error --location 'https://express-v2-web-fmrpbr.web.app/downloads/Express-Entregas-V2-2.1.13.apk' --output /tmp/express-previous.apk
+          echo '9fc83b69e3b5bfecdf78cd514ba91fae17d963e3867e74d3d4cd2d8b9d5128bd  /tmp/express-previous.apk' | sha256sum --check
           PREVIOUS="$("$AAPT" dump badging /tmp/express-previous.apk | sed -n '1p')"
           CURRENT="$("$AAPT" dump badging "$APK" | sed -n '1p')"
           echo "$PREVIOUS"
           echo "$CURRENT"
           grep -Fq "name='com.fmrpbr.express.v2'" <<< "$CURRENT"
           grep -Fq "versionName='2.1.13-beta'" <<< "$CURRENT"
+          grep -Fq "versionName='2.1.13-beta'" <<< "$PREVIOUS"
           OLD_CODE="$(sed -En "s/.*versionCode='([0-9]+)'.*/\1/p" <<< "$PREVIOUS")"
           NEW_CODE="$(sed -En "s/.*versionCode='([0-9]+)'.*/\1/p" <<< "$CURRENT")"
           test -n "$OLD_CODE" && test -n "$NEW_CODE" && test "$NEW_CODE" -gt "$OLD_CODE"
@@ -102,6 +103,10 @@ jobs:
               assert 'operationOrders' in app and 'order-neighborhood-tariff' in app and 'resend-arrival' in app
               assert 'syncAdminOrderQueries' in app and 'open-report-pending' in app
               assert 'Aceitar e cadastrar' in app and 'Começar a simulação' in app
+              assert '<nav class="login-links" aria-label="Links do Express">' in app
+              assert '<strong class="login-company">Dimension Solutions LTDA · CNPJ 67.731.179/0001-28</strong>' in app
+              assert 'login-contact' in app and 'Falar com suporte' in app
+              assert '--links-width: min(700px' in apk.read(base + 'login.css').decode()
               assert '2.1.13 Beta' in apk.read(base + 'manifest.webmanifest').decode()
               for asset in ['termos/index.html', 'privacidade/index.html', 'simulacao.html', 'vendor/simulation.bundle.js', 'legal-release.json']:
                   assert apk.getinfo(base+asset).file_size > 0, asset

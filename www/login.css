@@ -90,14 +90,41 @@
 #login-screen .login-account { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; font-size: 13px; }
 #login-screen .login-account button { flex: 0 0 auto; min-height: 36px; }
 
-#login-screen .login-links { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0 8px; padding: 3px 0 0; border-top: 1px solid var(--login-line); font-size: 12px; }
-#login-screen .login-links a { color: inherit; padding-block: 5px; }
-#login-screen .login-links summary { cursor: pointer; padding-block: 5px; }
-#login-screen .login-links details[open] { flex-basis: 100%; }
-#login-screen .login-links details button { display: block; min-height: 36px; }
+#login-screen .login-links {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--login-line);
+  font-size: 12px;
+}
+#login-screen .login-links > a { color: inherit; }
+#login-screen .login-links > a,
+#login-screen .login-links summary,
+#login-screen .login-links .login-contact { padding-block: 7px; white-space: nowrap; }
+#login-screen .login-links summary { cursor: pointer; }
+#login-screen .login-links .login-contact { font-size: inherit; }
+#login-screen .login-help-options {
+  position: absolute;
+  z-index: 1;
+  inset-block-end: calc(100% + 6px);
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  width: min(100%, 248px);
+  padding: 10px 14px;
+  border: 1px solid var(--login-line);
+  border-radius: 12px;
+  background: var(--login-surface);
+  box-shadow: 0 6px 24px #132a2a25;
+}
+#login-screen .login-help-options :is(a, button) { display: block; min-height: 36px; text-align: start; }
 #login-screen .appearance-control { display: grid; gap: 3px; font-size: 12px; font-weight: 700; margin-block: 8px; width: max-content; }
 #login-screen .appearance-control select { min-height: 40px; padding: 4px 9px; border: 1px solid var(--login-line); border-radius: 8px; background: var(--login-field); color: var(--login-text); font: inherit; }
-#login-screen .login-version { display: block; text-align: center; font-size: 11px; margin-top: 3px; }
+#login-screen .login-version { display: flex; justify-content: center; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; text-align: center; font-size: 11px; }
+#login-screen .login-company { color: var(--login-text); overflow-wrap: anywhere; }
 #login-screen .role-tabs { margin: 0 0 10px; padding: 3px; border-radius: 9px; background: var(--login-field); }
 #login-screen .role-btn { min-height: 36px; padding: 4px 8px; background: var(--login-field); color: var(--login-text); border-color: var(--login-line); box-shadow: none; }
 #login-screen .role-btn.active { background: #183739; color: #fff; }
@@ -136,6 +163,13 @@
     padding: clamp(18px, 4vh, 36px) clamp(28px, 4vw, 60px);
   }
 
+  #login-screen :is(.login-links, .login-install) {
+    --links-width: min(700px, calc(53.5vw - 24px));
+    width: var(--links-width);
+    margin-inline: calc((100% - var(--links-width)) / 2);
+  }
+  #login-screen .login-links { column-gap: 10px; }
+
   #login-screen .login-brand .logo { width: clamp(60px, 6vw, 76px); }
   #login-screen .login-brand h1 { font-size: clamp(31px, 3.3vw, 43px); }
   #login-screen .login-form input { font-size: 14px; }
@@ -166,5 +200,4 @@
   #login-screen .login-form .field { gap: 2px; }
   #login-screen .login-form .field label { font-size: 12px; line-height: 16px; }
   #login-screen .login-links { padding-top: 1px; }
-  #login-screen .login-version { margin-top: 1px; }
 }

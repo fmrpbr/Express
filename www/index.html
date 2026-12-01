@@ -636,10 +636,6 @@
       <button type="submit" class="btn primary full" id="auth-submit-btn">Entrar na plataforma →</button>
     </form>
     <div id="auth-feedback" role="status" aria-live="polite"></div>
-    <nav class="legal-links" aria-label="Documentos legais">
-      <a href="./termos/index.html" target="_blank" rel="noopener">Termos de Utilização</a>
-      <a href="./privacidade/index.html" target="_blank" rel="noopener">Política de Privacidade</a>
-    </nav>
     <div class="password-actions" id="login-password-actions">
       <div class="login-account" id="login-auth-tabs">
         <span id="login-account-prompt">Ainda não tem conta?</span>
@@ -658,24 +654,35 @@
       <p style="font-size:12px">A senha será definida no link enviado pelo Firebase. Este processo não cria uma conta nem concede acesso de administrador.</p>
       <button type="button" class="btn secondary full" data-action="recovery-back">Voltar para entrar</button>
     </section>
-    <div class="login-links">
+    <nav class="login-links" aria-label="Links do Express">
       <a href="https://www.expressentregas.com.br/cadastro/">Conhecer a plataforma</a>
       <a href="https://www.expressentregas.com.br/download/">Baixar aplicativo</a>
-      <details id="login-help"><summary>Ajuda e Suporte</summary>
-        <button type="button" class="login-link" data-help-support>Falar com suporte</button>
-        <a class="login-link" href="https://www.expressentregas.com.br/ajuda/lojista/cadastro-acesso/">Ajuda para acessar a conta</a>
-        <button type="button" class="login-link" data-action="open-first-password">Definir minha primeira senha</button>
-        <button type="button" class="login-link" id="admin-entry-button" data-admin-login>Acesso administrativo</button>
-        <label class="appearance-control">Aparência
-          <select data-appearance-select>
-            <option value="auto">Automático</option>
-            <option value="light">Claro</option>
-            <option value="dark">Escuro</option>
-          </select>
-        </label>
+      <details id="login-help">
+        <summary>Ajuda e Suporte</summary>
+        <div class="login-help-options">
+          <a class="login-link" href="https://www.expressentregas.com.br/ajuda/lojista/cadastro-acesso/">Ajuda para acessar a conta</a>
+          <button type="button" class="login-link" data-action="open-first-password">Definir minha primeira senha</button>
+          <button type="button" class="login-link" id="admin-entry-button" data-admin-login>Acesso administrativo</button>
+          <label class="appearance-control">Aparência
+            <select data-appearance-select>
+              <option value="auto">Automático</option>
+              <option value="light">Claro</option>
+              <option value="dark">Escuro</option>
+            </select>
+          </label>
+        </div>
       </details>
+      <button type="button" class="login-link login-contact" data-help-support>Falar com suporte</button>
+      <a href="./termos/index.html" target="_blank" rel="noopener">Termos de Utilização</a>
+      <a href="./privacidade/index.html" target="_blank" rel="noopener">Política de Privacidade</a>
+    </nav>
+    <div class="login-install">
+      <small class="login-version">
+        <span data-app-version>Versão 2.1.13 Beta</span>
+        <strong class="login-company">Dimension Solutions LTDA · CNPJ 67.731.179/0001-28</strong>
+      </small>
+      <button type="button" data-express-install hidden>Instalar Express</button>
     </div>
-    <div class="login-install"><small class="login-version" data-app-version>Versão 2.1.13 Beta</small><button type="button" data-express-install hidden>Instalar Express</button></div>
   </div>
   </div>
 </div>
