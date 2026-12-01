@@ -107,7 +107,7 @@ jobs:
                   assert apk.getinfo(base+asset).file_size > 0, asset
               assert apk.read(base + 'express_bell.mp3') == apk.read('res/raw/express_bell.mp3')
               assert 'express_bell.mp3' in apk.read(base + 'service-worker.js').decode()
-              assert 'sound-v2-audible' in apk.read(base + 'notification-policy.js').decode()
+              assert 'sound-v2-audible' in apk.read(base + 'notification-policy.js').decode(), 'O APK deve preservar os canais de notificação da versão anterior'
               catalog = apk.read(base + 'express-routes-ui.js').decode()
               assert 'express-route-catalog-header' in catalog and 'Baú de 45 litros' in catalog and 'Aplicar filtros' in catalog
               styles = apk.read(base + 'store-dashboard.css').decode()
