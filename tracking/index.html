@@ -17,10 +17,12 @@
       <h2 id="status">Carregando entrega…</h2>
       <p id="detail">Aguarde um instante.</p>
     </section>
-    <div class="sound-row">
-      <button type="button" id="sound" aria-pressed="false" hidden>Ativar aviso sonoro</button>
+    <div class="sound-row" id="arrival-controls" hidden>
+      <button type="button" id="sound" aria-pressed="true">Desativar avisos de chegada</button>
+      <button type="button" id="unlock-sound" hidden>Liberar som</button>
       <small id="sound-status" role="status"></small>
     </div>
+    <p id="arrival-notice" class="arrival-notice" role="status" hidden></p>
     <section class="surface" id="metrics" aria-labelledby="route-title" hidden>
       <h2 id="route-title">Previsão de chegada</h2>
       <p id="route-missing">Aguardando localização.</p>
@@ -32,6 +34,7 @@
     </section>
     <section class="surface" id="map-block" aria-labelledby="map-title" hidden>
       <h2 id="map-title">Localização do motoboy</h2>
+      <p id="map-status" class="time"></p>
       <iframe id="map-frame" title="Mapa do motoboy e da entrega" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen hidden></iframe>
       <a id="map" target="_blank" rel="noopener noreferrer">Abrir posição no Google Maps</a>
     </section>
@@ -39,7 +42,7 @@
     <section class="surface" id="steps-block" aria-labelledby="steps-title" hidden>
       <h2 id="steps-title">Etapas registradas</h2><ol id="steps"></ol>
     </section>
-    <footer><p>Quem tiver o link pode acompanhar esta entrega enquanto ele estiver válido.</p><p><a href="https://policies.google.com/terms" target="_blank" rel="noopener noreferrer">Termos do Google</a> · <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Privacidade do Google</a></p></footer>
+    <footer><p>Quem tiver o link pode acompanhar esta entrega enquanto ele estiver válido.</p><p><a href="https://www.expressentregas.com.br/privacidade/" target="_blank" rel="noopener noreferrer">Política de Privacidade do Express</a> · <a href="https://policies.google.com/terms" target="_blank" rel="noopener noreferrer">Termos do Google</a> · <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Privacidade do Google</a></p></footer>
   </main>
 </body>
 </html>

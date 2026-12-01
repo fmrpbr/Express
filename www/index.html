@@ -14,6 +14,7 @@
 <meta name="application-name" content="Express">
 <title>Express Entregas</title>
 <link rel="stylesheet" href="./express-install.css">
+<link rel="stylesheet" href="./legal.css">
 <script defer src="./express-install.js"></script>
 
 <style>
@@ -635,6 +636,10 @@
       <button type="submit" class="btn primary full" id="auth-submit-btn">Entrar na plataforma →</button>
     </form>
     <div id="auth-feedback" role="status" aria-live="polite"></div>
+    <nav class="legal-links" aria-label="Documentos legais">
+      <a href="./termos/index.html" target="_blank" rel="noopener">Termos de Utilização</a>
+      <a href="./privacidade/index.html" target="_blank" rel="noopener">Política de Privacidade</a>
+    </nav>
     <div class="password-actions" id="login-password-actions">
       <div class="login-account" id="login-auth-tabs">
         <span id="login-account-prompt">Ainda não tem conta?</span>
@@ -670,7 +675,7 @@
         </label>
       </details>
     </div>
-    <div class="login-install"><small class="login-version" data-app-version>Versão 2.1.12 Beta</small><button type="button" data-express-install hidden>Instalar Express</button></div>
+    <div class="login-install"><small class="login-version" data-app-version>Versão 2.1.13 Beta</small><button type="button" data-express-install hidden>Instalar Express</button></div>
   </div>
   </div>
 </div>
@@ -953,6 +958,44 @@
   </main>
 </div>
 <div id="toasts" class="toastbox"></div>
+<dialog id="legal-registration" class="express-dialog" aria-labelledby="legal-registration-title">
+  <form method="dialog">
+    <h2 id="legal-registration-title" tabindex="-1">Termos e privacidade</h2>
+    <p>Confira os documentos antes de criar sua conta.</p>
+    <div class="legal-tabs">
+      <button type="button" class="btn secondary tiny" data-legal-tab="terms">Termos de Utilização</button>
+      <button type="button" class="btn secondary tiny" data-legal-tab="privacy">Política de Privacidade</button>
+    </div>
+    <section class="legal-reader" tabindex="0" aria-label="Documento selecionado"></section>
+    <label class="legal-check"><input type="checkbox" name="terms"> Li e aceito os Termos de Utilização.</label>
+    <label class="legal-check"><input type="checkbox" name="privacy"> Estou ciente da Política de Privacidade.</label>
+    <p data-legal-feedback role="status"></p>
+    <div class="dialog-actions">
+      <button class="btn secondary" value="back">Voltar ao cadastro</button>
+      <button class="btn primary" value="accept" disabled>Aceitar e cadastrar</button>
+    </div>
+  </form>
+</dialog>
+<section id="simulation-view" aria-label="Painel de simulação" hidden>
+  <header>
+    <p><strong>Modo de simulação</strong> · Cadastro em análise. Use dados fictícios.</p>
+    <nav aria-label="Controles da simulação">
+      <button type="button" class="btn secondary tiny" data-simulation-role></button>
+      <button type="button" class="btn secondary tiny" data-simulation-reset>Reiniciar teste</button>
+      <button type="button" class="btn secondary tiny" data-action="account-logout">Sair</button>
+    </nav>
+  </header>
+  <iframe title="Painel de simulação do Express" sandbox="allow-scripts allow-same-origin allow-modals"
+    allow="geolocation 'none'; payment 'none'; clipboard-write 'none'"></iframe>
+</section>
+<dialog id="registration-review" class="express-dialog" aria-labelledby="registration-review-title">
+  <form method="dialog">
+    <h2 id="registration-review-title">Cadastro aguardando aprovação</h2>
+    <p id="registration-review-message">Seu cadastro está em análise. Enquanto aguarda, você pode testar o painel de simulação.</p>
+    <p>Corridas, cotações e pagamentos simulados ficam neste dispositivo. Use dados fictícios.</p>
+    <div class="dialog-actions"><button class="btn primary">Começar a simulação</button></div>
+  </form>
+</dialog>
 <dialog id="store-menu" class="express-dialog store-shortcut-dialog" aria-labelledby="store-menu-title">
   <h2 id="store-menu-title">Menu</h2>
   <div class="store-shortcuts" id="store-menu-links"></div>
@@ -967,6 +1010,10 @@
     <button type="button" class="btn secondary" data-express-install hidden>Instalar Express</button>
     <button type="button" class="btn danger" data-logout>Sair</button>
   </div>
+  <nav class="legal-links" aria-label="Documentos legais">
+    <a href="./termos/index.html" target="_blank" rel="noopener">Termos de Utilização</a>
+    <a href="./privacidade/index.html" target="_blank" rel="noopener">Política de Privacidade</a>
+  </nav>
   <form method="dialog" class="dialog-actions"><button class="btn secondary">Fechar</button></form>
 </dialog>
 
@@ -998,10 +1045,13 @@
 <script src="./support.js"></script>
 <script src="./express-routes-ui.js"></script>
 <script src="./web-push-environment.js"></script>
+<script src="./legal-registration.js"></script>
+<script src="./registration-review.js"></script>
 <script type="module">
-  const APP_VERSION="2.1.12";
+  const APP_VERSION="2.1.13";
   window.EXPRESS_APP_VERSION=APP_VERSION;
-  document.querySelectorAll("[data-app-version]").forEach(el=>el.textContent="Versão 2.1.12 Beta");
+  const simulationMode = window.ExpressSimulation === true;
+  document.querySelectorAll("[data-app-version]").forEach(el=>el.textContent="Versão 2.1.13 Beta");
   const { initializeApp, getDatabase, ref, set, update, push, get, onValue, query, orderByChild, equalTo, limitToFirst, limitToLast, startAt, endAt, onDisconnect, serverTimestamp,
     getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, getIdTokenResult, sendPasswordResetEmail,
     getFunctions, httpsCallable, connectDatabaseEmulator, connectAuthEmulator, connectFunctionsEmulator } = window.ExpressFirebase;
@@ -1099,7 +1149,7 @@
   function adminReceived(name){if(role==='admin'){adminHealth[name]='ready';adminLastDataAt=Date.now();}}
   function adminLoadError(name){if(role==='admin'){adminHealth[name]='error';render();}}
   async function command(action, orderId, input = {}, requestId = crypto.randomUUID()) {
-    if (!navigator.onLine) throw new Error("Sem conexão. Reconecte antes de confirmar esta ação.");
+    if (!simulationMode && !navigator.onLine) throw new Error("Sem conexão. Reconecte antes de confirmar esta ação.");
     const payload = { action, input, requestId };
     if (orderId) payload.orderId = orderId;
     // Uma repetição de transporte usa o mesmo recibo de idempotência.
@@ -1998,7 +2048,7 @@
     startAlertsListener();
     const pushOwner=currentUser.uid;
     unsubscribers.push(onValue(ref(db,"pushPreferences/"+pushOwner),snap=>{if(currentUser?.uid===pushOwner)rememberPushPreferences(pushOwner,snap.val()||{});}));
-    loadWeather();
+    if (!simulationMode) loadWeather();
     for(const name of ['tariffPlans','tariffCancellations','rainPlans']) unsubscribers.push(onValue(ref(db,'config/'+name),snap=>{tariffConfig[name]=snap.val()||{};render();if(document.getElementById('order-sheet-overlay').classList.contains('active'))recalculateMobileFee();}));
     unsubscribers.push(onValue(ref(db,'config/externalIntegrations'),snap=>{integrationConfigs=snap.val()||{};render();}));
     unsubscribers.push(onValue(ref(db,'config/offerDistribution'),snap=>{offerSettings={...offerSettings,...(snap.val()||{}),enabled:snap.val()?.enabled===true};render();}));
@@ -2089,6 +2139,7 @@
   }
 
   async function loadWeather() {
+    if (simulationMode) return;
     if (Date.now() - weatherLoadedAt < 5 * 60 * 1000) return;
     weatherLoadedAt = Date.now();
     try {
@@ -2242,14 +2293,17 @@
     let phone = document.getElementById("auth-extra").value.trim();
     let submit = document.getElementById("auth-submit-btn");
     const registration = Object.fromEntries(new FormData(e.currentTarget));
-    if (currentAuthMode === "register" && (!registration.cityId || !cityDirectory[registration.cityId]?.enabled)) return setAuthFeedback("Selecione uma cidade com cadastro aberto.", "error");
-    busy = true; submit.disabled = true; submit.textContent = "Aguarde...";
-    setAuthFeedback(currentAuthMode === "register" ? "Criando sua conta..." : "Verificando dados...", "info");
-
+    const registering = currentAuthMode === "register";
+    if (registering && (!registration.cityId || !cityDirectory[registration.cityId]?.enabled)) return setAuthFeedback("Selecione uma cidade com cadastro aberto.", "error");
+    busy = true; submit.disabled = true;
     const registrationRole = currentLoginRole;
     let releaseProfileWait;
     try {
-      if (currentAuthMode === "register") {
+      if (registering) {
+        const legalAcceptance = await window.ExpressLegalRegistration.confirm();
+        if (!legalAcceptance) return;
+        submit.textContent = "Aguarde...";
+        setAuthFeedback("Criando sua conta...", "info");
         pendingProfileWrite = new Promise(resolve => { releaseProfileWait = resolve; });
         let credential;
         try { credential = await createUserWithEmailAndPassword(auth, email, password); }
@@ -2260,11 +2314,13 @@
         try {
           const ownStore = await get(ref(db, "profiles/stores/" + credential.user.uid));
           const ownCourier = await get(ref(db, "profiles/couriers/" + credential.user.uid));
-          if(!ownStore.exists() && !ownCourier.exists()) await command("createProfile", null, { ...registration, name, phone, role: registrationRole });
+          if(!ownStore.exists() && !ownCourier.exists()) await command("createProfile", null, { ...registration, name, phone, role: registrationRole, legalAcceptance });
         } catch(error) { await signOut(auth); throw error; }
         finally { releaseProfileWait(); pendingProfileWrite = null; }
         await initializeSession(credential.user);
       } else {
+        submit.textContent = "Aguarde...";
+        setAuthFeedback("Verificando dados...", "info");
         await signInWithEmailAndPassword(auth, email, password);
       }
     } catch (err) {
@@ -2280,6 +2336,7 @@
 
   onAuthStateChanged(auth, async user => {
     if (!user) {
+      window.ExpressRegistrationReview.hide();
       if(accessUnsubscribe)accessUnsubscribe();accessUnsubscribe=null;accountProfile=null;
       currentUser = null; activeSessionUid = null;
       stopDataListeners();
@@ -2698,6 +2755,7 @@
   }
 
   async function startGpsTracking(orderId, userInitiated = false) {
+    if (window.ExpressSimulation === true) return;
     if (data.orders.some(order => order.id === orderId && order.expressService)) return;
     const background = window.Capacitor?.isNativePlatform?.() ? window.ExpressNativePush?.BackgroundGeolocation : null;
     if (!background && !navigator.geolocation) { toast("GPS indisponível neste aparelho.", "warn"); return; }
@@ -3063,6 +3121,7 @@
   }
 
   function restoreDeviceNotifications(requestNative = false){
+    if (simulationMode) return;
     const owner=currentUser?.uid;
     if(!owner || leavingPushSession || !accountAllowed())return;
     const preference=devicePushPreference(owner);
@@ -3943,7 +4002,7 @@
   function render(){
     syncCourierOverlay();
     const pushPrompt = document.getElementById('push-permission-prompt');
-    pushPrompt.hidden = !currentUser || !accountAllowed() || window.Capacitor?.isNativePlatform?.() ||
+    pushPrompt.hidden = simulationMode || !currentUser || !accountAllowed() || window.Capacitor?.isNativePlatform?.() ||
       window.Notification?.permission !== 'default' || !('PushManager' in window) ||
       devicePushPreference(currentUser.uid).enabled === false;
     const appLayout = document.querySelector(".app");
@@ -3962,6 +4021,11 @@
     const accountStatus = document.getElementById("account-status");
     const entering = accountStatus.hidden;
     accountStatus.hidden = !restricted;
+    if (restricted && accountProfile?.accessStatus === 'pending') {
+      window.ExpressRegistrationReview.show(role);
+    } else {
+      window.ExpressRegistrationReview.hide();
+    }
     if (restricted) {
       document.getElementById('nav').replaceChildren();
       document.getElementById('content').replaceChildren();
@@ -5400,7 +5464,10 @@
     const section=(title,people,kind)=>'<section class="panel"><h2>'+title+' ('+people.length+')</h2>'+[...people].sort((a,b)=>Number(b.accessStatus==='pending')-Number(a.accessStatus==='pending')||a.name.localeCompare(b.name)).map(p=>{
       const state=p.accessStatus||'approved';
       const actions=state==='pending'?[['approved','Aprovar'],['rejected','Reprovar']]:state==='approved'?[['blocked','Bloquear acesso']]:[['approved','Liberar acesso']];
-      return '<article class="registry-entry"><b>'+esc(p.name)+'</b><span class="tag '+(state==='approved'?'green':'orange')+'">'+esc(labels[state]||state)+'</span><small>'+esc(p.email||'')+' · '+esc(p.phone||'')+'</small>'+(p.accessReason?'<p>'+esc(p.accessReason)+'</p>':'')+'<div class="buttons">'+actions.map(([status,label])=>'<button type="button" class="btn '+(status==='approved'?'primary':'danger')+' tiny" data-action="account-access" data-id="'+esc(p.id)+'" data-account-role="'+kind+'" data-status="'+status+'" data-expected="'+state+'">'+label+'</button>').join('')+'</div></article>';
+      const receipt=role==='admin' && p.legalAcceptance;
+      const acceptance=receipt ? '<small>Aceite em '+esc(new Date(receipt.acceptedAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}))+
+        ' · Termos '+esc(receipt.terms.version)+' · Privacidade '+esc(receipt.privacy.version)+'</small>' : '';
+      return '<article class="registry-entry"><b>'+esc(p.name)+'</b><span class="tag '+(state==='approved'?'green':'orange')+'">'+esc(labels[state]||state)+'</span><small>'+esc(p.email||'')+' · '+esc(p.phone||'')+'</small>'+acceptance+(p.accessReason?'<p>'+esc(p.accessReason)+'</p>':'')+'<div class="buttons">'+actions.map(([status,label])=>'<button type="button" class="btn '+(status==='approved'?'primary':'danger')+' tiny" data-action="account-access" data-id="'+esc(p.id)+'" data-account-role="'+kind+'" data-status="'+status+'" data-expected="'+state+'">'+label+'</button>').join('')+'</div></article>';
     }).join('')+'</section>';
     const units=Object.values(cityUnits).map(unit=>'<article class="registry-entry"><b>'+esc(unit.name)+' · '+esc(unit.city)+'</b><span class="tag gray">'+esc(labels[unit.status]||unit.status)+'</span><p>'+esc(unit.address)+'</p>'+
       (unit.status==='pending'?'<div class="buttons">'+[['approved','Aprovar unidade'],['rejected','Reprovar unidade']].map(([status,label])=>'<button type="button" class="btn secondary tiny" data-action="unit-access" data-id="'+esc(unit.id)+'" data-owner="'+esc(unit.owner)+'" data-city="'+esc(unit.cityId)+'" data-status="'+status+'">'+label+'</button>').join('')+'</div>':'')+'</article>').join('');
@@ -6119,6 +6186,11 @@
     return {platform:pushRegistration.platform,id:pushRegistration.id};
   }
   async function openPushSettings() {
+    if (simulationMode) {
+      await activatePlatformSound(true);
+      toast("Som de teste. Os avisos externos estão pausados durante a simulação.");
+      return;
+    }
     if(!currentUser)return;
     if(document.querySelector('[data-notification-dialog]'))return;
     const native=window.Capacitor?.isNativePlatform?.();
@@ -6388,7 +6460,9 @@
 </script>
 <script>
 if ('serviceWorker' in navigator && !window.Capacitor?.isNativePlatform?.()) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('./service-worker.js').catch(err => console.warn('Service Worker:', err)));
+  window.addEventListener('load', () => {
+    if (window.ExpressSimulation !== true) navigator.serviceWorker.register('./service-worker.js').catch(err => console.warn('Service Worker:', err));
+  });
 }
 </script>
 </body>

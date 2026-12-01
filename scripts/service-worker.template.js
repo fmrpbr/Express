@@ -1,5 +1,6 @@
 const CACHE_NAME = 'express-beta-__VERSION__';
-const APP_SHELL = ['./index.html', './brand.css', './login.css', './order-request.css', './store-dashboard.css', './courier-workspace.css', './admin-workspace.css', './express-install.css', './express-install.js', './phone-customers.js', './order-by-phone.js', './notice-policy.js', './notification-policy.js', './express_bell.mp3', './platform-order-alerts.js', './order-request.js', './payments.js', './tariffs.js', './admin-dashboard.js', './support.css', './support.js', './express-routes.css', './express-routes-ui.js', './web-push-environment.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './vendor/firebase.bundle.js', './vendor/native-push.bundle.js'];
+const APP_SHELL = ['./index.html', './brand.css', './login.css', './order-request.css', './store-dashboard.css', './courier-workspace.css', './admin-workspace.css', './express-install.css', './express-install.js', './phone-customers.js', './order-by-phone.js', './notice-policy.js', './notification-policy.js', './express_bell.mp3', './platform-order-alerts.js', './order-request.js', './payments.js', './tariffs.js', './admin-dashboard.js', './support.css', './support.js', './express-routes.css', './express-routes-ui.js', './web-push-environment.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './vendor/firebase.bundle.js', './vendor/native-push.bundle.js',
+  './legal.css', './legal-registration.js', './registration-review.js', './legal-release.json', './termos/index.html', './privacidade/index.html', './simulacao.html', './vendor/simulation.bundle.js'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)));
   self.skipWaiting();
@@ -12,11 +13,14 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if(request.method !== 'GET' || url.origin !== self.location.origin) return;
   // Configuração e APIs nunca recebem HTML de fallback nem entram no cache.
-  if(!APP_SHELL.some(path => new URL(path, self.location.href).pathname === url.pathname) && request.mode !== 'navigate') return;
+  const shellPath = APP_SHELL.find(path => new URL(path, self.location.href).pathname === url.pathname);
+  if(!shellPath && request.mode !== 'navigate') return;
   event.respondWith(fetch(request).then(response => {
     if(response.ok) { const copy = response.clone(); event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.put(request, copy))); }
     return response;
-  }).catch(async () => (await caches.match(request)) || (request.mode === 'navigate' ? caches.match('./index.html') : Response.error())));
+  }).catch(async () => (await caches.match(request)) ||
+    (shellPath && await caches.match(shellPath)) ||
+    (request.mode === 'navigate' ? caches.match('./index.html') : Response.error())));
 });
 async function playBellInOpenWindow() {
   const windows = await self.clients.matchAll({ type: 'window' });

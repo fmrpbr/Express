@@ -1,5 +1,6 @@
-const CACHE_NAME = 'express-v2-3898fad687e2';
-const APP_SHELL = ['./index.html', './brand.css', './phone-customers.js', './order-by-phone.js', './notice-policy.js', './notification-policy.js', './payments.js', './tariffs.js', './admin-dashboard.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './vendor/firebase.bundle.js', './vendor/native-push.bundle.js'];
+const CACHE_NAME = 'express-beta-70693715849e';
+const APP_SHELL = ['./index.html', './brand.css', './login.css', './order-request.css', './store-dashboard.css', './courier-workspace.css', './admin-workspace.css', './express-install.css', './express-install.js', './phone-customers.js', './order-by-phone.js', './notice-policy.js', './notification-policy.js', './express_bell.mp3', './platform-order-alerts.js', './order-request.js', './payments.js', './tariffs.js', './admin-dashboard.js', './support.css', './support.js', './express-routes.css', './express-routes-ui.js', './web-push-environment.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './vendor/firebase.bundle.js', './vendor/native-push.bundle.js',
+  './legal.css', './legal-registration.js', './registration-review.js', './legal-release.json', './termos/index.html', './privacidade/index.html', './simulacao.html', './vendor/simulation.bundle.js'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)));
   self.skipWaiting();
@@ -12,18 +13,48 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if(request.method !== 'GET' || url.origin !== self.location.origin) return;
   // Configuração e APIs nunca recebem HTML de fallback nem entram no cache.
-  if(!APP_SHELL.some(path => new URL(path, self.location.href).pathname === url.pathname) && request.mode !== 'navigate') return;
+  const shellPath = APP_SHELL.find(path => new URL(path, self.location.href).pathname === url.pathname);
+  if(!shellPath && request.mode !== 'navigate') return;
   event.respondWith(fetch(request).then(response => {
     if(response.ok) { const copy = response.clone(); event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.put(request, copy))); }
     return response;
-  }).catch(async () => (await caches.match(request)) || (request.mode === 'navigate' ? caches.match('./index.html') : Response.error())));
+  }).catch(async () => (await caches.match(request)) ||
+    (shellPath && await caches.match(shellPath)) ||
+    (request.mode === 'navigate' ? caches.match('./index.html') : Response.error())));
 });
+async function playBellInOpenWindow() {
+  const windows = await self.clients.matchAll({ type: 'window' });
+  const active = windows.find(client => client.focused && client.visibilityState === 'visible' &&
+    client.url.startsWith(self.registration.scope));
+  if (!active) return false;
+  return new Promise(resolve => {
+    const channel = new MessageChannel();
+    const finish = played => {
+      clearTimeout(timer);
+      channel.port1.close();
+      resolve(played);
+    };
+    const timer = setTimeout(() => finish(false), 350);
+    channel.port1.onmessage = event => finish(event.data === true);
+    try {
+      active.postMessage({ type: 'express-bell' }, [channel.port2]);
+    } catch (_) {
+      finish(false);
+    }
+  });
+}
+
 self.addEventListener('push', event => {
   let payload = {}; try { payload = event.data?.json() || {}; } catch (_) {}
-  event.waitUntil(self.registration.showNotification(payload.title || 'Express Entregas', {
-    body: payload.body || 'Há uma nova solicitação disponível.', icon: './icons/icon-192.png', badge: './icons/icon-192.png',
-    tag: payload.tag || 'express-push', silent:false, vibrate:[200,100,200], renotify:false, data: { orderId: payload.orderId, type: payload.type, noticeId:payload.noticeId, alertId:payload.alertId }
-  }));
+  event.waitUntil((async () => {
+    const playedInWindow = await playBellInOpenWindow().catch(() => false);
+    await self.registration.showNotification(payload.title || 'Express Entregas', {
+      body: payload.body || 'Há uma nova solicitação disponível.', icon: './icons/icon-192.png', badge: './icons/icon-192.png',
+      tag: payload.tag || 'express-push', ...(playedInWindow ? { silent: true } : { silent: false, vibrate: [200, 100, 200] }),
+      renotify: false, data: { orderId: payload.orderId, type: payload.type, noticeId: payload.noticeId,
+        alertId: payload.alertId }
+    });
+  })());
 });
 self.addEventListener('notificationclick', event => {
   event.notification.close();
@@ -32,6 +63,10 @@ self.addEventListener('notificationclick', event => {
   if(event.notification.data?.type==='admin-rain')target.hash='rain';
   else if(event.notification.data?.type==='alert')target.hash='alerts';
   else if(event.notification.data?.type==='announcement')target.hash='notices';
+  else if(event.notification.data?.type==='platform-order')target.hash='platform-orders';
+  else if(event.notification.data?.type==='express-route')target.hash=event.notification.data.offer==='1'?'express-routes-offers':
+    /^[A-Za-z0-9_-]{1,128}$/.test(orderId||'')?'express-service='+orderId:'express-routes';
+  else if(event.notification.data?.type==='test')target.hash='push-test';
   else if(/^[A-Za-z0-9_-]{1,128}$/.test(orderId || ''))target.hash='order='+orderId;
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async clients => {
     const existing = clients.find(client => client.url.startsWith(self.registration.scope));

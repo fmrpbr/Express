@@ -1,7 +1,7 @@
 {
-  "notes": "Pedidos e aceites mais rápidos em horários de pico, envio de GPS otimizado, relatórios administrativos por período e atalho direto para as pendências de pagamento.",
-  "version": "2.1.12",
-  "display_version": "2.1.12 Beta",
+  "notes": "Termos de Utilização e Política de Privacidade no cadastro, registro de aceite e painel de simulação durante a análise da conta.",
+  "version": "2.1.13",
+  "display_version": "2.1.13 Beta",
   "name": "Express Entregas",
   "channel": "beta"
 }

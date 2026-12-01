@@ -1,0 +1,56 @@
+.legal-page {
+  margin: 0;
+  color: #132a2a;
+  background: #f2f5f2;
+  font: 1rem/1.63 system-ui, sans-serif;
+}
+.legal-page > header {
+  display: flex;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: 1rem max(1rem, calc((100% - 48rem) / 2));
+  background: white;
+  border-bottom: 1px solid #dce6de;
+}
+.legal-page article {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+}
+.legal-page a, .legal-links a, .legal-reader a { color: #952034; overflow-wrap: anywhere; }
+.legal-links { display: flex; flex-wrap: wrap; gap: .4rem 1rem; font-size: .83rem; }
+#legal-registration { width: min(46rem, calc(100% - 1.5rem)); max-height: calc(100dvh - 1.5rem); }
+#legal-registration form { display: grid; gap: .7rem; }
+#legal-registration h2, #legal-registration p { margin: .1rem 0; }
+.legal-reader {
+  max-height: min(37dvh, 22rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: .8rem;
+  border: 1px solid #dce6de;
+  border-radius: .55rem;
+}
+.legal-reader h1 { font-size: 1.2rem; }
+.legal-reader h2 { font-size: 1rem; padding-top: .65rem; }
+.legal-tabs { display: flex; flex-wrap: wrap; gap: .45rem; }
+.legal-tabs [aria-pressed=true] { background: #e6efe8; color: #165443; }
+.legal-check { display: flex; align-items: flex-start; gap: .55rem; }
+.legal-check input { flex: none; margin-top: .28em; }
+#registration-review { max-width: min(32rem, calc(100% - 1.5rem)); }
+#simulation-view { min-height: 100dvh; }
+#simulation-view[hidden] { display: none; }
+.registration-simulation > .app { display: none; }
+.registration-simulation #simulation-view nav button:empty { display: none; }
+#simulation-view > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  padding: max(.55rem, env(safe-area-inset-top)) 1rem .55rem;
+  color: #17342d;
+  background: #e3eee5;
+}
+#simulation-view header p { margin: 0; }
+#simulation-view header nav { display: flex; flex-wrap: wrap; gap: .35rem; }
+#simulation-view iframe { display: block; width: 100%; min-height: 60dvh; height: calc(100dvh - var(--simulation-bar, 5rem)); border: 0; }
