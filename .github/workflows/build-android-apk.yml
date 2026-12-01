@@ -102,6 +102,7 @@ jobs:
               assert 'operationOrders' in app and 'order-neighborhood-tariff' in app and 'resend-arrival' in app
               assert 'syncAdminOrderQueries' in app and 'open-report-pending' in app
               assert 'Aceitar e cadastrar' in app and 'Começar a simulação' in app
+              assert '2.1.13 Beta' in apk.read(base + 'manifest.webmanifest').decode()
               for asset in ['termos/index.html', 'privacidade/index.html', 'simulacao.html', 'vendor/simulation.bundle.js', 'legal-release.json']:
                   assert apk.getinfo(base+asset).file_size > 0, asset
               assert apk.read(base + 'express_bell.mp3') == apk.read('res/raw/express_bell.mp3')
