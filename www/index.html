@@ -6234,7 +6234,7 @@
       return;
     }
     if(!currentUser)return;
-    if(document.querySelector('[data-notification-dialog]'))return;
+    if(document.querySelector('[data-notification-dialog][open]'))return;
     const native=window.Capacitor?.isNativePlatform?.();
     const dialog=document.createElement('dialog');dialog.className='express-dialog';dialog.dataset.notificationDialog='true';dialog.setAttribute('aria-label','Notificações e som');
     const preferenceOptions = role === 'courier'

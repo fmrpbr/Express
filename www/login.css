@@ -229,3 +229,19 @@
 @media (min-width: 900px) and (max-height: 680px) {
   #login-screen .login-card { padding-block: 14px; }
 }
+
+@media (max-width: 380px) and (max-height: 620px) {
+  #login-screen .login-visual { min-height: 122px; padding-bottom: 22px; }
+  #login-screen .login-wordmark { min-height: 27px; }
+  #login-screen .login-visual p { margin-top: 4px; font-size: 20px; }
+  #login-screen .login-panel { padding: 10px 12px; }
+  #login-screen .login-heading:not([hidden]) { margin-bottom: 6px; }
+  #login-screen .login-form { gap: 5px; }
+  #login-screen .login-form .field { gap: 1px; }
+  #login-screen .password-actions { margin-block: 0; }
+  #login-screen .login-shortcuts { margin-top: 4px; padding-top: 5px; }
+  #login-screen .login-shortcuts > a, #login-screen .login-shortcuts summary { min-height: 50px; padding-block: 3px; }
+  #login-screen .login-links { margin-top: 3px; padding-top: 2px; gap: 0 5px; font-size: 10px; }
+  #login-screen .login-links > a, #login-screen .login-links .login-contact { padding-block: 4px; }
+  #login-screen .login-install { margin-top: 1px; }
+}

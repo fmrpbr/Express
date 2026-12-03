@@ -106,7 +106,8 @@ jobs:
               assert '<nav class="login-links" aria-label="Mais informações">' in app
               assert '<strong class="login-company">Dimension Solutions LTDA · CNPJ 67.731.179/0001-28</strong>' in app
               assert 'login-contact' in app and 'Falar com suporte' in app
-              assert 'login-motoboy.webp' in apk.read(base + 'login.css').decode()
+              login_styles = apk.read(base + 'login.css').decode()
+              assert 'login-motoboy.webp' in login_styles and '(max-width: 380px) and (max-height: 620px)' in login_styles
               assert all(text in app for text in ['login-wordmark', 'push-bell-duration', 'handleAndroidBack'])
               for name in ['login-motoboy.webp', 'login-logo-cinza.png']:
                   assert apk.getinfo(base + name).file_size > 0, name
