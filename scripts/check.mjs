@@ -3,7 +3,8 @@ import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 const html = readFileSync('www/index.html', 'utf8');
 for (const [path,label] of [['cadastro','Conhecer a plataforma'],['download','Baixar aplicativo']]) {
-  if (!html.includes(`<a href="https://www.expressentregas.com.br/${path}/">${label}</a>`)) {
+  const publicLink = new RegExp('<a href="https://www[.]expressentregas[.]com[.]br/' + path + '/">(?:<span[^>]*>[^<]*</span>)?' + label + '</a>');
+  if (!publicLink.test(html)) {
     throw new Error(`O link ${label} precisa abrir a página pública fora do aplicativo.`);
   }
 }

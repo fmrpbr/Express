@@ -80,8 +80,8 @@ jobs:
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
           test -n "$AAPT"
-          curl --fail --silent --show-error --location 'https://express-v2-web-fmrpbr.web.app/downloads/Express-Entregas-V2-2.1.13.apk' --output /tmp/express-previous.apk
-          echo '9fc83b69e3b5bfecdf78cd514ba91fae17d963e3867e74d3d4cd2d8b9d5128bd  /tmp/express-previous.apk' | sha256sum --check
+          curl --fail --silent --show-error --location 'https://express-v2-web-fmrpbr.web.app/downloads/Express-Entregas-V2-2.1.13-r200134.apk' --output /tmp/express-previous.apk
+          echo '29999d4b28cf81798a42d972893c2bb3e7a3280f0c8947f2d840e457e0723928  /tmp/express-previous.apk' | sha256sum --check
           PREVIOUS="$("$AAPT" dump badging /tmp/express-previous.apk | sed -n '1p')"
           CURRENT="$("$AAPT" dump badging "$APK" | sed -n '1p')"
           echo "$PREVIOUS"
@@ -103,10 +103,17 @@ jobs:
               assert 'operationOrders' in app and 'order-neighborhood-tariff' in app and 'resend-arrival' in app
               assert 'syncAdminOrderQueries' in app and 'open-report-pending' in app
               assert 'Aceitar e cadastrar' in app and 'Começar a simulação' in app
-              assert '<nav class="login-links" aria-label="Links do Express">' in app
+              assert '<nav class="login-links" aria-label="Mais informações">' in app
               assert '<strong class="login-company">Dimension Solutions LTDA · CNPJ 67.731.179/0001-28</strong>' in app
               assert 'login-contact' in app and 'Falar com suporte' in app
-              assert '--links-width: min(700px' in apk.read(base + 'login.css').decode()
+              assert 'login-motoboy.webp' in apk.read(base + 'login.css').decode()
+              assert all(text in app for text in ['login-wordmark', 'push-bell-duration', 'handleAndroidBack'])
+              for name in ['login-motoboy.webp', 'login-logo-cinza.png']:
+                  assert apk.getinfo(base + name).file_size > 0, name
+              import io, wave
+              for duration in [1, 3]:
+                  with wave.open(io.BytesIO(apk.read(f'res/raw/express_bell_{duration}s.wav'))) as bell:
+                      assert bell.getnframes() == duration * bell.getframerate()
               assert '2.1.13 Beta' in apk.read(base + 'manifest.webmanifest').decode()
               for asset in ['termos/index.html', 'privacidade/index.html', 'simulacao.html', 'vendor/simulation.bundle.js', 'legal-release.json']:
                   assert apk.getinfo(base+asset).file_size > 0, asset

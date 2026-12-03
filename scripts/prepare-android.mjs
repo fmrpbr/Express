@@ -17,6 +17,10 @@ await copyFile('native/MainActivity.java', 'android/app/src/main/java/com/fmrpbr
 // Bundle the same bell as the web app. Keep the previous sounds for existing Android channels.
 await mkdir('android/app/src/main/res/raw',{recursive:true});
 await copyFile('www/express_bell.mp3', 'android/app/src/main/res/raw/express_bell.mp3');
+for (const duration of [1, 3]) {
+  const sound = 'express_bell_' + duration + 's.wav';
+  await copyFile('native/res/raw/' + sound, 'android/app/src/main/res/raw/' + sound);
+}
 await writeFile('android/app/src/main/res/raw/express_alert.wav', standardAlertTone());
 await writeFile('android/app/src/main/res/raw/express_offer.wav', courierOfferTone());
 const path='android/app/src/main/AndroidManifest.xml';

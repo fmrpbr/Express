@@ -24,6 +24,7 @@ public class ExpressNotificationsPlugin extends Plugin {
     private static final String[] CATEGORIES = {"orders", "quotes", "reminders", "updates", "alerts"};
     private static final String OFFER = "courier_offers";
     private static final String PREFERENCES = "express_notification_audio";
+    private static final String BELL_DURATION = "bell_duration";
     private static final String SILENT_MODE = "ring_in_silent_mode";
     private static final String[] NAMES={"Novos pedidos", "Novas cotações", "Lembretes", "Atualizações de entregas", "Alertas operacionais"};
     private static final long[] STANDARD_VIBRATION = {0, 200, 100, 200};
@@ -63,35 +64,48 @@ public class ExpressNotificationsPlugin extends Plugin {
     }
 
     static Uri bell(Context context) {
-        return Uri.parse(ContentResolver.SCHEME_ANDROID_RESOURCE + "://" + context.getPackageName() + "/raw/express_bell");
+        return bell(context, bellDuration(context));
+    }
+
+    private static Uri bell(Context context, int duration) {
+        String sound = duration == 0 ? "express_bell" : "express_bell_" + duration + "s";
+        return Uri.parse(ContentResolver.SCHEME_ANDROID_RESOURCE + "://" + context.getPackageName() + "/raw/" + sound);
+    }
+
+    private static int bellDuration(Context context) {
+        return context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getInt(BELL_DURATION, 0);
     }
 
     private static boolean ringsInSilentMode(Context context) {
         return context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(SILENT_MODE, false);
     }
 
-    private static String channelId(String category, boolean audible) {
-        return "express_" + category + (audible ? "_audible_v2" : "_sound_v2");
+    private static String channelId(String category, boolean audible, int duration) {
+        String version = duration == 0 ? "v2" : "v3_" + duration + "s";
+        return "express_" + category + (audible ? "_audible_" : "_sound_") + version;
     }
 
-    private static void createChannel(Context context, String category, String name, boolean audible, long[] vibration) {
+    private static void createChannel(Context context, String category, String name, boolean audible, int duration, long[] vibration) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
-        String id = channelId(category, audible);
+        String id = channelId(category, audible, duration);
         // Android owns the choices made for any channel that already exists.
         if (manager.getNotificationChannel(id) != null) return;
 
         String previousId = OFFER.equals(category) ? "express_courier_offers_v2" : "express_" + category + "_sound_v1";
-        if (audible) previousId = channelId(category, false);
+        if (duration != 0) previousId = channelId(category, audible, bellDuration(context));
+        if (previousId.equals(id)) previousId = channelId(category, audible, 0);
         NotificationChannel previous = manager.getNotificationChannel(previousId);
+        if (audible && previous == null) previous = manager.getNotificationChannel(channelId(category, false, duration));
         int importance = previous == null ? NotificationManager.IMPORTANCE_HIGH : previous.getImportance();
-        String displayName = audible ? name + " · modo silencioso" : name;
+        String displayName = duration == 0 ? name : name + " · " + duration + " s";
+        if (audible) displayName += " · modo silencioso";
         NotificationChannel channel = new NotificationChannel(id, displayName, importance);
         channel.setDescription(audible
             ? "Usa o volume de alarmes e segue a configuração de Não perturbe."
             : "Avisos do Express Entregas. Escolha o toque desta categoria.");
-        boolean preserveSound = previous != null && (audible || previous.getSound() == null ||
+        boolean preserveSound = previous != null && (previous.getSound() == null ||
             Build.VERSION.SDK_INT >= 30 && previous.hasUserSetSound());
-        channel.setSound(preserveSound ? previous.getSound() : bell(context), new AudioAttributes.Builder()
+        channel.setSound(preserveSound ? previous.getSound() : bell(context, duration), new AudioAttributes.Builder()
             .setUsage(audible ? AudioAttributes.USAGE_ALARM : AudioAttributes.USAGE_NOTIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
         if (previous == null || previous.shouldVibrate()) {
@@ -103,23 +117,24 @@ public class ExpressNotificationsPlugin extends Plugin {
         manager.createNotificationChannel(channel);
     }
 
-    private static void prepareChannels(Context context, boolean courier, boolean audible) {
+    private static void prepareChannels(Context context, boolean courier, boolean audible, int duration) {
         if (Build.VERSION.SDK_INT < 26) return;
         for (int i = 0; i < CATEGORIES.length; i++) {
-            createChannel(context, CATEGORIES[i], NAMES[i], audible, STANDARD_VIBRATION);
+            createChannel(context, CATEGORIES[i], NAMES[i], audible, duration, STANDARD_VIBRATION);
         }
-        if (courier) createChannel(context, OFFER, "Ofertas de corrida", audible, OFFER_VIBRATION);
+        if (courier) createChannel(context, OFFER, "Ofertas de corrida", audible, duration, OFFER_VIBRATION);
     }
 
     static String offerChannel(Context context, String requested) {
         boolean reminder = requested.startsWith("express_reminders_");
         boolean audible = ringsInSilentMode(context);
         String category = reminder ? CATEGORIES[2] : OFFER;
+        int duration = bellDuration(context);
         if (Build.VERSION.SDK_INT >= 26) {
-            createChannel(context, category, reminder ? NAMES[2] : "Ofertas de corrida", audible,
+            createChannel(context, category, reminder ? NAMES[2] : "Ofertas de corrida", audible, duration,
                 reminder ? STANDARD_VIBRATION : OFFER_VIBRATION);
         }
-        return channelId(category, audible);
+        return channelId(category, audible, duration);
     }
 
     @PluginMethod public void prepare(PluginCall call) {
@@ -127,13 +142,35 @@ public class ExpressNotificationsPlugin extends Plugin {
             Context context = getContext();
             boolean courier = Boolean.TRUE.equals(call.getBoolean("courier"));
             boolean audible = ringsInSilentMode(context);
-            prepareChannels(context, courier, audible);
+            int duration = bellDuration(context);
+            prepareChannels(context, courier, audible, duration);
             JSObject result = new JSObject();
-            result.put("notificationSchema", audible ? "sound-v2-audible" : "sound-v2");
+            String schema = duration == 0
+                ? (audible ? "sound-v2-audible" : "sound-v2")
+                : (audible ? "sound-v3-audible-" : "sound-v3-") + duration + "s";
+            result.put("notificationSchema", schema);
             result.put("offerSound", courier);
             call.resolve(result);
         } catch (RuntimeException error) {
             call.reject("Não foi possível preparar os canais de notificação.");
+        }
+    }
+
+    @PluginMethod public void setBellDuration(PluginCall call) {
+        Integer duration = call.getInt("duration");
+        if (duration == null || (duration != 0 && duration != 1 && duration != 3)) {
+            call.reject("Escolha uma duração válida para a campainha.");
+            return;
+        }
+        try {
+            Context context = getContext();
+            boolean courier = Boolean.TRUE.equals(call.getBoolean("courier"));
+            prepareChannels(context, courier, false, duration);
+            if (ringsInSilentMode(context)) prepareChannels(context, courier, true, duration);
+            context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putInt(BELL_DURATION, duration).apply();
+            call.resolve();
+        } catch (RuntimeException error) {
+            call.reject("Não foi possível alterar a duração da campainha.");
         }
     }
 
@@ -147,8 +184,9 @@ public class ExpressNotificationsPlugin extends Plugin {
         boolean courier = Boolean.TRUE.equals(call.getBoolean("courier"));
         try {
             // Prepare the ordinary channels first to inherit the user's existing sound choices.
-            prepareChannels(context, courier, false);
-            if (enabled) prepareChannels(context, courier, true);
+            int duration = bellDuration(context);
+            prepareChannels(context, courier, false, duration);
+            if (enabled) prepareChannels(context, courier, true, duration);
             context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean(SILENT_MODE, enabled).apply();
             call.resolve();
         } catch (RuntimeException error) {
@@ -164,6 +202,8 @@ public class ExpressNotificationsPlugin extends Plugin {
             PowerManager power=(PowerManager)context.getSystemService(Context.POWER_SERVICE);
             JSObject result=new JSObject();
             boolean audible = ringsInSilentMode(context);
+            int duration = bellDuration(context);
+            result.put("bellDuration", duration);
             int stream = audible ? AudioManager.STREAM_ALARM : AudioManager.STREAM_NOTIFICATION;
             result.put("permission",NotificationManagerCompat.from(context).areNotificationsEnabled());
             result.put("silentModeSupported",Build.VERSION.SDK_INT >= 26);
@@ -175,7 +215,7 @@ public class ExpressNotificationsPlugin extends Plugin {
             JSArray channels=new JSArray();
             if(Build.VERSION.SDK_INT>=26)for(int i=0;i<CATEGORIES.length;i++){
                 boolean offer = i == 0 && Boolean.TRUE.equals(call.getBoolean("courier"));
-                String id = channelId(offer ? OFFER : CATEGORIES[i], audible);
+                String id = channelId(offer ? OFFER : CATEGORIES[i], audible, duration);
                 String name = offer ? "Ofertas de corrida" : NAMES[i];
                 NotificationChannel channel=manager.getNotificationChannel(id);JSObject entry=new JSObject();
                 entry.put("id",id);entry.put("name",name);entry.put("exists",channel!=null);
@@ -188,9 +228,11 @@ public class ExpressNotificationsPlugin extends Plugin {
     @PluginMethod public void settings(PluginCall call){
         try{
             String channel = call.getString("channel", "");
-            boolean known = channel.equals(channelId(OFFER, false)) || channel.equals(channelId(OFFER, true));
+            int duration = bellDuration(getContext());
+            boolean audible = ringsInSilentMode(getContext());
+            boolean known = channel.equals(channelId(OFFER, audible, duration));
             for (String category : CATEGORIES) {
-                if (channel.equals(channelId(category, false)) || channel.equals(channelId(category, true))) known = true;
+                known |= channel.equals(channelId(category, audible, duration));
             }
             Intent intent;
             if(known&&Build.VERSION.SDK_INT>=26){intent=new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getContext().getPackageName()).putExtra(Settings.EXTRA_CHANNEL_ID,channel);}

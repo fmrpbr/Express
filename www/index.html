@@ -441,7 +441,7 @@
     for (var id of ["field-name", "field-extra"]) {
       document.getElementById(id).style.display = registering ? "grid" : "none";
     }
-    document.getElementById("auth-submit-btn").textContent = registering ? "Criar conta →" : "Entrar na plataforma →";
+    document.getElementById("auth-submit-btn").textContent = registering ? "Criar conta →" : "Entrar";
     updateRegistrationFields();
   }
 
@@ -564,18 +564,18 @@
 <!-- Tela de Login -->
 <div id="login-screen" class="login-screen" data-auth-mode="login">
   <div class="login-layout">
-  <div class="login-visual" aria-hidden="true">
-    <p>Conectando quem vende a quem entrega.</p>
-  </div>
+  <aside class="login-visual" aria-label="Express Entregas">
+    <h1 class="login-wordmark">Express <span>Entregas</span></h1>
+    <p>Sua cidade.<span>Mais conectada.</span></p>
+  </aside>
   <div class="login-card">
-    <div class="login-brand">
-      <div class="logo"><img src="./icons/icon-192.png" alt=""></div>
-      <h1>Express Entregas</h1>
-    </div>
-
+    <div class="login-panel">
     <div class="login-heading">
-      <h2 id="login-heading">Entre na sua conta</h2>
-      <p id="login-description">Use o e-mail cadastrado no Express Entregas.</p>
+      <img class="login-mark" src="./login-logo-cinza.png" width="47" height="47" alt="">
+      <div>
+        <h2 id="login-heading">Entre na sua conta</h2>
+        <p id="login-description">Use o e-mail da sua conta Express.</p>
+      </div>
     </div>
 
     <div class="role-tabs" id="login-role-tabs" role="group" aria-label="Tipo de conta" hidden>
@@ -595,15 +595,18 @@
       </div>
 
       <div class="field full">
-        <label for="auth-email">E-mail</label>
+        <label for="auth-email"><span class="login-mail-icon" aria-hidden="true"></span>E-mail</label>
         <input type="email" id="auth-email" required autocomplete="username" placeholder="seuemail@exemplo.com">
       </div>
 
       <div class="field full">
-        <label for="auth-password">Senha</label>
+        <div class="login-field-head">
+          <label for="auth-password"><span class="login-lock-icon" aria-hidden="true"></span>Senha</label>
+            <button type="button" class="login-link password-link" data-action="open-password-recovery">Esqueceu sua senha?</button>
+        </div>
         <div class="pwd-box">
           <input type="password" id="auth-password" required autocomplete="current-password" placeholder="Digite sua senha">
-          <button type="button" class="pwd-toggle" data-toggle-password aria-label="Mostrar senha" aria-pressed="false">👁</button>
+          <button type="button" class="pwd-toggle" data-toggle-password aria-label="Mostrar senha" aria-pressed="false"><span aria-hidden="true"></span></button>
         </div>
       </div>
 
@@ -632,8 +635,7 @@
         <div class="field" id="registration-courier-field" hidden><label for="auth-courier-neighborhood">Bairro de referência (opcional)</label><input id="auth-courier-neighborhood" name="neighborhood" maxlength="100"></div>
       </div>
 
-      <button type="button" class="login-link password-link" data-action="open-password-recovery">Esqueceu sua senha?</button>
-      <button type="submit" class="btn primary full" id="auth-submit-btn">Entrar na plataforma →</button>
+      <button type="submit" class="btn primary full" id="auth-submit-btn">Entrar</button>
     </form>
     <div id="auth-feedback" role="status" aria-live="polite"></div>
     <div class="password-actions" id="login-password-actions">
@@ -654,11 +656,11 @@
       <p style="font-size:12px">A senha será definida no link enviado pelo Firebase. Este processo não cria uma conta nem concede acesso de administrador.</p>
       <button type="button" class="btn secondary full" data-action="recovery-back">Voltar para entrar</button>
     </section>
-    <nav class="login-links" aria-label="Links do Express">
-      <a href="https://www.expressentregas.com.br/cadastro/">Conhecer a plataforma</a>
-      <a href="https://www.expressentregas.com.br/download/">Baixar aplicativo</a>
+    <nav class="login-shortcuts" aria-label="Atalhos do Express">
+      <a href="https://www.expressentregas.com.br/cadastro/"><span class="login-tile-icon login-page-icon" aria-hidden="true"></span>Conhecer a plataforma</a>
+      <a href="https://www.expressentregas.com.br/download/"><span class="login-tile-icon login-download-icon" aria-hidden="true">↓</span>Baixar aplicativo</a>
       <details id="login-help">
-        <summary>Ajuda e Suporte</summary>
+        <summary><span class="login-tile-icon login-headset-icon" aria-hidden="true"></span>Ajuda e Suporte</summary>
         <div class="login-help-options">
           <a class="login-link" href="https://www.expressentregas.com.br/ajuda/lojista/cadastro-acesso/">Ajuda para acessar a conta</a>
           <button type="button" class="login-link" data-action="open-first-password">Definir minha primeira senha</button>
@@ -672,16 +674,19 @@
           </label>
         </div>
       </details>
+    </nav>
+    </div>
+    <nav class="login-links" aria-label="Mais informações">
       <button type="button" class="login-link login-contact" data-help-support>Falar com suporte</button>
       <a href="./termos/index.html" target="_blank" rel="noopener">Termos de Utilização</a>
       <a href="./privacidade/index.html" target="_blank" rel="noopener">Política de Privacidade</a>
+      <button type="button" data-express-install hidden>Instalar Express</button>
     </nav>
     <div class="login-install">
       <small class="login-version">
         <span data-app-version>Versão 2.1.13 Beta</span>
         <strong class="login-company">Dimension Solutions LTDA · CNPJ 67.731.179/0001-28</strong>
       </small>
-      <button type="button" data-express-install hidden>Instalar Express</button>
     </div>
   </div>
   </div>
@@ -904,6 +909,7 @@
           <strong>Express Entregas</strong>
           <div class="store-header-actions">
             <button type="button" data-nav="alerts" aria-label="Alertas" title="Alertas"></button>
+            <button type="button" data-action="push-settings" aria-label="Notificações e som" title="Notificações e som"></button>
             <button type="button" data-store-dialog="store-account" aria-haspopup="dialog" aria-label="Minha conta" title="Minha conta"></button>
           </div>
         </div>
@@ -1290,11 +1296,13 @@
     if ((await api.checkPermissions()).display !== 'granted') {
       throw new Error('Permita as notificações do Express nas configurações do Android.');
     }
+    const bell = NotificationPolicy.isBellSchema(nativeNotificationSchema)
+      ? NotificationPolicy.sound({notificationSchema: nativeNotificationSchema}, category) : '';
     await api.schedule({ notifications: [{
       id: crypto.getRandomValues(new Uint32Array(1))[0] % 2147483647,
       title, body, channelId: nativePushChannel(category), smallIcon: 'ic_express_notification',
       largeIcon: 'ic_express_brand', iconColor: '#ed1726', extra,
-      ...(NotificationPolicy.isBellSchema(nativeNotificationSchema) ? { sound: 'express_bell.mp3' } : {})
+      ...(bell ? { sound: bell + (bell === 'express_bell' ? '.mp3' : '.wav') } : {})
     }] });
   }
   const receivedPushIds=new Set();
@@ -1545,18 +1553,40 @@
     return bellBuffer;
   }
 
+  const bellDurations = new Map([[1, '1 segundo'], [3, '3 segundos'], [0, 'Original (6,55 segundos)']]);
+  function webBellDuration(){
+    try {
+      const duration = Number(localStorage.getItem('express-bell-duration'));
+      return bellDurations.has(duration) ? duration : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   async function playBell(audio) {
     if (audio.state !== 'running') throw new Error('Toque na tela para liberar o som.');
     const buffer = await loadBellBuffer(audio);
     if (playingBell) return;
     const player = audio.createBufferSource();
     player.buffer = buffer;
-    player.connect(audio.destination);
+    const duration = webBellDuration();
+    const gain = duration > 0 && duration < buffer.duration ? audio.createGain() : null;
+    if (gain) {
+      gain.connect(audio.destination);
+      player.connect(gain);
+      const end = audio.currentTime + duration;
+      gain.gain.setValueAtTime(1, end - 0.05);
+      gain.gain.linearRampToValueAtTime(0, end);
+    } else {
+      player.connect(audio.destination);
+    }
     player.onended = () => {
       playingBell = null;
       player.disconnect();
+      gain?.disconnect();
     };
-    player.start();
+    if (gain) player.start(0, 0, duration);
+    else player.start();
     playingBell = player;
   }
 
@@ -1687,7 +1717,7 @@
     document.getElementById('login-role-tabs').hidden=adminLoginMode||currentAuthMode!=='register';
     document.getElementById('login-auth-tabs').hidden=adminLoginMode;
     document.getElementById('admin-entry-button').hidden=adminLoginMode;
-    document.getElementById('auth-submit-btn').textContent=adminLoginMode?'Entrar como Administrador':currentAuthMode==='register'?'Criar conta →':'Entrar na plataforma →';
+    document.getElementById('auth-submit-btn').textContent=adminLoginMode?'Entrar como Administrador':currentAuthMode==='register'?'Criar conta →':'Entrar';
   }
 
   function openPasswordRecovery(first=false){
@@ -2337,7 +2367,7 @@
       setAuthFeedback(authError(err), "error");
     } finally {
       busy = false; submit.disabled = false;
-      submit.textContent = currentAuthMode === "register" ? "Criar conta →" : "Entrar na plataforma →";
+      submit.textContent = currentAuthMode === "register" ? "Criar conta →" : "Entrar";
     }
   });
 
@@ -3187,6 +3217,8 @@
     next: '<path d="m9 5 7 7-7 7"/>'
   };
 
+  storeIcons.sound = '<path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/>';
+
   function storeIcon(name){
     return '<svg class="store-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + storeIcons[name] + '</svg>';
   }
@@ -3314,6 +3346,7 @@
     }
     document.querySelector('#store-account [data-nav="profile"]').textContent = "Perfil da loja";
     document.querySelector('.store-header-actions [data-nav="alerts"]').innerHTML = storeIcon("alerts");
+    document.querySelector('.store-header-actions [data-action="push-settings"]').innerHTML = storeIcon("sound");
     document.querySelector('.store-header-actions [data-store-dialog="store-account"]').innerHTML = storeIcon("profile");
   }
 
@@ -3407,6 +3440,7 @@
       document.querySelector('#store-account [data-nav="profile"]').textContent = "Meu Pix";
       menu.innerHTML = extra.map(button).join("") + shortcuts;
       document.querySelector('.store-header-actions [data-nav="alerts"]').innerHTML = storeIcon("alerts");
+      document.querySelector('.store-header-actions [data-action="push-settings"]').innerHTML = storeIcon("sound");
       document.querySelector('.store-header-actions [data-store-dialog="store-account"]').innerHTML = storeIcon("profile");
     }
   }
@@ -3436,6 +3470,7 @@
       menu.dataset.role = role;
       menu.dataset.adminView = view;
       document.querySelector('.store-header-actions [data-nav="alerts"]').innerHTML = storeIcon("alerts");
+      document.querySelector('.store-header-actions [data-action="push-settings"]').innerHTML = storeIcon("sound");
       document.querySelector('.store-header-actions [data-store-dialog="store-account"]').innerHTML = storeIcon("profile");
     }
   }
@@ -6216,6 +6251,15 @@
     const remoteTest=dialog.querySelector('[data-push-test]');
     const silentToggle=dialog.querySelector('[data-silent-toggle]');
     const soundSettings=dialog.querySelector('[data-sound-settings]');
+    const durationLabel=document.createElement('label');
+    durationLabel.htmlFor='push-bell-duration';
+    durationLabel.style.display='block';
+    durationLabel.textContent='Duração da campainha neste dispositivo';
+    const durationSelect=document.createElement('select');
+    durationSelect.id='push-bell-duration';
+    for (const [seconds, label] of bellDurations) durationSelect.add(new Option(label, String(seconds)));
+    durationSelect.value=String(webBellDuration());
+    dialog.querySelector('label[for="push-category"]').before(durationLabel,durationSelect);
     if(role==="courier")dialog.querySelector('#push-category').value='order';
     if (native && role === "courier") {
       const link = document.createElement("button");
@@ -6253,6 +6297,7 @@
           allowed=status.permission;
           silentToggle.closest('[data-silent-mode]').hidden = !status.silentModeSupported;
           if (!silentToggle.disabled) silentToggle.checked = status.silentMode === true;
+          if (!durationSelect.disabled) durationSelect.value=String(status.bellDuration ?? 0);
           const volumeLabel = status.silentMode ? 'Volume de alarmes' : 'Volume de notificações';
           const warnings=[];
           if(!status.permission)warnings.push('Notificações bloqueadas no Android.');
@@ -6314,19 +6359,39 @@
       await prepareNativePushChannels();
       await window.ExpressNativePush.NotificationSettings.settings({ channel: nativePushChannel(category()) });
     }));
+    async function syncNativeSound(){
+      await prepareNativePushChannels();
+      if (pushSync?.owner === owner) await pushSync.promise.catch(() => {});
+      if (pushRegistration?.owner === owner) pushRegistration.syncedAt = 0;
+      if (!isPushSession(owner)) return;
+      try {
+        await enablePushNotifications();
+      } catch (_) {
+        if (pushRegistration?.owner === owner) pushRegistration.syncedAt = 0;
+        throw new Error('Preferência salva neste aparelho. Abra o Express com internet para sincronizar os avisos.');
+      }
+    }
+    durationSelect.addEventListener('change', async () => {
+      await run(durationSelect, async () => {
+        const duration=Number(durationSelect.value);
+        if (!bellDurations.has(duration)) return;
+        if(currentUser?.uid!==owner)throw new Error('A sessão mudou.');
+        if (native) {
+          await window.ExpressNativePush.NotificationSettings.setBellDuration({ duration, courier: role === 'courier' });
+          await syncNativeSound();
+        } else {
+          localStorage.setItem('express-bell-duration',String(duration));
+        }
+        feedback.textContent='Duração da campainha salva neste dispositivo.';
+      });
+      if (!native) durationSelect.value=String(webBellDuration());
+      await refresh();
+    });
     silentToggle?.addEventListener('change', async () => {
       await run(silentToggle, async () => {
         const enabled = silentToggle.checked;
         await window.ExpressNativePush.NotificationSettings.setSilentMode({ enabled, courier: role === 'courier' });
-        await prepareNativePushChannels();
-        if (pushRegistration?.owner === owner) pushRegistration.syncedAt = 0;
-        if (pushSync?.owner === owner) await pushSync.promise.catch(() => {});
-        if (isPushSession(owner)) {
-          await enablePushNotifications().catch(() => {
-            if (pushRegistration?.owner === owner) pushRegistration.syncedAt = 0;
-            throw new Error('Preferência salva neste aparelho. Abra o Express com internet para sincronizar os avisos.');
-          });
-        }
+        await syncNativeSound();
         feedback.textContent = enabled ? 'O Express agora usa o volume de alarmes neste aparelho.' : 'Avisos voltaram a usar o volume de notificações.';
       });
       await refresh();
@@ -6339,7 +6404,40 @@
     document.body.appendChild(dialog);dialog.showModal();refresh();
   }
 
+  function handleAndroidBack(){
+    const dialog = Array.from(document.querySelectorAll('dialog[open]')).at(-1);
+    if (dialog) {
+      dialog.close();
+      return true;
+    }
+    if (document.getElementById('order-sheet-overlay').classList.contains('active')) {
+      window.closeOrderSheet();
+      return true;
+    }
+    if (document.getElementById('public-track-screen').style.display === 'flex') {
+      document.getElementById('btn-close-track').click();
+      return true;
+    }
+    const login = document.getElementById('login-screen');
+    if (login.style.display !== 'none') {
+      if (!document.getElementById('password-recovery-panel').hidden) {
+        login.querySelector('[data-action="recovery-back"]').click();
+      } else if (adminLoginMode) {
+        login.querySelector('[data-action="back-to-profiles"]').click();
+      } else if (currentAuthMode === 'register') {
+        window.setAuthTab('login');
+      } else {
+        document.getElementById('login-help').open = false;
+      }
+      return true;
+    }
+    const home = role === 'courier' ? 'available' : 'dashboard';
+    if (view !== home || courierDetailId) window.__express.setView(home);
+    return true;
+  }
+
   window.__express = {
+    handleAndroidBack,
     prepareSheet: prepareSheet,
     setView: function(v){ if(v === "new" && role === "store") return window.openOrderSheet(); if(role === "courier") courierDetailId = pendingCourierRunId = null; if (document.querySelector(".app").classList.contains("compact-web") && view !== v) {
       document.querySelector(".main").scrollTop = 0;

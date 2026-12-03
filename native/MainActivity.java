@@ -6,6 +6,8 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.webkit.WebView;
+import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -41,6 +43,16 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ExpressCourierOverlay.class);
         registerPlugin(ExpressPrintPlugin.class);
         super.onCreate(state);
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                if (getBridge() == null) return;
+                WebView web = getBridge().getWebView();
+                if (web == null) return;
+                web.evaluateJavascript("window.__express?.handleAndroidBack?.() === true", handled -> {
+                    if (!"true".equals(handled) && web.canGoBack()) web.goBack();
+                });
+            }
+        });
         String report = prefs.getString("last_crash", null);
         if (report != null) {
             new AlertDialog.Builder(this).setTitle("Diagnóstico do fechamento")
