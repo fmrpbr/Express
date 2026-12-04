@@ -1,3 +1,11 @@
+#login-screen[hidden], .session-screen[hidden], .session-screen button[hidden] { display: none; }
+.session-screen {
+  position: fixed; inset: 0; z-index: 299; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 12px; padding: 24px; color: #152335; background: #fff4e9; text-align: center;
+}
+.session-screen img { border-radius: 12px; }
+.session-screen p { margin: 0; }
+
 #login-screen {
   --login-surface: #fffdfb;
   --login-backdrop: #fff4e9;

@@ -15,9 +15,12 @@
   const sorted=items=>items.slice().sort((a,b)=>stamp(b)-stamp(a)||String(b.id||'').localeCompare(String(a.id||'')));
   function select(items,now=Date.now()){
     const latest=new Map();
+    const history=sorted(items||[]);
+    const latestAnnouncement=history.find(n=>n.source==='admin'&&stamp(n)>0&&stamp(n)<=now);
+    const highlight=latestAnnouncement && Number(latestAnnouncement.expiresAt)>now ? latestAnnouncement : null;
     // Select before filtering expiry: an older announcement must never return.
-    for(const n of sorted(items||[])){
-      if(!Number.isFinite(Number(n.createdAt))||stamp(n)<=0||stamp(n)>now)continue;
+    for(const n of history){
+      if(n.source==='admin'||!Number.isFinite(Number(n.createdAt))||stamp(n)<=0||stamp(n)>now)continue;
       const key=topic(n);if(!latest.has(key))latest.set(key,n);
     }
     const visible=sorted([...latest.values()]).filter(n=>{
@@ -26,7 +29,7 @@
       return Number.isFinite(expiry)&&expiry>now&&(scheduled||now-stamp(n)<LIFETIME);
     });
     const spotlight=visible.find(n=>now-stamp(n)<SPOTLIGHT)||null;
-    return {spotlight,ticker:visible.filter(n=>n!==spotlight),history:sorted(items||[])};
+    return {highlight,spotlight,ticker:visible.filter(n=>n!==spotlight),history};
   }
   return {SPOTLIGHT,LIFETIME,topic,select};
 });

@@ -381,7 +381,7 @@
 
   function showLoading(){
     var fb = document.getElementById("auth-feedback");
-    var loginVisible = document.getElementById("login-screen") && document.getElementById("login-screen").style.display !== "none";
+    var loginVisible = document.getElementById("login-screen") && !document.getElementById("login-screen").hidden;
     if(fb && loginVisible){
       fb.textContent = "Carregando sistema... aguarde um instante e toque novamente.";
       fb.className = "info"; fb.style.display = "block";
@@ -562,7 +562,12 @@
 </script>
 
 <!-- Tela de Login -->
-<div id="login-screen" class="login-screen" data-auth-mode="login">
+<section id="session-screen" class="session-screen">
+  <img src="./icons/icon-192.png" width="54" height="54" alt="Express Entregas">
+  <p id="session-message" role="status">Abrindo o Express…</p>
+  <button type="button" id="session-retry" class="btn secondary" hidden>Tentar novamente</button>
+</section>
+<div id="login-screen" class="login-screen" data-auth-mode="login" hidden>
   <div class="login-layout">
   <aside class="login-visual" aria-label="Express Entregas">
     <h1 class="login-wordmark">Express <span>Entregas</span></h1>
@@ -781,7 +786,7 @@
                 <label for="input-neighborhood">Bairro</label>
                 <input name="clientNeighborhood" id="input-neighborhood" required placeholder="Bairro ou localidade" autocomplete="off">
               </div>
-              <div class="field" id="field-city"><label for="quote-city">Cidade</label><input id="quote-city" name="city" placeholder="Cidade do serviço"></div>
+              <div class="field" id="field-city"><label id="order-city-label" for="quote-city">Cidade</label><input id="quote-city" name="city" maxlength="120" placeholder="Cidade do serviço"></div>
             </div>
             <div id="order-neighborhood-tariff" class="order-tariff-warning" tabindex="-1" hidden>
               <p data-tariff-message role="status"></p>
@@ -880,7 +885,7 @@
   </div>
 </template>
 
-<div class="app">
+<div class="app" id="workspace" inert>
   <aside class="side">
     <div class="store-side-inner">
     <div class="brand">
@@ -1393,7 +1398,7 @@
   let orderSources = new Map();
   const carePreviews = new Map();
   let pendingProfileWrite = null;
-  let sessionInitPromise = null;
+  let openingSession = null;
   let activeSessionUid = null;
   let adminLoginRequested = false;
   let adminLoginMode=false,recoveryIntent='reset',recoveryBusy=false;
@@ -1780,7 +1785,7 @@
     currentUser = null; actor = ""; role = "store"; storeOrderOrigin = "all"; data.orders = []; data.stores = []; data.couriers = [];
     Object.assign(reportPeriod, { scope: 'current', month: '', day: '' });
     operationsStartedAt = 0; operationPeriodReady = false; adminOrderScope = 'current';
-    document.getElementById("login-screen").style.display = "flex";
+    showSessionSurface("login");
   };
 
   function authError(err) {
@@ -1982,37 +1987,76 @@
     }
   }
 
+  const sessionScreen = document.getElementById("session-screen");
+  const sessionMessage = document.getElementById("session-message");
+  const sessionRetry = document.getElementById("session-retry");
+  const workspace = document.getElementById("workspace");
+  function showSessionSurface(surface, message = "Abrindo o Express…", canRetry = false) {
+    sessionMessage.textContent = message;
+    sessionRetry.hidden = !canRetry;
+    sessionScreen.hidden = surface !== "opening";
+    document.getElementById("login-screen").hidden = surface !== "login";
+    workspace.inert = surface !== "workspace";
+  }
+
   async function initializeSession(user) {
-    if (!user) return;
-    if (sessionInitPromise) return sessionInitPromise;
-    if (activeSessionUid === user.uid && currentUser) return;
-    sessionInitPromise = (async () => {
+    if (!user || auth.currentUser?.uid !== user.uid || activeSessionUid === user.uid) return;
+    if (openingSession?.uid === user.uid) return openingSession.promise;
+    const opening = { uid: user.uid };
+    openingSession = opening;
+    const stillCurrent = () => openingSession === opening && auth.currentUser?.uid === user.uid;
+    const load = promise => withTimeout(promise, 10000, "A conexão demorou para responder. Tente novamente.");
+    opening.promise = (async () => {
       if (pendingProfileWrite) await pendingProfileWrite;
-      if(auth.currentUser?.uid !== user.uid) return;
+      if (!stillCurrent()) return;
+      let token = await load(getIdTokenResult(user, adminLoginRequested));
+      if (token.claims?.admin === true && !adminLoginRequested) token = await load(getIdTokenResult(user, true));
+      if (!stillCurrent()) return;
+      const isAdmin = token.claims?.admin === true;
+      const managedCities = isAdmin ? {} : (await load(get(ref(db, 'cityManagers/' + user.uid)))).val() || {};
+      if (!stillCurrent()) return;
+      const managedCity = Object.keys(managedCities).find(id => managedCities[id] === true);
+      if (adminLoginRequested && !isAdmin && !managedCity) {
+        adminLoginRequested = false;
+        await signOut(auth);
+        throw new Error("Esta conta não possui permissão administrativa.");
+      }
+
+      let sessionRole = isAdmin ? "admin" : managedCity ? "manager" : "";
+      let sessionProfile = null;
+      let sessionCity = "";
+      if (!sessionRole) {
+        const [storeSnap, courierSnap] = await load(Promise.all([
+          get(ref(db, "profiles/stores/" + user.uid)), get(ref(db, "profiles/couriers/" + user.uid))
+        ]));
+        if (!stillCurrent()) return;
+        if (storeSnap.exists()) {
+          sessionRole = "store";
+          sessionProfile = storeSnap.val();
+        } else if (courierSnap.exists()) {
+          sessionRole = "courier";
+          sessionProfile = courierSnap.val();
+          sessionCity = (await load(get(ref(db, 'courierPresence/'+user.uid+'/activeCityId')))).val() || "";
+        } else {
+          await signOut(auth);
+          throw new Error("Cadastro incompleto. Abra Criar Conta e informe os mesmos dados para concluir.");
+        }
+      }
+      if (!stillCurrent()) return;
       currentUser = user;
       leavingPushSession = false;
-      let token = await getIdTokenResult(user, true);
-      let isAdmin = token.claims && token.claims.admin === true;
-      const managedCities = isAdmin ? {} : (await get(ref(db, 'cityManagers/' + user.uid))).val() || {};
-      if (adminLoginRequested && !isAdmin && !Object.values(managedCities).includes(true)) { await signOut(auth); throw new Error("Esta conta não possui permissão administrativa."); }
-      if (isAdmin) { role = "admin"; actor = "admin"; }
-      else if (Object.values(managedCities).includes(true)) {
-        role = 'manager'; actor = user.uid; cityManagers = managedCities;
-        managerCity = Object.keys(managedCities).find(id => managedCities[id] === true);
-      }
-      else {
-        let storeSnap = await get(ref(db, "profiles/stores/" + user.uid));
-        let courierSnap = await get(ref(db, "profiles/couriers/" + user.uid));
-        if (storeSnap.exists()) { role = "store"; actor = user.uid; accountProfile=storeSnap.val(); }
-        else if (courierSnap.exists()) { role = "courier"; actor = user.uid; accountProfile=courierSnap.val(); courierActiveCity=(await get(ref(db, 'courierPresence/'+user.uid+'/activeCityId'))).val()||''; }
-        else { await signOut(auth); throw new Error("Cadastro incompleto. Abra Criar Conta e informe os mesmos dados para concluir."); }
-      }
-      activeSessionUid = user.uid;
+      role = sessionRole;
+      actor = isAdmin ? "admin" : user.uid;
+      accountProfile = sessionProfile;
+      cityManagers = managedCities;
+      managerCity = managedCity || "";
+      courierActiveCity = sessionCity;
       adminLoginRequested = false;
-      document.getElementById("login-screen").style.display = "none";
       setAuthFeedback("", "info");
       view = role === "courier" ? "available" : "dashboard";
       startDataListeners(); render();
+      activeSessionUid = user.uid;
+      showSessionSurface("workspace");
       if(accessUnsubscribe)accessUnsubscribe();
       if(role==='manager')accessUnsubscribe=onValue(ref(db,'cityManagers/'+user.uid),snap=>{
         cityManagers=snap.val()||{};
@@ -2037,7 +2081,7 @@
       if(pendingNativeOffer)void handleNativeOfferAction();
       if(overlayOpenPending)openCourierFromOverlay();
     })();
-    try { await sessionInitPromise; } finally { sessionInitPromise = null; }
+    try { await opening.promise; } finally { if (openingSession === opening) openingSession = null; }
   }
 
   function startDataListeners() {
@@ -2145,7 +2189,12 @@
     if (!window.__browserNoticeTimer)window.__browserNoticeTimer=setInterval(()=>{
       if(!currentUser||!accountAllowed())return;
       renderHero();
-      const current=window.ExpressBrowserNotices.select(systemNotices,serverNow()).spotlight;
+      const { spotlight: current, highlight } = window.ExpressBrowserNotices.select(systemNotices,serverNow());
+      const highlighted = document.querySelector("[data-admin-highlight]");
+      if (highlighted && highlighted.dataset.adminHighlight !== highlight?.id) {
+        if (view === "alerts") render();
+        else highlighted.remove();
+      }
       for(const node of document.querySelectorAll("[data-browser-notice]")){
         const title=node.querySelector("b")?.textContent;
         if(!current||current.title!==title)node.remove();
@@ -2371,17 +2420,52 @@
     }
   });
 
-  onAuthStateChanged(auth, async user => {
-    if (!user) {
-      window.ExpressRegistrationReview.hide();
-      if(accessUnsubscribe)accessUnsubscribe();accessUnsubscribe=null;accountProfile=null;
-      currentUser = null; activeSessionUid = null;
-      stopDataListeners();
-      if (!adminLoginRequested) document.getElementById("login-screen").style.display = "flex";
+  async function resumeSession(user) {
+    if (!user || activeSessionUid === user.uid) return;
+    showSessionSurface("opening");
+    try { await initializeSession(user); }
+    catch (error) {
+      if (auth.currentUser?.uid === user.uid) {
+        showSessionSurface("opening", authError(error), true);
+      } else if (!auth.currentUser) {
+        setAuthFeedback(authError(error), "error");
+      }
+    }
+  }
+
+  const initialAuthTimer = setTimeout(() => {
+    if (!openingSession && !sessionScreen.hidden) showSessionSurface("opening", "A conexão demorou para responder. Tente novamente.", true);
+  }, 10000);
+  sessionRetry.addEventListener("click", () => {
+    if (auth.currentUser) void resumeSession(auth.currentUser);
+    else location.reload();
+  });
+  window.addEventListener("online", () => {
+    if (!sessionScreen.hidden && !openingSession) void resumeSession(auth.currentUser);
+  });
+
+  onAuthStateChanged(auth, user => {
+    clearTimeout(initialAuthTimer);
+    if (user) {
+      if (currentUser && currentUser.uid !== user.uid) {
+        accessUnsubscribe?.();
+        accessUnsubscribe = null;
+        currentUser = null;
+        activeSessionUid = null;
+        stopDataListeners();
+      }
+      void resumeSession(user);
       return;
     }
-    try { await initializeSession(user); }
-    catch (err) { setAuthFeedback(authError(err), "error"); document.getElementById("login-screen").style.display = "flex"; }
+    openingSession = null;
+    window.ExpressRegistrationReview.hide();
+    accessUnsubscribe?.();
+    accessUnsubscribe = null;
+    accountProfile = null;
+    currentUser = null;
+    activeSessionUid = null;
+    stopDataListeners();
+    showSessionSurface("login");
   });
 
   window.openOrderSheet = function(editId, mode, confirmedOrder) {
@@ -2490,10 +2574,17 @@
     favorite.replaceChildren(new Option('Distribuição normal',''),...Object.entries(storeFavorites).map(([id,item])=>new Option(item.name,id)));
     document.getElementById('field-favorite-courier').hidden = isQuote || completing || Boolean(document.getElementById('edit-order-id').value) || !Object.keys(storeFavorites).length;
     ["inp-street","inp-number","inp-client"].forEach(id=>{const el=document.getElementById(id);if(el)el.required=!isQuote;});
-    const ci=document.getElementById("quote-city");if(ci){ci.required=true;if(!ci.value)ci.value=accountProfile?.city || cityDirectory[accountProfile?.cityId || 'aracruz']?.name || '';}
-    const nb=document.getElementById("input-neighborhood");if(nb)nb.required=true;
-    const p=document.getElementById("box-price-display");if(p)p.style.display=isQuote?"none":"flex";
-    if(completing){["inp-street","inp-number","inp-client"].forEach(id=>{const el=document.getElementById(id);if(el)el.required=true;});if(ci)ci.required=false;}
+    const cityInput = document.getElementById("quote-city");
+    document.getElementById("order-city-label").textContent = isQuote ? "Cidade da entrega ou recolha" : "Cidade";
+    cityInput.placeholder = isQuote ? "Ex.: Ibiraçu" : "Cidade do serviço";
+    cityInput.required = true;
+    cityInput.readOnly = Boolean(completing);
+    if (!isQuote && !cityInput.value) cityInput.value = accountProfile?.city || cityDirectory[activeCity()]?.name || '';
+    const neighborhood = document.getElementById("input-neighborhood");
+    neighborhood.required = true;
+    neighborhood.readOnly = Boolean(completing);
+    document.getElementById("service-type-select").disabled = Boolean(completing);
+    document.getElementById("box-price-display").style.display = isQuote ? "none" : "flex";
   }
   function refreshZoneSelect() {
     if (ihubSheet) return;
@@ -2665,6 +2756,7 @@
   }
 
   document.getElementById('order-store-unit').addEventListener('change',async event=>{
+    if (event.target.form.dataset.mode === 'quote') return;
     const unit=storeUnits[event.target.value];
     const city=unit?.cityId || activeCity();
     document.getElementById('quote-city').value = cityDirectory[city]?.name || unit?.city || accountProfile?.city || '';
@@ -4128,6 +4220,7 @@
     const rainCount=Object.values(rainSignals).filter(s=>Date.now()-s.at<1800000).length;
     const rainNotice=role==='admin'&&rainCount?'<div class="info" role="status"><b>CHUVA SINALIZADA POR '+rainCount+' MOTOBOY(S)</b><p>Nos últimos 30 minutos. Confira a condição antes de agendar a taxa.</p><button type="button" class="btn secondary tiny" data-nav="rates">Gerenciar chuva</button></div>':'';
     const tariffBanner=rainNotice+noticeHtml;
+    const highlightedNotice = noticeHighlightMarkup(browserNotices.highlight);
     const quickActions = role === 'store' ? '<details class="quick-controls browser-preferences" data-browser-preferences><summary>⚙ Preferências e informações</summary><div class="quick-grid"><button type="button" data-nav="tariffs"><span>R$</span><b>Tarifas e avisos</b><small>Valores em vigor</small></button><button type="button" data-action="push-settings"><span>♬</span><b>Notificações e som</b><small>Ativar e testar</small></button></div></details>' : '';
     const content = document.getElementById("content");
     const storeOverview = storeWorkspace && view === "dashboard";
@@ -4140,7 +4233,7 @@
       ? '<div class="courier-arrival"><strong role="status">' + (isPickupStage(arrivalMonitor.stage) ? "Chegou ao local da retirada?" : "Chegou ao destino?") +
         '</strong><button type="button" class="btn secondary tiny" data-action="open-arrival-order" data-id="' + esc(arrivalMonitor.orderId) + '">Ver corrida</button></div>' : "";
     const courierOverview = courierWorkspace && view === 'available' ? dashboardDeliveryOverview(currentOrders) : '';
-    content.innerHTML = availabilityPanel + tariffBanner + paymentNotice + arrivalShortcut + contextHelp() +
+    content.innerHTML = highlightedNotice + availabilityPanel + tariffBanner + paymentNotice + arrivalShortcut + contextHelp() +
       (storeOverview ? expressRoutes.pending() + storeDashboard() : overdueNotice + courierOverview + show()) + quickActions;
     for (const id of openAlertHistory) document.getElementById(id).open = true;
     if (focusedAlertControl) {
@@ -4205,15 +4298,73 @@
     return dashboard();
   }
 
+  function noticeHighlightMarkup(notice) {
+    if (!notice || !currentUser) return "";
+    const key = "express-notice-read:" + currentUser.uid;
+    let seen = seenNotices.get(key);
+    try { seen ||= localStorage.getItem(key); } catch (_) {}
+    if (seen === notice.id) return "";
+    const update = notice.kind === "app-update";
+    return '<section class="admin-highlight" data-admin-highlight="'+esc(notice.id)+'" aria-label="Aviso em destaque">' +
+      '<div class="admin-highlight-copy" role="status"><span>'+storeIcon("alerts")+
+      (update?'Atualização do app':'Aviso do Express')+'</span><strong>'+esc(notice.title)+'</strong><p>'+esc(notice.body)+'</p></div>' +
+      '<div class="admin-highlight-actions">'+(update?'<a class="btn primary tiny" href="https://www.expressentregas.com.br/download/" target="_blank" rel="noopener">Abrir downloads</a>':'')+
+      '<button type="button" class="btn secondary tiny" data-action="acknowledge-notice" data-id="'+esc(notice.id)+'">Entendi</button></div></section>';
+  }
+
+  function openAdminNotice() {
+    if (role !== "admin" || !currentUser || document.querySelector("#admin-notice-dialog[open]")) return;
+    const owner = currentUser.uid;
+    const dialog = document.createElement("dialog");
+    dialog.id = "admin-notice-dialog";
+    dialog.className = "express-dialog";
+    dialog.setAttribute("aria-labelledby", "admin-notice-title");
+    dialog.innerHTML = '<form><h2 id="admin-notice-title">Publicar aviso em destaque</h2>' +
+      '<p>O aviso aparece nos painéis dos lojistas e motoboys durante o período escolhido.</p>' +
+      '<div class="field"><label for="admin-notice-kind">Tipo</label><select id="admin-notice-kind" name="kind"><option value="notice">Aviso do Express</option><option value="app-update">Atualização do app</option></select></div>' +
+      '<div class="field"><label for="admin-notice-heading">Título</label><input id="admin-notice-heading" name="title" maxlength="80" minlength="3" required></div>' +
+      '<div class="field"><label for="admin-notice-body">Mensagem</label><textarea id="admin-notice-body" name="body" rows="4" maxlength="500" minlength="3" required></textarea></div>' +
+      '<div class="field"><label for="admin-notice-hours">Tempo em destaque</label><select id="admin-notice-hours" name="hours"><option value="1">1 hora</option><option value="6">6 horas</option><option value="24" selected>24 horas</option><option value="72">3 dias</option><option value="168">7 dias</option></select></div>' +
+      '<p data-notice-feedback role="status"></p><div class="dialog-actions"><button class="btn secondary" type="button" data-close>Voltar</button><button class="btn primary" type="submit">Publicar aviso</button></div></form>';
+    const form = dialog.querySelector("form");
+    const submit = form.querySelector("[type=submit]");
+    const back = form.querySelector("[data-close]");
+    back.onclick = () => dialog.close();
+    dialog.addEventListener("cancel", event => { if (submit.disabled) event.preventDefault(); });
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (submit.disabled || owner !== currentUser?.uid || role !== "admin") return;
+      const data = Object.fromEntries(new FormData(form));
+      submit.disabled = back.disabled = true;
+      try {
+        await command("publishAdminNotice", null, { ...data, hours: Number(data.hours) });
+        toast("Aviso publicado em destaque.");
+        dialog.close();
+      } catch (error) {
+        dialog.querySelector("[data-notice-feedback]").textContent = error.message;
+      } finally {
+        submit.disabled = back.disabled = false;
+      }
+    };
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  }
+
   function alertsView(){
     const alerts = activeAlerts();
     const selectedNotices=window.ExpressBrowserNotices.select(systemNotices,serverNow());
     const history=(data.alertHistory||[]).slice(0,100);
     if(role === "store") return storeAlertsView(alerts, selectedNotices, history);
-    const systemHistory='<details class="panel browser-notice-history" data-browser-notice-history><summary>Histórico de avisos do sistema ('+selectedNotices.history.length+')</summary>'+selectedNotices.history.slice(0,100).map(n=>'<article class="registry-entry"><b>'+esc(n.title)+'</b><p>'+esc(n.body)+'</p><small>'+date(n.createdAt)+' · '+(selectedNotices.spotlight===n?'Em destaque':selectedNotices.ticker.includes(n)?'Na barra de avisos':'Substituído ou encerrado')+'</small></article>').join('')+'</details>';
+    const systemHistory='<details class="panel browser-notice-history" data-browser-notice-history><summary>Histórico de avisos do sistema ('+selectedNotices.history.length+')</summary>'+selectedNotices.history.slice(0,100).map(n=>'<article class="registry-entry"><b>'+esc(n.title)+'</b><p>'+esc(n.body)+'</p><small>'+date(n.createdAt)+' · '+(selectedNotices.highlight===n||selectedNotices.spotlight===n?'Em destaque':selectedNotices.ticker.includes(n)?'Na barra de avisos':'Substituído ou encerrado')+'</small></article>').join('')+'</details>';
     const canSend = role === "store" || role === "courier";
+    const highlight = selectedNotices.highlight;
+    const publishControls = role === "admin" ?
+      '<section class="panel"><h2>Avisos em destaque</h2><p>'+(highlight ? esc(highlight.title)+' · Até '+date(highlight.expiresAt) : 'Nenhum aviso em destaque neste momento.')+'</p>' +
+      '<div class="buttons"><button type="button" class="btn primary" data-action="admin-publish-notice">Publicar aviso em destaque</button>' +
+      (highlight ? '<button type="button" class="btn secondary" data-action="admin-end-notice" data-id="'+esc(highlight.id)+'">Encerrar destaque</button>' : '')+'</div></section>' : '';
     return '<div class="head"><div><h1>Central de Alertas</h1><p>Avisos rápidos para quem está na operação.</p></div></div>' +
-      systemHistory + (canSend ? '<form id="alert-form" class="panel"><div class="field full"><label for="alert-message">NOVO AVISO</label><textarea id="alert-message" rows="3" maxlength="120" required placeholder="DIGITE UM AVISO CURTO..."></textarea><small style="color:var(--muted)">ATÉ 120 CARACTERES. O AVISO FICA VISÍVEL POR 2 HORAS.</small></div><button type="submit" class="btn primary full">PUBLICAR AVISO</button></form>' : '') +
+      publishControls + systemHistory + (canSend ? '<form id="alert-form" class="panel"><div class="field full"><label for="alert-message">NOVO AVISO</label><textarea id="alert-message" rows="3" maxlength="120" required placeholder="DIGITE UM AVISO CURTO..."></textarea><small style="color:var(--muted)">ATÉ 120 CARACTERES. O AVISO FICA VISÍVEL POR 2 HORAS.</small></div><button type="submit" class="btn primary full">PUBLICAR AVISO</button></form>' : '') +
       '<section class="panel" style="margin-top:14px"><div class="panel-head"><h2>AVISOS ATIVOS</h2><span class="section-count">'+alerts.length+'</span></div>' +
       (alerts.length ? '<div class="list">'+alerts.map(a => '<article class="chip" style="display:grid;gap:6px;align-items:start"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>'+esc(a.senderRole === "courier" ? "MOTOBOY" : "LOJISTA")+' • '+esc(a.senderName || "USUÁRIO")+'</b><small>'+date(a.createdAt)+'</small></div><p style="margin:0;font-weight:750;color:var(--ink)">'+esc(a.message)+'</p>'+((role==='admin'||a.senderId===currentUser.uid)?'<button type="button" class="btn danger tiny" data-action="cancel-alert" data-id="'+esc(a.id)+'">Cancelar alerta</button>':'')+'</article>').join("")+'</div>' : empty("Nenhum aviso ativo","Quando alguém publicar um alerta, ele aparecerá aqui e na faixa superior.")) +
       '</section><section class="panel" style="margin-top:14px"><h2>Alertas cancelados</h2><p>'+(role==='admin'?'Entre os últimos 100 avisos.':'Seus avisos cancelados.')+'</p>'+history.map(a=>'<article class="registry-entry"><b>CANCELADO · '+esc(a.message)+'</b><small>'+esc(a.senderName)+' · '+date(a.cancelledAt)+'</small></article>').join('')+(history.length?'':'<p>Nenhum alerta cancelado.</p>')+'</section>';
@@ -4222,7 +4373,7 @@
   function storeAlertsView(alerts, notices, history){
     const { open, message } = storeAlertDraft;
     const publishing = alertPublishers.has(currentUser?.uid);
-    const activeNotices = [notices.spotlight, ...notices.ticker].filter(Boolean);
+    const activeNotices = [notices.highlight, notices.spotlight, ...notices.ticker].filter(Boolean);
     const systemNotice = (notice, active) => '<article><strong>' + esc(notice.title) + '</strong><p>' + esc(notice.body) + '</p><small>' + date(notice.createdAt) + (active ? '' : ' · Substituído ou encerrado') + '</small></article>';
     const activeRows = alerts.map(alert => {
       const courier = alert.senderRole === "courier";
@@ -4729,12 +4880,18 @@
     return html+'</div>';
   }
 
+  function includesLinkedTrips(order) {
+    return Boolean(order.kind === "route" || order.routeId || order.roundtripGroupId || order.returnOrderId);
+  }
+
   function adminOrderDetail(order,outside){
     const t=window.ExpressAdmin,p=window.ExpressPayments;
     const details=[['Loja',order.storeName],['Motoboy',order.courierName||'Não atribuído'],['Cliente',order.client],['Telefone do cliente',order.phone],['Endereço da loja',order.storeAddress],['Destino / coleta',order.address],['Conteúdo frágil',order.fragile?'SIM':'NÃO'],['Observação importante',order.importantNotes?'SIM':'NÃO'],['Observações',order.notes]];
     const receiptLabel=order.paymentSchemaVersion===2&&order.paymentConfirmedBy===order.courierId?'Recebimento confirmado pelo motoboy':'Pagamento marcado no histórico anterior';
     const milestones=[['Criado',order.created],['Aceito',order.accepted],['Retirada registrada',order.picked],['Concluído',order.completed],['Cancelado',order.cancelledAt],['Pagamento informado pela loja',order.paymentReportedAt],[receiptLabel,order.paymentConfirmedAt]];
-    return '<section class="panel" id="admin-order-detail" style="margin-top:14px;border:2px solid #CBD5E1;overflow-wrap:anywhere"><h2>Detalhes · '+esc(order.orderCode||order.id)+'</h2><p>'+esc(adminStatus(order))+' · '+(order.status==='cotacao'?'A definir':cash(order.fee))+'</p>'+(outside?'<p>Este pedido está fora dos filtros atuais. Os detalhes continuam acompanhando as atualizações.</p>':'')+details.filter(([,v])=>v).map(([label,value])=>'<p><b>'+label+':</b> '+esc(value)+'</p>').join('')+milestones.filter(([,v])=>v).map(([label,value])=>'<p><b>'+label+':</b> '+esc(adminTime(value))+'</p>').join('')+(order.cancellationReason?'<p><b>Motivo:</b> '+esc(order.cancellationReason)+'</p>':'')+(order.priceSnapshot?'<p>Tarifa registrada em '+esc(adminTime(order.priceSnapshot.calculatedAt))+'. Adicional de chuva registrado: '+cash(order.priceSnapshot.rainFee||0)+'.</p>':'<p>Registro anterior: valor já gravado preservado.</p>')+(order.status==='done'&&p.paymentState(order)==='confirmed'&&!order.paymentConfirmedAt?'<p>Pagamento já marcado no histórico anterior, sem horário adicional de confirmação registrado.</p>':'')+(order.status==='run'&&t.validLocation(order.location,Date.now())?'<p>GPS recebido em '+esc(adminTime(order.location.updatedAt))+'</p><a class="btn secondary tiny" target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/?mlat='+order.location.lat+'&mlon='+order.location.lng+'#map=16/'+order.location.lat+'/'+order.location.lng+'">Abrir última posição no mapa</a>':'')+recordActions(order)+'<p>Consulta administrativa. Pagamento continua sendo informado pela loja e confirmado pelo motoboy.</p><button type="button" class="btn secondary tiny" data-action="admin-close-detail">Fechar detalhes</button></section>';
+    return '<section class="panel" id="admin-order-detail" style="margin-top:14px;border:2px solid #CBD5E1;overflow-wrap:anywhere"><h2>Detalhes · '+esc(order.orderCode||order.id)+'</h2><p>'+esc(adminStatus(order))+' · '+(order.status==='cotacao'?'A definir':cash(order.fee))+'</p>'+(outside?'<p>Este pedido está fora dos filtros atuais. Os detalhes continuam acompanhando as atualizações.</p>':'')+details.filter(([,v])=>v).map(([label,value])=>'<p><b>'+label+':</b> '+esc(value)+'</p>').join('')+milestones.filter(([,v])=>v).map(([label,value])=>'<p><b>'+label+':</b> '+esc(adminTime(value))+'</p>').join('')+(order.cancellationReason?'<p><b>Motivo:</b> '+esc(order.cancellationReason)+'</p>':'')+(order.priceSnapshot?'<p>Tarifa registrada em '+esc(adminTime(order.priceSnapshot.calculatedAt))+'. Adicional de chuva registrado: '+cash(order.priceSnapshot.rainFee||0)+'.</p>':'<p>Registro anterior: valor já gravado preservado.</p>')+(order.status==='done'&&p.paymentState(order)==='confirmed'&&!order.paymentConfirmedAt?'<p>Pagamento já marcado no histórico anterior, sem horário adicional de confirmação registrado.</p>':'')+(order.status==='run'&&t.validLocation(order.location,Date.now())?'<p>GPS recebido em '+esc(adminTime(order.location.updatedAt))+'</p><a class="btn secondary tiny" target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/?mlat='+order.location.lat+'&mlon='+order.location.lng+'#map=16/'+order.location.lat+'/'+order.location.lng+'">Abrir última posição no mapa</a>':'')+recordActions(order)+(role==="admin" && !order.externalOrder?.sourceKey && !order.expressService
+      ? '<button type="button" class="btn danger tiny" data-action="admin-delete-order" data-id="'+esc(order.id)+'">'+
+        (includesLinkedTrips(order) ? 'Excluir viagens vinculadas' : 'Excluir definitivamente')+'</button>' : '')+'<p>Consulta administrativa. Pagamento continua sendo informado pela loja e confirmado pelo motoboy.</p><button type="button" class="btn secondary tiny" data-action="admin-close-detail">Fechar detalhes</button></section>';
   }
 
   function dashboard(){
@@ -5505,11 +5662,11 @@
     const labels={pending:'PENDENTE',approved:'APROVADO',rejected:'REPROVADO',blocked:'BLOQUEADO'};
     const section=(title,people,kind)=>'<section class="panel"><h2>'+title+' ('+people.length+')</h2>'+[...people].sort((a,b)=>Number(b.accessStatus==='pending')-Number(a.accessStatus==='pending')||a.name.localeCompare(b.name)).map(p=>{
       const state=p.accessStatus||'approved';
-      const actions=state==='pending'?[['approved','Aprovar'],['rejected','Reprovar']]:state==='approved'?[['blocked','Bloquear acesso']]:[['approved','Liberar acesso']];
+      const actions=p.deletionPending?[]:state==='pending'?[['approved','Aprovar'],['rejected','Reprovar']]:state==='approved'?[['blocked','Bloquear acesso']]:[['approved','Liberar acesso']];
       const receipt=role==='admin' && p.legalAcceptance;
       const acceptance=receipt ? '<small>Aceite em '+esc(new Date(receipt.acceptedAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}))+
         ' · Termos '+esc(receipt.terms.version)+' · Privacidade '+esc(receipt.privacy.version)+'</small>' : '';
-      return '<article class="registry-entry"><b>'+esc(p.name)+'</b><span class="tag '+(state==='approved'?'green':'orange')+'">'+esc(labels[state]||state)+'</span><small>'+esc(p.email||'')+' · '+esc(p.phone||'')+'</small>'+acceptance+(p.accessReason?'<p>'+esc(p.accessReason)+'</p>':'')+'<div class="buttons">'+actions.map(([status,label])=>'<button type="button" class="btn '+(status==='approved'?'primary':'danger')+' tiny" data-action="account-access" data-id="'+esc(p.id)+'" data-account-role="'+kind+'" data-status="'+status+'" data-expected="'+state+'">'+label+'</button>').join('')+'</div></article>';
+      return '<article class="registry-entry"><b>'+esc(p.name)+'</b><span class="tag '+(state==='approved'?'green':'orange')+'">'+esc(labels[state]||state)+'</span><small>'+esc(p.email||'')+' · '+esc(p.phone||'')+'</small>'+acceptance+(p.accessReason?'<p>'+esc(p.accessReason)+'</p>':'')+'<div class="buttons">'+actions.map(([status,label])=>'<button type="button" class="btn '+(status==='approved'?'primary':'danger')+' tiny" data-action="account-access" data-id="'+esc(p.id)+'" data-account-role="'+kind+'" data-status="'+status+'" data-expected="'+state+'">'+label+'</button>').join('')+(role==='admin'?'<button type="button" class="btn danger tiny" data-action="admin-delete-account" data-id="'+esc(p.id)+'" data-account-role="'+kind+'">'+(p.deletionPending?'Concluir exclusão':'Excluir definitivamente')+'</button>':'')+'</div></article>';
     }).join('')+'</section>';
     const units=Object.values(cityUnits).map(unit=>'<article class="registry-entry"><b>'+esc(unit.name)+' · '+esc(unit.city)+'</b><span class="tag gray">'+esc(labels[unit.status]||unit.status)+'</span><p>'+esc(unit.address)+'</p>'+
       (unit.status==='pending'?'<div class="buttons">'+[['approved','Aprovar unidade'],['rejected','Reprovar unidade']].map(([status,label])=>'<button type="button" class="btn secondary tiny" data-action="unit-access" data-id="'+esc(unit.id)+'" data-owner="'+esc(unit.owner)+'" data-city="'+esc(unit.cityId)+'" data-status="'+status+'">'+label+'</button>').join('')+'</div>':'')+'</article>').join('');
@@ -5777,6 +5934,17 @@
         toast(enabled ? "Chamada automática ativada." : "Chamada automática pausada.");
         return;
       }
+      if (action === "admin-delete-account") {
+        if (role !== "admin") throw Error("Acesso de administrador geral necessário.");
+        const kind = trigger?.dataset.accountRole;
+        const target = (kind === "store" ? data.stores : data.couriers).find(profile => profile.id === id);
+        if (!target) throw Error("Abra o cadastro novamente.");
+        const label = [target.name, target.email].filter(Boolean).join(" · ");
+        if (!await confirmInApp("Excluir cadastro", label + "\n\nSerão apagados o cadastro e a conta de acesso. A ação é permanente.", "Excluir definitivamente", true)) return;
+        await command("deleteAccountPermanently", null, { uid: id, role: kind, expectedCreated: Number(target.created || 0), confirm: true });
+        toast("Cadastro e conta de acesso excluídos.");
+        return;
+      }
       if(action==='account-access'){
         if(!['admin','manager'].includes(role))throw Error('Acesso administrativo necessário.');
         const button=trigger||document.querySelector('[data-action="account-access"][data-id="'+CSS.escape(id)+'"]:focus');
@@ -5907,6 +6075,26 @@
       if(action.startsWith('admin-')){
         if(!['admin','manager'].includes(role))throw Error('Acesso administrativo necessário.');
         if(action==='admin-reload'){location.reload();return;}
+        if (action === "admin-publish-notice") return openAdminNotice();
+        if (action === "admin-end-notice") {
+          if (role !== "admin") throw Error("Acesso de administrador geral necessário.");
+          if (!await confirmInApp("Encerrar destaque", "O aviso sai dos painéis e fica no histórico da Central de Alertas.", "Encerrar destaque")) return;
+          await command("endAdminNotice", null, { noticeId: id });
+          toast("Destaque encerrado.");
+          return;
+        }
+        if (action === "admin-delete-order") {
+          if (role !== "admin" || !order) throw Error("Abra os detalhes como administrador geral.");
+          const includeGroup = includesLinkedTrips(order);
+          const record = [order.orderCode || id, adminStatus(order), order.storeName].filter(Boolean).join(" · ");
+          const scope = includeGroup ? "As viagens vinculadas serão excluídas juntas." : "O pedido será removido dos painéis, do rastreio e dos relatórios.";
+          if (!await confirmInApp("Excluir pedido", record + "\n\n" + scope + " A ação é permanente.", "Excluir definitivamente", true)) return;
+          const result = await command("deleteOrderPermanently", id, { expectedRevision: Number(order.revision || 0), confirm: true, includeGroup });
+          adminSelectedOrderId = null;
+          render();
+          toast(result.count === 1 ? "Pedido excluído." : result.count + " registros excluídos.");
+          return;
+        }
         if (action === 'admin-start-live') {
           if (role !== 'admin' || !operationPeriodReady || operationsStartedAt) return;
           if (!await confirmInApp('Iniciar operação real', 'Os acumulados vão começar do zero para todos os perfis. Os pedidos registrados até agora continuam no histórico anterior com valores e pagamentos. A data de início é registrada uma única vez.', 'Iniciar operação real')) return;
@@ -6178,12 +6366,12 @@
       (routes.length ? '<div class="store-order-list">' + routes.map(order => storeOrderEntry(order, "routes")).join('') + '</div>' : '<div class="store-page-surface store-page-empty">' + empty("Nenhuma rota criada", "Suas rotas publicadas aparecem aqui.") + '</div>') + '</section></div>';
   }
 
-  function confirmInApp(title, message, confirmLabel="Confirmar") {
+  function confirmInApp(title, message, confirmLabel="Confirmar", danger=false) {
     return new Promise(resolve => {
       const dialog = document.createElement('dialog');
       dialog.className = 'express-dialog';
       dialog.setAttribute('aria-label', title);
-      dialog.innerHTML = '<h2>'+esc(title)+'</h2><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(message)+'</p><div class="dialog-actions"><button type="button" class="btn secondary" data-decision="cancel">Voltar</button><button type="button" class="btn primary" data-decision="confirm">'+esc(confirmLabel)+'</button></div>';
+      dialog.innerHTML = '<h2>'+esc(title)+'</h2><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(message)+'</p><div class="dialog-actions"><button type="button" class="btn secondary" data-decision="cancel">Voltar</button><button type="button" class="btn '+(danger?'danger':'primary')+'" data-decision="confirm">'+esc(confirmLabel)+'</button></div>';
       let accepted=false;
       dialog.querySelector('[data-decision="cancel"]').onclick=()=>dialog.close();
       dialog.querySelector('[data-decision="confirm"]').onclick=()=>{accepted=true;dialog.close();};

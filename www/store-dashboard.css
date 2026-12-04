@@ -355,3 +355,18 @@
 .order-urgency [data-urgent-breakdown] { color: #762435; font-weight: 700; margin: 3px 0 0; }
 .urgent-order-price { display: grid; gap: 3px; margin-block: 8px; padding: 8px 10px; border-radius: 8px; background: #fff0f1; color: #a51d30; }
 .urgent-order-price small { color: #61383e; }
+
+.admin-highlight {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px;
+  margin-bottom: 14px; padding: 14px 16px; border: 1px solid var(--store-line, #ddd);
+  border-inline-start: 4px solid #b84307; border-radius: 14px;
+  background: var(--store-surface, #fff); color: var(--store-text, #152335); overflow-wrap: anywhere;
+}
+.admin-highlight-copy { flex: 1 1 220px; min-width: 0; }
+.admin-highlight-copy span { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; font-size: .85rem; font-weight: 700; }
+.admin-highlight-copy .store-icon { width: 16px; height: 16px; }
+.admin-highlight-copy strong { font-size: 1.08rem; }
+.admin-highlight-copy p { margin: 4px 0 0; white-space: pre-wrap; }
+.admin-highlight-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.admin-highlight-actions a { text-decoration: none; }
+#admin-notice-dialog .field { margin-top: 11px; }

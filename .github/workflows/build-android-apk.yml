@@ -80,8 +80,8 @@ jobs:
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
           test -n "$AAPT"
-          curl --fail --silent --show-error --location 'https://express-v2-web-fmrpbr.web.app/downloads/Express-Entregas-V2-2.1.13-r200134.apk' --output /tmp/express-previous.apk
-          echo '29999d4b28cf81798a42d972893c2bb3e7a3280f0c8947f2d840e457e0723928  /tmp/express-previous.apk' | sha256sum --check
+          curl --fail --silent --show-error --location 'https://express-v2-web-fmrpbr.web.app/downloads/Express-Entregas-V2-2.1.13-r200136.apk' --output /tmp/express-previous.apk
+          echo '55cdbed09974655706a773582cda1018458c4b53b23ff921157b5f0b61ef4ce5  /tmp/express-previous.apk' | sha256sum --check
           PREVIOUS="$("$AAPT" dump badging /tmp/express-previous.apk | sed -n '1p')"
           CURRENT="$("$AAPT" dump badging "$APK" | sed -n '1p')"
           echo "$PREVIOUS"
@@ -108,7 +108,7 @@ jobs:
               assert 'login-contact' in app and 'Falar com suporte' in app
               login_styles = apk.read(base + 'login.css').decode()
               assert 'login-motoboy.webp' in login_styles and '(max-width: 380px) and (max-height: 620px)' in login_styles
-              assert all(text in app for text in ['login-wordmark', 'push-bell-duration', 'handleAndroidBack'])
+              assert all(text in app for text in ['login-wordmark', 'push-bell-duration', 'handleAndroidBack', 'session-screen', 'publishAdminNotice', 'admin-delete-account'])
               for name in ['login-motoboy.webp', 'login-logo-cinza.png']:
                   assert apk.getinfo(base + name).file_size > 0, name
               import io, wave
@@ -116,6 +116,8 @@ jobs:
                   with wave.open(io.BytesIO(apk.read(f'res/raw/express_bell_{duration}s.wav'))) as bell:
                       assert bell.getnframes() == duration * bell.getframerate()
               assert '2.1.13 Beta' in apk.read(base + 'manifest.webmanifest').decode()
+              assert 'latestAnnouncement' in apk.read(base + 'notice-policy.js').decode()
+              assert '.admin-highlight' in apk.read(base + 'store-dashboard.css').decode()
               for asset in ['termos/index.html', 'privacidade/index.html', 'simulacao.html', 'vendor/simulation.bundle.js', 'legal-release.json']:
                   assert apk.getinfo(base+asset).file_size > 0, asset
               assert apk.read(base + 'express_bell.mp3') == apk.read('res/raw/express_bell.mp3')
