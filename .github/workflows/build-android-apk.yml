@@ -108,7 +108,7 @@ jobs:
               assert 'login-contact' in app and 'Falar com suporte' in app
               login_styles = apk.read(base + 'login.css').decode()
               assert 'login-motoboy.webp' in login_styles and '(max-width: 380px) and (max-height: 620px)' in login_styles
-              assert all(text in app for text in ['login-wordmark', 'push-bell-duration', 'handleAndroidBack', 'session-screen', 'publishAdminNotice', 'admin-delete-account'])
+              assert all(text in app for text in ['login-wordmark', 'push-bell-duration', 'handleAndroidBack', 'session-screen', 'publishAdminNotice', 'admin-delete-account', 'const seenNotices', 'selectedHighlightId', 'acknowledge-notice'])
               for name in ['login-motoboy.webp', 'login-logo-cinza.png']:
                   assert apk.getinfo(base + name).file_size > 0, name
               import io, wave

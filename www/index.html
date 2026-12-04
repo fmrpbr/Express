@@ -1161,6 +1161,8 @@
   let pickupRoute = null;
   let logisticsReady=false,logisticsChecked=false,routeSelection=[],addingRouteDelivery=false,prioritySubscribed=false;
   let tariffConfig = {}, systemNotices = [], rainSignals = {};
+  const seenNotices = new Map();
+  let selectedHighlightId = null;
   const defaultAdminFilters = () => ({ ...window.ExpressAdmin.defaults(), period: 'month' });
   let adminFilters=defaultAdminFilters(),adminPage=0,adminSelectedOrderId=null, adminOrderSubscription=null;
   let adminHealth={},adminLastDataAt=0,adminConnected=false,adminServerOffset=0;
@@ -1826,7 +1828,7 @@
     logisticsReady=false;logisticsChecked=false;prioritySubscribed=false;routeSelection=[];addingRouteDelivery=false;
     closeAdminOrderQueries();
     adminHealth={};adminLastDataAt=0;adminConnected=false;adminServerOffset=0;adminFilters=defaultAdminFilters();adminPage=0;adminSelectedOrderId=null;
-    tariffConfig={};systemNotices=[];rainSignals={};
+    tariffConfig={};systemNotices=[];rainSignals={};selectedHighlightId=null;
     storeAlertDraft.open = false; storeAlertDraft.message = "";
     unsubscribers.forEach(fn => { try { fn(); } catch (_) {} }); unsubscribers = [];
     if(presenceTimer) clearInterval(presenceTimer);
@@ -2190,11 +2192,7 @@
       if(!currentUser||!accountAllowed())return;
       renderHero();
       const { spotlight: current, highlight } = window.ExpressBrowserNotices.select(systemNotices,serverNow());
-      const highlighted = document.querySelector("[data-admin-highlight]");
-      if (highlighted && highlighted.dataset.adminHighlight !== highlight?.id) {
-        if (view === "alerts") render();
-        else highlighted.remove();
-      }
+      if (selectedHighlightId !== (highlight?.id || null)) render();
       for(const node of document.querySelectorAll("[data-browser-notice]")){
         const title=node.querySelector("b")?.textContent;
         if(!current||current.title!==title)node.remove();
@@ -4220,6 +4218,7 @@
     const rainCount=Object.values(rainSignals).filter(s=>Date.now()-s.at<1800000).length;
     const rainNotice=role==='admin'&&rainCount?'<div class="info" role="status"><b>CHUVA SINALIZADA POR '+rainCount+' MOTOBOY(S)</b><p>Nos últimos 30 minutos. Confira a condição antes de agendar a taxa.</p><button type="button" class="btn secondary tiny" data-nav="rates">Gerenciar chuva</button></div>':'';
     const tariffBanner=rainNotice+noticeHtml;
+    selectedHighlightId = browserNotices.highlight?.id || null;
     const highlightedNotice = noticeHighlightMarkup(browserNotices.highlight);
     const quickActions = role === 'store' ? '<details class="quick-controls browser-preferences" data-browser-preferences><summary>⚙ Preferências e informações</summary><div class="quick-grid"><button type="button" data-nav="tariffs"><span>R$</span><b>Tarifas e avisos</b><small>Valores em vigor</small></button><button type="button" data-action="push-settings"><span>♬</span><b>Notificações e som</b><small>Ativar e testar</small></button></div></details>' : '';
     const content = document.getElementById("content");
@@ -5869,6 +5868,14 @@
     try {
       const order = data.orders.find(o => o.id === id);
       if(action==='account-logout'){await window.logout();return;}
+      if (action === "acknowledge-notice" && currentUser?.uid) {
+        const key = "express-notice-read:" + currentUser.uid;
+        seenNotices.set(key, id);
+        try { localStorage.setItem(key, id); } catch (_) {}
+        const highlighted = document.querySelector("[data-admin-highlight]");
+        if (highlighted?.dataset.adminHighlight === id) highlighted.remove();
+        return;
+      }
       if(currentUser&&!accountAllowed())throw Error('Aguarde a liberação do administrador.');
       if(action==='support-settings') return openSupportSettings(id);
       if(action==='open-help'&&role==='store'){
@@ -6606,8 +6613,9 @@
       document.getElementById('btn-close-track').click();
       return true;
     }
+    if (!sessionScreen.hidden) return true;
     const login = document.getElementById('login-screen');
-    if (login.style.display !== 'none') {
+    if (!login.hidden) {
       if (!document.getElementById('password-recovery-panel').hidden) {
         login.querySelector('[data-action="recovery-back"]').click();
       } else if (adminLoginMode) {
