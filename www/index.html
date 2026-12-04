@@ -2015,8 +2015,13 @@
       if (token.claims?.admin === true && !adminLoginRequested) token = await load(getIdTokenResult(user, true));
       if (!stillCurrent()) return;
       const isAdmin = token.claims?.admin === true;
-      const managedCities = isAdmin ? {} : (await load(get(ref(db, 'cityManagers/' + user.uid)))).val() || {};
+      const [managedSnap, storeSnap, courierSnap] = isAdmin ? [] : await load(Promise.all([
+        get(ref(db, "cityManagers/" + user.uid)),
+        get(ref(db, "profiles/stores/" + user.uid)),
+        get(ref(db, "profiles/couriers/" + user.uid))
+      ]));
       if (!stillCurrent()) return;
+      const managedCities = managedSnap?.val() || {};
       const managedCity = Object.keys(managedCities).find(id => managedCities[id] === true);
       if (adminLoginRequested && !isAdmin && !managedCity) {
         adminLoginRequested = false;
@@ -2028,10 +2033,6 @@
       let sessionProfile = null;
       let sessionCity = "";
       if (!sessionRole) {
-        const [storeSnap, courierSnap] = await load(Promise.all([
-          get(ref(db, "profiles/stores/" + user.uid)), get(ref(db, "profiles/couriers/" + user.uid))
-        ]));
-        if (!stillCurrent()) return;
         if (storeSnap.exists()) {
           sessionRole = "store";
           sessionProfile = storeSnap.val();
@@ -4321,8 +4322,8 @@
     dialog.innerHTML = '<form><h2 id="admin-notice-title">Publicar aviso em destaque</h2>' +
       '<p>O aviso aparece nos painéis dos lojistas e motoboys durante o período escolhido.</p>' +
       '<div class="field"><label for="admin-notice-kind">Tipo</label><select id="admin-notice-kind" name="kind"><option value="notice">Aviso do Express</option><option value="app-update">Atualização do app</option></select></div>' +
-      '<div class="field"><label for="admin-notice-heading">Título</label><input id="admin-notice-heading" name="title" maxlength="80" minlength="3" required></div>' +
-      '<div class="field"><label for="admin-notice-body">Mensagem</label><textarea id="admin-notice-body" name="body" rows="4" maxlength="500" minlength="3" required></textarea></div>' +
+      '<div class="field"><label for="admin-notice-heading">Título</label><input id="admin-notice-heading" name="title" data-preserve-case maxlength="80" minlength="3" required></div>' +
+      '<div class="field"><label for="admin-notice-body">Mensagem</label><textarea id="admin-notice-body" name="body" data-preserve-case rows="4" maxlength="500" minlength="3" required></textarea></div>' +
       '<div class="field"><label for="admin-notice-hours">Tempo em destaque</label><select id="admin-notice-hours" name="hours"><option value="1">1 hora</option><option value="6">6 horas</option><option value="24" selected>24 horas</option><option value="72">3 dias</option><option value="168">7 dias</option></select></div>' +
       '<p data-notice-feedback role="status"></p><div class="dialog-actions"><button class="btn secondary" type="button" data-close>Voltar</button><button class="btn primary" type="submit">Publicar aviso</button></div></form>';
     const form = dialog.querySelector("form");

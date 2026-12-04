@@ -117,6 +117,7 @@ jobs:
                       assert bell.getnframes() == duration * bell.getframerate()
               assert '2.1.13 Beta' in apk.read(base + 'manifest.webmanifest').decode()
               assert 'latestAnnouncement' in apk.read(base + 'notice-policy.js').decode()
+              assert 'id="admin-notice-body" name="body" data-preserve-case' in app
               assert '.admin-highlight' in apk.read(base + 'store-dashboard.css').decode()
               for asset in ['termos/index.html', 'privacidade/index.html', 'simulacao.html', 'vendor/simulation.bundle.js', 'legal-release.json']:
                   assert apk.getinfo(base+asset).file_size > 0, asset
