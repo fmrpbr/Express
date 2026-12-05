@@ -2,7 +2,13 @@ const {test}=require('node:test');const assert=require('node:assert/strict');con
 test('clique em notificação abre pedido no endereço do site, inclusive no caminho do GitHub Pages',async()=>{
  const handlers={},opened=[];let waited;
  const self={location:{href:'https://fmrpbr.github.io/Express/service-worker.js'},registration:{scope:'https://fmrpbr.github.io/Express/'},clients:{matchAll:async()=>[],openWindow:async url=>opened.push(url)},addEventListener:(name,fn)=>handlers[name]=fn};
- vm.runInNewContext(read('scripts/service-worker.template.js'),{self,URL});
+ const context = vm.createContext({ ...self, URL });
+ context.self = context;
+ context.importScripts = asset => {
+   assert.equal(asset, './web-notification-sound.js');
+   vm.runInContext(read('browser/web-notification-sound.js'), context);
+ };
+ vm.runInContext(read('scripts/service-worker.template.js'), context);
  handlers.notificationclick({notification:{data:{orderId:'EXP-123'},close(){}},waitUntil:promise=>waited=promise});await waited;
  assert.equal(opened[0],'https://fmrpbr.github.io/Express/index.html#order=EXP-123');
 });

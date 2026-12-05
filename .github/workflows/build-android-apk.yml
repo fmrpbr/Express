@@ -32,7 +32,8 @@ jobs:
       - run: npm ci --prefix functions
       - run: npm ci --prefix tests/firebase-rules
       - run: npm ci --prefix tests/security
-      - run: npm run check && npm test && npm test --prefix tests/firebase-rules
+      - name: Verificar aplicativo, notificações e permissões
+        run: npm run check && npm test && npm test --prefix tests/firebase-rules
       - run: npm run build:web
       - run: cp www/firebase-config.example.js www/firebase-config.js
       - run: npx cap add android
