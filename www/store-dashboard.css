@@ -370,3 +370,33 @@
 .admin-highlight-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .admin-highlight-actions a { text-decoration: none; }
 #admin-notice-dialog .field { margin-top: 11px; }
+
+.store-welcome-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.store-welcome-copy { flex: 1; min-width: 0; }
+.store-dashboard .store-welcome-copy h1 {
+  font-size: clamp(19px, 3.2vw, 28px); line-height: 1.18; letter-spacing: -.025em;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; overflow-wrap: anywhere;
+}
+.store-welcome-copy .dashboard-store-location { margin-top: 3px; font-size: 13px; }
+.store-brand-image {
+  display: grid; flex: 0 0 48px; place-items: center; width: 48px; height: 48px;
+  overflow: hidden; border-radius: 12px; color: var(--store-teal); background: var(--store-soft); font-weight: 750;
+}
+.store-brand-image img { width: 100%; height: 100%; object-fit: contain; background: var(--store-surface); }
+.store-brand-settings {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-block: 12px;
+}
+.store-brand-settings h2, .store-brand-settings p { margin-block: 0 4px; }
+[data-store-tracking-brand] { padding: clamp(14px, 5vw, 24px); }
+[data-store-tracking-brand] form { display: grid; gap: 9px; }
+[data-brand-form] input[type="color"] { width: 90px; min-height: 42px; padding: 3px; }
+.store-brand-preview {
+  display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px; border-radius: 9px;
+  border: 1px solid var(--store-border); border-inline-start: 4px solid var(--brand-preview-accent, var(--store-teal));
+  background: var(--store-surface); overflow-wrap: anywhere;
+}
+.store-brand-preview p { margin: 2px 0 0; color: var(--store-teal); font-size: 12px; }
+.store-brand-preview p:empty, [data-brand-feedback]:empty, [data-brand-logo-feedback]:empty { display: none; }
+[data-brand-logo-form] { border-top: 1px solid var(--store-border); margin-top: 14px; padding-top: 10px; }
+[data-brand-logo-form] h3 { margin: 0; }

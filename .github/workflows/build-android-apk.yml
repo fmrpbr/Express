@@ -1,7 +1,7 @@
-name: Gerar APK Android - Express Entregas 2.1.13 Beta
+name: Gerar APK Android - Express Entregas 2.2 Beta
 on:
   push:
-    branches: [android/express-2.1.13-build]
+    branches: [android/express-2.2-beta-build]
     paths: ['.github/workflows/build-android-apk.yml']
   workflow_dispatch:
     inputs:
@@ -14,7 +14,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/android/express-2.1.13-build'
+    if: github.ref == 'refs/heads/android/express-2.2-beta-build'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -57,7 +57,7 @@ jobs:
           path.write_bytes(base64.b64decode(key, validate=True))
           path.chmod(0o600)
           PY
-      - name: Compilar o APK do Express Entregas 2.1.13 Beta
+      - name: Compilar o APK do Express Entregas 2.2 Beta
         working-directory: android
         run: |
           chmod +x gradlew
@@ -80,24 +80,24 @@ jobs:
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
           test -n "$AAPT"
-          curl --fail --silent --show-error --location 'https://express-v2-web-fmrpbr.web.app/downloads/Express-Entregas-V2-2.1.13-r200136.apk' --output /tmp/express-previous.apk
-          echo '55cdbed09974655706a773582cda1018458c4b53b23ff921157b5f0b61ef4ce5  /tmp/express-previous.apk' | sha256sum --check
+          curl --fail --silent --show-error --location 'https://express-v2-web-fmrpbr.web.app/downloads/Express-Entregas-V2-2.1.13-r200139.apk' --output /tmp/express-previous.apk
+          echo '9f431afd51c6476f0fb4a381feaf778507882a123e5c945c20efe20953b54aa7  /tmp/express-previous.apk' | sha256sum --check
           PREVIOUS="$("$AAPT" dump badging /tmp/express-previous.apk | sed -n '1p')"
           CURRENT="$("$AAPT" dump badging "$APK" | sed -n '1p')"
           echo "$PREVIOUS"
           echo "$CURRENT"
           grep -Fq "name='com.fmrpbr.express.v2'" <<< "$CURRENT"
-          grep -Fq "versionName='2.1.13-beta'" <<< "$CURRENT"
+          grep -Fq "versionName='2.2.0-beta'" <<< "$CURRENT"
           grep -Fq "versionName='2.1.13-beta'" <<< "$PREVIOUS"
           OLD_CODE="$(sed -En "s/.*versionCode='([0-9]+)'.*/\1/p" <<< "$PREVIOUS")"
           NEW_CODE="$(sed -En "s/.*versionCode='([0-9]+)'.*/\1/p" <<< "$CURRENT")"
-          test -n "$OLD_CODE" && test -n "$NEW_CODE" && test "$NEW_CODE" -gt "$OLD_CODE"
+          test "$OLD_CODE" -eq 200139 && test -n "$NEW_CODE" && test "$NEW_CODE" -gt "$OLD_CODE"
           python3 - "$APK" <<'PY'
           import sys, zipfile
           with zipfile.ZipFile(sys.argv[1]) as apk:
               base = 'assets/public/'
               app = apk.read(base + 'index.html').decode()
-              assert 'Versão 2.1.13 Beta' in app and 'store-route-offers' in app and 'Ofertas do Express Rotas' in app
+              assert 'Versão 2.2 Beta' in app and 'store-route-offers' in app and 'Ofertas do Express Rotas' in app
               assert 'Pedido sem Nº telefone' in app and 'Pedido Urgente' in app and 'Tocar no modo silencioso' in app
               assert 'storePlatformHealth' in app and 'mergeManualCustomer' in app
               assert 'operationOrders' in app and 'order-neighborhood-tariff' in app and 'resend-arrival' in app
@@ -105,6 +105,9 @@ jobs:
               assert 'Aceitar e cadastrar' in app and 'Começar a simulação' in app
               assert '<nav class="login-links" aria-label="Mais informações">' in app
               assert '<strong class="login-company">Dimension Solutions LTDA · CNPJ 67.731.179/0001-28</strong>' in app
+              assert all(text in app for text in ['focused-ride', 'Disponibilidade para corridas', 'Acompanhamento do cliente', 'Meu veículo', 'Confira o resumo do pedido'])
+              assert 'web-notification-sound.js' in apk.read(base + 'service-worker.js').decode()
+              assert apk.getinfo(base + 'privacidade/v1.0.html').file_size > 0
               assert 'login-contact' in app and 'Falar com suporte' in app
               login_styles = apk.read(base + 'login.css').decode()
               assert 'login-motoboy.webp' in login_styles and '(max-width: 380px) and (max-height: 620px)' in login_styles
@@ -115,7 +118,7 @@ jobs:
               for duration in [1, 3]:
                   with wave.open(io.BytesIO(apk.read(f'res/raw/express_bell_{duration}s.wav'))) as bell:
                       assert bell.getnframes() == duration * bell.getframerate()
-              assert '2.1.13 Beta' in apk.read(base + 'manifest.webmanifest').decode()
+              assert '2.2 Beta' in apk.read(base + 'manifest.webmanifest').decode()
               assert 'latestAnnouncement' in apk.read(base + 'notice-policy.js').decode()
               assert 'id="admin-notice-body" name="body" data-preserve-case' in app
               assert '.admin-highlight' in apk.read(base + 'store-dashboard.css').decode()
@@ -135,7 +138,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: inputs.upload_apk || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Publicar APK V2 de teste autorizado'))
         with:
-          name: Express-Entregas-2.1.13-Beta-APK
+          name: Express-Entregas-2.2-Beta-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30

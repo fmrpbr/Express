@@ -1,6 +1,9 @@
-const CACHE_NAME = 'express-beta-541396183f20';
-const APP_SHELL = ['./index.html', './brand.css', './login.css', './order-request.css', './store-dashboard.css', './courier-workspace.css', './admin-workspace.css', './express-install.css', './express-install.js', './phone-customers.js', './order-by-phone.js', './notice-policy.js', './notification-policy.js', './express_bell.mp3', './platform-order-alerts.js', './order-request.js', './payments.js', './tariffs.js', './admin-dashboard.js', './support.css', './support.js', './express-routes.css', './express-routes-ui.js', './web-push-environment.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './vendor/firebase.bundle.js', './vendor/native-push.bundle.js',
+const CACHE_NAME = 'express-beta-a0fe339dd76b';
+const APP_SHELL = ['./index.html', './brand.css', './login.css', './login-motoboy.webp', './login-logo-cinza.png', './order-request.css', './store-dashboard.css', './courier-workspace.css', './admin-workspace.css', './express-install.css', './express-install.js', './phone-customers.js', './order-by-phone.js', './notice-policy.js', './notification-policy.js', './web-notification-sound.js', './express_bell.mp3', './platform-order-alerts.js', './order-request.js', './payments.js', './tariffs.js', './admin-dashboard.js', './support.css', './support.js', './express-routes.css', './express-routes-ui.js', './web-push-environment.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './vendor/firebase.bundle.js', './vendor/native-push.bundle.js',
   './legal.css', './legal-registration.js', './registration-review.js', './legal-release.json', './termos/index.html', './privacidade/index.html', './simulacao.html', './vendor/simulation.bundle.js'];
+importScripts(APP_SHELL.find(path => path.endsWith('/web-notification-sound.js')));
+const webNotificationSound = self.ExpressWebNotificationSound;
+
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)));
   self.skipWaiting();
@@ -22,7 +25,7 @@ self.addEventListener('fetch', event => {
     (shellPath && await caches.match(shellPath)) ||
     (request.mode === 'navigate' ? caches.match('./index.html') : Response.error())));
 });
-async function playBellInOpenWindow() {
+async function playSoundInOpenWindow(mode) {
   const windows = await self.clients.matchAll({ type: 'window' });
   const active = windows.find(client => client.focused && client.visibilityState === 'visible' &&
     client.url.startsWith(self.registration.scope));
@@ -37,7 +40,7 @@ async function playBellInOpenWindow() {
     const timer = setTimeout(() => finish(false), 350);
     channel.port1.onmessage = event => finish(event.data === true);
     try {
-      active.postMessage({ type: 'express-bell' }, [channel.port2]);
+      active.postMessage({ type: 'express-web-sound', mode }, [channel.port2]);
     } catch (_) {
       finish(false);
     }
@@ -47,10 +50,12 @@ async function playBellInOpenWindow() {
 self.addEventListener('push', event => {
   let payload = {}; try { payload = event.data?.json() || {}; } catch (_) {}
   event.waitUntil((async () => {
-    const playedInWindow = await playBellInOpenWindow().catch(() => false);
+    const mode = await webNotificationSound.reserve(payload.category || payload.type, { test: payload.type === 'test' });
+    const playedInWindow = mode !== 'muted' && mode !== 'system' &&
+      await playSoundInOpenWindow(mode).catch(() => false);
     await self.registration.showNotification(payload.title || 'Express Entregas', {
       body: payload.body || 'Há uma nova solicitação disponível.', icon: './icons/icon-192.png', badge: './icons/icon-192.png',
-      tag: payload.tag || 'express-push', ...(playedInWindow ? { silent: true } : { silent: false, vibrate: [200, 100, 200] }),
+      tag: payload.tag || 'express-push', ...(mode === 'muted' || playedInWindow ? { silent: true } : {}),
       renotify: false, data: { orderId: payload.orderId, type: payload.type, noticeId: payload.noticeId,
         alertId: payload.alertId }
     });

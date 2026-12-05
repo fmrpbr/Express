@@ -417,6 +417,12 @@
       input.required = registering && store && input.hasAttribute('data-registration-required');
     }
     document.getElementById('registration-courier-field').hidden = !registering || store;
+    var courierFields = document.getElementById('registration-courier-vehicle');
+    courierFields.hidden = !registering || store;
+    for (var field of courierFields.querySelectorAll('input')) {
+      field.disabled = !registering || store;
+      field.required = registering && !store && field.type !== 'file';
+    }
     document.getElementById('auth-courier-neighborhood').disabled = !registering || store;
   }
 
@@ -638,6 +644,19 @@
           </details>
         </div>
         <div class="field" id="registration-courier-field" hidden><label for="auth-courier-neighborhood">Bairro de referência (opcional)</label><input id="auth-courier-neighborhood" name="neighborhood" maxlength="100"></div>
+        <div class="registration-store-fields" id="registration-courier-vehicle" hidden>
+          <div class="field"><label for="auth-vehicle-manufacturer">Fabricante</label><input id="auth-vehicle-manufacturer" name="manufacturer" data-preserve-case list="express-moto-manufacturers" maxlength="40" placeholder="Selecione ou digite"></div>
+          <div class="field"><label for="auth-vehicle-model">Modelo</label><input id="auth-vehicle-model" name="model" data-preserve-case maxlength="60" placeholder="Ex.: CG 160"></div>
+          <div class="field"><label for="auth-vehicle-plate">Placa</label><input id="auth-vehicle-plate" name="plate" maxlength="8" placeholder="ABC1D23" autocapitalize="characters" autocomplete="off" spellcheck="false" pattern="[A-Za-z]{3}(?:-| )?[0-9][A-Za-z0-9][0-9]{2}"></div>
+          <div class="field"><label for="auth-courier-photo">Foto de perfil (opcional)</label><input id="auth-courier-photo" type="file" accept="image/jpeg,image/png,image/webp"></div>
+          <p class="full">O link da corrida mostra seu primeiro nome e os dados do veículo durante o atendimento. A foto é privada.</p>
+        </div>
+        <datalist id="express-moto-manufacturers">
+          <option value="Honda"></option><option value="Yamaha"></option><option value="Suzuki"></option>
+          <option value="Shineray"></option><option value="Bajaj"></option><option value="Haojue"></option>
+          <option value="Dafra"></option><option value="Royal Enfield"></option><option value="Kawasaki"></option>
+          <option value="BMW"></option><option value="Triumph"></option><option value="KTM"></option>
+        </datalist>
       </div>
 
       <button type="submit" class="btn primary full" id="auth-submit-btn">Entrar</button>
@@ -689,7 +708,7 @@
     </nav>
     <div class="login-install">
       <small class="login-version">
-        <span data-app-version>Versão 2.1.13 Beta</span>
+        <span data-app-version>Versão 2.2 Beta</span>
         <strong class="login-company">Dimension Solutions LTDA · CNPJ 67.731.179/0001-28</strong>
       </small>
     </div>
@@ -913,6 +932,7 @@
         <div class="store-brand-row">
           <strong>Express Entregas</strong>
           <div class="store-header-actions">
+            <button type="button" class="courier-availability-switch" data-toggle-availability data-header-availability role="switch" aria-label="Disponibilidade para corridas" aria-checked="false" hidden><span class="courier-toggle-dot" aria-hidden="true"></span><span data-availability-label>Pausado</span></button>
             <button type="button" data-nav="alerts" aria-label="Alertas" title="Alertas"></button>
             <button type="button" data-action="push-settings" aria-label="Notificações e som" title="Notificações e som"></button>
             <button type="button" data-store-dialog="store-account" aria-haspopup="dialog" aria-label="Minha conta" title="Minha conta"></button>
@@ -999,6 +1019,7 @@
     <p><strong>Modo de simulação</strong> · Cadastro em análise. Use dados fictícios.</p>
     <nav aria-label="Controles da simulação">
       <button type="button" class="btn secondary tiny" data-simulation-role></button>
+      <button type="button" class="btn secondary tiny" data-action="courier-identification" data-pending-courier-identification hidden>Meu veículo</button>
       <button type="button" class="btn secondary tiny" data-simulation-reset>Reiniciar teste</button>
       <button type="button" class="btn secondary tiny" data-action="account-logout">Sair</button>
     </nav>
@@ -1050,6 +1071,7 @@
 
 <script src="./firebase-config.js"></script>
 <script src="./notification-policy.js"></script>
+<script src="./web-notification-sound.js"></script>
 <script src="./payments.js"></script>
 <script src="./tariffs.js"></script>
 <script src="./admin-dashboard.js"></script>
@@ -1066,10 +1088,10 @@
 <script src="./legal-registration.js"></script>
 <script src="./registration-review.js"></script>
 <script type="module">
-  const APP_VERSION="2.1.13";
+  const APP_VERSION="2.2.0";
   window.EXPRESS_APP_VERSION=APP_VERSION;
   const simulationMode = window.ExpressSimulation === true;
-  document.querySelectorAll("[data-app-version]").forEach(el=>el.textContent="Versão 2.1.13 Beta");
+  document.querySelectorAll("[data-app-version]").forEach(el=>el.textContent="Versão 2.2 Beta");
   const { initializeApp, getDatabase, ref, set, update, push, get, onValue, query, orderByChild, equalTo, limitToFirst, limitToLast, startAt, endAt, onDisconnect, serverTimestamp,
     getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, getIdTokenResult, sendPasswordResetEmail,
     getFunctions, httpsCallable, connectDatabaseEmulator, connectAuthEmulator, connectFunctionsEmulator } = window.ExpressFirebase;
@@ -1093,6 +1115,7 @@
     connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
     connectFunctionsEmulator(functions, "127.0.0.1", 5001);
   }
+  let storeTrackingBrands = {}, storePrimaryLogo = null;
   let cityDirectory = {}, cityManagers = {}, managerCity = '', courierActiveCity = '', storeFavorites = {}, cityTariffProposals = {}, localCityRates = {}, storeUnits = {}, cityUnits = {};
   let ownCourierRating = null;
   let storeCourierRatings = new Map();
@@ -1150,12 +1173,13 @@
   let supportReady = false;
   let supportUnavailable = false;
   const emptyIhubState = () => ({ orders: [], merchants: [], adminStatus: "idle", storeBusy: false, realtime: false, saving: false, connected: null,
-    alerts: window.ExpressPlatformAlerts.create(), pendingSound: false,
+    alerts: window.ExpressPlatformAlerts.create(), pendingSound: null,
     anota: { orders: [], alerts: window.ExpressPlatformAlerts.create(), status: null, feedOnline: null, links: [], partnerConfigured: null, adminFeedback: "", adminBusy: false },
     seller: { merchants: [], session: null, loading: false, busy: false, revision: 0, error: "", online: null, checkedAt: 0 } });
   let ihub = emptyIhubState();
   let ihubSheet = null;
-  let notificationAudio, bellBuffer, decodedBell, playingBell;
+  const webSound = window.ExpressWebNotificationSound;
+  let notificationAudio, bellBuffer, decodedBell, playingSound;
   let offerSettings = {enabled:false,couriersPerRound:3,responseSeconds:30,maxRounds:3};
   let integrationConfigs = {};
   let pickupRoute = null;
@@ -1481,8 +1505,11 @@
           <b style="font-size:16px;color:var(--green-dark);">${st}</b>
           <div style="font-size:11px;color:#667085;margin-top:6px;">Atualizado: ${o.updatedAt ? new Date(o.updatedAt).toLocaleString("pt-BR") : "Aguardando atualização"}</div>
         </div>
+        ${o.status === "run" && o.courierIdentification ? '<p><strong>Motoboy:</strong> ' + esc(o.courierIdentification.displayName) +
+          '<br>Fabricante: ' + esc(o.courierIdentification.manufacturer) + '<br>Modelo: ' + esc(o.courierIdentification.model) +
+          '<br>Placa: ' + esc(o.courierIdentification.plate) + '</p>' : ''}
         ${gpsInfo}
-        <p style="font-size:10px;color:#98A2B3;text-align:center;margin:0;">Este link não exibe nome, telefone, endereço residencial ou valores do pedido.</p>
+        <p style="font-size:10px;color:#98A2B3;text-align:center;margin:0;">Compartilhe este link apenas com quem precisa acompanhar a corrida.</p>
       `;
     }, () => { box.textContent = "Rastreamento encerrado, expirado ou indisponível."; });
   }
@@ -1563,38 +1590,87 @@
   const bellDurations = new Map([[1, '1 segundo'], [3, '3 segundos'], [0, 'Original (6,55 segundos)']]);
   function webBellDuration(){
     try {
-      const duration = Number(localStorage.getItem('express-bell-duration'));
-      return bellDurations.has(duration) ? duration : 0;
+      const stored = localStorage.getItem('express-bell-duration');
+      return stored !== null && ['0', '1', '3'].includes(stored) ? Number(stored) : 1;
     } catch (_) {
-      return 0;
+      return 1;
     }
   }
 
-  async function playBell(audio) {
-    if (audio.state !== 'running') throw new Error('Toque na tela para liberar o som.');
-    const buffer = await loadBellBuffer(audio);
-    if (playingBell) return;
-    const player = audio.createBufferSource();
-    player.buffer = buffer;
-    const duration = webBellDuration();
-    const gain = duration > 0 && duration < buffer.duration ? audio.createGain() : null;
-    if (gain) {
-      gain.connect(audio.destination);
-      player.connect(gain);
+  const browserNotes = {
+    short: [[660, 0, 0.13], [880, 0.16, 0.17]],
+    soft: [[520, 0, 0.23]]
+  };
+
+  function playBrowserSound(mode) {
+    const audio = notificationAudio;
+    if (audio?.state !== 'running' || (mode === 'bell' && !decodedBell)) return false;
+    if (playingSound) return true;
+    if (mode === 'bell') {
+      const player = audio.createBufferSource();
+      const gain = audio.createGain();
+      const duration = Math.min(webBellDuration() || decodedBell.duration, decodedBell.duration);
       const end = audio.currentTime + duration;
-      gain.gain.setValueAtTime(1, end - 0.05);
+      player.buffer = decodedBell;
+      player.connect(gain);
+      gain.connect(audio.destination);
+      gain.gain.setValueAtTime(0.7, end - Math.min(0.06, duration));
       gain.gain.linearRampToValueAtTime(0, end);
+      player.onended = () => {
+        playingSound = false;
+        player.disconnect();
+        gain.disconnect();
+      };
+      player.start(0, 0, duration);
     } else {
-      player.connect(audio.destination);
+      const notes = browserNotes[mode];
+      if (!notes) return false;
+      for (const [index, [frequency, offset, duration]] of notes.entries()) {
+        const oscillator = audio.createOscillator();
+        const gain = audio.createGain();
+        const start = audio.currentTime + offset;
+        oscillator.frequency.value = frequency;
+        oscillator.connect(gain);
+        gain.connect(audio.destination);
+        gain.gain.setValueAtTime(0, start);
+        gain.gain.linearRampToValueAtTime(mode === 'soft' ? 0.1 : 0.19, start + 0.02);
+        gain.gain.linearRampToValueAtTime(0, start + duration);
+        oscillator.onended = () => {
+          oscillator.disconnect();
+          gain.disconnect();
+          if (index === notes.length - 1) playingSound = false;
+        };
+        oscillator.start(start);
+        oscillator.stop(start + duration);
+      }
     }
-    player.onended = () => {
-      playingBell = null;
-      player.disconnect();
-      gain?.disconnect();
-    };
-    if (gain) player.start(0, 0, duration);
-    else player.start();
-    playingBell = player;
+    playingSound = true;
+    return true;
+  }
+
+  async function showBrowserSystemAlert(title, body, type) {
+    if (window.Notification?.permission !== 'granted' || !navigator.serviceWorker) {
+      throw new Error('Ative as notificações neste navegador para testar o som do sistema.');
+    }
+    const registration = await withTimeout(navigator.serviceWorker.ready, 4000, 'O serviço de notificações do navegador ainda está iniciando.');
+    await registration.showNotification(title, {
+      body, icon: './icons/icon-192.png',
+      ...(type === 'test' ? { tag: 'express-system-sound-test', renotify: true } : {}),
+      data: { type }
+    });
+  }
+
+  async function previewBrowserSound(mode) {
+    if (mode === 'muted') return 'Avisos visuais ativos com o som desligado.';
+    if (mode === 'system') {
+      await showBrowserSystemAlert('Teste de som · Express Entregas', 'O computador determina o toque deste aviso.', 'test');
+      return 'Aviso de teste enviado. O toque segue as configurações do sistema.';
+    }
+    if (playingSound) return 'Aguarde o toque atual terminar para testar novamente.';
+    const audio = await activateBellAudio();
+    if (mode === 'bell') await loadBellBuffer(audio);
+    if (!playBrowserSound(mode)) throw new Error('Toque na tela para liberar o som.');
+    return 'Som de teste reproduzido nesta tela.';
   }
 
   async function activatePlatformSound(test = false) {
@@ -1610,46 +1686,61 @@
       }
       return;
     }
-    const state = ihub;
-    const audio = await activateBellAudio();
-    if (ihub !== state || audio.state !== 'running') return;
-    if (test || state.pendingSound) {
-      state.pendingSound = false;
-      await playBell(audio);
+    if (test) toast(await previewBrowserSound(await webSound.preference()));
+  }
+
+  async function playPlatformWebSound(category, message) {
+    if (document.hidden) return;
+    const owner = currentUser?.uid;
+    const preferences = await webSound.preference();
+    if (!isPushSession(owner) || document.hidden || preferences === 'muted') return;
+    const systemAvailable = window.Notification?.permission === 'granted' &&
+      (category === 'reminder' || pushRegistration?.owner !== owner);
+    if (preferences !== 'system' && notificationAudio?.state !== 'running') {
+      if (category === 'reminder' || pushRegistration?.owner !== owner) ihub.pendingSound = { category, message };
+      return;
     }
-    if (test) toast('Som dos pedidos ativado.');
-    const button = document.querySelector('[data-action="platform-sound"]');
-    if (button) button.textContent = 'Testar som';
+    const mode = await webSound.reserve(category, { systemAvailable });
+    if (!isPushSession(owner) || document.hidden || mode === 'muted') return;
+    if (mode === 'system') {
+      await showBrowserSystemAlert(NotificationPolicy.LABELS[category], message, 'platform-order');
+    } else {
+      if (mode === 'bell') await loadBellBuffer(notificationAudio);
+      if (isPushSession(owner) && !document.hidden) playBrowserSound(mode);
+    }
   }
 
   function playPlatformSound(category, message) {
     if (!isPushSession(currentUser?.uid)) return;
     if (window.Capacitor?.isNativePlatform?.()) {
-      // When registered, the server already sends the first notice for each platform order stage.
+      // A primeira notificação de cada etapa chega pelo servidor nos aparelhos registrados.
       if (category === 'reminder' || pushRegistration?.owner !== currentUser.uid) {
         showNativeAlert(NotificationPolicy.LABELS[category], message, category, { type: 'platform-order' }).catch(() => {});
       }
-    } else if (!document.hidden && notificationAudio?.state === 'running') {
-      playBell(notificationAudio).catch(() => {});
-    } else if (!document.hidden) {
-      ihub.pendingSound = true;
+    } else {
+      playPlatformWebSound(category, message).catch(() => {});
     }
   }
 
   navigator.serviceWorker?.addEventListener('message', event => {
     const reply = event.ports?.[0];
-    if (!reply || event.data?.type !== 'express-bell' || event.source !== navigator.serviceWorker.controller) return;
-    if (document.hidden || !isPushSession(currentUser?.uid) || notificationAudio?.state !== 'running') {
+    const type = event.data?.type;
+    if (!reply || !['express-web-sound', 'express-bell'].includes(type) ||
+        event.source !== navigator.serviceWorker.controller) return;
+    if (document.hidden || !isPushSession(currentUser?.uid)) {
       reply.postMessage(false);
       return;
     }
-    // Let the system play the sound while the first download/decoding is still pending.
-    if (!decodedBell) {
-      reply.postMessage(false);
+    if (type === 'express-web-sound') {
+      reply.postMessage(playBrowserSound(event.data.mode));
       return;
     }
-    playBell(notificationAudio).then(() => reply.postMessage(true), () => reply.postMessage(false));
+    // Uma aba atualizada pode continuar sob o controle da versão anterior do PWA.
+    webSound.reserve('order').then(mode => {
+      reply.postMessage(mode === 'muted' || (mode !== 'system' && playBrowserSound(mode)));
+    });
   });
+
 
   function saveClientFavorite(clientName, clientPhone, clientStreet, clientNumber, clientNeighborhood) {
     if(!clientName) return;
@@ -1675,7 +1766,7 @@
     const rateForm=target?.closest('#tariff-form,#rain-form,#admin-filter-form,#store-profile-form,#pix-profile-form,#ihub-link-form,#ihub-authorization-form,#anota-link-form');if(rateForm)rateForm.dataset.dirty='true';
     // Campos de login e criação de conta preservam a digitação original, inclusive nomes e senhas.
     if (target?.matches("input, textarea") && !target.hasAttribute("data-preserve-case") && !target.closest("#auth-form") &&
-        !target.matches('input:is([type="email"], [type="password"], [type="url"], [type="hidden"], [type="number"], [type="date"], [type="time"], [type="checkbox"], [type="radio"])')) {
+        !target.matches('input:is([type="email"], [type="password"], [type="url"], [type="hidden"], [type="number"], [type="date"], [type="time"], [type="checkbox"], [type="radio"], [type="file"], [type="color"])')) {
       const upper = target.value.toLocaleUpperCase("pt-BR");
       if (upper !== target.value) {
         const start = target.selectionStart, end = target.selectionEnd;
@@ -1833,6 +1924,7 @@
     unsubscribers.forEach(fn => { try { fn(); } catch (_) {} }); unsubscribers = [];
     if(presenceTimer) clearInterval(presenceTimer);
     presenceTimer = null; presenceSessionRef = null;
+    storeTrackingBrands = {}; storePrimaryLogo = null;
     stopGpsTracking(); pendingCourierRunId = null; courierDetailId = null; storeRunChangedAt = 0; orderSources.clear(); carePreviews.clear(); data.orders = []; data.presence = [];
     data.stores = []; data.couriers = []; data.alerts = []; data.alertHistory=[]; connections = {}; ownBids = {}; pushPreferences = {}; lastOrderCount = 0;
     document.getElementById("content").innerHTML = "";
@@ -2051,6 +2143,7 @@
       role = sessionRole;
       actor = isAdmin ? "admin" : user.uid;
       accountProfile = sessionProfile;
+      document.querySelector('[data-pending-courier-identification]').hidden = sessionRole !== "courier";
       cityManagers = managedCities;
       managerCity = managedCity || "";
       courierActiveCity = sessionCity;
@@ -2151,6 +2244,15 @@
       },()=>adminLoadError('couriers')));
     } else if (role === "store") {
       unsubscribers.push(onValue(ref(db,'storeUnits/'+actor),snap=>{storeUnits=snap.val()||{};render();}));
+      if (!simulationMode) {
+        const owner = currentUser.uid;
+        unsubscribers.push(onValue(ref(db, "storeTrackingBrands/" + owner), snapshot => {
+          if (currentUser?.uid !== owner) return;
+          storeTrackingBrands = snapshot.val() || {};
+          refreshStorePrimaryLogo(owner);
+          render();
+        }));
+      }
       unsubscribers.push(onValue(ref(db,'storeFavorites/'+actor),snap=>{storeFavorites=snap.val()||{};render();}));
       const city=activeCity();
       unsubscribers.push(onValue(ref(db,'cityPricing/'+city),snap=>{localCityRates[city]=snap.val()||{};render();}));
@@ -2295,11 +2397,76 @@
     });
     presenceTimer = setInterval(() => { recalculate(); heartbeat(); }, 30000);
   }
+  const availabilityReminder = { owner: null, shown: 0, timer: null, dialog: null };
+  function canRemindCourier() {
+    return !!currentUser && role === "courier" && accountAllowed() && !simulationMode && navigator.onLine &&
+      !document.hidden && (document.hasFocus() || window.Capacitor?.isNativePlatform?.()) && !changingAvailability &&
+      !data.presence.some(item => item.id === currentUser.uid && item.availableForWork === true) &&
+      !courierRunningOrders().length;
+  }
+
+  function syncAvailabilityReminder() {
+    const owner = currentUser?.uid;
+    if (availabilityReminder.owner !== owner) {
+      clearTimeout(availabilityReminder.timer);
+      availabilityReminder.timer = null;
+      const previous = availabilityReminder.dialog;
+      availabilityReminder.dialog = null;
+      availabilityReminder.owner = owner;
+      availabilityReminder.shown = 0;
+      previous?.close();
+    }
+    if (!canRemindCourier()) {
+      clearTimeout(availabilityReminder.timer);
+      availabilityReminder.timer = null;
+      availabilityReminder.dialog?.close();
+      return;
+    }
+    if (availabilityReminder.timer || availabilityReminder.dialog || availabilityReminder.shown >= 2) return;
+    availabilityReminder.timer = setTimeout(showAvailabilityReminder, availabilityReminder.shown ? 60000 : 30000);
+  }
+
+  function showAvailabilityReminder() {
+    availabilityReminder.timer = null;
+    if (!canRemindCourier()) return;
+    if (document.querySelector("dialog[open]")) {
+      availabilityReminder.timer = setTimeout(showAvailabilityReminder, 2000);
+      return;
+    }
+    const owner = currentUser.uid;
+    const dialog = document.createElement("dialog");
+    dialog.className = "express-dialog";
+    dialog.setAttribute("aria-label", "Quer ficar disponível?");
+    dialog.innerHTML = '<h2>Quer ficar disponível?</h2><p>Ative a disponibilidade para receber novas ofertas de corrida.</p>' +
+      '<div class="dialog-actions"><button type="button" class="btn secondary" data-later>Agora não</button>' +
+      '<button type="button" class="btn primary" data-ready>Ficar disponível</button></div>';
+    availabilityReminder.dialog = dialog;
+    availabilityReminder.shown += 1;
+    dialog.querySelector("[data-later]").onclick = () => dialog.close();
+    dialog.querySelector("[data-ready]").onclick = () => {
+      if (currentUser?.uid === owner) void toggleCourierAvailability(true).catch(error => toast(error.message, "warn"));
+      dialog.close();
+    };
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      if (availabilityReminder.dialog === dialog) {
+        availabilityReminder.dialog = null;
+        syncAvailabilityReminder();
+      }
+    }, { once: true });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  }
+
+  document.addEventListener("visibilitychange", syncAvailabilityReminder);
+  for (const event of ["focus", "blur", "online", "offline"]) window.addEventListener(event, syncAvailabilityReminder);
+
   async function toggleCourierAvailability(force){
-    if(role!=="courier"||!currentUser||changingAvailability)return;
+    if(role!=="courier"||!currentUser||!accountAllowed()||changingAvailability)return;
     const owner=currentUser.uid;
     const presence=data.presence.find(p=>p.id===owner)||{};
     const available=typeof force==='boolean'?force:presence.availableForWork!==true;
+    if (!navigator.onLine) throw new Error("Reconecte para alterar a disponibilidade.");
     changingAvailability=true;render();
     try{
       await set(ref(db,'courierPresence/'+owner+'/availableForWork'),available);
@@ -2382,9 +2549,12 @@
     if (registering && (!registration.cityId || !cityDirectory[registration.cityId]?.enabled)) return setAuthFeedback("Selecione uma cidade com cadastro aberto.", "error");
     busy = true; submit.disabled = true;
     const registrationRole = currentLoginRole;
+    const photoFile = registering && registrationRole === "courier" ? document.getElementById("auth-courier-photo").files[0] : null;
+    let photoFailed = false;
     let releaseProfileWait;
     try {
       if (registering) {
+        const vehicle = registrationRole === "courier" ? readCourierVehicle(registration) : undefined;
         const legalAcceptance = await window.ExpressLegalRegistration.confirm();
         if (!legalAcceptance) return;
         submit.textContent = "Aguarde...";
@@ -2399,10 +2569,22 @@
         try {
           const ownStore = await get(ref(db, "profiles/stores/" + credential.user.uid));
           const ownCourier = await get(ref(db, "profiles/couriers/" + credential.user.uid));
-          if(!ownStore.exists() && !ownCourier.exists()) await command("createProfile", null, { ...registration, name, phone, role: registrationRole, legalAcceptance });
+          if (!ownStore.exists() && !ownCourier.exists()) {
+            const { manufacturer, model, plate, ...profileFields } = registration;
+            await command("createProfile", null, { ...profileFields, name, phone, role: registrationRole, legalAcceptance, ...(vehicle && { vehicle }) });
+            if (photoFile) {
+              try { await changeCourierPhoto({ action: "save", photo: await compactProfileImage(photoFile) }); }
+              catch (_) { photoFailed = true; }
+            }
+          }
         } catch(error) { await signOut(auth); throw error; }
         finally { releaseProfileWait(); pendingProfileWrite = null; }
         await initializeSession(credential.user);
+        if (photoFailed) {
+          const message = "Cadastro salvo. A foto não foi enviada. Você pode tentar novamente em Meu veículo.";
+          document.getElementById("registration-review-message").textContent = message;
+          toast(message, "warn");
+        }
       } else {
         submit.textContent = "Aguarde...";
         setAuthFeedback("Verificando dados...", "info");
@@ -2816,8 +2998,13 @@
         }] });
       } else if (window.Notification?.permission === "granted" && navigator.serviceWorker) {
         const registration = await navigator.serviceWorker.getRegistration();
-        if (arrivalMonitor === monitor && isPushSession(owner)) {
-          await registration?.showNotification(title, { body, icon: "./icons/icon-192.png", tag: "arrival-" + monitor.orderId, data: extra });
+        if (registration && arrivalMonitor === monitor && isPushSession(owner)) {
+          const mode = await webSound.reserve("reminder");
+          if (arrivalMonitor !== monitor || !isPushSession(owner)) return;
+          await registration.showNotification(title, {
+            body, icon: "./icons/icon-192.png", tag: "arrival-" + monitor.orderId, data: extra,
+            ...(mode === "muted" ? { silent: true } : {})
+          });
         }
       }
     } catch (error) {
@@ -3039,7 +3226,7 @@
       if(!/^[a-f0-9]{64}$/.test(result.token||''))throw Error('Não foi possível gerar o link.');
       const link = base.split("#")[0] + "#track=" + result.token;
       const service=order.serviceType==='collection'?'retirada':'entrega';
-      const text=`Olá! Acompanhe a ${service} do pedido ${order.orderCode||orderId} da ${order.storeName||'nossa loja'}. Veja a etapa atual e a previsão de chegada quando estiver disponível.\n${link}`;
+      const text=`Olá! Acompanhe a ${service} do pedido ${order.orderCode||orderId} da ${result.storeDisplayName||order.storeName||'nossa loja'}. Veja a etapa atual e a previsão de chegada quando estiver disponível.\n${link}`;
       const phone=String(order.phone||'').replace(/\D/g,'');
       const recipient=/^[1-9]\d9\d{8}$/.test(phone)?'55'+phone:/^55[1-9]\d9\d{8}$/.test(phone)?phone:'';
       const whatsapp='https://wa.me/'+(order.externalOrder?.provider==='ifood'?'':recipient)+'?text='+encodeURIComponent(text);
@@ -3496,7 +3683,7 @@
 
   function renderCourierNavigation(availableCount){
     const main = [["available", "Ofertas"], ["quotes", "Cotações"], ["run", "Em execução"], ["done", "Concluídos"]];
-    const extra = [["express-routes", "Express Rotas"], ["reports", "Relatórios"], ["alerts", "Alertas"], ["profile", "Meu Pix"], ["tariffs", "Tarifas e avisos"], ["cities", "Cidades"]];
+    const extra = [["express-routes", "Express Rotas"], ["reports", "Relatórios"], ["alerts", "Alertas"], ["profile", "Meu perfil"], ["tariffs", "Tarifas e avisos"], ["cities", "Cidades"]];
     const nav = document.getElementById("nav");
     const button = ([id, label]) => {
       const badge = id === "available" && availableCount > 0
@@ -3528,7 +3715,7 @@
     if (menu.dataset.role !== role || menu.dataset.courierView !== key) {
       menu.dataset.role = role;
       menu.dataset.courierView = key;
-      document.querySelector('#store-account [data-nav="profile"]').textContent = "Meu Pix";
+      document.querySelector('#store-account [data-nav="profile"]').textContent = "Meu perfil";
       menu.innerHTML = extra.map(button).join("") + shortcuts;
       document.querySelector('.store-header-actions [data-nav="alerts"]').innerHTML = storeIcon("alerts");
       document.querySelector('.store-header-actions [data-action="push-settings"]').innerHTML = storeIcon("sound");
@@ -3571,14 +3758,12 @@
     const label = {busy:"Em atendimento", available:"Disponível", paused:"Pausado"}[state];
     const slots = `${workSlots}/2 vagas ocupadas`;
     const hint = activeRoute ? "Rota em execução · novas corridas bloqueadas"
-      : available ? slots+' · Você pode trocar de app' : `${slots} · Toque em Ficar disponível para aceitar corridas`;
+      : available ? slots+' · Você pode trocar de app' : `${slots} · Novas ofertas pausadas`;
     const owner=currentUser?.uid;
     const notificationsReady=pushRegistration?.owner===owner&&pushPreferences.enabled!==false&&pushPreferences.orders!==false;
     return '<section class="courier-availability" data-availability="' + state + '" aria-label="Disponibilidade">' +
       '<div>' + (person()?.name ? '<small class="courier-person-rating">' + esc(person().name) + (ownCourierRating ? ' · ' + esc(ratingLabel(ownCourierRating)) : '') + '</small>' : '') +
-      '<b data-work-status>' + label + '</b><small>' + hint + '</small>'+(available?(notificationsReady?'<small>Avisos de corridas configurados neste aparelho.</small>':'<button type="button" class="store-text-button" data-enable-push>Conferir avisos em segundo plano</button>'):'')+'</div>' +
-      '<button type="button" class="btn ' + (available ? "secondary" : "primary") +
-      ' tiny" data-toggle-availability'+(changingAvailability?' disabled':'')+'>' + (available ? "Pausar" : "Ficar disponível") + '</button></section>';
+      '<b data-work-status>' + label + '</b><small>' + hint + '</small>'+(available?(notificationsReady?'<small>Avisos de corridas configurados neste aparelho.</small>':'<button type="button" class="store-text-button" data-enable-push>Conferir avisos em segundo plano</button>'):'')+'</div></section>';
   }
 
   function storeRecentCard(order){
@@ -3722,8 +3907,11 @@
     const offerLabel = offerCount === null ? '' : offerCount === 1 ? ', 1 oferta disponível' :
       ', ' + (offerCount >= 250 ? '250 ou mais' : offerCount) + ' ofertas disponíveis';
     const locationLabel = [store?.neighborhood, cityDirectory[activeCity()]?.name || store?.city].filter(Boolean).join(' · ');
-    return '<div class="store-dashboard"><header class="store-welcome"><h1>' + esc(store?.name || "Minha loja") + '</h1>' +
-      (locationLabel ? '<p class="dashboard-store-location">' + esc(locationLabel) + '</p>' : '') +
+    const displayName = storeTrackingBrands._main?.displayName || store?.name || "Minha loja";
+    const logo = storePrimaryLogo?.image;
+    return '<div class="store-dashboard"><header class="store-welcome">' +
+      '<div class="store-welcome-identity">' + storeBrandImage(displayName, logo) + '<div class="store-welcome-copy"><h1>' +
+      esc(displayName) + '</h1>' + (locationLabel ? '<p class="dashboard-store-location">' + esc(locationLabel) + '</p>' : '') + '</div></div>' +
       '<div class="dashboard-actions"><button type="button" class="btn primary" data-open-sheet data-sheet-mode="delivery">' + storeIcon("delivery") + 'Pedir motoboy</button>' +
       '<button type="button" class="btn secondary" data-open-sheet data-sheet-mode="quote">' + storeIcon("quotes") + 'Pedir cotação</button>' +
       '<button type="button" class="btn secondary store-route-offers' + (offerCount > 0 ? ' has-offers' : '') +
@@ -3755,7 +3943,7 @@
     else return [["dashboard","⌂","Visão geral"],["all","▣","Todos"],["quotes","💬","Cotações"],["alerts","🔔","Alertas"],["reports","📊","Relatórios"],["offers","↗","Ofertas"],["integrations","◇","Integrações"],["rates","R$","Taxas"],["registry","♙","Cadastros"]];
   }
 
-  function title(){ return ({dashboard:role === "store" ? (person()?.name || "Minha loja") : "Visão geral",new:"Solicitar motoboy",quotes:"Mural de Cotações",alerts:"Central de Alertas",reports:"Relatórios de Caixa",routes:"Rotas múltiplas",profile:role === "courier" ? "Meu Pix" : "Perfil da Loja",open:"Pedidos em aberto",available:"Pedidos disponíveis",run:"Em execução",done:"Concluídos",rates:"Tabela de Taxas",registry:"Cadastros Globais",integrations:"Integrações externas",support:"Suporte e Atendimento","express-routes":"Express Rotas"})[view]||"Visão geral"; }
+  function title(){ return ({dashboard:role === "store" ? (person()?.name || "Minha loja") : "Visão geral",new:"Solicitar motoboy",quotes:"Mural de Cotações",alerts:"Central de Alertas",reports:"Relatórios de Caixa",routes:"Rotas múltiplas",profile:role === "courier" ? "Meu perfil" : "Perfil da Loja",open:"Pedidos em aberto",available:"Pedidos disponíveis",run:"Em execução",done:"Concluídos",rates:"Tabela de Taxas",registry:"Cadastros Globais",integrations:"Integrações externas",support:"Suporte e Atendimento","express-routes":"Express Rotas"})[view]||"Visão geral"; }
   function toast(s,t){
     const e=document.createElement("div");
     e.className="toast "+(t||"");
@@ -3940,8 +4128,18 @@
       entries.sort((a,b) => a[0] - b[0]).map(([at,label]) => '<li>' + esc(label) + ' · ' + esc(date(at)) + '</li>').join('') + '</ul></section>';
   }
 
-  function card(o, history = false){
-    if(o.kind==='route')return routeCard(o);
+  const waitingForRideReturn = order => order.serviceType === "roundtrip" && Number(order.tripStage || 0) === 2;
+
+  function focusedRideHeader(order) {
+    const type = order.kind === "route" ? "Rota múltipla" : serviceTypeLabel(order.serviceType).replace(" (", " · ").replace(/\)$/, "");
+    return '<header class="focused-ride-heading"><button type="button" class="btn secondary focused-ride-back" data-nav="run" aria-label="Voltar para Em execução">' +
+      storeIcon("next") + '</button><div><small>' + esc(order.orderCode || order.id) + '</small><h1>' + esc(type) +
+      '</h1></div><strong>' + cash(order.fee) + '</strong></header>';
+  }
+
+  function card(o, history = false, focused = false){
+    if (o.kind === 'route') return (focused ? focusedRideHeader(o) : "") + routeCard(o, focused);
+
     let queueClass = "", queueBadge = "";
     if(role === "courier" && isOffer(o)){
       let q = queuePriority(o);
@@ -4001,7 +4199,9 @@
       }
     }
 
-    if(role === "courier" && o.status === "run") {
+    const runningCourierOrder = role === "courier" && o.status === "run";
+    const first = runningCourierOrder && courierRunningOrders()[0]?.id === o.id;
+    if (runningCourierOrder) {
       nextAtStore = returningIfood || (o.serviceType === "roundtrip" ? tripStage === 1 : o.serviceType === "collection" ? Boolean(o.picked) : !o.picked);
       const waitingForSecondTrip = o.serviceType === "roundtrip" && tripStage === 2 && !returningIfood;
       const mapUrl = waitingForSecondTrip ? "" : motorcycleNavigation(courierDestination(o, nextAtStore));
@@ -4019,7 +4219,6 @@
           : '<button type="button" class="btn primary tiny" data-action="picked" data-id="'+esc(o.id)+'">Já recolhi</button>';
         if (!o.picked) runCancel = cancel;
       }
-      const first = courierRunningOrders()[0]?.id === o.id;
       queueBadge = '<span class="tag '+(first ? 'green' : 'orange')+'">'+(first ? 'Em atendimento' : 'Próxima entrega')+'</span>';
       if(!first) action = '<button type="button" class="btn purple tiny" data-action="focus" data-id="'+esc(o.id)+'">Atender agora</button>' + action;
       const onCustomerLeg = !nextAtStore && !(o.serviceType === "roundtrip" && tripStage === 2);
@@ -4051,10 +4250,36 @@
       const collection = o.serviceType === "collection" || o.serviceType === "roundtrip" && tripStage < 2;
       const stops = collection ? [client, store] : [store, client];
       const reminder = arrivalMonitor?.orderId === o.id && arrivalMonitor.stage === courierArrivalStage(o) &&
-        arrivalMonitor.prompted && !arrivalMonitor.dismissed && courierRunningOrders()[0]?.id === o.id;
+        arrivalMonitor.prompted && !arrivalMonitor.dismissed && first;
       const arrivalActions = reminder ? '<section class="courier-arrival" aria-label="Lembrete de chegada"><strong role="status">' +
         (isPickupStage(arrivalMonitor.stage) ? "Chegou ao local da retirada?" : "Chegou ao destino?") + '</strong><div class="buttons">' +
         action + '<button type="button" class="btn secondary tiny" data-action="dismiss-arrival" data-id="'+esc(o.id)+'">Ainda não</button></div></section>' : "";
+      const details = '<details class="courier-run-details" data-recent-id="'+esc(o.id)+'"><summary>Contato e ocorrência</summary><div class="courier-run-details-body">' +
+        (o.phone ? '<p>Telefone do cliente · '+esc(o.phone)+'</p>' : '')+'<div class="meta"><span>Data: '+esc(formatServiceDate(o.serviceDate))+'</span>'+runDurationHtml+times+'</div><div class="buttons">'+callButtons(o)+runCancel+'</div>'+arrivalNoticeHistory(o)+recordActions(o)+'</div></details>';
+      if (focused) {
+        const at = atStore ? store : client;
+        const later = atStore ? client : store;
+        const collecting = !returningIfood && isPickupStage(courierArrivalStage(o));
+        const stage = returningIfood ? "Devolução à loja" : waitingForRideReturn(o) ? "Aguardando a segunda viagem" :
+          collecting ? "A caminho da retirada" : "A caminho do destino";
+        const steps = ["Retirada", returningIfood ? "Devolução" : "Entrega", "Concluída"];
+        const stepIndex = collecting ? 0 : 1;
+        const pendingPin = codePending && !collecting ? '<p class="focused-ride-pin">PIN exigido na entrega.</p>' : "";
+        const reference = !atStore && o.clientReference ? '<p><b>Referência</b> ' + esc(o.clientReference) + '</p>' : "";
+        const serviceAction = o.expressService
+          ? '<button type="button" class="btn primary" data-express-route-action="viewService" data-route-id="'+esc(o.id)+'">Abrir no Express Rotas</button>'
+          : runNavigation+(reminder ? "" : action);
+        return '<article class="focused-ride" data-order-id="'+esc(o.id)+'">'+focusedRideHeader(o)+
+          '<ol class="focused-ride-progress" aria-label="Etapas da corrida">'+steps.map((label, index) =>
+            '<li'+(index===stepIndex?' aria-current="step"':index<stepIndex?' data-done':'')+'><span aria-hidden="true"></span>'+label+'</li>').join('')+'</ol>'+
+          '<section class="focused-ride-stop" aria-label="Próxima parada"><small>'+esc(stage)+'</small><h2>'+esc(at.name)+'</h2><p>'+esc(at.address)+'</p>'+reference+'</section>'+
+          (collecting ? '<div class="focused-ride-later"><small>Depois da retirada</small><p>'+esc(later.address)+'</p></div>' : '')+
+          (first ? "" : '<p class="courier-reference">Próxima na fila. Toque em <b>Atender agora</b> para trocar a corrida em atendimento.</p>')+
+          urgentOrderPrice(o)+careDetails(o)+pendingPin+
+          (returningIfood ? '<p class="info">Devolva o pedido à loja e confirme quando entregar.</p>' : "")+
+          '<div class="courier-run-actions focused-ride-actions">'+serviceAction+'</div>'+
+          (o.expressService ? "" : arrivalActions+arrival)+returnHtml+details+'</article>';
+      }
       return '<article class="order courier-run" data-order-id="'+esc(o.id)+'"><header class="courier-run-heading"><div><small>'+esc([o.orderCode || o.id, o.externalOrder?.provider ? storeOrderChannel(o) : "", serviceTypeLabel(o.serviceType)].filter(Boolean).join(" · "))+'</small><h2>'+esc(returningIfood ? runningOrderStage(o) : st)+'</h2></div><strong class="courier-run-price">'+cash(o.fee)+'</strong></header>' +
         urgentOrderPrice(o)+'<div class="courier-run-progress">'+queueBadge+pickupTimerHtml+'</div><ol class="courier-run-stops">'+stops.map(({name,address,current}, index)=>
           '<li'+(current?' aria-current="step"':'')+'><span class="courier-stop-dot" aria-hidden="true"></span><div><small>'+(index===0?'Coleta':'Destino')+'</small><strong>'+esc(name)+'</strong><span>'+esc(address)+'</span></div></li>').join('')+'</ol>' +
@@ -4062,9 +4287,8 @@
         careDetails(o) + (returningIfood ? '<p class="info">O pedido foi cancelado na plataforma de origem. Devolva o pedido à loja e confirme quando entregar.</p>' : codePending ? '<p class="courier-reference"><b>PIN exigido na entrega.</b> Solicite o código ao cliente. A conclusão depende da validação pela plataforma.</p>' : '') +
         '<div class="courier-run-actions">'+(o.expressService?'<button type="button" class="btn primary" data-express-route-action="viewService" data-route-id="'+esc(o.id)+'">Abrir no Express Rotas</button>':runNavigation+(reminder ? "" : action))+'</div>'+
         (o.expressService?'':arrivalActions+arrival)+returnHtml+
-        '<details class="courier-run-details" data-recent-id="'+esc(o.id)+'"><summary>Contatos e ações da corrida</summary><div class="courier-run-details-body">' +
-        (o.phone ? '<p>Telefone do cliente · '+esc(o.phone)+'</p>' : '')+'<div class="meta"><span>Data: '+esc(formatServiceDate(o.serviceDate))+'</span>'+runDurationHtml+times+'</div><div class="buttons">'+callButtons(o)+runCancel+'</div>'+arrivalNoticeHistory(o)+recordActions(o)+
-        '</div></details></article>';
+        '<button type="button" class="btn secondary tiny" data-action="open-ride-detail" data-id="'+esc(o.id)+'">Ver corrida</button>'+
+        details+'</article>';
     }
     const heading = history
       ? '<div class="history-addresses">' + historyStops(o).map(({label, address}) => '<div><small>' + label + '</small><strong>' + esc(address || 'Endereço indisponível') + '</strong></div>').join('') + '</div><div class="order-store">' + clientLine + '</div>'
@@ -4142,6 +4366,10 @@
     const allowed = !!currentUser && accountAllowed();
     const storeWorkspace = role === "store" && allowed;
     const courierWorkspace = role === "courier" && allowed;
+    const focusedCourier = courierWorkspace && view === "run" && Boolean(courierDetailId) &&
+      (courierRunningOrders().some(order => order.id === courierDetailId) || pendingCourierRunId === courierDetailId);
+    appLayout.classList.toggle("courier-focused", focusedCourier);
+    syncAvailabilityReminder();
     const adminWorkspace = (role === "admin" || role === 'manager') && allowed;
     if (adminWorkspace) syncAdminOrderQueries();
     const restricted = !!currentUser && !allowed;
@@ -4176,7 +4404,7 @@
     if(role === "admin") actor = "admin"; if(people.length && !people.some(p => p.id === actor)) actor = people[0].id;
 
     let availableCount = role === "courier" ? data.orders.filter(isOffer).length : 0;
-    const detailsSelector = "details.store-recent, details.store-order-entry, details.history-details, details.courier-offer-details, details.courier-run-details, details.store-order-options";
+    const detailsSelector = "details.store-recent, details.store-order-entry, details.history-details, details.courier-offer-details, details.courier-run-details, details.store-order-options, details.courier-overview-summary";
     const openRecent = new Set(Array.from(document.querySelectorAll(detailsSelector), el => el.open ? el.dataset.recentId : null));
     const focusedOrder = document.activeElement?.matches(".store-order-entry > summary") ? document.activeElement.parentElement.dataset.recentId : null;
     const focusedRoute = document.activeElement?.dataset.routeSelect;
@@ -4196,6 +4424,11 @@
     document.getElementById("avatar").textContent = initials(role === "admin" ? "Admin" : (person()||{}).name);
     document.getElementById("crumb").textContent = label + " / " + title() + " · " + APP_VERSION; document.getElementById("page-title").textContent = title();
     const presence = role === "courier" ? (data.presence || []).find(p => p.id === currentUser?.uid) || {} : {};
+    const availability = document.querySelector("[data-header-availability]");
+    availability.hidden = !courierWorkspace;
+    availability.disabled = changingAvailability;
+    availability.setAttribute("aria-checked", String(presence.availableForWork === true));
+    availability.querySelector("[data-availability-label]").textContent = presence.availableForWork === true ? "Disponível" : "Pausado";
     const workSlots=role==='courier'?courierOccupiedSlots():0;
     const activeRoute=courierRunningOrders().some(o=>o.kind==='route');
     const availabilityPanel = courierWorkspace ? courierAvailabilityPanel(presence.availableForWork === true, workSlots, activeRoute) : '';
@@ -4233,7 +4466,7 @@
       ? '<div class="courier-arrival"><strong role="status">' + (isPickupStage(arrivalMonitor.stage) ? "Chegou ao local da retirada?" : "Chegou ao destino?") +
         '</strong><button type="button" class="btn secondary tiny" data-action="open-arrival-order" data-id="' + esc(arrivalMonitor.orderId) + '">Ver corrida</button></div>' : "";
     const courierOverview = courierWorkspace && view === 'available' ? dashboardDeliveryOverview(currentOrders) : '';
-    content.innerHTML = highlightedNotice + availabilityPanel + tariffBanner + paymentNotice + arrivalShortcut + contextHelp() +
+    content.innerHTML = focusedCourier ? show() : highlightedNotice + availabilityPanel + tariffBanner + paymentNotice + arrivalShortcut + contextHelp() +
       (storeOverview ? expressRoutes.pending() + storeDashboard() : overdueNotice + courierOverview + show()) + quickActions;
     for (const id of openAlertHistory) document.getElementById(id).open = true;
     if (focusedAlertControl) {
@@ -4449,12 +4682,19 @@
     const done = orders.filter(order => order.status === 'done');
     const day = payments.summary(done.filter(order => payments.completedDay(order) === today), now);
     const monthly = payments.summary(done.filter(order => payments.completedDay(order).startsWith(month)), now);
+    const summaryCards = stat('Concluídas hoje', day.count, cash(day.total) + ' em entregas', '✓') +
+      stat('Concluídas no mês', monthly.count, cash(monthly.total) + ' em entregas', '▣') +
+      stat(role === 'courier' ? 'Recebido no mês' : 'Pago no mês', cash(monthly.received), 'Pagamentos confirmados', 'R$');
+    if (role === 'courier') {
+      const runningCount = courierRunningOrders().length;
+      return '<details class="courier-overview-summary" data-recent-id="courier-overview-summary"><summary><strong>Minhas corridas</strong><span>' +
+        (runningCount ? runningCount + ' em execução' : day.count + (day.count === 1 ? ' concluída hoje' : ' concluídas hoje')) +
+        '</span></summary><div class="grid stats">' + summaryCards + '</div><button type="button" class="store-text-button" data-nav="reports">Ver relatórios</button></details>';
+    }
     return '<section class="dashboard-deliveries panel" aria-labelledby="dashboard-deliveries-title"><div class="panel-head">' +
       '<h2 id="dashboard-deliveries-title">' + (role === 'courier' ? 'Minhas corridas' : 'Entregas da loja') +
       '</h2><button type="button" class="store-text-button" data-nav="reports">Ver relatórios</button></div><div class="grid stats">' +
-      stat('Concluídas hoje', day.count, cash(day.total) + ' em entregas', '✓') +
-      stat('Concluídas no mês', monthly.count, cash(monthly.total) + ' em entregas', '▣') +
-      stat(role === 'courier' ? 'Recebido no mês' : 'Pago no mês', cash(monthly.received), 'Pagamentos confirmados', 'R$') + '</div></section>';
+      summaryCards + '</div></section>';
   }
 
   function reportFilters(period) {
@@ -4551,9 +4791,293 @@
     return '<article class="order" data-order-id="'+esc(order.id)+'"><b>'+esc(order.orderCode || order.id)+'</b><div>'+esc(order.storeName || '')+' · '+esc(order.courierName || '')+' · '+cash(order.fee)+'</div>'+urgentOrderPrice(order)+paymentDetails(order)+'<div class="buttons" style="margin-top:10px">'+paymentActions(order)+'</div></article>';
   }
 
+  function readCourierVehicle(values) {
+    const manufacturer = String(values.manufacturer || "").trim();
+    const model = String(values.model || "").trim();
+    const plate = String(values.plate || "").trim().replace(/[- ]/g, "").toUpperCase();
+    if (!manufacturer || manufacturer.length > 40 || !model || model.length > 60 ||
+        !/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(plate)) {
+      throw new Error("Informe fabricante, modelo e uma placa brasileira válida.");
+    }
+    return { manufacturer, model, plate };
+  }
+
+  async function changeCourierPhoto(input) {
+    return (await httpsCallable(functions, "courierProfilePhoto")(input)).data;
+  }
+
+  const storeImagePattern = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/;
+  function storeBrandImage(name, image) {
+    return storeImagePattern.test(image || "") ?
+      '<span class="store-brand-image"><img src="' + image + '" alt="" width="48" height="48"></span>' :
+      '<span class="store-brand-image" aria-hidden="true">' + esc(initials(name)) + '</span>';
+  }
+
+  async function storeLogoCommand(input) {
+    return (await httpsCallable(functions, "storeTrackingLogo")(input)).data;
+  }
+
+  function refreshStorePrimaryLogo(owner) {
+    const logoId = storeTrackingBrands._main?.logoId;
+    if (!logoId) { storePrimaryLogo = null; return; }
+    if (storePrimaryLogo?.owner === owner && storePrimaryLogo.id === logoId) return;
+    const image = { owner, id: logoId, image: null };
+    storePrimaryLogo = image;
+    storeLogoCommand({ action: "get" }).then(response => {
+      if (currentUser?.uid !== owner || storePrimaryLogo !== image || !storeImagePattern.test(response.logo || "")) return;
+      image.image = response.logo;
+      if (view === "dashboard") render();
+    }).catch(() => {});
+  }
+
+  function openStoreTrackingBrand() {
+    if (simulationMode || role !== "store" || !accountAllowed() || document.querySelector("[data-store-tracking-brand][open]")) return;
+    const owner = currentUser.uid;
+    const dialog = document.createElement("dialog");
+    dialog.className = "express-dialog";
+    dialog.dataset.storeTrackingBrand = "";
+    dialog.setAttribute("aria-labelledby", "store-brand-title");
+    dialog.innerHTML = `<h2 id="store-brand-title">Acompanhamento do cliente</h2>
+      <p>Personalize o que o cliente vê no link de rastreio. Preencha apenas dados que a loja deseja compartilhar.</p>
+      <form data-brand-form>
+        <div class="field"><label for="brand-unit">Unidade</label><select id="brand-unit" name="unitId"></select></div>
+        <div class="field"><label for="brand-display-name">Nome de exibição</label><input id="brand-display-name" name="displayName" maxlength="80" data-preserve-case></div>
+        <div class="field"><label for="brand-whatsapp">WhatsApp comercial (opcional)</label><input id="brand-whatsapp" name="whatsapp" type="tel" maxlength="25" placeholder="(27) 99999-9999"></div>
+        <div class="field"><label for="brand-address">Endereço público (opcional)</label><input id="brand-address" name="publicAddress" maxlength="200" data-preserve-case></div>
+        <div class="field"><label for="brand-hours">Horário de atendimento (opcional)</label><input id="brand-hours" name="publicHours" maxlength="120" data-preserve-case></div>
+        <div class="field"><label for="brand-accent">Cor de destaque</label><input id="brand-accent" name="accent" type="color"></div>
+        <section class="store-brand-preview" aria-label="Prévia no celular">
+          <div data-brand-preview-logo></div><div><strong data-brand-preview-name></strong><p data-brand-preview-contact></p></div>
+        </section>
+        <p role="status" data-brand-feedback></p><button class="btn primary" type="submit">Salvar apresentação</button>
+      </form>
+      <form data-brand-logo-form>
+        <h3>Logomarca</h3>
+        <label for="brand-logo-file">Escolher imagem (opcional)</label>
+        <input id="brand-logo-file" type="file" accept="image/jpeg,image/png,image/webp" disabled>
+        <p role="status" data-brand-logo-feedback>Conferindo o armazenamento…</p>
+        <div class="dialog-actions"><button class="btn secondary" data-brand-logo-remove type="button" hidden>Remover logo</button>
+        <button class="btn secondary" type="submit" disabled>Enviar logomarca</button></div>
+      </form>
+      <div class="dialog-actions"><button class="btn secondary" data-brand-close type="button">Fechar</button></div>`;
+    const form = dialog.querySelector("[data-brand-form]");
+    const logoForm = dialog.querySelector("[data-brand-logo-form]");
+    const unit = form.elements.unitId;
+    const file = logoForm.querySelector("input");
+    const saveLogo = logoForm.querySelector('[type="submit"]');
+    const removeLogo = logoForm.querySelector("[data-brand-logo-remove]");
+    const status = logoForm.querySelector("[data-brand-logo-feedback]");
+    const feedback = form.querySelector("[data-brand-feedback]");
+    const saveSettings = form.querySelector('[type="submit"]');
+    const defaultAccent = "#a81830";
+    let previewLogo = "";
+    let ownedLogo = false;
+    let canUpload = false;
+    let mediaRequest = 0;
+    let busy = false;
+    const current = () => dialog.open && currentUser?.uid === owner;
+    const fallbackName = () => (unit.value ? storeUnits[unit.value]?.name : person()?.name) || "Minha loja";
+    unit.add(new Option("Unidade principal", ""));
+    Object.entries(storeUnits).filter(([, item]) => item.status === "approved")
+      .forEach(([id, item]) => unit.add(new Option(item.name + (item.city ? " · " + item.city : ""), id)));
+    dialog.querySelector('[data-brand-close]').onclick = () => dialog.close();
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+
+    function preview() {
+      const name = form.elements.displayName.value.trim() || fallbackName();
+      dialog.querySelector("[data-brand-preview-name]").textContent = name;
+      dialog.querySelector("[data-brand-preview-logo]").innerHTML = storeBrandImage(name, previewLogo || (unit.value ? storePrimaryLogo?.image : ""));
+      dialog.querySelector("[data-brand-preview-contact]").textContent = form.elements.whatsapp.value.trim() ? "Falar com a loja pelo WhatsApp" : "";
+      dialog.querySelector(".store-brand-preview").style.setProperty("--brand-preview-accent", form.elements.accent.value);
+      removeLogo.hidden = !ownedLogo;
+    }
+    function availability() {
+      unit.disabled = saveSettings.disabled = busy;
+      file.disabled = saveLogo.disabled = removeLogo.disabled = busy || !canUpload;
+    }
+    async function readLogo() {
+      const request = ++mediaRequest;
+      const unitId = unit.value;
+      try {
+        const data = await storeLogoCommand({ action: "get", unitId });
+        if (!current() || mediaRequest !== request) return;
+        canUpload = data.enabled === true;
+        previewLogo = storeImagePattern.test(data.logo || "") ? data.logo : "";
+        ownedLogo = Boolean(previewLogo);
+        status.textContent = canUpload ? "" : "O envio de logomarcas ainda está indisponível.";
+        preview();
+      } catch (_) {
+        if (current() && mediaRequest === request) status.textContent = "Logomarca indisponível no momento.";
+      } finally {
+        if (current() && mediaRequest === request) availability();
+      }
+    }
+    function updateFields() {
+      const values = storeTrackingBrands[unit.value || "_main"] || {};
+      for (const key of ["displayName", "whatsapp", "publicAddress", "publicHours"]) form.elements[key].value = values[key] || "";
+      form.elements.displayName.placeholder = fallbackName();
+      form.elements.accent.value = values.accent || (unit.value && storeTrackingBrands._main?.accent) || defaultAccent;
+      previewLogo = "";
+      ownedLogo = canUpload = false;
+      file.value = "";
+      feedback.textContent = "";
+      status.textContent = "Conferindo o armazenamento…";
+      availability();
+      preview();
+      void readLogo();
+    }
+    unit.onchange = updateFields;
+    form.oninput = preview;
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (busy || !current()) return;
+      const values = Object.fromEntries(new FormData(form));
+      busy = true;
+      availability();
+      try {
+        await command("saveStoreTrackingBrand", null, values);
+        if (current()) feedback.textContent = "Apresentação atualizada.";
+      } catch (error) { if (current()) feedback.textContent = error.message; }
+      finally { busy = false; availability(); }
+    };
+    async function changeLogo(action) {
+      if (busy || !canUpload || !current()) return;
+      busy = true;
+      availability();
+      try {
+        const logo = action === "save" ? await compactProfileImage(file.files[0]) : null;
+        if (!current()) return;
+        await storeLogoCommand({ action, unitId: unit.value, ...(logo && { logo }) });
+        if (!current()) return;
+        previewLogo = logo || "";
+        ownedLogo = Boolean(logo);
+        file.value = "";
+        status.textContent = logo ? "Logomarca atualizada." : "Logomarca removida.";
+        preview();
+      } catch (error) { if (current()) status.textContent = error.message; }
+      finally { busy = false; availability(); }
+    }
+    logoForm.onsubmit = event => { event.preventDefault(); void changeLogo("save"); };
+    removeLogo.onclick = () => void changeLogo("remove");
+    updateFields();
+  }
+
+  async function compactProfileImage(file) {
+    if (!file || file.size > 8 * 1024 * 1024 || !["image/jpeg", "image/png", "image/webp"].includes(file.type))
+      throw new Error("Escolha uma foto JPG, PNG ou WebP de até 8 MB.");
+    const url = URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      image.src = url;
+      try { await image.decode(); }
+      catch (_) { throw new Error("Não foi possível abrir a foto selecionada."); }
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, 320 / Math.max(image.naturalWidth, image.naturalHeight));
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const context = canvas.getContext("2d", { alpha: false });
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      for (const quality of [0.82, 0.65, 0.5, 0.35]) {
+        const photo = canvas.toDataURL("image/jpeg", quality);
+        if (photo.length <= 87350) return photo;
+      }
+      throw new Error("Escolha uma foto menor.");
+    } finally { URL.revokeObjectURL(url); }
+  }
+
+  function openCourierIdentification() {
+    if (role !== "courier" || !currentUser || simulationMode || (!accountAllowed() && accountProfile?.accessStatus !== "pending") ||
+        document.querySelector("[data-courier-identification][open]")) return;
+    const owner = currentUser.uid;
+    const vehicle = accountProfile?.vehicle || {};
+    const dialog = document.createElement("dialog");
+    dialog.className = "express-dialog";
+    dialog.dataset.courierIdentification = "";
+    dialog.setAttribute("aria-labelledby", "courier-identity-title");
+    dialog.innerHTML = `<h2 id="courier-identity-title">Meu veículo</h2>
+      <p>O link da corrida mostra seu primeiro nome, fabricante, modelo e placa durante o atendimento.</p>
+      <form data-vehicle-form>
+        <div class="field"><label for="courier-manufacturer">Fabricante</label><input id="courier-manufacturer" name="manufacturer" data-preserve-case list="express-moto-manufacturers" placeholder="Selecione ou digite" maxlength="40" required value="${esc(vehicle.manufacturer || "")}"></div>
+        <div class="field"><label for="courier-model">Modelo</label><input id="courier-model" name="model" data-preserve-case maxlength="60" required value="${esc(vehicle.model || "")}"></div>
+        <div class="field"><label for="courier-plate">Placa</label><input id="courier-plate" name="plate" pattern="[A-Za-z]{3}(?:-| )?[0-9][A-Za-z0-9][0-9]{2}" maxlength="8" placeholder="ABC1D23" autocapitalize="characters" spellcheck="false" required value="${esc(vehicle.plate || "")}"></div>
+        <p data-vehicle-feedback role="status"></p><button class="btn primary" type="submit">Salvar veículo</button>
+      </form>
+      <form data-photo-form>
+        <h3>Foto de perfil opcional</h3><p>A foto fica no seu perfil privado durante o piloto.</p>
+        <img class="courier-photo-preview" alt="Sua foto de perfil" width="72" height="72" hidden>
+        <div class="field"><label for="courier-photo-input">Escolher foto</label><input id="courier-photo-input" type="file" accept="image/jpeg,image/png,image/webp" disabled></div>
+        <p data-photo-feedback role="status">Conferindo o armazenamento de fotos…</p>
+        <div class="dialog-actions"><button class="btn secondary" type="button" data-remove-photo hidden>Remover foto</button>
+        <button class="btn secondary" type="submit" disabled>Enviar foto</button></div>
+      </form>
+      <div class="dialog-actions"><button class="btn secondary" type="button" data-close>Fechar</button></div>`;
+    dialog.querySelector("[data-close]").onclick = () => dialog.close();
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+
+    const vehicleForm = dialog.querySelector("[data-vehicle-form]");
+    vehicleForm.onsubmit = async event => {
+      event.preventDefault();
+      const button = vehicleForm.querySelector("button");
+      const feedback = vehicleForm.querySelector("[data-vehicle-feedback]");
+      if (button.disabled || currentUser?.uid !== owner) return;
+      button.disabled = true;
+      try {
+        const vehicle = readCourierVehicle(Object.fromEntries(new FormData(vehicleForm)));
+        await command("saveCourierVehicle", null, { vehicle });
+        vehicleForm.elements.plate.value = vehicle.plate;
+        feedback.textContent = "Dados do veículo atualizados.";
+      } catch (error) { feedback.textContent = error.message; }
+      finally { button.disabled = false; }
+    };
+
+    const photoForm = dialog.querySelector("[data-photo-form]");
+    const photo = photoForm.querySelector("img");
+    const file = photoForm.querySelector("input");
+    const upload = photoForm.querySelector('[type="submit"]');
+    const remove = photoForm.querySelector("[data-remove-photo]");
+    const feedback = photoForm.querySelector("[data-photo-feedback]");
+    function displayPhoto(source) {
+      const visible = typeof source === "string" && source.startsWith("data:image/jpeg;base64,");
+      if (visible) photo.src = source;
+      else photo.removeAttribute("src");
+      photo.hidden = remove.hidden = !visible;
+    }
+    changeCourierPhoto({ action: "get" }).then(result => {
+      if (!dialog.open || currentUser?.uid !== owner) return;
+      file.disabled = upload.disabled = !result.enabled;
+      feedback.textContent = result.enabled ? "" : "O envio de fotos ainda está indisponível.";
+      displayPhoto(result.photo);
+    }, () => { feedback.textContent = "Não foi possível consultar a foto. Reabra o perfil para tentar novamente."; });
+    async function savePhoto(action) {
+      if (upload.disabled || !dialog.open || currentUser?.uid !== owner) return;
+      file.disabled = upload.disabled = remove.disabled = true;
+      try {
+        const source = action === "save" ? await compactProfileImage(file.files[0]) : null;
+        if (!dialog.open || currentUser?.uid !== owner) return;
+        await changeCourierPhoto({ action, ...(source && { photo: source }) });
+        if (!dialog.open || currentUser?.uid !== owner) return;
+        displayPhoto(source);
+        file.value = "";
+        feedback.textContent = source ? "Foto de perfil salva." : "Foto de perfil removida.";
+      } catch (error) { feedback.textContent = error.message; }
+      finally { file.disabled = upload.disabled = remove.disabled = false; }
+    }
+    photoForm.onsubmit = event => { event.preventDefault(); void savePhoto("save"); };
+    remove.onclick = () => void savePhoto("remove");
+  }
+
   function pixProfileView() {
     const pix = person()?.pix || {};
-    return '<div class="head"><div><h1>Meu Pix</h1><p>A loja vê a chave nas corridas concluídas. Confira se ela está cadastrada no seu banco.</p></div></div><form id="pix-profile-form" class="panel">' +
+    return '<div class="head"><h1>Meu perfil</h1></div>' + (simulationMode ? '' : '<section class="panel courier-vehicle-profile"><h2>Veículo e foto</h2>' +
+      '<p>' + (person()?.vehicle ? esc(person().vehicle.manufacturer + ' · ' + person().vehicle.model + ' · ' + person().vehicle.plate) : 'Adicione os dados da moto usada nas corridas.') +
+      '</p><button type="button" class="btn secondary" data-action="courier-identification">Meu veículo</button></section>') +
+      '<form id="pix-profile-form" class="panel"><h2>Meu Pix</h2><p>A loja vê a chave nas corridas concluídas.</p>' +
       '<div class="field full"><label for="pix-type">Tipo da chave</label><select id="pix-type" required>'+[['cpf','CPF'],['cnpj','CNPJ'],['email','E-mail'],['phone','Telefone'],['random','Aleatória']].map(([value,label]) => '<option value="'+value+'" '+(pix.type === value ? 'selected' : '')+'>'+label+'</option>').join('')+'</select></div>' +
       '<div class="field full" style="margin-top:12px"><label for="pix-key">Chave Pix</label><input id="pix-key" data-preserve-case autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="254" required value="'+esc(pix.key || '')+'"></div>' +
       '<div class="field full" style="margin-top:12px"><label for="pix-holder">Nome do titular</label><input id="pix-holder" maxlength="120" required value="'+esc(pix.holder || '')+'"></div><p>Alterações atualizam corridas pendentes. Pagamentos já informados mantêm a chave registrada naquele momento. O app não movimenta dinheiro.</p><button type="submit" class="btn primary full">Salvar chave Pix</button><div id="pix-feedback" role="status" aria-live="polite"></div></form>';
@@ -4575,7 +5099,7 @@
           <div class="store-page-actions"><button type="submit" class="btn primary">Salvar alterações</button></div>
         </form>
         ${externalPendingView()}
-      </div>${storeUnitsView()}</div>`;
+      </div>${simulationMode ? "" : '<section class="store-page-surface store-brand-settings"><div><h2>Acompanhamento do cliente</h2><p>Logomarca e dados públicos no link da entrega.</p></div><button type="button" class="btn secondary" data-action="store-tracking-brand">Personalizar rastreio</button></section>'}${storeUnitsView()}</div>`;
   }
 
   function storeUnitsView(){
@@ -4937,13 +5461,13 @@
   const unlockPlatformSound = event => {
     if (!event.isTrusted || window.Capacitor?.isNativePlatform?.() || !isPushSession(currentUser?.uid) ||
         notificationAudio?.state === 'running' || event.target.closest?.('[data-action="platform-sound"]')) return;
-    activateBellAudio().then(audio => {
-      if (ihub.pendingSound) return activatePlatformSound();
-      // Decode during the first interaction so incoming pushes can play immediately.
-      return loadBellBuffer(audio);
-    }).then(() => {
+    activateBellAudio().then(async audio => {
+      if (await webSound.preference() === 'bell') await loadBellBuffer(audio);
+      const pending = ihub.pendingSound;
+      ihub.pendingSound = null;
+      if (pending) await playPlatformWebSound(pending.category, pending.message);
       const button = document.querySelector('[data-action="platform-sound"]');
-      if (button && notificationAudio?.state === 'running') button.textContent = 'Testar som';
+      if (button) button.textContent = 'Testar som';
     }).catch(() => {});
   };
   document.addEventListener("click", unlockPlatformSound);
@@ -5104,10 +5628,9 @@
       esc(gpsBlockedOrderId) + '">' + (gpsBlockReason === 'apple-consent' ? 'Ativar GPS' : 'Tentar GPS') + '</button></div>' : "";
     if (courier && status === "run" && courierDetailId) {
       const selected = arr.find(order => order.id === courierDetailId);
-      if (selected || pendingCourierRunId === courierDetailId) {
-        return '<div class="head courier-page-heading"><h1>Corrida</h1><button type="button" class="btn secondary tiny" data-nav="run">Ver corridas</button></div>' +
-          gpsNotice + (selected ? '<div class="list courier-run-list">' + card(selected) + '</div>' : '<p role="status">Abrindo corrida…</p>');
-      }
+      if (selected) return gpsNotice + card(selected, false, true);
+      if (pendingCourierRunId === courierDetailId)
+        return '<p role="status">Abrindo corrida…</p><button type="button" class="btn secondary" data-nav="run">Ver corridas</button>';
     }
     const queueInfo = courierOffers && arr.length ? '<details class="courier-queue-info"><summary>Prioridade da fila</summary>' + legend + '</details>' : '';
     const renderCard = (order) => courierOffers && order.kind !== "route" ? courierOfferCard(order) : card(order);
@@ -5295,6 +5818,13 @@
       form.dataset.submitting = 'true';
       updateFee();
       try {
+        const confirmed = await confirmOrderSummary({
+          serviceType: "delivery", storeAddress: quote.pickup, clientAddress: destination,
+          price: cash(priceWithUrgency(fee(), urgencyCents)), notes: fields.notes,
+          extra: collection.value === "none" ? "Sem cobrança no destino." : "Cobrança no destino · " + cash(due.valueAsNumber),
+          label: "Confirmar e chamar motoboy"
+        });
+        if (!confirmed || state !== ihub || !dialog.open || !accountAllowed()) return;
         const { data: result } = await callAnota({ action: "dispatch", sourceKey: id, preview: quote.preview,
           zone: zone.value, fee: priceWithUrgency(fee(), urgencyCents), collection: collection.value, due: due.valueAsNumber || null, confirmed: true,
           ...(urgencyCents ? { urgencyCents } : {}) });
@@ -5405,6 +5935,15 @@
     sheet.submitting = true;
     recalculateMobileFee();
     try {
+      const formFields = quote.fields;
+      const confirmed = await confirmOrderSummary({
+        serviceType: "delivery", storeAddress: quote.pickup,
+        clientAddress: [formFields.clientStreet, formFields.clientNumber, formFields.clientNeighborhood, formFields.city].filter(Boolean).join(", "),
+        price: zone ? cash(priceWithUrgency(zone.fee, urgencyCents)) : "", notes: formFields.notes,
+        extra: quote.sandbox ? "Simulação do iHub." : quote.codeRequired ? "PIN exigido na entrega." : "",
+        label: quote.sandbox ? "Confirmar simulação" : "Confirmar e chamar motoboy"
+      });
+      if (!confirmed || ihubSheet !== sheet || state !== ihub || !accountAllowed()) return;
       const { data: result } = await callIhubCourier({ action: "dispatch", sourceKey: id, preview: quote.preview,
         ...(zone && { zone: zone.zone, fee: priceWithUrgency(zone.fee, urgencyCents) }),
         ...(urgencyCents ? { urgencyCents } : {}) });
@@ -5877,7 +6416,9 @@
         if (highlighted?.dataset.adminHighlight === id) highlighted.remove();
         return;
       }
+      if (action === 'courier-identification') return openCourierIdentification();
       if(currentUser&&!accountAllowed())throw Error('Aguarde a liberação do administrador.');
+      if (action === "store-tracking-brand") return openStoreTrackingBrand();
       if(action==='support-settings') return openSupportSettings(id);
       if(action==='open-help'&&role==='store'){
         const href=helpHref();
@@ -6040,10 +6581,10 @@
       }
       if(action==="courier-contact-card")return await showCourierContact(order);
       if(action==="order-contact"){if(order)await openOrderContact(order,trigger.dataset.contact);return;}
-      if(action==="open-arrival-order"){
-        if(role === "courier" && arrivalMonitor?.orderId === id && order?.status === "run"){
-          courierDetailId = pendingCourierRunId = id;
-          view = "run";
+      if (action === "open-arrival-order" || action === "open-ride-detail") {
+        if (role === "courier" && order?.courierId === actor && order.status === "run" &&
+            (action === "open-ride-detail" || arrivalMonitor?.orderId === id)) {
+          openAcceptedRun(id);
           render();
         }
         return;
@@ -6326,7 +6867,7 @@
     if(o.legNumber===1&&o.status==='done'&&role==='store')html+='<p>Recolha concluída. A devolução está em um pedido separado, abaixo.</p>';
     return html+'</section>';
   }
-  function routeCard(o){
+  function routeCard(o, focused = false){
     const stops=(o.routeOrderIds||[]).map(id=>data.orders.find(s=>s.id===id)).filter(Boolean);
     const running=o.status==='run',open=o.status==='route_open';let buttons='';
     if(role==='courier'&&open)buttons=courierOccupiedSlots()===0?courierOfferActions(o,'Aceitar rota completa'):'<span class="tag orange">Conclua suas corridas para aceitar esta rota</span>';
@@ -6336,6 +6877,8 @@
     if(role==='courier'&&running&&!o.picked)buttons='<button type="button" class="btn primary" data-action="routePickup" data-id="'+esc(o.id)+'">Confirmar coleta de todas as entregas</button>'+
       (pickupMap?'<a class="btn secondary tiny" target="_blank" rel="noopener noreferrer" href="'+esc(pickupMap)+'">Navegar até a coleta</a>':'')+
       '<button type="button" class="btn danger" data-action="releaseRoute" data-id="'+esc(o.id)+'">Devolver rota à lista aberta</button>';
+    if (role === "courier" && running && !focused)
+      buttons = '<button type="button" class="btn secondary tiny" data-action="open-ride-detail" data-id="' + esc(o.id) + '">Ver corrida</button>' + buttons;
     const next=stops.find(s=>s.status!=='done');
     const details=stops.length?'<ol class="route-stops">'+stops.map((s,index)=>{
       const active=next?.id===s.id&&running;const location=[s.clientStreet,s.clientNumber,s.clientNeighborhood].filter(Boolean).join(', ');
@@ -6379,13 +6922,36 @@
       const dialog = document.createElement('dialog');
       dialog.className = 'express-dialog';
       dialog.setAttribute('aria-label', title);
-      dialog.innerHTML = '<h2>'+esc(title)+'</h2><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(message)+'</p><div class="dialog-actions"><button type="button" class="btn secondary" data-decision="cancel">Voltar</button><button type="button" class="btn '+(danger?'danger':'primary')+'" data-decision="confirm">'+esc(confirmLabel)+'</button></div>';
+      dialog.innerHTML = '<h2>'+esc(title)+'</h2><div data-confirm-copy></div><div class="dialog-actions"><button type="button" class="btn secondary" data-decision="cancel">Voltar</button><button type="button" class="btn '+(danger?'danger':'primary')+'" data-decision="confirm">'+esc(confirmLabel)+'</button></div>';
+      const copy = dialog.querySelector("[data-confirm-copy]");
+      if (typeof message === "string") {
+        const paragraph = document.createElement("p");
+        paragraph.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere";
+        paragraph.textContent = message;
+        copy.append(paragraph);
+      } else copy.append(message);
       let accepted=false;
       dialog.querySelector('[data-decision="cancel"]').onclick=()=>dialog.close();
       dialog.querySelector('[data-decision="confirm"]').onclick=()=>{accepted=true;dialog.close();};
       dialog.addEventListener('close',()=>{dialog.remove();resolve(accepted);},{once:true});
       document.body.appendChild(dialog);dialog.showModal();
     });
+  }
+
+  function confirmOrderSummary({ serviceType, storeAddress, clientAddress, serviceDate, price, notes, extra, isQuote, label }) {
+    const summary = document.createElement("div");
+    summary.className = "order-confirm-summary";
+    const collection = serviceType === "collection" || serviceType === "roundtrip";
+    const route = isQuote
+      ? [["Local do serviço", clientAddress]]
+      : [["Retirada", collection ? clientAddress : storeAddress], ["Destino", collection ? storeAddress : clientAddress]];
+    if (!isQuote && serviceType === "roundtrip") route.push(["Segunda viagem", "Da loja de volta ao cliente"]);
+    const rows = [...route, ["Data do serviço", serviceDate ? formatServiceDate(serviceDate) : ""],
+      ["Valor da corrida", price], ["Observações", notes]].filter(([, value]) => value);
+    summary.innerHTML = '<strong class="order-confirm-kind" data-service="' + esc(serviceType) + '">' + esc(serviceTypeLabel(serviceType)) + '</strong>' +
+      '<dl>' + rows.map(([field, value]) => '<div><dt>' + esc(field) + '</dt><dd>' + esc(value) + '</dd></div>').join("") + '</dl>' +
+      (extra ? '<p>' + esc(extra) + '</p>' : '');
+    return confirmInApp(isQuote ? "Confira o resumo da cotação" : "Confira o resumo do pedido", summary, label);
   }
 
   function requestAccessReason(name,status){
@@ -6440,7 +7006,7 @@
     const preferenceFields = preferenceOptions.map(([key, label]) =>
       '<label style="display:flex;gap:10px;margin:14px 0"><input style="width:auto" type="checkbox" name="' + key + '" ' +
       (pushPreferences[key] !== false ? 'checked' : '') + '>' + label + '</label>').join('');
-    dialog.innerHTML='<form><h2>Notificações e som</h2><p data-push-status role="status">Conferindo este dispositivo...</p><div data-android-diagnostics></div><button type="button" class="btn primary full" data-push-enable>Ativar neste dispositivo</button><label for="push-category" style="display:block;margin-top:18px">Categoria de notificação</label><select id="push-category">'+Object.entries(NotificationPolicy.LABELS).map(([k,v])=>'<option value="'+k+'" '+(k==='update'?'selected':'')+'>'+v+'</option>').join('')+'</select><div class="dialog-actions"><button type="button" class="btn secondary" data-local-test>'+(native?'Testar aviso e som no aparelho':'Testar som nesta tela')+'</button><button type="button" class="btn primary" data-push-test>Testar recebimento</button></div><p>O teste remoto vai somente para este dispositivo. Para testar em segundo plano, toque no botão e minimize o Express. O teste local confere o aparelho sem depender do servidor.</p>'+(native?'<div data-silent-mode hidden><label style="display:flex;gap:10px;margin:14px 0"><input type="checkbox" style="width:auto" data-silent-toggle> Tocar no modo silencioso</label><p>Usa o volume de alarmes deste aparelho. O modo Não perturbe e as permissões do Android continuam valendo.</p></div><button type="button" class="btn secondary full" data-sound-settings>Escolher toque do celular para esta categoria</button>':'<p>A campainha usa o volume de mídia enquanto esta tela está aberta. Em segundo plano, o aparelho escolhe o som da notificação.</p>')+preferenceFields+'<p>Atualizações das entregas continuam quando novas ofertas estão pausadas. O GPS permanece silencioso.</p><p data-feedback role="status" style="white-space:pre-line"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-refresh>Conferir novamente</button><button type="button" class="btn secondary" data-close>Fechar</button><button type="submit" class="btn primary">Salvar preferências</button></div></form>';
+    dialog.innerHTML='<form><h2>Notificações e som</h2><p data-push-status role="status">Conferindo este dispositivo...</p><div data-android-diagnostics></div><button type="button" class="btn primary full" data-push-enable>Ativar neste dispositivo</button><label for="push-category" style="display:block;margin-top:18px">Categoria de notificação</label><select id="push-category">'+Object.entries(NotificationPolicy.LABELS).map(([k,v])=>'<option value="'+k+'" '+(k==='update'?'selected':'')+'>'+v+'</option>').join('')+'</select><div class="dialog-actions"><button type="button" class="btn secondary" data-local-test>'+(native?'Testar aviso e som no aparelho':'Testar som nesta tela')+'</button><button type="button" class="btn primary" data-push-test>Testar recebimento</button></div><p>O teste remoto vai somente para este dispositivo. Para testar em segundo plano, toque no botão e minimize o Express. O teste local confere o aparelho sem depender do servidor.</p>'+(native?'<div data-silent-mode hidden><label style="display:flex;gap:10px;margin:14px 0"><input type="checkbox" style="width:auto" data-silent-toggle> Tocar no modo silencioso</label><p>Usa o volume de alarmes deste aparelho. O modo Não perturbe e as permissões do Android continuam valendo.</p></div><button type="button" class="btn secondary full" data-sound-settings>Escolher toque do celular para esta categoria</button>':'<p>Os toques do Express usam o volume de mídia com esta tela em foco. Em segundo plano, vale o som de notificações do aparelho. Em modo Sem som, os avisos continuam visíveis.</p>')+preferenceFields+'<p>Atualizações das entregas continuam quando novas ofertas estão pausadas. O GPS permanece silencioso.</p><p data-feedback role="status" style="white-space:pre-line"></p><div class="dialog-actions"><button type="button" class="btn secondary" data-refresh>Conferir novamente</button><button type="button" class="btn secondary" data-close>Fechar</button><button type="submit" class="btn primary">Salvar preferências</button></div></form>';
     const feedback=dialog.querySelector('[data-feedback]');
     const owner=currentUser.uid;
     const enable=dialog.querySelector('[data-push-enable]');
@@ -6454,8 +7020,26 @@
     const durationSelect=document.createElement('select');
     durationSelect.id='push-bell-duration';
     for (const [seconds, label] of bellDurations) durationSelect.add(new Option(label, String(seconds)));
-    durationSelect.value=String(webBellDuration());
+    durationSelect.value=native ? '0' : String(webBellDuration());
     dialog.querySelector('label[for="push-category"]').before(durationLabel,durationSelect);
+    const browserSelect = native ? null : document.createElement('select');
+    if (browserSelect) {
+      const browserLabel = document.createElement('label');
+      browserLabel.htmlFor = 'push-browser-sound';
+      browserLabel.textContent = 'Som no navegador';
+      browserSelect.id = browserLabel.htmlFor;
+      for (const [value, label] of Object.entries(webSound.choices)) browserSelect.add(new Option(label, value));
+      browserSelect.value = await webSound.preference();
+      if (currentUser?.uid !== owner || document.querySelector('[data-notification-dialog][open]')) return;
+      const limit = document.createElement('p');
+      limit.textContent = 'Até um toque a cada 8 segundos. Atualizações e lembretes têm intervalos maiores.';
+      durationLabel.before(browserLabel, browserSelect, limit);
+    }
+    function showDurationForChoice() {
+      durationLabel.hidden = durationSelect.hidden = browserSelect !== null && browserSelect.value !== 'bell';
+      durationLabel.style.display = durationLabel.hidden ? 'none' : 'block';
+    }
+    showDurationForChoice();
     if(role==="courier")dialog.querySelector('#push-category').value='order';
     if (native && role === "courier") {
       const link = document.createElement("button");
@@ -6533,7 +7117,9 @@
         }
         await showNativeAlert('Teste local · '+NotificationPolicy.LABELS[category()], 'Confira o aviso e o som neste aparelho.', category(), { type:'test' });
         feedback.textContent='Aviso local solicitado ao Android. Confira o toque e use o diagnóstico se estiver silencioso.';
-      }else{await playBell(await activateBellAudio());feedback.textContent='Campainha tocada nesta tela. Use Testar recebimento para conferir o aviso com o navegador minimizado.';}
+      } else {
+        feedback.textContent = await previewBrowserSound(browserSelect.value);
+      }
       await refresh();
     });
     dialog.querySelector('[data-push-test]').onclick=event=>run(event.currentTarget,async()=>{
@@ -6567,6 +7153,19 @@
         throw new Error('Preferência salva neste aparelho. Abra o Express com internet para sincronizar os avisos.');
       }
     }
+    browserSelect?.addEventListener('change', async () => {
+      const selected = browserSelect.value;
+      await run(browserSelect, async () => {
+        await webSound.save(selected);
+        ihub.pendingSound = null;
+        feedback.textContent = 'Som salvo neste navegador.';
+        if (selected === 'bell' && notificationAudio?.state === 'running') {
+          loadBellBuffer(notificationAudio).catch(() => {});
+        }
+      });
+      browserSelect.value = await webSound.preference();
+      showDurationForChoice();
+    });
     durationSelect.addEventListener('change', async () => {
       await run(durationSelect, async () => {
         const duration=Number(durationSelect.value);
@@ -6628,6 +7227,10 @@
       }
       return true;
     }
+    if (role === "courier" && view === "run" && courierDetailId) {
+      window.__express.setView("run");
+      return true;
+    }
     const home = role === 'courier' ? 'available' : 'dashboard';
     if (view !== home || courierDetailId) window.__express.setView(home);
     return true;
@@ -6660,6 +7263,7 @@
     e.preventDefault();
     if (ihubSheet) return submitIhubOrder(e.target);
     let f = e.target, s = person();
+    if (f.dataset.requestSubmitting === "true") return;
     if (!s || role !== "store") return toast("Entre com uma conta de lojista.", "warn");
     let isQuote = f.dataset.mode === "quote";
     const storeOwner = currentUser.uid;
@@ -6693,10 +7297,9 @@
 
     let submitButton = f.querySelector('button[type="submit"]');
     f.dataset.requestSubmitting='true';
-    submitButton.disabled = true; submitButton.textContent = "Salvando...";
+    submitButton.disabled = true;
     
     let editId = document.getElementById("edit-order-id").value;
-    let code = editId ? undefined : ((isQuote ? "COT-" : "EXP-") + Math.floor(1000 + Math.random() * 9000));
 
     try {
       if(serviceType==='roundtrip'&&!logisticsReady)throw Error("A atualização do servidor ainda está pendente para duas viagens.");
@@ -6716,6 +7319,19 @@
         rain: false, bag: isQuote ? false : b, bank: isQuote ? false : k, fee: completingQuote ? Number(data.orders.find(o=>o.id===editId)?.agreedFee||0) : finalFee,
         ...(!isQuote&&!editId?{expectedFee:finalFee}:{}), status: isQuote ? "cotacao" : "open"
       };
+
+      const previousOrder = editId && data.orders.find(order => order.id === editId);
+      const storeAddress = previousOrder?.storeAddress || storeUnits[orderPayload.storeUnitId]?.address || s.address;
+      const clientAddress = isQuote ? orderPayload.address : [clientName, orderPayload.address, city].filter(Boolean).join(" · ");
+      const price = isQuote ? "" : document.getElementById("quote-price-mobile").textContent.trim();
+      const confirmed = await confirmOrderSummary({
+        serviceType, storeAddress, clientAddress, serviceDate: orderPayload.serviceDate, price, notes: orderPayload.notes, isQuote,
+        label: isQuote ? (editId ? "Confirmar alterações" : "Confirmar cotação") : completingQuote ? "Confirmar e encaminhar" :
+          editId ? "Confirmar alterações" : addingRouteDelivery ? "Confirmar e adicionar à rota" : "Confirmar e enviar pedido"
+      });
+      if (!confirmed || currentUser?.uid !== storeOwner || !accountAllowed() ||
+          !document.getElementById("order-sheet-overlay").classList.contains("active")) return;
+      submitButton.textContent = "Salvando…";
 
       const requestId = f.dataset.requestId || crypto.randomUUID();
       f.dataset.requestId = requestId;

@@ -1,7 +1,7 @@
 {
-  "notes": "Termos de Utilização e Política de Privacidade no cadastro, registro de aceite e painel de simulação durante a análise da conta.",
-  "version": "2.1.13",
-  "display_version": "2.1.13 Beta",
+  "notes": "Rastreio com a identidade da loja e previsão de chegada em destaque, tela dedicada do motoboy, fotos de perfil, confirmação do pedido e opções de som no navegador.",
+  "version": "2.2.0",
+  "display_version": "2.2 Beta",
   "name": "Express Entregas",
   "channel": "beta"
 }
