@@ -8,12 +8,41 @@
   const submit = document.getElementById('btn-submit-order');
   const title = document.getElementById('sheet-title-text');
   const extras = document.getElementById('order-service-options');
-  const addressExtras = document.getElementById('order-address-options');
   const narrow = matchMedia('(max-width: 759px)');
   const screen = document.querySelector('.app');
   let step = 0;
   let opener;
   let validateAddress;
+  const visual = window.visualViewport;
+  const editable = 'textarea, input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]):not([type=date])';
+  let viewportWidth = 0, viewportHeight = 0, pendingLayout = 0;
+  function visibleHeight() { return visual?.height || window.innerHeight; }
+  function syncKeyboard() {
+    pendingLayout = 0;
+    if (!overlay.classList.contains('active')) return;
+    const field = document.activeElement;
+    const editing = field?.matches(editable) && form.contains(field) && !field.readOnly;
+    const width = window.innerWidth;
+    const height = visibleHeight();
+    if (Math.abs(width - viewportWidth) > 32 || !editing) { viewportWidth = width; viewportHeight = height; }
+    const keyboard = editing && (narrow.matches || document.documentElement.classList.contains('native-app')) &&
+      Math.max(viewportHeight, window.innerHeight) - height > 110;
+    overlay.toggleAttribute('data-keyboard-open', Boolean(keyboard));
+    if (!keyboard) return;
+    overlay.style.setProperty('--order-keyboard-height', height + 'px');
+    overlay.style.setProperty('--order-keyboard-top', (visual?.offsetTop || 0) + 'px');
+    const viewport = body.getBoundingClientRect(), box = field.getBoundingClientRect();
+    if (box.bottom > viewport.bottom - 14) body.scrollTop += box.bottom - viewport.bottom + 14;
+    else if (box.top < viewport.top + 12) body.scrollTop -= viewport.top - box.top + 12;
+  }
+  function queueKeyboardLayout() {
+    if (!pendingLayout && overlay.classList.contains('active')) pendingLayout = requestAnimationFrame(syncKeyboard);
+  }
+  visual?.addEventListener('resize', queueKeyboardLayout);
+  visual?.addEventListener('scroll', queueKeyboardLayout);
+  window.addEventListener('resize', queueKeyboardLayout);
+  form.addEventListener('focusin', queueKeyboardLayout);
+  form.addEventListener('focusout', queueKeyboardLayout);
 
   function sync() {
     const staged = narrow.matches;
@@ -67,15 +96,16 @@
       opener = document.activeElement;
       validateAddress = checkAddress;
       panels[0].querySelector('h2').textContent = form.dataset.mode === 'quote' ? 'Local do serviço' : 'Cliente e endereço';
-      addressExtras.open = Boolean(form.elements.clientReference.value || form.elements.selectedZone.value || form.elements.selectedZone.required);
       extras.open = Boolean(form.elements.manualOrigin?.value || form.elements.notes.value || form.elements.fragile.checked || form.elements.importantNotes.checked || form.elements.bag.checked || form.elements.bank.checked);
       screen.inert = true;
       overlay.classList.add('active');
       showStep(0, false);
       title.focus({ preventScroll: true });
+      syncKeyboard();
     },
     close() {
       overlay.classList.remove('active');
+      overlay.removeAttribute('data-keyboard-open');
       screen.inert = false;
       if (opener?.isConnected) opener.focus({ preventScroll: true });
     },

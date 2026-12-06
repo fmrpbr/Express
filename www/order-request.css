@@ -142,3 +142,10 @@
 [data-courier-identification] form + form { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border, #dce5df); }
 [data-courier-identification] :is(.field, .courier-photo-preview) { margin-block: 10px; }
 .courier-photo-preview { border-radius: 14px; object-fit: cover; }
+
+.order-address-grid :is(#field-zone, #field-reference) { grid-column: 1 / -1; }
+.order-zone-highlight { border-radius: 9px; padding: 8px 10px; background: var(--store-soft); }
+.order-zone-highlight > select { background: var(--store-surface) !important; }
+#order-sheet-overlay[data-keyboard-open] { top: var(--order-keyboard-top); height: var(--order-keyboard-height); bottom: auto; }
+#order-sheet-overlay[data-keyboard-open] .sheet-footer { order: -1; border-top: 0; border-bottom: 1px solid var(--store-border); }
+#order-sheet-overlay[data-keyboard-open] .order-request-footer { min-height: 52px; padding-block: 4px; }

@@ -9,28 +9,27 @@
     let enabled=false,sequence=0,timer,record=null,key=null,confirmed=null,lookupState='idle',sessionOwner=null,defaultCity='';
     const fields={name:form.elements.client,street:form.elements.clientStreet,number:form.elements.clientNumber,neighborhood:form.elements.clientNeighborhood,reference:form.elements.clientReference,city:form.elements.city,zone:form.elements.selectedZone};
     const panel=document.createElement('section');panel.id='phone-customer-panel';panel.hidden=true;
-    panel.innerHTML='<p data-phone-status role="status" aria-live="polite"></p><p data-phone-summary></p><div class="buttons"><button type="button" class="btn secondary tiny" data-phone-use>Usar este endereço</button><button type="button" class="btn secondary tiny" data-phone-edit>Editar endereço</button><button type="button" class="btn secondary tiny" data-phone-retry>Tentar consulta novamente</button></div>';
+    panel.innerHTML='<p data-phone-status role="status" aria-live="polite"></p><p data-phone-summary></p><div class="buttons"><button type="button" class="btn secondary tiny" data-phone-edit>Editar endereço</button><button type="button" class="btn secondary tiny" data-phone-retry>Tentar consulta novamente</button></div>';
     phone.parentElement.after(panel);
     const addressActions=form.querySelector('[data-order-address-actions]');
-    addressActions.innerHTML='<label class="order-checkbox" data-phone-save-label><input type="checkbox" data-phone-save> Atualizar o cadastro para os próximos pedidos</label><button type="button" class="btn secondary tiny" data-phone-confirm>Confirmar dados e endereço</button>';
+    addressActions.innerHTML='<label class="order-checkbox" data-phone-save-label><input type="checkbox" data-phone-save> Atualizar o cadastro para os próximos pedidos</label>';
     const status=panel.querySelector('[data-phone-status]'),summary=panel.querySelector('[data-phone-summary]');
-    const use=panel.querySelector('[data-phone-use]'),edit=panel.querySelector('[data-phone-edit]'),confirm=addressActions.querySelector('[data-phone-confirm]'),save=addressActions.querySelector('[data-phone-save]'),saveLabel=addressActions.querySelector('[data-phone-save-label]');
+    const edit=panel.querySelector('[data-phone-edit]'),save=addressActions.querySelector('[data-phone-save]'),saveLabel=addressActions.querySelector('[data-phone-save-label]');
     const retry=panel.querySelector('[data-phone-retry]');
     retry.onclick=()=>lookup();
     const read=()=>Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value.trim()]));
     function setEditing(show){
       for(const id of ['field-client','field-street','field-number','field-neighborhood','field-reference','field-city','field-zone'])document.getElementById(id).hidden=!show;
-      document.getElementById('order-address-options').hidden=!show || form.dataset.mode==='quote';
     }
     function draw(){
       panel.hidden=!enabled;if(!enabled)return;
       const displayedAddress=lookupState==='confirmed'?read():lookupState==='found'?record:null;
       summary.textContent=displayedAddress?[displayedAddress.name,displayedAddress.street+', '+displayedAddress.number+' • '+displayedAddress.neighborhood,displayedAddress.city,displayedAddress.reference?'Referência: '+displayedAddress.reference:''].filter(Boolean).join('\n'):'';
-      use.hidden=!record||lookupState!=='found';edit.hidden=!['found','confirmed'].includes(lookupState);
-      addressActions.hidden=!['new','editing','error'].includes(lookupState);
+      edit.hidden=!['found','confirmed'].includes(lookupState);
+      addressActions.hidden=!(record && lookupState==='editing');
       saveLabel.hidden=!(record&&lookupState==='editing');retry.hidden=lookupState!=='error';
       setEditing(['new','editing','error'].includes(lookupState));
-      status.textContent=({idle:'Informe o celular com DDD para consultar os clientes da sua loja.',loading:'Consultando cadastro…',found:'Cliente encontrado. Confira o endereço antes de continuar.',new:noPhone.checked?'Preencha o nome e confirme o endereço do cliente.':'Cliente novo. Preencha os dados e confirme o endereço.',editing:'Confira os dados abaixo. Você pode alterar só esta entrega ou atualizar o cadastro.',confirmed:'Endereço confirmado para esta entrega.',error:'A consulta do cliente falhou. Você pode preencher o endereço para esta corrida.'})[lookupState];
+      status.textContent=({idle:'Informe o celular com DDD para consultar os clientes da sua loja.',loading:'Consultando cadastro…',found:'Cliente encontrado. Confira o endereço e continue ou edite os dados.',new:noPhone.checked?'Preencha o nome e o endereço do cliente.':'Cliente novo. Preencha os dados para continuar.',editing:'Confira os dados abaixo. Você pode alterar só esta entrega ou atualizar o cadastro.',confirmed:'Endereço confirmado para esta entrega.',error:'A consulta do cliente falhou. Você pode preencher o endereço para esta corrida.'})[lookupState];
     }
     function cancel(){clearTimeout(timer);sequence++;enabled=false;record=null;confirmed=null;key=null;sessionOwner=null;setEditing(true);panel.hidden=true;addressActions.hidden=true;phone.required=false;phone.disabled=false;noPhone.checked=false;noPhoneLabel.hidden=true;}
     function resetLookup(){record=null;confirmed=null;key=null;lookupFailed=false;lookupState='idle';save.checked=false;draw();}
@@ -78,14 +77,14 @@
     }
     let lookupFailed=false;
     function accept(){
-      if (!validateFields() || ctx.validateTariff?.() === false) return;
+      if (!validateFields() || ctx.validateTariff?.() === false) return false;
       lookupFailed = lookupState === 'error';
       confirmed = fingerprint(read());
       lookupState = 'confirmed';
       ctx.recalculate();
       draw();
+      return true;
     }
-    use.onclick=accept;confirm.onclick=accept;
     edit.onclick=()=>{confirmed=null;lookupState=record?'editing':'new';save.checked=false;draw();fields.name.focus();};
     return {
       open(isQuote,editId){
@@ -109,9 +108,8 @@
       close:cancel,
       validate(){
         if(!enabled)return true;
-        if(owner()!==sessionOwner||!validateFields()||!['new','editing','confirmed','error'].includes(lookupState))return false;
-        if(confirmed!==fingerprint(read())){ctx.toast('Confirme o endereço antes de enviar o pedido.','warn');return false;}
-        return true;
+        if(owner()!==sessionOwner || !['new','found','editing','confirmed','error'].includes(lookupState))return false;
+        return confirmed && confirmed===fingerprint(read()) ? true : accept();
       },
       snapshot(){return !enabled||noPhone.checked?null:{uid:sessionOwner,key,data:read(),revision:Number(record?.revision||0),save:!lookupFailed&&(!record||save.checked)};},
       async saved(snapshot){

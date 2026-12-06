@@ -788,6 +788,12 @@
               <label class="order-checkbox" hidden><input type="checkbox" name="noPhone"> Pedido sem Nº telefone</label>
             </div>
             <div class="order-address-grid">
+              <div class="field full order-zone-highlight" id="field-zone">
+                <label for="zone-select-mobile">Região de entrega</label>
+                <select name="selectedZone" id="zone-select-mobile">
+                  <option value="">Sede e bairros (padrão)</option>
+                </select>
+              </div>
               <div class="field full" id="field-client">
                 <label for="inp-client">Nome do cliente</label>
                 <input name="client" id="inp-client" required placeholder="Nome completo">
@@ -806,26 +812,15 @@
                 <input name="clientNeighborhood" id="input-neighborhood" required placeholder="Bairro ou localidade" autocomplete="off">
               </div>
               <div class="field" id="field-city"><label id="order-city-label" for="quote-city">Cidade</label><input id="quote-city" name="city" maxlength="120" placeholder="Cidade do serviço"></div>
+              <div class="field full" id="field-reference">
+                <label for="inp-ref">Ponto de referência <span>Opcional</span></label>
+                <input name="clientReference" id="inp-ref" placeholder="Ex.: próximo à praça">
+              </div>
             </div>
             <div id="order-neighborhood-tariff" class="order-tariff-warning" tabindex="-1" hidden>
               <p data-tariff-message role="status"></p>
               <div data-tariff-options></div>
             </div>
-            <details class="order-service-options" id="order-address-options">
-              <summary>Referência e região</summary>
-              <div class="order-options-body">
-                <div class="field" id="field-reference">
-                  <label for="inp-ref">Ponto de referência <span>Opcional</span></label>
-                  <input name="clientReference" id="inp-ref" placeholder="Ex.: próximo à praça">
-                </div>
-                <div class="field" id="field-zone">
-                  <label for="zone-select-mobile">Região de entrega</label>
-                  <select name="selectedZone" id="zone-select-mobile">
-                    <option value="">Sede e bairros (padrão)</option>
-                  </select>
-                </div>
-              </div>
-            </details>
             <div data-order-address-actions hidden></div>
           </section>
 
@@ -934,6 +929,7 @@
           <div class="store-header-actions">
             <button type="button" class="courier-availability-switch" data-toggle-availability data-header-availability role="switch" aria-label="Disponibilidade para corridas" aria-checked="false" hidden><span class="courier-toggle-dot" aria-hidden="true"></span><span data-availability-label>Pausado</span></button>
             <button type="button" data-nav="alerts" aria-label="Alertas" title="Alertas"></button>
+            <a class="store-header-help" data-header-help hidden aria-label="Ajuda nesta tela" title="Ajuda nesta tela" target="_blank" rel="noopener">?</a>
             <button type="button" data-action="push-settings" aria-label="Notificações e som" title="Notificações e som"></button>
             <button type="button" data-store-dialog="store-account" aria-haspopup="dialog" aria-label="Minha conta" title="Minha conta"></button>
           </div>
@@ -944,6 +940,7 @@
             <span class="hero-weather-icon" id="hero-weather-icon">⛅</span>
             <div class="hero-weather-copy"><b id="hero-weather-temp">--°</b><small id="hero-weather-desc">CLIMA ARACRUZ</small></div>
           </div>
+          <div class="hero-inline-availability" aria-label="Situação dos motoboys"><span>Disponíveis <b id="hero-inline-available">0</b></span><span>Ocupados <b id="hero-inline-occupied">0</b></span></div>
           <div class="hero-total"><b id="hero-total">0</b><small>MOTOBOYS</small></div>
         </div>
         <div class="hero-stats" aria-label="Situação dos motoboys">
@@ -1175,7 +1172,7 @@
   const emptyIhubState = () => ({ orders: [], merchants: [], adminStatus: "idle", storeBusy: false, realtime: false, saving: false, connected: null,
     alerts: window.ExpressPlatformAlerts.create(), pendingSound: null,
     anota: { orders: [], alerts: window.ExpressPlatformAlerts.create(), status: null, feedOnline: null, links: [], partnerConfigured: null, adminFeedback: "", adminBusy: false },
-    seller: { merchants: [], session: null, loading: false, busy: false, revision: 0, error: "", online: null, checkedAt: 0 } });
+    seller: { merchants: [], session: null, loading: false, busy: false, revision: 0, error: "", online: null, checkedAt: 0, connectionKnown: false } });
   let ihub = emptyIhubState();
   let ihubSheet = null;
   const webSound = window.ExpressWebNotificationSound;
@@ -1344,6 +1341,7 @@
     if(!currentUser || activeSessionUid !== currentUser.uid)return;
     if(extra.type==='admin-rain'&&role==='admin'){view='rates';render();}
     else if(extra.type==='alert'){view='alerts';render();}
+    else if(extra.type==='courier-capacity'&&role==='courier'){view='available';render();}
     else if(extra.type==='announcement'){view='tariffs';render();}
     else if(extra.type==='platform-order'&&role==='store'){view='dashboard';storeOrderOrigin='all';render();}
     else if(extra.type==='express-route'){
@@ -2506,6 +2504,10 @@
     const hasActiveWork = p => p.busy === true || Number(p.activeCount || 0) > 0;
     const occupied = presence.filter(p => hasActiveWork(p) || Number(p.occupiedSlots || 0) > 0).length;
     const available = presence.filter(p => p.availableForWork === true && !hasActiveWork(p) && Number(p.occupiedSlots || 0) === 0).length;
+    const local = presence.filter(item => item.availableForWork === true && (item.activeCityId || "aracruz") === activeCity());
+    const busyLocal = local.filter(item => hasActiveWork(item) || Number(item.occupiedSlots || 0) > 0).length;
+    document.getElementById("hero-inline-available").textContent = String(local.length - busyLocal);
+    document.getElementById("hero-inline-occupied").textContent = String(busyLocal);
     const offline = Math.max(0, total - online);
     const values = {
       "hero-total":total, "hero-online":online, "hero-available":available,
@@ -2837,7 +2839,6 @@
           const field = form.elements.selectedZone;
           field.value = zone;
           field.dispatchEvent(new Event('change', { bubbles: true }));
-          document.getElementById('order-address-options').open = true;
           if (field.getClientRects().length) field.focus();
         };
         return button;
@@ -3520,7 +3521,7 @@
   }
 
   function contextHelp(){
-    if(role!=='store')return '';
+    if(role!=='store' || view === 'dashboard')return '';
     const topic=({dashboard:'pedir-motoboy',quotes:'pedir-cotacao',run:'acompanhar-entrega',open:'cancelar-pedido',
       done:'informar-pagamentos',reports:'relatorios',profile:'atualizar-endereco',routes:'rota-multipla'})[view];
     return topic ? '<div class="context-help"><a class="store-text-button" target="_blank" rel="noopener" href="'+helpHref(topic)+'">'+storeIcon('support')+'<span>Ajuda nesta tela</span></a></div>' : '';
@@ -3864,6 +3865,12 @@
       readyForCourier ? '<div class="store-queue-call"><button type="button" class="btn secondary tiny" disabled>Chamar motoboy</button><small>Aguardando integração de despacho</small></div>' : '') + orderSearchStatus(order) + favoriteOfferStatus(order) + '</article>';
   }
 
+  const platformName = provider => provider === "anota" ? "Anota.ai" : "iFood";
+  function needsPlatformLink(provider) {
+    return provider === "ifood" ? ihub.seller.connectionKnown && !ihub.seller.merchants.length && !ihub.orders.length :
+      ihub.anota.feedOnline !== null && !ihub.anota.status?.status;
+  }
+
   function storeOrderQueue(orders){
     const origins = [['all', 'Todos'], ['manual', 'Manuais'], ['ifood', 'iFood'], ['anota', 'Anota.ai']];
     const byPlatform = ['ifood', 'anota'].includes(storeOrderOrigin);
@@ -3876,11 +3883,13 @@
     }).join('');
     const pending = orders.filter(order => !["run", "route_run", "done", "route_done", "cancelled", "route_cancelled", "cancelado_cotacao"].includes(order.status) && !["completed", "cancelled"].includes(order.externalOrder?.stage))
       .sort((a, b) => Number(b.created || 0) - Number(a.created || 0));
+    const setup = byPlatform && !simulationMode && needsPlatformLink(storeOrderOrigin) ?
+      '<div class="store-platform-invite"><p>Conecte o ' + platformName(storeOrderOrigin) + ' para receber os pedidos automaticamente.</p><button class="btn primary tiny" type="button" data-action="store-integration-guide" data-id="' + storeOrderOrigin + '">Pedir integração</button></div>' : "";
     const closed = byPlatform ? orders.filter(order => order.status === "external" && ["completed", "cancelled"].includes(order.externalOrder?.stage))
       .sort((a, b) => Number(b.externalOrder.stageAt) - Number(a.externalOrder.stageAt)) : [];
     return '<div class="store-source-bar"><div class="store-source-filters" role="group" aria-label="Origem dos pedidos">' + filters + '</div>' +
       '<details class="store-order-options" data-recent-id="store-order-options"><summary>Opções</summary><div class="ihub-queue-actions"><button type="button" class="store-text-button" data-action="platform-sound">' + (window.Capacitor?.isNativePlatform?.() || notificationAudio?.state === "running" ? "Testar som" : "Ativar som") + '</button>' +
-      '<button type="button" class="store-text-button" data-action="open-external-settings">Modo de chamada</button></div></details></div><div class="store-queue" aria-label="Pedidos na fila">' +
+      '<button type="button" class="store-text-button" data-action="open-external-settings">Modo de chamada</button></div></details></div>' + setup + '<div class="store-queue" aria-label="Pedidos na fila">' +
       (pending.length ? pending.map(storeQueueRow).join("") : '<p class="store-queue-empty">' + (byPlatform && !closed.length ? "Os pedidos recebidos por esta plataforma aparecerão aqui." : "Nenhum pedido na fila.") + '</p>') + '</div>' +
       (closed.length ? '<details class="ihub-finished" id="ihub-finished"><summary>Pedidos de plataformas encerrados (' + closed.length + ')</summary><div class="store-queue">' + closed.map(storeQueueRow).join('') + '</div></details>' : '');
   }
@@ -4397,8 +4406,11 @@
     document.getElementById('admin-account-role').hidden = !adminWorkspace;
     document.getElementById('admin-account-role').textContent = role === 'manager' ? 'Gerente local' : 'Administrador';
     document.querySelector('.store-header-actions [data-nav="alerts"]').hidden = role === 'manager';
+    const headerHelp = document.querySelector("[data-header-help]");
+    headerHelp.hidden = !storeWorkspace || view !== "dashboard";
+    headerHelp.href = helpHref("pedir-motoboy");
     const adminTeamOpen=document.getElementById('admin-team')?.open===true;
-    const drafts=Array.from(document.querySelectorAll('#tariff-form[data-dirty],#rain-form[data-dirty],#admin-filter-form[data-dirty],#store-profile-form[data-dirty],#pix-profile-form[data-dirty],#ihub-link-form[data-dirty],#ihub-authorization-form[data-dirty],#anota-link-form[data-dirty]')).map(form=>({id:form.id,version:form.dataset.baseVersion,fields:Array.from(form.querySelectorAll('input,select')).map((el,index)=>({index,value:el.value})),focus:form.contains(document.activeElement)?document.activeElement.id:null}));
+    const drafts=Array.from(document.querySelectorAll('#tariff-form[data-dirty],#rain-form[data-dirty],#admin-filter-form[data-dirty],#store-profile-form[data-dirty],#pix-profile-form[data-dirty],#ihub-link-form[data-dirty],#ihub-authorization-form[data-dirty],#anota-link-form[data-dirty]')).map(form=>({id:form.id,version:form.dataset.baseVersion,fields:Array.from(form.querySelectorAll('input,select')).filter(el=>!el.closest("[data-store-tracking-brand]")).map((el,index)=>({index,value:el.value})),focus:form.contains(document.activeElement)?document.activeElement.id:null}));
     let label = role === "store" ? "Lojista" : role === "courier" ? "Motoboy" : "Administrador";
     let people = role === "store" ? data.stores : role === "courier" ? data.couriers : [{id:"admin",name:"Administrador"}];
     if(role === "admin") actor = "admin"; if(people.length && !people.some(p => p.id === actor)) actor = people[0].id;
@@ -4454,8 +4466,10 @@
     const tariffBanner=rainNotice+noticeHtml;
     selectedHighlightId = browserNotices.highlight?.id || null;
     const highlightedNotice = noticeHighlightMarkup(browserNotices.highlight);
-    const quickActions = role === 'store' ? '<details class="quick-controls browser-preferences" data-browser-preferences><summary>⚙ Preferências e informações</summary><div class="quick-grid"><button type="button" data-nav="tariffs"><span>R$</span><b>Tarifas e avisos</b><small>Valores em vigor</small></button><button type="button" data-action="push-settings"><span>♬</span><b>Notificações e som</b><small>Ativar e testar</small></button></div></details>' : '';
+    const quickActions = role === 'store' && view !== 'dashboard' ? '<details class="quick-controls browser-preferences" data-browser-preferences><summary>⚙ Preferências e informações</summary><div class="quick-grid"><button type="button" data-nav="tariffs"><span>R$</span><b>Tarifas e avisos</b><small>Valores em vigor</small></button><button type="button" data-action="push-settings"><span>♬</span><b>Notificações e som</b><small>Ativar e testar</small></button></div></details>' : '';
     const content = document.getElementById("content");
+    const inlineBrand = content.querySelector("[data-store-tracking-brand]");
+    const brandFocus = inlineBrand?.contains(document.activeElement) ? document.activeElement : null;
     const storeOverview = storeWorkspace && view === "dashboard";
     const storeAlerts = storeWorkspace && view === "alerts";
     const openAlertHistory = storeAlerts ? Array.from(content.querySelectorAll(".store-alert-history details[open]"), detail => detail.id) : [];
@@ -4468,6 +4482,14 @@
     const courierOverview = courierWorkspace && view === 'available' ? dashboardDeliveryOverview(currentOrders) : '';
     content.innerHTML = focusedCourier ? show() : highlightedNotice + availabilityPanel + tariffBanner + paymentNotice + arrivalShortcut + contextHelp() +
       (storeOverview ? expressRoutes.pending() + storeDashboard() : overdueNotice + courierOverview + show()) + quickActions;
+    const brandPlaceholder = content.querySelector("[data-store-tracking-placeholder]");
+    if (brandPlaceholder) {
+      if (inlineBrand?.dataset.owner === currentUser?.uid) {
+        brandPlaceholder.replaceWith(inlineBrand);
+        inlineBrand.refreshBrand();
+        brandFocus?.focus({ preventScroll: true });
+      } else mountStoreTrackingBrand(brandPlaceholder);
+    }
     for (const id of openAlertHistory) document.getElementById(id).open = true;
     if (focusedAlertControl) {
       const control = document.getElementById(focusedAlertControl.id);
@@ -4502,7 +4524,7 @@
     }
     renderHero();
     if(adminTeamOpen&&document.getElementById('admin-team'))document.getElementById('admin-team').open=true;
-    for(const draft of drafts){const form=document.getElementById(draft.id);if(!form||form.dataset.baseVersion!==draft.version)continue;const fields=form.querySelectorAll('input,select');for(const field of draft.fields)if(fields[field.index])fields[field.index].value=field.value;form.dataset.dirty='true';if(draft.focus)document.getElementById(draft.focus)?.focus();}
+    for(const draft of drafts){const form=document.getElementById(draft.id);if(!form||form.dataset.baseVersion!==draft.version)continue;const fields=Array.from(form.querySelectorAll('input,select')).filter(el=>!el.closest('[data-store-tracking-brand]'));for(const field of draft.fields)if(fields[field.index])fields[field.index].value=field.value;form.dataset.dirty='true';if(draft.focus)document.getElementById(draft.focus)?.focus();}
   }
 
   function show(){
@@ -4519,6 +4541,7 @@
     if(view==="offers"&&role==="admin")return offerDistributionView();
     if(view==="integrations"&&role==="admin")return integrationsView();
     if(view==="profile" && role==="store") return profileView();
+    if(view==="platform-connection" && role==="store") return storeIntegrationGuide();
     if(view==="profile" && role==="courier") return pixProfileView();
     if(view==="all" && role === "admin") return listView("all");
     if(view==="open"||view==="available") return listView("open");
@@ -4830,16 +4853,15 @@
     }).catch(() => {});
   }
 
-  function openStoreTrackingBrand() {
-    if (simulationMode || role !== "store" || !accountAllowed() || document.querySelector("[data-store-tracking-brand][open]")) return;
+  function mountStoreTrackingBrand(placeholder) {
     const owner = currentUser.uid;
-    const dialog = document.createElement("dialog");
-    dialog.className = "express-dialog";
+    const dialog = document.createElement("section");
     dialog.dataset.storeTrackingBrand = "";
+    dialog.dataset.owner = owner;
     dialog.setAttribute("aria-labelledby", "store-brand-title");
     dialog.innerHTML = `<h2 id="store-brand-title">Acompanhamento do cliente</h2>
       <p>Personalize o que o cliente vê no link de rastreio. Preencha apenas dados que a loja deseja compartilhar.</p>
-      <form data-brand-form>
+      <fieldset data-brand-form>
         <div class="field"><label for="brand-unit">Unidade</label><select id="brand-unit" name="unitId"></select></div>
         <div class="field"><label for="brand-display-name">Nome de exibição</label><input id="brand-display-name" name="displayName" maxlength="80" data-preserve-case></div>
         <div class="field"><label for="brand-whatsapp">WhatsApp comercial (opcional)</label><input id="brand-whatsapp" name="whatsapp" type="tel" maxlength="25" placeholder="(27) 99999-9999"></div>
@@ -4849,41 +4871,35 @@
         <section class="store-brand-preview" aria-label="Prévia no celular">
           <div data-brand-preview-logo></div><div><strong data-brand-preview-name></strong><p data-brand-preview-contact></p></div>
         </section>
-        <p role="status" data-brand-feedback></p><button class="btn primary" type="submit">Salvar apresentação</button>
-      </form>
-      <form data-brand-logo-form>
+      </fieldset>
+      <div data-brand-logo-form>
         <h3>Logomarca</h3>
         <label for="brand-logo-file">Escolher imagem (opcional)</label>
         <input id="brand-logo-file" type="file" accept="image/jpeg,image/png,image/webp" disabled>
         <p role="status" data-brand-logo-feedback>Conferindo o armazenamento…</p>
         <div class="dialog-actions"><button class="btn secondary" data-brand-logo-remove type="button" hidden>Remover logo</button>
-        <button class="btn secondary" type="submit" disabled>Enviar logomarca</button></div>
-      </form>
-      <div class="dialog-actions"><button class="btn secondary" data-brand-close type="button">Fechar</button></div>`;
+        <button class="btn secondary" data-brand-logo-save type="button" disabled>Enviar logomarca</button></div>
+      </div>`;
     const form = dialog.querySelector("[data-brand-form]");
     const logoForm = dialog.querySelector("[data-brand-logo-form]");
     const unit = form.elements.unitId;
     const file = logoForm.querySelector("input");
-    const saveLogo = logoForm.querySelector('[type="submit"]');
+    const saveLogo = logoForm.querySelector("[data-brand-logo-save]");
     const removeLogo = logoForm.querySelector("[data-brand-logo-remove]");
     const status = logoForm.querySelector("[data-brand-logo-feedback]");
-    const feedback = form.querySelector("[data-brand-feedback]");
-    const saveSettings = form.querySelector('[type="submit"]');
     const defaultAccent = "#a81830";
     let previewLogo = "";
     let ownedLogo = false;
     let canUpload = false;
     let mediaRequest = 0;
     let busy = false;
-    const current = () => dialog.open && currentUser?.uid === owner;
+    let loadedValues;
+    const current = () => dialog.isConnected && currentUser?.uid === owner && view === "profile";
     const fallbackName = () => (unit.value ? storeUnits[unit.value]?.name : person()?.name) || "Minha loja";
     unit.add(new Option("Unidade principal", ""));
     Object.entries(storeUnits).filter(([, item]) => item.status === "approved")
       .forEach(([id, item]) => unit.add(new Option(item.name + (item.city ? " · " + item.city : ""), id)));
-    dialog.querySelector('[data-brand-close]').onclick = () => dialog.close();
-    dialog.addEventListener("close", () => dialog.remove(), { once: true });
-    document.body.appendChild(dialog);
-    dialog.showModal();
+    placeholder.replaceWith(dialog);
 
     function preview() {
       const name = form.elements.displayName.value.trim() || fallbackName();
@@ -4894,7 +4910,7 @@
       removeLogo.hidden = !ownedLogo;
     }
     function availability() {
-      unit.disabled = saveSettings.disabled = busy;
+      unit.disabled = busy;
       file.disabled = saveLogo.disabled = removeLogo.disabled = busy || !canUpload;
     }
     async function readLogo() {
@@ -4922,25 +4938,24 @@
       previewLogo = "";
       ownedLogo = canUpload = false;
       file.value = "";
-      feedback.textContent = "";
+      loadedValues = JSON.stringify(values);
+      form.dataset.dirty = "";
       status.textContent = "Conferindo o armazenamento…";
       availability();
       preview();
       void readLogo();
     }
     unit.onchange = updateFields;
-    form.oninput = preview;
-    form.onsubmit = async event => {
-      event.preventDefault();
-      if (busy || !current()) return;
-      const values = Object.fromEntries(new FormData(form));
-      busy = true;
-      availability();
-      try {
-        await command("saveStoreTrackingBrand", null, values);
-        if (current()) feedback.textContent = "Apresentação atualizada.";
-      } catch (error) { if (current()) feedback.textContent = error.message; }
-      finally { busy = false; availability(); }
+    form.oninput = () => { form.dataset.dirty = "true"; preview(); };
+    dialog.trackingBrandInput = () => {
+      if (busy) throw Error("Aguarde a alteração da logomarca.");
+      if (form.dataset.dirty !== "true") return undefined;
+      return Object.fromEntries(["unitId", "displayName", "whatsapp", "publicAddress", "publicHours", "accent"]
+        .map(key => [key, form.elements[key].value]));
+    };
+    dialog.refreshBrand = () => {
+      if (busy || form.dataset.dirty === "true" || file.files.length) return;
+      if (JSON.stringify(storeTrackingBrands[unit.value || "_main"] || {}) !== loadedValues) updateFields();
     };
     async function changeLogo(action) {
       if (busy || !canUpload || !current()) return;
@@ -4959,7 +4974,7 @@
       } catch (error) { if (current()) status.textContent = error.message; }
       finally { busy = false; availability(); }
     }
-    logoForm.onsubmit = event => { event.preventDefault(); void changeLogo("save"); };
+    saveLogo.onclick = () => void changeLogo("save");
     removeLogo.onclick = () => void changeLogo("remove");
     updateFields();
   }
@@ -5096,10 +5111,11 @@
             <div class="field"><label for="prof-address">Endereço completo</label><input type="text" id="prof-address" autocomplete="street-address" value="${esc(store.address)}" required placeholder="Ex.: Av. Central, 450, Centro"></div>
             <div class="field"><label for="prof-neighborhood">Bairro da loja</label><input id="prof-neighborhood" maxlength="100" value="${esc(store.neighborhood)}"></div>
           </div></section>
+          ${simulationMode ? "" : '<div data-store-tracking-placeholder></div>'}
           <div class="store-page-actions"><button type="submit" class="btn primary">Salvar alterações</button></div>
         </form>
         ${externalPendingView()}
-      </div>${simulationMode ? "" : '<section class="store-page-surface store-brand-settings"><div><h2>Acompanhamento do cliente</h2><p>Logomarca e dados públicos no link da entrega.</p></div><button type="button" class="btn secondary" data-action="store-tracking-brand">Personalizar rastreio</button></section>'}${storeUnitsView()}</div>`;
+      </div>${storeUnitsView()}</div>`;
   }
 
   function storeUnitsView(){
@@ -5312,7 +5328,10 @@
       let phone = document.getElementById("prof-phone").value.trim();
       let address = document.getElementById("prof-address").value.trim();
       try {
-        await command("saveProfile", null, { name, phone, address, neighborhood: document.getElementById("prof-neighborhood").value.trim() });
+        const trackingBrand = e.target.querySelector("[data-store-tracking-brand]")?.trackingBrandInput();
+        await command("saveProfile", null, { name, phone, address, neighborhood: document.getElementById("prof-neighborhood").value.trim(),
+          ...(trackingBrand && { trackingBrand }) });
+        delete e.target.dataset.dirty;
         toast("Perfil atualizado com sucesso!");
         view = "dashboard"; render();
       } catch(err) { toast("Erro ao salvar: " + err.message, "warn"); }
@@ -5729,7 +5748,7 @@
     unsubscribers.push(onValue(ref(db, "anota/status/" + uid), snapshot => {
       if (state !== ihub) return;
       state.anota.status = snapshot.val();
-      if (view === "profile" || view === "dashboard") render();
+      if (['profile', 'dashboard', 'platform-connection'].includes(view)) render();
     }, () => {}));
   }
 
@@ -5964,13 +5983,14 @@
 
   async function refreshIhubConnection(force = false){
     const seller = ihub.seller;
-    if (!currentUser || role !== 'store' || !['dashboard','profile'].includes(view) ||
+    if (!currentUser || role !== 'store' || !['dashboard','profile','platform-connection'].includes(view) ||
         !accountAllowed() || seller.loading || seller.busy || (!force && Date.now() - seller.checkedAt < 30000)) return;
     seller.loading = true;
     const revision = seller.revision;
     try {
       const { data } = await callIhubIntegration({ action: 'getConnection', checkHealth: true });
       if (ihub.seller !== seller || seller.revision !== revision) return;
+      seller.connectionKnown = true;
       seller.merchants = data.merchants || [];
       seller.session = data.session;
       seller.online = data.online === true;
@@ -5981,14 +6001,14 @@
       seller.loading = false;
       if (ihub.seller === seller && seller.revision === revision) {
         seller.checkedAt = Date.now();
-        if (['dashboard','profile'].includes(view)) render();
+        if (['dashboard','profile','platform-connection'].includes(view)) render();
       }
     }
   }
 
   async function changeIhubAuthorization(input){
     const seller = ihub.seller;
-    if (!currentUser || role !== "store" || view !== "profile" || !accountAllowed() || seller.busy) return;
+    if (!currentUser || role !== "store" || !["profile", "platform-connection"].includes(view) || !accountAllowed() || seller.busy) return;
     seller.revision++;
     seller.busy = true;
     seller.error = "";
@@ -6013,7 +6033,7 @@
       focusId = "ihub-connection-feedback";
     } finally {
       seller.busy = false;
-      if (ihub.seller === seller && view === "profile") {
+      if (ihub.seller === seller && ["profile", "platform-connection"].includes(view)) {
         render();
         if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
       }
@@ -6072,10 +6092,28 @@
         esc(anotaStatuses[link.status] || "Aguardando vínculo") + '</small></li>').join('') + '</ul>' : '') + '</section>' +
       '<section class="ihub-panel" aria-labelledby="ihub-other-title"><h2 id="ihub-other-title">Outras plataformas</h2>' + rows + '</section></div>';
   }
-  function externalPendingView(){
+  let storeIntegrationProvider = "ifood";
+  function storeIntegrationGuide() {
+    const provider = storeIntegrationProvider;
+    const steps = provider === "ifood" ? [
+      "Toque em Conectar iFood para iniciar a autorização pelo iHub.",
+      "Abra o portal indicado, entre na conta do iFood e autorize o estabelecimento.",
+      "Volte ao Express, informe o código de autorização solicitado e confira o estado da conexão."
+    ] : [
+      "Entre no Anota.ai e identifique a unidade que deve enviar pedidos ao Express.",
+      "Toque em Conectar Anota.ai para registrar a solicitação da loja.",
+      "Aguarde o administrador vincular a unidade no Portal de Integração e confira aqui quando a sincronização ficar ativa."
+    ];
+    const tabs = ["ifood", "anota"].map(id => '<button type="button" class="btn secondary tiny" data-action="store-integration-guide" data-id="' + id + '" aria-pressed="' + (id === provider) + '">' + platformName(id) + '</button>').join("");
+    return '<div class="store-page"><header class="store-page-heading"><h1 id="store-integration-title" tabindex="-1">Integração com ' + platformName(provider) +
+      '</h1><button class="btn secondary" type="button" data-nav="dashboard">Voltar ao início</button></header><section class="store-page-surface store-platform-guide"><div class="buttons" role="group" aria-label="Plataforma">' +
+      tabs + '</div><h2>Como conectar</h2><ol>' + steps.map(step => '<li>' + esc(step) + '</li>').join("") + '</ol></section>' + externalPendingView(provider) + '</div>';
+  }
+
+  function externalPendingView(only){
     return '<section class="store-overview-section store-platform-settings" id="store-platform-settings" tabindex="-1"><div class="support-entry-row"><h2>Plataformas de pedidos</h2><button type="button" class="store-text-button" data-help-support>Ajuda e Suporte</button></div>' +
       '<p>Quando conectados, os pedidos entram na lista e acompanham a etapa da plataforma. Escolha se o Express deve chamar um motoboy quando um pedido de entrega própria estiver pronto.</p>' +
-      externalProviders.map(provider => {
+      externalProviders.filter(provider => !only || provider.id === only).map(provider => {
         if (provider.id === "anota") {
           const info = ihub.anota.status;
           return '<div class="store-platform-setting"><div><b>Anota.ai</b><small>' +
@@ -6418,7 +6456,6 @@
       }
       if (action === 'courier-identification') return openCourierIdentification();
       if(currentUser&&!accountAllowed())throw Error('Aguarde a liberação do administrador.');
-      if (action === "store-tracking-brand") return openStoreTrackingBrand();
       if(action==='support-settings') return openSupportSettings(id);
       if(action==='open-help'&&role==='store'){
         const href=helpHref();
@@ -6448,6 +6485,16 @@
         storeOrderOrigin = id;
         render();
         document.querySelector('[data-action="store-order-origin"][data-id="' + id + '"]')?.focus({ preventScroll: true });
+        return;
+      }
+      if (action === "store-integration-guide" && role === "store" && ["ifood", "anota"].includes(id)) {
+        storeIntegrationProvider = id;
+        view = "platform-connection";
+        render();
+        const heading = document.getElementById("store-integration-title");
+        heading?.focus({ preventScroll: true });
+        heading?.scrollIntoView({block:"start"});
+        void refreshIhubConnection();
         return;
       }
       if(action === "open-external-settings") {

@@ -39,7 +39,10 @@ jobs:
       - run: cp www/firebase-config.example.js www/firebase-config.js
       - run: npx cap add android
       - run: cp google-services.json android/app/google-services.json
-      - run: node scripts/prepare-android.mjs
+      - name: Preparar o Android e conferir o teclado
+        run: |
+          node scripts/prepare-android.mjs
+          grep -Fq 'android:windowSoftInputMode="adjustResize"' android/app/src/main/AndroidManifest.xml
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
@@ -82,18 +85,18 @@ jobs:
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
           test -n "$AAPT"
-          curl --fail --silent --show-error --location 'https://express-v2-web-fmrpbr.web.app/downloads/Express-Entregas-V2-2.1.13-r200139.apk' --output /tmp/express-previous.apk
-          echo '9f431afd51c6476f0fb4a381feaf778507882a123e5c945c20efe20953b54aa7  /tmp/express-previous.apk' | sha256sum --check
+          curl --fail --silent --show-error --location 'https://express-v2-web-fmrpbr.web.app/downloads/Express-Entregas-V2-2.2.0-r200142.apk' --output /tmp/express-previous.apk
+          echo '45858fe669e378b7226e3f8f96217dede66899c72bb9d1e3aa149f7efc28417e  /tmp/express-previous.apk' | sha256sum --check
           PREVIOUS="$("$AAPT" dump badging /tmp/express-previous.apk | sed -n '1p')"
           CURRENT="$("$AAPT" dump badging "$APK" | sed -n '1p')"
           echo "$PREVIOUS"
           echo "$CURRENT"
           grep -Fq "name='com.fmrpbr.express.v2'" <<< "$CURRENT"
           grep -Fq "versionName='2.2.0-beta'" <<< "$CURRENT"
-          grep -Fq "versionName='2.1.13-beta'" <<< "$PREVIOUS"
+          grep -Fq "versionName='2.2.0-beta'" <<< "$PREVIOUS"
           OLD_CODE="$(sed -En "s/.*versionCode='([0-9]+)'.*/\1/p" <<< "$PREVIOUS")"
           NEW_CODE="$(sed -En "s/.*versionCode='([0-9]+)'.*/\1/p" <<< "$CURRENT")"
-          test "$OLD_CODE" -eq 200139 && test -n "$NEW_CODE" && test "$NEW_CODE" -gt "$OLD_CODE"
+          test "$OLD_CODE" -eq 200142 && test -n "$NEW_CODE" && test "$NEW_CODE" -gt "$OLD_CODE"
           python3 - "$APK" <<'PY'
           import sys, zipfile
           with zipfile.ZipFile(sys.argv[1]) as apk:
@@ -108,6 +111,10 @@ jobs:
               assert '<nav class="login-links" aria-label="Mais informações">' in app
               assert '<strong class="login-company">Dimension Solutions LTDA · CNPJ 67.731.179/0001-28</strong>' in app
               assert all(text in app for text in ['focused-ride', 'Disponibilidade para corridas', 'Acompanhamento do cliente', 'Meu veículo', 'Confira o resumo do pedido'])
+              request = apk.read(base + "order-request.js").decode()
+              assert "data-keyboard-open" in request and "visualViewport" in request
+              assert all(text in app for text in ["store-integration-guide", "data-store-tracking-placeholder", "hero-inline-available", "order-zone-highlight"])
+              assert "data-phone-confirm" not in apk.read(base + "order-by-phone.js").decode()
               assert 'web-notification-sound.js' in apk.read(base + 'service-worker.js').decode()
               assert apk.getinfo(base + 'privacidade/v1.0.html').file_size > 0
               assert 'login-contact' in app and 'Falar com suporte' in app

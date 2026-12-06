@@ -27,6 +27,12 @@ const path='android/app/src/main/AndroidManifest.xml';
 let manifest=await readFile(path,'utf8');
 manifest=manifest.replace('<manifest xmlns:android="http://schemas.android.com/apk/res/android">','<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">');
 manifest=manifest.replace('android:allowBackup="true"','android:allowBackup="false"');
+manifest=manifest.replace(/<activity\b[^>]*\bandroid:name="(?:\.MainActivity|com\.fmrpbr\.express\.v2\.MainActivity)"[^>]*>/, activity => {
+  const mode = /android:windowSoftInputMode="([^"]*)"/.exec(activity);
+  if (!mode) return activity.replace(/>$/, ' android:windowSoftInputMode="adjustResize">');
+  const flags = mode[1].split("|").filter(flag => flag && !flag.startsWith("adjust"));
+  return activity.replace(mode[0], 'android:windowSoftInputMode="' + [...flags, "adjustResize"].join("|") + '"');
+});
 if(!manifest.includes('android.permission.SYSTEM_ALERT_WINDOW'))manifest=manifest.replace('</manifest>',
   '    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />\n</manifest>');
 for(const permission of ['FOREGROUND_SERVICE','FOREGROUND_SERVICE_SPECIAL_USE']){

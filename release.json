@@ -1,5 +1,5 @@
 {
-  "notes": "Rastreio com a identidade da loja e previsão de chegada em destaque, tela dedicada do motoboy, fotos de perfil, confirmação do pedido e opções de som no navegador.",
+  "notes": "Formulário móvel com tarifa visível ao digitar, perfil e rastreio da loja, guias de integração e aviso quando a cidade fica com um motoboy disponível.",
   "version": "2.2.0",
   "display_version": "2.2 Beta",
   "name": "Express Entregas",
