@@ -1,5 +1,8 @@
-const CACHE_NAME = 'express-beta-541396183f20';
-const APP_SHELL = ["./index.html","./www/index.html","./www/brand.css","./www/store-dashboard.css","./www/courier-workspace.css","./www/admin-workspace.css","./www/phone-customers.js","./www/order-by-phone.js","./www/notice-policy.js","./www/notification-policy.js","./www/payments.js","./www/tariffs.js","./www/admin-dashboard.js","./www/manifest.webmanifest","./www/icons/icon-192.png","./www/icons/icon-512.png","./www/vendor/firebase.bundle.js","./www/vendor/native-push.bundle.js","./www/login.css","./www/express_bell.mp3","./www/support.css","./www/support.js","./www/express-routes.css","./www/express-routes-ui.js","./www/web-push-environment.js","./www/legal.css","./www/legal-registration.js","./www/registration-review.js","./www/legal-release.json","./www/termos/index.html","./www/privacidade/index.html","./www/simulacao.html","./www/vendor/simulation.bundle.js"];
+const CACHE_NAME = 'express-beta-7aa836add063';
+const APP_SHELL = ["./index.html","./www/index.html","./www/brand.css","./www/store-dashboard.css","./www/courier-workspace.css","./www/admin-workspace.css","./www/phone-customers.js","./www/order-by-phone.js","./www/notice-policy.js","./www/web-notification-sound.js","./www/notification-policy.js","./www/payments.js","./www/tariffs.js","./www/admin-dashboard.js","./www/manifest.webmanifest","./www/icons/icon-192.png","./www/icons/icon-512.png","./www/vendor/firebase.bundle.js","./www/vendor/native-push.bundle.js","./www/login.css","./www/login-motoboy.webp","./www/login-logo-cinza.png","./www/express_bell.mp3","./www/support.css","./www/support.js","./www/express-routes.css","./www/express-routes-ui.js","./www/web-push-environment.js","./www/legal.css","./www/legal-registration.js","./www/registration-review.js","./www/legal-release.json","./www/termos/index.html","./www/privacidade/index.html","./www/privacidade/v1.0.html","./www/simulacao.html","./www/vendor/simulation.bundle.js"];
+importScripts(APP_SHELL.find(path => path.endsWith('/web-notification-sound.js')));
+const webNotificationSound = self.ExpressWebNotificationSound;
+
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)));
   self.skipWaiting();
@@ -21,7 +24,7 @@ self.addEventListener('fetch', event => {
     (shellPath && await caches.match(shellPath)) ||
     (request.mode === 'navigate' ? caches.match('./index.html') : Response.error())));
 });
-async function playBellInOpenWindow() {
+async function playSoundInOpenWindow(mode) {
   const windows = await self.clients.matchAll({ type: 'window' });
   const active = windows.find(client => client.focused && client.visibilityState === 'visible' &&
     client.url.startsWith(self.registration.scope));
@@ -36,7 +39,7 @@ async function playBellInOpenWindow() {
     const timer = setTimeout(() => finish(false), 350);
     channel.port1.onmessage = event => finish(event.data === true);
     try {
-      active.postMessage({ type: 'express-bell' }, [channel.port2]);
+      active.postMessage({ type: 'express-web-sound', mode }, [channel.port2]);
     } catch (_) {
       finish(false);
     }
@@ -46,10 +49,12 @@ async function playBellInOpenWindow() {
 self.addEventListener('push', event => {
   let payload = {}; try { payload = event.data?.json() || {}; } catch (_) {}
   event.waitUntil((async () => {
-    const playedInWindow = await playBellInOpenWindow().catch(() => false);
+    const mode = await webNotificationSound.reserve(payload.category || payload.type, { test: payload.type === 'test' });
+    const playedInWindow = mode !== 'muted' && mode !== 'system' &&
+      await playSoundInOpenWindow(mode).catch(() => false);
     await self.registration.showNotification(payload.title || 'Express Entregas', {
       body: payload.body || 'Há uma nova solicitação disponível.', icon: './icons/icon-192.png', badge: './icons/icon-192.png',
-      tag: payload.tag || 'express-push', ...(playedInWindow ? { silent: true } : { silent: false, vibrate: [200, 100, 200] }),
+      tag: payload.tag || 'express-push', ...(mode === 'muted' || playedInWindow ? { silent: true } : {}),
       renotify: false, data: { orderId: payload.orderId, type: payload.type, noticeId: payload.noticeId,
         alertId: payload.alertId }
     });

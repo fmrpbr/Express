@@ -93,3 +93,28 @@ test('an empty report month or day stays selected instead of showing current del
  assert.deepEqual(A.monthWindow('2024-02'),{first:'2024-02-01',last:'2024-02-29'});
  assert.deepEqual(A.orderWindow({period:'month'},now),{first:'2026-11-01',last:'2026-11-30'});
 });
+
+test('the live dashboard keeps yesterday’s active orders and uses completion dates for today’s deliveries', () => {
+ const start = now - 3 * 86400000;
+ const yesterday = now - 86400000;
+ const rows = [
+  order({id:'archived',created:start-1,status:'open'}),
+  order({id:'overnight',created:yesterday,status:'open'}),
+  order({id:'route',kind:'route',status:'route_open'}),
+  order({id:'route-child',routeId:'route',status:'open'}),
+  order({id:'active',status:'run',accepted:now-1500000}),
+  order({id:'reserved',status:'cotacao_aceita'}),
+  order({id:'delivered-today',created:yesterday,fee:12,paymentStatus:'reported'}),
+  order({id:'delivered-yesterday',created:yesterday,completed:yesterday,fee:100}),
+  order({id:'legacy-today',completed:null,fee:7,paid:true})
+ ];
+ const live = A.liveOperation(rows,start,now);
+ assert.deepEqual(live.waiting.map(item=>item.id),['overnight','route']);
+ assert.deepEqual(live.running.map(item=>item.id),['active']);
+ assert.deepEqual(live.deliveries.map(item=>item.id),['delivered-today','legacy-today']);
+ assert.equal(live.created,4);
+ assert.equal(live.quotes,1);
+ assert.equal(live.finance.total,19);
+ assert.equal(live.finance.pending,12);
+ assert.deepEqual(live.issues.map(issue=>issue.kind),['pickup','gps','waiting']);
+});

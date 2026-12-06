@@ -57,8 +57,6 @@
 .express-routes-empty{padding:12px 0}
 .express-routes-identity{overflow-wrap:anywhere}
 .express-routes-page :focus-visible,.express-routes-dialog :focus-visible{outline:2px solid #176556;outline-offset:2px}
-.context-help{display:flex;justify-content:flex-end;margin:0 0 4px;min-width:0}
-.context-help a{display:inline-flex;align-items:center;gap:6px;min-height:36px}
 
 .store-active-deliveries .store-active-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;align-items:start}
 .store-active-deliveries .store-active-details{min-width:0;display:grid;gap:3px}

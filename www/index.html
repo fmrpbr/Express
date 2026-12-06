@@ -215,7 +215,7 @@
 .care-choice{display:flex;gap:10px;align-items:center;margin-top:12px;font-weight:750}.care-choice input{width:auto;flex-shrink:0}.order-care{border:2px solid #E9A126;background:#FFF7E6;border-radius:12px;padding:12px;margin:10px 0;overflow-wrap:anywhere;white-space:pre-wrap}.order-notes{background:#F2F3F5;border-left:4px solid var(--red);border-radius:8px;padding:12px;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}#field-notes{background:#FFF9EE;padding:14px;border-radius:12px}.registry-entry{display:grid;gap:8px;border-bottom:1px solid #ddd;padding:14px 0;overflow-wrap:anywhere}
  .route-stops{padding-left:20px;display:grid;gap:18px}.route-stops li{border-top:1px solid #ddd;padding-top:12px;overflow-wrap:anywhere}.route-stops p{margin:8px 0}.route-stops .btn{margin:5px 4px 0 0}#quote-price-mobile{font-size:18px;overflow-wrap:anywhere}
 </style>
-<style>#mobile-order-form [hidden]{display:none!important}</style><style>.browser-preferences{margin-top:18px}.browser-preferences summary,.browser-notice-history summary{cursor:pointer;font-weight:800;padding:6px 0}.browser-preferences .quick-grid{margin-top:12px}.browser-spotlight{padding:12px 14px;margin-bottom:12px}.browser-spotlight p{margin:6px 0}.browser-spotlight small{font-size:11px}.browser-notice-history{margin:14px 0}.browser-notice-history .registry-entry{margin-top:12px}</style><link rel="stylesheet" href="./brand.css">
+<style>#mobile-order-form [hidden]{display:none!important}</style><style>.browser-notice-history summary{cursor:pointer;font-weight:800;padding:6px 0}.browser-spotlight{padding:12px 14px;margin-bottom:12px}.browser-spotlight p{margin:6px 0}.browser-spotlight small{font-size:11px}.browser-notice-history{margin:14px 0}.browser-notice-history .registry-entry{margin-top:12px}</style><link rel="stylesheet" href="./brand.css">
 <link rel="stylesheet" href="./login.css">
 <style>
 .compact-web .map-hero {
@@ -930,6 +930,7 @@
             <button type="button" class="courier-availability-switch" data-toggle-availability data-header-availability role="switch" aria-label="Disponibilidade para corridas" aria-checked="false" hidden><span class="courier-toggle-dot" aria-hidden="true"></span><span data-availability-label>Pausado</span></button>
             <button type="button" data-nav="alerts" aria-label="Alertas" title="Alertas"></button>
             <a class="store-header-help" data-header-help hidden aria-label="Ajuda nesta tela" title="Ajuda nesta tela" target="_blank" rel="noopener">?</a>
+            <button type="button" class="store-header-help" data-header-support data-help-support hidden aria-label="Ajuda nesta tela" title="Ajuda nesta tela" aria-haspopup="dialog">?</button>
             <button type="button" data-action="push-settings" aria-label="Notificações e som" title="Notificações e som"></button>
             <button type="button" data-store-dialog="store-account" aria-haspopup="dialog" aria-label="Minha conta" title="Minha conta"></button>
           </div>
@@ -2031,6 +2032,11 @@
         range('completed', span.window, span.scope);
         range('created', span.window, span.scope, true);
       }
+    } else if (role === 'admin' && view === 'dashboard') {
+      const today = model.orderWindow({ period: 'today' }, now);
+      range('created', today, 'current');
+      range('completed', today, 'current');
+      for (const status of model.liveStatuses) ranges.set(status, { field: 'status', status });
     } else {
       range('created', model.orderWindow(adminFilters,now), adminOrderScope);
       if (view === 'dashboard') {
@@ -3520,11 +3526,10 @@
     return origin+'ajuda/lojista/'+(topic ? topic+'/' : '');
   }
 
-  function contextHelp(){
-    if(role!=='store' || view === 'dashboard')return '';
-    const topic=({dashboard:'pedir-motoboy',quotes:'pedir-cotacao',run:'acompanhar-entrega',open:'cancelar-pedido',
-      done:'informar-pagamentos',reports:'relatorios',profile:'atualizar-endereco',routes:'rota-multipla'})[view];
-    return topic ? '<div class="context-help"><a class="store-text-button" target="_blank" rel="noopener" href="'+helpHref(topic)+'">'+storeIcon('support')+'<span>Ajuda nesta tela</span></a></div>' : '';
+  function storeHelpTopic(screen){
+    return ({dashboard:'pedir-motoboy',quotes:'pedir-cotacao',run:'acompanhar-entrega',open:'cancelar-pedido',
+      done:'informar-pagamentos',reports:'relatorios',profile:'atualizar-endereco',routes:'rota-multipla',
+      'express-routes':'express-rotas',alerts:'notificacoes'})[screen] || '';
   }
 
   function supportContext(trigger){
@@ -3605,12 +3610,13 @@
     const request = pageHasRequest ? '' : '<button type="button" data-open-sheet data-sheet-mode="delivery" aria-label="Pedir motoboy">' +
       storeIcon("delivery") + '<span class="store-nav-label">Pedir motoboy</span></button>';
     const help = '<button type="button" data-action="open-help">'+storeIcon('support')+'<span class="store-nav-label">Central de Ajuda</span></button>';
+    const preferences = '<button type="button" data-action="push-settings">' + storeIcon("sound") + '<span class="store-nav-label">Notificações e som</span></button>';
     const menuButton = '<button type="button" data-store-dialog="store-menu" data-store-menu-anchor aria-haspopup="dialog" aria-controls="store-menu">' + storeIcon("menu") + '<span class="store-nav-label">Menu</span></button>';
     const nav = document.getElementById("nav");
     if(nav.dataset.role !== role || nav.dataset.storeView !== view || !nav.querySelector('.store-nav-desktop')){
       const selectedNav = nav.contains(document.activeElement) ? document.activeElement.closest('[data-nav]') : null;
       const selectedGroup = selectedNav?.closest('.store-nav-desktop') ? '.store-nav-desktop' : '.store-nav-mobile';
-      nav.innerHTML = '<div class="store-nav-desktop">' + main.map(button).join("") + extra.map(button).join("") + help + supportShortcut() + request + '</div>' +
+      nav.innerHTML = '<div class="store-nav-desktop">' + main.map(button).join("") + extra.map(button).join("") + preferences + help + supportShortcut() + request + '</div>' +
         '<div class="store-nav-mobile">' + main.map(button).join("") + menuButton + '</div>';
       nav.dataset.storeView = view;
       nav.dataset.role = role;
@@ -3619,7 +3625,7 @@
 
     const menu = document.getElementById("store-menu-links");
     if(menu.dataset.role !== role || menu.dataset.requestInPage !== String(pageHasRequest)){
-      menu.innerHTML = extra.map(button).join("") + help + supportShortcut() + request;
+      menu.innerHTML = extra.map(button).join("") + preferences + help + supportShortcut() + request;
       menu.dataset.role = role;
       menu.dataset.requestInPage = String(pageHasRequest);
     }
@@ -3915,12 +3921,11 @@
     const offerCount = expressRoutes.offerCount?.() ?? null;
     const offerLabel = offerCount === null ? '' : offerCount === 1 ? ', 1 oferta disponível' :
       ', ' + (offerCount >= 250 ? '250 ou mais' : offerCount) + ' ofertas disponíveis';
-    const locationLabel = [store?.neighborhood, cityDirectory[activeCity()]?.name || store?.city].filter(Boolean).join(' · ');
     const displayName = storeTrackingBrands._main?.displayName || store?.name || "Minha loja";
     const logo = storePrimaryLogo?.image;
     return '<div class="store-dashboard"><header class="store-welcome">' +
       '<div class="store-welcome-identity">' + storeBrandImage(displayName, logo) + '<div class="store-welcome-copy"><h1>' +
-      esc(displayName) + '</h1>' + (locationLabel ? '<p class="dashboard-store-location">' + esc(locationLabel) + '</p>' : '') + '</div></div>' +
+      esc(displayName) + '</h1></div></div>' +
       '<div class="dashboard-actions"><button type="button" class="btn primary" data-open-sheet data-sheet-mode="delivery">' + storeIcon("delivery") + 'Pedir motoboy</button>' +
       '<button type="button" class="btn secondary" data-open-sheet data-sheet-mode="quote">' + storeIcon("quotes") + 'Pedir cotação</button>' +
       '<button type="button" class="btn secondary store-route-offers' + (offerCount > 0 ? ' has-offers' : '') +
@@ -4387,6 +4392,7 @@
     appLayout.classList.toggle("store-workspace", storeWorkspace);
     appLayout.classList.toggle("courier-workspace", courierWorkspace);
     appLayout.classList.toggle("admin-workspace", adminWorkspace);
+    appLayout.classList.toggle("admin-live-workspace", adminWorkspace && role === "admin" && view === "dashboard");
     appLayout.classList.toggle("has-account-status", restricted);
     const accountStatus = document.getElementById("account-status");
     const entering = accountStatus.hidden;
@@ -4407,18 +4413,19 @@
     document.getElementById('admin-account-role').textContent = role === 'manager' ? 'Gerente local' : 'Administrador';
     document.querySelector('.store-header-actions [data-nav="alerts"]').hidden = role === 'manager';
     const headerHelp = document.querySelector("[data-header-help]");
-    headerHelp.hidden = !storeWorkspace || view !== "dashboard";
-    headerHelp.href = helpHref("pedir-motoboy");
-    const adminTeamOpen=document.getElementById('admin-team')?.open===true;
+    headerHelp.hidden = !storeWorkspace;
+    headerHelp.href = helpHref(storeHelpTopic(view));
+    document.querySelector("[data-header-support]").hidden = !allowed || storeWorkspace;
+    const openAdminSections = ["admin-team", "admin-live-start"].filter(id => document.getElementById(id)?.open);
     const drafts=Array.from(document.querySelectorAll('#tariff-form[data-dirty],#rain-form[data-dirty],#admin-filter-form[data-dirty],#store-profile-form[data-dirty],#pix-profile-form[data-dirty],#ihub-link-form[data-dirty],#ihub-authorization-form[data-dirty],#anota-link-form[data-dirty]')).map(form=>({id:form.id,version:form.dataset.baseVersion,fields:Array.from(form.querySelectorAll('input,select')).filter(el=>!el.closest("[data-store-tracking-brand]")).map((el,index)=>({index,value:el.value})),focus:form.contains(document.activeElement)?document.activeElement.id:null}));
     let label = role === "store" ? "Lojista" : role === "courier" ? "Motoboy" : "Administrador";
     let people = role === "store" ? data.stores : role === "courier" ? data.couriers : [{id:"admin",name:"Administrador"}];
     if(role === "admin") actor = "admin"; if(people.length && !people.some(p => p.id === actor)) actor = people[0].id;
 
     let availableCount = role === "courier" ? data.orders.filter(isOffer).length : 0;
-    const detailsSelector = "details.store-recent, details.store-order-entry, details.history-details, details.courier-offer-details, details.courier-run-details, details.store-order-options, details.courier-overview-summary";
+    const detailsSelector = "details.store-recent, details.store-order-entry, details.history-details, details.courier-history-entry, details.courier-offer-details, details.courier-run-details, details.store-order-options, details.courier-overview-summary";
     const openRecent = new Set(Array.from(document.querySelectorAll(detailsSelector), el => el.open ? el.dataset.recentId : null));
-    const focusedOrder = document.activeElement?.matches(".store-order-entry > summary") ? document.activeElement.parentElement.dataset.recentId : null;
+    const focusedOrder = document.activeElement?.matches(":is(.store-order-entry, .courier-history-entry) > summary") ? document.activeElement.parentElement.dataset.recentId : null;
     const focusedRoute = document.activeElement?.dataset.routeSelect;
     const openTariffHistory = new Set(Array.from(document.querySelectorAll(".store-tariff-history[open], .store-tariff-history details[id][open]"), el => el.id));
     const queueInfoOpen = document.querySelector(".courier-queue-info")?.open === true;
@@ -4444,7 +4451,6 @@
     const workSlots=role==='courier'?courierOccupiedSlots():0;
     const activeRoute=courierRunningOrders().some(o=>o.kind==='route');
     const availabilityPanel = courierWorkspace ? courierAvailabilityPanel(presence.availableForWork === true, workSlots, activeRoute) : '';
-    const preferencesOpen=document.querySelector("[data-browser-preferences]")?.open===true;
     const ihubFinishedOpen = document.getElementById("ihub-finished")?.open === true;
     const currentOrders = operationOrders(mine());
     const review = window.ExpressPayments.summary(currentOrders);
@@ -4466,7 +4472,6 @@
     const tariffBanner=rainNotice+noticeHtml;
     selectedHighlightId = browserNotices.highlight?.id || null;
     const highlightedNotice = noticeHighlightMarkup(browserNotices.highlight);
-    const quickActions = role === 'store' && view !== 'dashboard' ? '<details class="quick-controls browser-preferences" data-browser-preferences><summary>⚙ Preferências e informações</summary><div class="quick-grid"><button type="button" data-nav="tariffs"><span>R$</span><b>Tarifas e avisos</b><small>Valores em vigor</small></button><button type="button" data-action="push-settings"><span>♬</span><b>Notificações e som</b><small>Ativar e testar</small></button></div></details>' : '';
     const content = document.getElementById("content");
     const inlineBrand = content.querySelector("[data-store-tracking-brand]");
     const brandFocus = inlineBrand?.contains(document.activeElement) ? document.activeElement : null;
@@ -4480,8 +4485,8 @@
       ? '<div class="courier-arrival"><strong role="status">' + (isPickupStage(arrivalMonitor.stage) ? "Chegou ao local da retirada?" : "Chegou ao destino?") +
         '</strong><button type="button" class="btn secondary tiny" data-action="open-arrival-order" data-id="' + esc(arrivalMonitor.orderId) + '">Ver corrida</button></div>' : "";
     const courierOverview = courierWorkspace && view === 'available' ? dashboardDeliveryOverview(currentOrders) : '';
-    content.innerHTML = focusedCourier ? show() : highlightedNotice + availabilityPanel + tariffBanner + paymentNotice + arrivalShortcut + contextHelp() +
-      (storeOverview ? expressRoutes.pending() + storeDashboard() : overdueNotice + courierOverview + show()) + quickActions;
+    content.innerHTML = focusedCourier ? show() : highlightedNotice + availabilityPanel + tariffBanner + paymentNotice + arrivalShortcut +
+      (storeOverview ? expressRoutes.pending() + storeDashboard() : overdueNotice + courierOverview + show());
     const brandPlaceholder = content.querySelector("[data-store-tracking-placeholder]");
     if (brandPlaceholder) {
       if (inlineBrand?.dataset.owner === currentUser?.uid) {
@@ -4506,7 +4511,6 @@
       if (detail) detail.open = true;
     }
     if (queueInfoOpen && content.querySelector(".courier-queue-info")) content.querySelector(".courier-queue-info").open = true;
-    if(preferencesOpen&&document.querySelector("[data-browser-preferences]"))document.querySelector("[data-browser-preferences]").open=true;
     if (ihubFinishedOpen && document.getElementById("ihub-finished")) document.getElementById("ihub-finished").open = true;
     if (pendingCourierRunId && role === "courier" && view === "run") {
       const target = content.querySelector('[data-order-id="' + CSS.escape(pendingCourierRunId) + '"]');
@@ -4520,10 +4524,13 @@
       const card = document.querySelector('[data-order-id="' + CSS.escape(pendingPushOrderId) + '"]');
       if(!card && data.orders.some(order => order.id === pendingPushOrderId && order.status === "cotacao")) { view = "quotes"; document.getElementById("content").innerHTML = availabilityPanel + show(); }
       const target = document.querySelector('[data-order-id="' + CSS.escape(pendingPushOrderId) + '"]');
-      if(target) { const detail = target.closest("details.store-recent, details.store-order-entry, details.history-details"); if(detail) detail.open = true; target.scrollIntoView({ block: "center" }); target.style.outline = "2px solid var(--primary)"; pendingPushOrderId = null; }
+      if(target) { const detail = target.closest("details.store-recent, details.store-order-entry, details.history-details, details.courier-history-entry"); if(detail) detail.open = true; target.scrollIntoView({ block: "center" }); target.style.outline = "2px solid var(--primary)"; pendingPushOrderId = null; }
     }
     renderHero();
-    if(adminTeamOpen&&document.getElementById('admin-team'))document.getElementById('admin-team').open=true;
+    for (const id of openAdminSections) {
+      const section = document.getElementById(id);
+      if (section) section.open = true;
+    }
     for(const draft of drafts){const form=document.getElementById(draft.id);if(!form||form.dataset.baseVersion!==draft.version)continue;const fields=Array.from(form.querySelectorAll('input,select')).filter(el=>!el.closest('[data-store-tracking-brand]'));for(const field of draft.fields)if(fields[field.index])fields[field.index].value=field.value;form.dataset.dirty='true';if(draft.focus)document.getElementById(draft.focus)?.focus();}
   }
 
@@ -5368,6 +5375,82 @@
     return { current, period, selected: period.selected };
   }
 
+  function adminLiveDashboard(now) {
+    const model = window.ExpressAdmin;
+    const live = model.liveOperation(data.orders, operationsStartedAt, now);
+    const approved = data.couriers.filter(courier => !courier.accessStatus || courier.accessStatus === "approved");
+    const staff = model.team(approved, data.orders, data.presence, connections, now);
+    const occupied = staff.roster.filter(member => member.slots > 0).length;
+    const pending = [...data.stores, ...data.couriers].filter(profile => profile.accessStatus === "pending").length;
+    const selected = data.orders.find(order => order.id === adminSelectedOrderId);
+    const metric = (label, value, action, target, icon) =>
+      '<button type="button" class="admin-live-metric" data-action="' + action + '" data-id="' + target + '">' +
+      storeIcon(icon) + '<span>' + label + '</span><strong>' + value + '</strong></button>';
+    const row = (order, status, meta) =>
+      '<button type="button" class="admin-live-row" data-action="admin-detail" data-id="' + esc(order.id) + '">' +
+      '<span><strong>' + esc(order.storeName || "Loja") + '</strong><small>' + esc(meta) + '</small></span>' +
+      '<span class="admin-live-row-stage"><strong>' + esc(status) + '</strong><small>' + esc(order.orderCode || order.id) + '</small></span>' +
+      storeIcon("next") + '</button>';
+    const orderMeta = order => [order.clientNeighborhood || order.neighborhood, order.city || cityDirectory[order.operationCityId]?.name].filter(Boolean).join(" · ");
+    const waiting = live.waiting.slice(0, 5).map(order => row(order, elapsedLabel(Math.max(0, now - Number(order.requestedAt || order.created || now))) + " em espera", orderMeta(order)));
+    const running = live.running.slice(0, 5).map(order => row(order, runningOrderStage(order), [order.courierName, orderMeta(order)].filter(Boolean).join(" · ")));
+    const deliveries = live.deliveries.slice(0, 5).map(order => row(order, cash(order.fee), [order.courierName, date(order.completed || order.created)].filter(Boolean).join(" · ")));
+    const issueOrders = new Map();
+    for (const issue of live.issues) {
+      const record = issueOrders.get(issue.order.id);
+      if (record) record.labels.push(issue.label);
+      else issueOrders.set(issue.order.id, { order: issue.order, labels: [issue.label] });
+    }
+    const issues = [...issueOrders.values()].slice(0, 5).map(({ order, labels }) =>
+      row(order, labels.join(" · "), orderMeta(order)));
+    const visibleStaff = staff.roster.filter(member => member.online || member.slots);
+    const featuredStaff = visibleStaff.slice(0, 5);
+    const remainingStaff = staff.roster.filter(member => !featuredStaff.includes(member));
+    const teamRow = member => {
+      const state = !member.online ? (member.slots ? "Sem conexão · com corrida" : "Offline") :
+        member.slots >= 2 ? "Ocupado · sem vagas" : member.available ? "Pode receber" :
+        member.slots ? "Com corrida · novas ofertas pausadas" : "Pausado";
+      return '<button type="button" class="admin-live-row" data-action="admin-courier" data-id="' + esc(member.id) + '">' +
+        '<span><strong>' + esc(member.name) + '</strong><small>' + member.slots + '/2 vagas ocupadas</small></span>' +
+        '<span class="admin-live-row-stage"><strong>' + state + '</strong></span>' + storeIcon("next") + '</button>';
+    };
+    return '<div class="admin-live-stats" aria-label="Indicadores da operação">' +
+      metric("Motoboys disponíveis", staff.available, "admin-live-section", "team", "delivery") +
+      metric("Aguardando motoboy", live.waiting.length, "admin-live-section", "waiting", "open") +
+      metric("Em execução", live.running.length, "admin-live-section", "running", "run") +
+      metric("Entregas hoje", live.deliveries.length, "admin-live-section", "deliveries", "done") +
+      metric("Pedidos hoje", live.created, "admin-live-orders", "", "shop") +
+      metric("Cotações em andamento", live.quotes, "admin-filter", "status:quotes", "quotes") + '</div>' +
+      (selected ? adminOrderDetail(selected, false) : "") +
+      '<section class="panel admin-live-attention"><header><h2>Precisa de atenção</h2>' +
+      (issueOrders.size ? '<button class="store-text-button" type="button" data-action="admin-filter" data-id="alert:any">Ver pedidos com alerta</button>' : '') +
+      '</header>' +
+      (staff.available <= 1 ? '<p class="admin-live-capacity" data-urgent="' + (staff.available === 0 && live.waiting.length > 0) + '">' +
+        (staff.available ? 'Só um motoboy pode receber novas corridas agora.' : 'Nenhum motoboy pode receber novas corridas agora.') + '</p>' : '') +
+      (issues.length ? '<div class="admin-live-list">' + issues.join("") + '</div>' : '<p>Nenhum pedido em atraso ou com problema de GPS.</p>') + '</section>' +
+      '<div class="admin-live-grid">' +
+      '<section class="panel" id="admin-live-waiting" tabindex="-1"><header><h2>Fila de pedidos</h2><button class="store-text-button" type="button" data-action="admin-filter" data-id="status:open">Ver todos</button></header>' +
+        (waiting.length ? '<div class="admin-live-list">' + waiting.join("") + '</div>' : '<p>Nenhum pedido aguardando motoboy.</p>') + '</section>' +
+      '<section class="panel" id="admin-live-running" tabindex="-1"><header><h2>Entregas em execução</h2><button class="store-text-button" type="button" data-action="admin-filter" data-id="status:run">Ver todas</button></header>' +
+        (running.length ? '<div class="admin-live-list">' + running.join("") + '</div>' : '<p>Nenhuma entrega em execução.</p>') + '</section>' +
+      '<section class="panel" id="admin-live-team" tabindex="-1"><header><h2>Motoboys agora</h2></header><p>' +
+        staff.online + ' online · ' + occupied + ' com corrida ou reserva · ' + staff.offline + ' offline</p>' +
+        (featuredStaff.length ? '<div class="admin-live-list">' + featuredStaff.map(teamRow).join("") + '</div>' : '<p>Nenhum motoboy conectado ou com corrida.</p>') +
+        (remainingStaff.length ? '<details id="admin-team"><summary>Ver mais motoboys (' + remainingStaff.length + ')</summary><div class="admin-live-list">' +
+          remainingStaff.map(teamRow).join("") + '</div></details>' : '') + '</section>' +
+      '<section class="panel" id="admin-live-deliveries" tabindex="-1"><header><h2>Entregas e valores de hoje</h2><button class="store-text-button" type="button" data-action="admin-live-report">Ver relatório de hoje</button></header>' +
+        '<dl class="admin-live-finance"><div><dt>Valor das entregas</dt><dd>' + cash(live.finance.total) + '</dd></div><div><dt>Recebimento confirmado</dt><dd>' +
+        cash(live.finance.received) + '</dd></div><div><dt>A acertar</dt><dd>' + cash(live.finance.pending) + '</dd></div></dl>' +
+        (deliveries.length ? '<div class="admin-live-list">' + deliveries.join("") + '</div>' : '<p>Nenhuma entrega concluída hoje.</p>') + '</section></div>' +
+      '<section class="panel admin-live-management"><header><h2>Gestão</h2></header><div class="buttons">' +
+      '<button type="button" class="btn ' + (pending ? 'primary' : 'secondary') + '" data-nav="registry">Cadastros e acessos' + (pending ? ' · ' + pending + (pending === 1 ? ' pendente' : ' pendentes') : '') + '</button>' +
+      '<button type="button" class="btn secondary" data-nav="integrations">Integrações</button><button type="button" class="btn secondary" data-nav="rates">Taxas</button>' +
+      '<button type="button" class="btn secondary" data-nav="alerts">Central de Alertas</button></div>' +
+      (operationsStartedAt ? '<p>Operação real iniciada em ' + esc(adminTime(operationsStartedAt)) + '.</p>' :
+        '<details id="admin-live-start"><summary>Configurar início da operação real</summary><p>Os pedidos já registrados ficam no histórico anterior.</p>' +
+        '<button type="button" class="btn secondary" data-action="admin-start-live">Iniciar operação real · zerar acumulados</button></details>') + '</section>';
+  }
+
   function adminDashboard(mode){
     if(!['admin','manager'].includes(role))return '';
     const required=['orders','stores','couriers','presence','connections'];
@@ -5384,6 +5467,10 @@
         reportFilters(window.ExpressAdmin.deliveryPeriod([],reportPeriod,serverNow())) + '</section>' : '') +
       (errors?'<div><button class="btn secondary" type="button" data-action="admin-reload">Reabrir painel</button></div>':'')+'</div>';
     const model=window.ExpressAdmin,now=Date.now()+adminServerOffset;
+    if (role === 'admin' && mode === 'dashboard') {
+      return '<div class="admin-operation admin-live">' + heading +
+        (operationPeriodReady ? adminLiveDashboard(now) : '<p>Carregando o período da operação…</p>') + '</div>';
+    }
     const { selected, current, period } = filteredAdminOrders(mode, now);
     const summary=model.overview(selected,now),staff=model.team(data.couriers,adminOrderSubscription?.active || data.orders,data.presence,connections,now);
     const metric=(id,label,value,help,filter)=>'<div data-admin-stat="'+id+'">'+stat(label,value,help,'')+(filter?'<button type="button" class="store-text-button" data-action="admin-filter" data-id="'+filter+'" aria-label="Ver pedidos: '+esc(label)+'">Ver pedidos</button>':'')+'</div>';
@@ -5391,16 +5478,11 @@
     const approvals='<section class="admin-approvals" data-pending="'+(pendingAccounts>0)+'" aria-labelledby="admin-approvals-title"><div>'+storeIcon('registry')+'</div>'+
       '<div><h2 id="admin-approvals-title">Cadastros e acessos</h2><p>'+(pendingAccounts===0?'Nenhum cadastro aguardando aprovação':pendingAccounts===1?'1 cadastro aguardando aprovação':pendingAccounts+' cadastros aguardando aprovação')+'</p></div>'+
       '<button type="button" class="btn '+(pendingAccounts?'primary':'secondary')+'" data-nav="registry">Gerenciar acessos</button></section>';
-    const operationControl = role === 'admin' && mode === 'dashboard' && operationPeriodReady ?
-      '<section class="panel"><h2>Operação real</h2>' + (operationsStartedAt ?
-        '<p>Iniciada em ' + esc(adminTime(operationsStartedAt)) + '. Consulte os pedidos anteriores pelo filtro de operação.</p>' :
-        '<p>Inicie os acumulados a partir de agora e mantenha as corridas de teste no histórico anterior.</p>' +
-        '<button type="button" class="btn secondary" data-action="admin-start-live">Iniciar operação real · zerar acumulados</button>') + '</section>' : '';
     const orderScope = operationsStartedAt && mode !== 'reports' ?
       '<div class="field panel"><label for="admin-order-scope">Operação</label><select id="admin-order-scope">' +
       '<option value="current"' + (adminOrderScope === 'current' ? ' selected' : '') + '>Operação atual</option>' +
       '<option value="previous"' + (adminOrderScope === 'previous' ? ' selected' : '') + '>Histórico anterior</option></select></div>' : '';
-    let html='<div class="admin-operation">'+heading+operationControl+orderScope+
+    let html='<div class="admin-operation">'+heading+orderScope+
       (mode==='dashboard'?approvals:mode==='reports'?reportMonthlyCards(current,now)+
       '<section class="panel"><h2>Histórico de entregas</h2>'+reportFilters(period)+'</section>'+adminFiltersHtml(mode):adminFiltersHtml(mode));
     if(mode!=='reports')html+='<section class="panel"><h2>Pedidos na seleção</h2><div class="grid stats">'+metric('orders-total','Selecionados',summary.total,'Todos os estados')+metric('orders-open','Abertos',summary.open,'Aguardando aceite','status:open')+metric('orders-run','Em execução',summary.run,'Corridas ativas','status:run')+metric('orders-done','Concluídos',summary.done,'Entregas finalizadas','status:done')+metric('orders-cancelled','Cancelados',summary.cancelled,'Inclui cotações canceladas','status:cancelled')+metric('orders-quotes','Cotações',summary.quotes,'Pendentes ou contratadas','status:quotes')+'</div></section>';
@@ -5625,6 +5707,21 @@
         : '<div class="store-page-surface store-page-empty">' + empty(...emptyMessages[page]) + '</div>') + '</div>';
   }
 
+  function courierHistoryEntry(order){
+    const [origin, destination] = historyStops(order);
+    const route = order.kind === "route"
+      ? "Rota múltipla"
+      : origin.area + " → " + destination.area;
+    const payment = window.ExpressPayments.paymentState(order);
+    const paymentLabel = {pending:"Pagamento pendente", reported:"Para conferir", confirmed:"Recebido"}[payment];
+    return '<details class="courier-history-entry" data-recent-id="' + esc("courier-done:" + order.id) + '"><summary>' +
+      '<span class="courier-history-route"><strong>' + esc(order.storeName || route) + '</strong>' +
+      '<small>' + esc([order.storeName ? route : "", date(order.completed || order.created)].filter(Boolean).join(" · ")) + '</small></span>' +
+      '<span class="courier-history-payment"><strong>' + cash(order.fee) + '</strong>' +
+      '<small data-payment="' + payment + '">' + paymentLabel + '</small></span>' + storeIcon("next") + '</summary>' +
+      '<div class="courier-history-detail">' + card(order) + '</div></details>';
+  }
+
   function listView(status){
     let arr = role === "store" ? (status==="all"?mine():mine().filter(o => status==="open"?o.status==="open":o.status===status)) : role === "courier" ? (status==="open"?data.orders.filter(o => o.status==="open"):mine().filter(o => o.status===status)) : (status==="all"?data.orders:today().filter(o => o.status===status));
     arr=arr.filter(operational);
@@ -5633,6 +5730,7 @@
     if(role === "courier" && status === "open"){
       arr.sort((a,b) => Number(b.isPriorityOffer===true&&b.priorityUntil>serverNow())-Number(a.isPriorityOffer===true&&a.priorityUntil>serverNow())||queuePriority(b).rank - queuePriority(a).rank || Number(a.created||0) - Number(b.created||0));
     } else if(role === "courier" && status === "run") arr = courierRunningOrders();
+    else if(role === "courier" && status === "done") arr.sort((a,b) => Number(b.completed || b.created || 0) - Number(a.completed || a.created || 0));
     else arr.sort((a,b) => Number(b.created||0)-Number(a.created||0));
     if(role === "store") {
       if(status === "done") arr=mine().filter(o=>operational(o)&&['done','cancelled'].includes(o.status)).sort((a,b) => Number(b.completed || b.cancelledAt || b.created || 0) - Number(a.completed || a.cancelledAt || a.created || 0));
@@ -5641,6 +5739,7 @@
     const courier = role === "courier";
     const t = status === "open" ? courier ? "Ofertas de corrida" : "Disponíveis" : status === "run" ? "Em execução" : "Concluídos";
     const courierOffers = courier && status === "open";
+    const courierHistory = courier && status === "done";
     const legend = role === "courier" && status === "open" ? '<div class="queue-legend"><span><i class="queue-dot green"></i> Verde: até 5 min</span><span><i class="queue-dot yellow"></i> Amarelo: 5 a 14 min</span><span><i class="queue-dot red"></i> Vermelho: 15 min ou mais</span><b>Ordem automática: maior espera primeiro</b></div>' : "";
     const gpsNotice = role === "courier" && status === "run" && arr.some(o => o.id === gpsBlockedOrderId) ?
       '<div class="info">' + esc(gpsPermissionMessage()) + ' <button type="button" class="btn secondary tiny" data-action="retry-gps" data-id="' +
@@ -5652,11 +5751,12 @@
         return '<p role="status">Abrindo corrida…</p><button type="button" class="btn secondary" data-nav="run">Ver corridas</button>';
     }
     const queueInfo = courierOffers && arr.length ? '<details class="courier-queue-info"><summary>Prioridade da fila</summary>' + legend + '</details>' : '';
-    const renderCard = (order) => courierOffers && order.kind !== "route" ? courierOfferCard(order) : card(order);
+    const renderCard = (order) => courierHistory ? courierHistoryEntry(order) :
+      courierOffers && order.kind !== "route" ? courierOfferCard(order) : card(order);
     const blank = courierOffers ? empty("Nenhuma oferta disponível", "As novas corridas aparecem aqui quando são liberadas.")
       : courier ? empty("Nenhuma corrida", "As corridas desta etapa aparecem aqui.") : empty("Nenhum pedido", "Nenhuma corrida nesta etapa");
     return '<div class="head'+(courier?' courier-page-heading':'')+'"><div><h1>'+t+'</h1></div>'+(courier && arr.length ? '<span class="courier-result-count">'+arr.length+(arr.length===1?' corrida':' corridas')+'</span>':'')+'</div>'+
-      queueInfo+gpsNotice+(arr.length?'<div class="list'+(courierOffers?' courier-offer-list':courier&&status==='run'?' courier-run-list':'')+'">'+arr.map(renderCard).join("")+'</div>':blank);
+      queueInfo+gpsNotice+(arr.length?'<div class="list'+(courierOffers?' courier-offer-list':courierHistory?' courier-history-list':courier&&status==='run'?' courier-run-list':'')+'">'+arr.map(renderCard).join("")+'</div>':blank);
   }
 
   function quotesView(){
@@ -6671,6 +6771,25 @@
       if(action.startsWith('admin-')){
         if(!['admin','manager'].includes(role))throw Error('Acesso administrativo necessário.');
         if(action==='admin-reload'){location.reload();return;}
+        const fromLive = role === "admin" && view === "dashboard";
+        if (fromLive && action === "admin-live-section" && ["team", "waiting", "running", "deliveries"].includes(id)) {
+          const section = document.getElementById("admin-live-" + id);
+          section?.scrollIntoView({ block:"start" });
+          section?.focus({ preventScroll:true });
+          return;
+        }
+        if (fromLive && (action === "admin-live-orders" || action === "admin-live-report")) {
+          adminFilters = { ...defaultAdminFilters(), period: "today" };
+          adminOrderScope = "current";
+          adminPage = 0;
+          adminSelectedOrderId = null;
+          if (action === "admin-live-report") {
+            const day = window.ExpressPayments.dayKey(serverNow());
+            Object.assign(reportPeriod, { scope: "current", month: day.slice(0,7), day });
+          }
+          window.__express.setView(action === "admin-live-orders" ? "all" : "reports");
+          return;
+        }
         if (action === "admin-publish-notice") return openAdminNotice();
         if (action === "admin-end-notice") {
           if (role !== "admin") throw Error("Acesso de administrador geral necessário.");
@@ -6714,15 +6833,23 @@
         else if(action==='admin-detail'){if(!order)throw Error('Pedido não encontrado.');adminSelectedOrderId=id;}
         else if(action==='admin-close-detail')adminSelectedOrderId=null;
         else if(action==='admin-page')adminPage+=id==='next'?1:-1;
-        else if(action==='admin-courier'){adminFilters={...defaultAdminFilters(),courier:id};adminPage=0;adminSelectedOrderId=null;view='all';document.getElementById('admin-filter-form')?.removeAttribute('data-dirty');}
+        else if(action==='admin-courier'){
+          adminFilters={...defaultAdminFilters(),courier:id};
+          adminPage=0;adminSelectedOrderId=null;
+          if(fromLive){adminOrderScope="current";return window.__express.setView("all");}
+          view='all';document.getElementById('admin-filter-form')?.removeAttribute('data-dirty');
+        }
         else if(action==='admin-filter'){
           const [field,value]=id.split(':');
           if(!['status','payment','alert'].includes(field))throw Error('Filtro inválido.');
+          if(fromLive){adminFilters=defaultAdminFilters();adminOrderScope="current";}
           adminFilters={...adminFilters,[field]:value};
           if(field==='status'){adminFilters.payment='all';adminFilters.alert='all';}
           if(field==='payment'){adminFilters.status='done';adminFilters.alert='all';}
           if(field==='alert'){adminFilters.status='all';adminFilters.payment='all';}
-          adminPage=0;adminSelectedOrderId=null;view='all';document.getElementById('admin-filter-form')?.removeAttribute('data-dirty');
+          adminPage=0;adminSelectedOrderId=null;
+          if(fromLive)return window.__express.setView("all");
+          view='all';document.getElementById('admin-filter-form')?.removeAttribute('data-dirty');
         }else throw Error('Ação administrativa não reconhecida.');
         render();
         if(action==='admin-detail')document.getElementById('admin-order-detail')?.scrollIntoView({block:'start'});

@@ -6,6 +6,8 @@
   'use strict';
   const defaults=()=>({store:'',courier:'',period:'all',from:'',to:'',status:'all',payment:'all',alert:'all',search:''});
   const cancelled=o=>['cancelled','cancelado_cotacao','route_cancelled'].includes(o.status);
+  const waitingStatuses = ['open', 'route_open', 'return_priority'];
+  const liveStatuses = [...waitingStatuses, 'run', 'cotacao', 'cotacao_aceita'];
   function operationOrders(orders, startedAt, scope = 'current') {
     if (!(startedAt > 0)) return scope === 'previous' ? [] : orders;
     return orders.filter(order => (Number(order.created || 0) >= startedAt) === (scope === 'current'));
@@ -103,6 +105,24 @@
     }).sort((a,b)=>Number(b.online)-Number(a.online)||b.slots-a.slots||a.name.localeCompare(b.name,'pt-BR'));
     return {roster,total:roster.length,online:roster.filter(r=>r.online).length,offline:roster.filter(r=>!r.online).length,zero:roster.filter(r=>r.slots===0).length,one:roster.filter(r=>r.slots===1).length,two:roster.filter(r=>r.slots>=2).length,available:roster.filter(r=>r.online&&r.available&&r.slots<2).length};
   }
-  return {defaults,filterOrders,overview,alerts,team,validLocation,cancelled,operationOrders,deliveryPeriod,
+  function liveOperation(orders, startedAt, now = Date.now()) {
+    const current = operationOrders(orders, startedAt);
+    const today = payments.dayKey(now);
+    const requested = order => Number(order.requestedAt || order.created || 0);
+    const waiting = current.filter(order => !order.routeId && waitingStatuses.includes(order.status))
+      .sort((a, b) => requested(a) - requested(b));
+    const running = current.filter(order => !order.routeId && order.status === 'run')
+      .sort((a, b) => Number(a.accepted || a.created || 0) - Number(b.accepted || b.created || 0));
+    const deliveries = current.filter(order => order.status === 'done' && order.kind !== 'route' && payments.completedDay(order) === today)
+      .sort((a, b) => Number(b.completed || b.created || 0) - Number(a.completed || a.created || 0));
+    const created = current.filter(order => order.kind !== 'route' && order.status !== 'route_draft' && payments.dayKey(order.created) === today).length;
+    const quotes = current.filter(order => ['cotacao', 'cotacao_aceita'].includes(order.status)).length;
+    return {
+      waiting, running, deliveries, created, quotes,
+      issues: overview([...waiting, ...running], now).issues,
+      finance: payments.summary(deliveries, now)
+    };
+  }
+  return {defaults,filterOrders,overview,alerts,team,validLocation,cancelled,operationOrders,deliveryPeriod,liveOperation,liveStatuses,
     orderWindow,monthWindow,shiftCalendarDay};
 });

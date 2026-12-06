@@ -85,8 +85,8 @@ jobs:
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
           test -n "$AAPT"
-          curl --fail --silent --show-error --location 'https://express-v2-web-fmrpbr.web.app/downloads/Express-Entregas-V2-2.2.0-r200142.apk' --output /tmp/express-previous.apk
-          echo '45858fe669e378b7226e3f8f96217dede66899c72bb9d1e3aa149f7efc28417e  /tmp/express-previous.apk' | sha256sum --check
+          curl --fail --silent --show-error --location 'https://express-v2-web-fmrpbr.web.app/downloads/Express-Entregas-V2-2.2.0-r200143.apk' --output /tmp/express-previous.apk
+          echo '964bb0b5bef4eeefd45652f91c8e1050bbb5e4f0a8ac7eeb3d729391cb1bc484  /tmp/express-previous.apk' | sha256sum --check
           PREVIOUS="$("$AAPT" dump badging /tmp/express-previous.apk | sed -n '1p')"
           CURRENT="$("$AAPT" dump badging "$APK" | sed -n '1p')"
           echo "$PREVIOUS"
@@ -96,7 +96,7 @@ jobs:
           grep -Fq "versionName='2.2.0-beta'" <<< "$PREVIOUS"
           OLD_CODE="$(sed -En "s/.*versionCode='([0-9]+)'.*/\1/p" <<< "$PREVIOUS")"
           NEW_CODE="$(sed -En "s/.*versionCode='([0-9]+)'.*/\1/p" <<< "$CURRENT")"
-          test "$OLD_CODE" -eq 200142 && test -n "$NEW_CODE" && test "$NEW_CODE" -gt "$OLD_CODE"
+          test "$OLD_CODE" -eq 200143 && test -n "$NEW_CODE" && test "$NEW_CODE" -gt "$OLD_CODE"
           python3 - "$APK" <<'PY'
           import sys, zipfile
           with zipfile.ZipFile(sys.argv[1]) as apk:
@@ -115,6 +115,11 @@ jobs:
               assert "data-keyboard-open" in request and "visualViewport" in request
               assert all(text in app for text in ["store-integration-guide", "data-store-tracking-placeholder", "hero-inline-available", "order-zone-highlight"])
               assert "data-phone-confirm" not in apk.read(base + "order-by-phone.js").decode()
+              assert all(text in app for text in ["adminLiveDashboard", "courierHistoryEntry", "data-header-support", "storeHelpTopic"])
+              assert "data-browser-preferences" not in app
+              assert "admin-live-metric" in apk.read(base + "admin-workspace.css").decode()
+              assert "courier-history-entry" in apk.read(base + "courier-workspace.css").decode()
+              assert "liveOperation" in apk.read(base + "admin-dashboard.js").decode()
               assert 'web-notification-sound.js' in apk.read(base + 'service-worker.js').decode()
               assert apk.getinfo(base + 'privacidade/v1.0.html').file_size > 0
               assert 'login-contact' in app and 'Falar com suporte' in app

@@ -1,5 +1,5 @@
 {
-  "notes": "Formulário móvel com tarifa visível ao digitar, perfil e rastreio da loja, guias de integração e aviso quando a cidade fica com um motoboy disponível.",
+  "notes": "Painel administrativo em tempo real, ajuda no cabeçalho, histórico compacto do motoboy e ajustes de largura no celular.",
   "version": "2.2.0",
   "display_version": "2.2 Beta",
   "name": "Express Entregas",
