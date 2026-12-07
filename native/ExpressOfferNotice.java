@@ -92,7 +92,8 @@ final class ExpressOfferNotice {
         } catch (JSONException invalid) {
             return;
         }
-        String androidChannel = ExpressNotificationsPlugin.offerChannel(context, notice.optString("channelId"));
+        boolean quiet = ExpressQuietHours.activeAt(now);
+        String androidChannel = ExpressNotificationsPlugin.offerChannel(context, notice.optString("channelId"), quiet);
         String title = notice.optString("title", "Nova oferta de corrida");
         String route = notice.optString("body", "Confira a oferta no Express.");
         android.app.Notification lockScreen = new NotificationCompat.Builder(context, androidChannel)
@@ -117,7 +118,9 @@ final class ExpressOfferNotice {
             .setContentIntent(action(context, OPEN, tag, ticket, test))
             .addAction(0, "Aceitar", action(context, ACCEPT, tag, ticket, test))
             .addAction(0, "Recusar", action(context, DECLINE, tag, ticket, test));
-        if (Build.VERSION.SDK_INT < 26) {
+        if (quiet) {
+            alert.setSilent(true);
+        } else if (Build.VERSION.SDK_INT < 26) {
             alert.setSound(ExpressNotificationsPlugin.bell(context));
             alert.setVibrate(new long[]{0, 180, 80, 180, 80, 180});
         }

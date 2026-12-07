@@ -85,8 +85,8 @@ jobs:
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
           test -n "$AAPT"
-          curl --fail --silent --show-error --location 'https://express-v2-web-fmrpbr.web.app/downloads/Express-Entregas-V2-2.2.0-r200143.apk' --output /tmp/express-previous.apk
-          echo '964bb0b5bef4eeefd45652f91c8e1050bbb5e4f0a8ac7eeb3d729391cb1bc484  /tmp/express-previous.apk' | sha256sum --check
+          curl --fail --silent --show-error --location 'https://express-v2-web-fmrpbr.web.app/downloads/Express-Entregas-V2-2.2.0-r200144.apk' --output /tmp/express-previous.apk
+          echo 'db1d833ce1f22dec946f86daca547d4de53763188e4323f7e64e43a45f2678ac  /tmp/express-previous.apk' | sha256sum --check
           PREVIOUS="$("$AAPT" dump badging /tmp/express-previous.apk | sed -n '1p')"
           CURRENT="$("$AAPT" dump badging "$APK" | sed -n '1p')"
           echo "$PREVIOUS"
@@ -96,7 +96,7 @@ jobs:
           grep -Fq "versionName='2.2.0-beta'" <<< "$PREVIOUS"
           OLD_CODE="$(sed -En "s/.*versionCode='([0-9]+)'.*/\1/p" <<< "$PREVIOUS")"
           NEW_CODE="$(sed -En "s/.*versionCode='([0-9]+)'.*/\1/p" <<< "$CURRENT")"
-          test "$OLD_CODE" -eq 200143 && test -n "$NEW_CODE" && test "$NEW_CODE" -gt "$OLD_CODE"
+          test "$OLD_CODE" -eq 200144 && test -n "$NEW_CODE" && test "$NEW_CODE" -gt "$OLD_CODE"
           python3 - "$APK" <<'PY'
           import sys, zipfile
           with zipfile.ZipFile(sys.argv[1]) as apk:
@@ -120,6 +120,11 @@ jobs:
               assert "admin-live-metric" in apk.read(base + "admin-workspace.css").decode()
               assert "courier-history-entry" in apk.read(base + "courier-workspace.css").decode()
               assert "liveOperation" in apk.read(base + "admin-dashboard.js").decode()
+              assert "Modo silêncio ativado" in app and "managedNoticeAction" in app
+              policy = apk.read(base + "notification-policy.js").decode()
+              assert "quietHours" in policy and "America/Sao_Paulo" in policy
+              dex = b"".join(apk.read(name) for name in apk.namelist() if name.startswith("classes") and name.endswith(".dex"))
+              assert b"express_night_silent_v1" in dex and b"express-managed-v1" in dex
               assert 'web-notification-sound.js' in apk.read(base + 'service-worker.js').decode()
               assert apk.getinfo(base + 'privacidade/v1.0.html').file_size > 0
               assert 'login-contact' in app and 'Falar com suporte' in app

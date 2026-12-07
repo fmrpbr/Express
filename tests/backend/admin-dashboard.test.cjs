@@ -55,6 +55,7 @@ test('equipe conta reservas e duas corridas pelo estado canônico e exige uma se
  assert.equal(team.total,3);assert.equal(team.online,2);assert.equal(team.offline,1);assert.equal(team.zero,1);assert.equal(team.one,1);assert.equal(team.two,1);assert.equal(team.available,1);
  assert.equal(team.roster.find(r=>r.id==='rider').slots,2);
  assert.equal(A.team(couriers,os,presence,{},now).online,0);
+ assert.equal(A.team(couriers,os,presence,{},now).available,1);
  assert.equal(A.team(couriers,os,presence,{rider:{future:{lastSeen:now+60001}}},now).online,0);
 });
 

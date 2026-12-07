@@ -1,4 +1,4 @@
-const CACHE_NAME = 'express-beta-7aa836add063';
+const CACHE_NAME = 'express-beta-7661113eebbd';
 const APP_SHELL = ['./index.html', './brand.css', './login.css', './login-motoboy.webp', './login-logo-cinza.png', './order-request.css', './store-dashboard.css', './courier-workspace.css', './admin-workspace.css', './express-install.css', './express-install.js', './phone-customers.js', './order-by-phone.js', './notice-policy.js', './notification-policy.js', './web-notification-sound.js', './express_bell.mp3', './platform-order-alerts.js', './order-request.js', './payments.js', './tariffs.js', './admin-dashboard.js', './support.css', './support.js', './express-routes.css', './express-routes-ui.js', './web-push-environment.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './vendor/firebase.bundle.js', './vendor/native-push.bundle.js',
   './legal.css', './legal-registration.js', './registration-review.js', './legal-release.json', './termos/index.html', './privacidade/index.html', './simulacao.html', './vendor/simulation.bundle.js'];
 importScripts(APP_SHELL.find(path => path.endsWith('/web-notification-sound.js')));

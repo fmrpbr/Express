@@ -61,8 +61,8 @@
 .admin-operation [data-admin-stat] .stat-label { color: var(--store-muted); }
 .admin-operation [data-admin-stat] .store-text-button { min-height: 32px; margin-top: 4px; }
 .admin-operation .buttons { flex-wrap: wrap; }
-.admin-live-workspace .hero-stats { display: none; }
-.admin-live-workspace .hero-dashboard { grid-template-areas: "header" "meta" "alerts"; }
+.admin-general-workspace .hero-stats { display: none; }
+.admin-general-workspace .hero-dashboard { grid-template-areas: "header" "meta" "alerts"; }
 .admin-live-stats, .admin-live-grid { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .admin-live-metric {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr auto; gap: 4px 8px;
@@ -108,7 +108,7 @@
   .admin-live-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (min-width: 900px) {
-  .admin-live-workspace .hero-dashboard { grid-template-areas: "meta header" "alerts alerts"; }
+  .admin-general-workspace .hero-dashboard { grid-template-areas: "meta header" "alerts alerts"; }
 }
 @media (min-width: 1250px) {
   .admin-live-stats { grid-template-columns: repeat(6, minmax(0, 1fr)); }

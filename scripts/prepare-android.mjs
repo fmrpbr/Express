@@ -9,7 +9,7 @@ await mkdir('android/app/src/main/res/drawable', { recursive: true });
 await writeFile('android/app/src/main/res/values/express_tracking.xml', `<resources><string name="capacitor_background_geolocation_notification_icon">drawable/ic_express_notification</string><string name="capacitor_background_geolocation_notification_color">#EA1D2C</string><string name="capacitor_background_geolocation_notification_channel_name">Localização da corrida</string></resources>`);
 await copyFile('native/ExpressNotificationsPlugin.java', 'android/app/src/main/java/com/fmrpbr/express/v2/ExpressNotificationsPlugin.java');
 await copyFile('native/ExpressCourierOverlay.java', 'android/app/src/main/java/com/fmrpbr/express/v2/ExpressCourierOverlay.java');
-for(const name of ['ExpressOfferMessagingService','ExpressOfferNotice','ExpressOfferResponseReceiver','ExpressCourierOverlayService']){
+for(const name of ['ExpressOfferMessagingService','ExpressOfferNotice','ExpressOfferResponseReceiver','ExpressCourierOverlayService','ExpressManagedNotice','ExpressQuietHours']){
   await copyFile('native/'+name+'.java','android/app/src/main/java/com/fmrpbr/express/v2/'+name+'.java');
 }
 await copyFile('native/ExpressPrintPlugin.java', 'android/app/src/main/java/com/fmrpbr/express/v2/ExpressPrintPlugin.java');

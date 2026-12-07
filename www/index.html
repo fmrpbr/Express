@@ -975,6 +975,7 @@
       <button type="button" class="btn secondary tiny" data-action="push-enable-now">Ativar notificações</button>
       <span> Receba avisos mesmo com o painel em segundo plano.</span>
     </aside>
+    <aside id="app-quiet-hours" class="app-quiet-hours" role="status" hidden>Modo silêncio ativado. Os avisos sonoros voltam às 6h30.</aside>
     <main id="content" class="content"></main>
   </div>
   <main id="account-status" class="account-status" aria-labelledby="account-status-title" hidden>
@@ -1294,6 +1295,8 @@
   let nativeNotificationSchema = 'sound-v1';
   let nativeOfferSound = false;
   let nativeOfferActions = false;
+  let nativeManagedAlerts = false;
+  let managedAlertsSupported = false;
   async function saveNativeFcmToken(tokenValue,owner){
     if(!tokenValue || !isPushSession(owner))return;
     const tokenKey = await digestKey(tokenValue);
@@ -1302,6 +1305,7 @@
     const saved=await command("registerDevice", null, { token: tokenValue, deviceId:pushDeviceId('android'),
       notificationSchema:schema,offerSound:nativeOfferSound && role==="courier",
       offerActions:nativeOfferActions && role==="courier",
+      managedAlerts:nativeManagedAlerts,
       enable:devicePushPreference(owner).reenable===true });
     if(saved.notificationSchema!==schema)throw new Error('Atualize as funções de notificações no Firebase para concluir a ativação.');
     recordPushRegistration(owner,'android',tokenKey);
@@ -1319,20 +1323,12 @@
     nativeNotificationSchema = NotificationPolicy.isBellSchema(settings?.notificationSchema)
       ? settings.notificationSchema : NotificationPolicy.PREVIOUS_SCHEMA;
     nativeOfferSound = settings?.offerSound === true;
+    managedAlertsSupported = settings?.managedAlerts === true;
   }
   async function showNativeAlert(title, body, category, extra = {}) {
-    const api = window.ExpressNativePush.LocalNotifications;
-    if ((await api.checkPermissions()).display !== 'granted') {
-      throw new Error('Permita as notificações do Express nas configurações do Android.');
-    }
-    const bell = NotificationPolicy.isBellSchema(nativeNotificationSchema)
-      ? NotificationPolicy.sound({notificationSchema: nativeNotificationSchema}, category) : '';
-    await api.schedule({ notifications: [{
-      id: crypto.getRandomValues(new Uint32Array(1))[0] % 2147483647,
-      title, body, channelId: nativePushChannel(category), smallIcon: 'ic_express_notification',
-      largeIcon: 'ic_express_brand', iconColor: '#ed1726', extra,
-      ...(bell ? { sound: bell + (bell === 'express_bell' ? '.mp3' : '.wav') } : {})
-    }] });
+    await window.ExpressNativePush.NotificationSettings.postAlert({
+      title, body, category, extra, courier: role === "courier"
+    });
   }
   const receivedPushIds=new Set();
   let pendingPushNavigation=null;
@@ -1340,6 +1336,7 @@
   function navigateFromPush(extra){
     pendingPushNavigation=extra;
     if(!currentUser || activeSessionUid !== currentUser.uid)return;
+    if(extra.owner && extra.owner !== currentUser.uid){ pendingPushNavigation=null; return; }
     if(extra.type==='admin-rain'&&role==='admin'){view='rates';render();}
     else if(extra.type==='alert'){view='alerts';render();}
     else if(extra.type==='courier-capacity'&&role==='courier'){view='available';render();}
@@ -1401,6 +1398,7 @@
         }),
         window.ExpressNativePush.LocalNotifications.addListener("localNotificationActionPerformed", action => navigateFromPush(action.notification?.extra||{})),
         pushApi.addListener("pushNotificationActionPerformed", action => navigateFromPush(action.notification?.data||{})),
+        window.ExpressNativePush.NotificationSettings.addListener("managedNoticeAction", navigateFromPush),
         window.ExpressNativePush.NotificationSettings.addListener("offerAction", action => {
           pendingNativeOffer = action;
           void handleNativeOfferAction();
@@ -1901,6 +1899,7 @@
   }
 
   function stopDataListeners() {
+    nativeManagedAlerts = false;
     expressRoutes.reset();
     supportPermissions = {};
     supportPermissionsReady = false;
@@ -2315,6 +2314,9 @@
     const timeNode = document.getElementById("hero-time");
     if (dateNode) dateNode.textContent = now.toLocaleDateString("pt-BR", { weekday:"short", day:"2-digit", month:"short" }).toLocaleUpperCase("pt-BR");
     if (timeNode) timeNode.textContent = now.toLocaleTimeString("pt-BR", { hour:"2-digit", minute:"2-digit" });
+    const nightNotice = document.getElementById("app-quiet-hours");
+    nightNotice.hidden = !window.Capacitor?.isNativePlatform?.() || !currentUser || !accountAllowed() ||
+      !NotificationPolicy.quietHours(now.getTime());
   }
 
   function weatherLabel(code) {
@@ -2999,10 +3001,7 @@
       if (api) {
         const { display } = await api.checkPermissions();
         if (display !== "granted" || arrivalMonitor !== monitor || !isPushSession(owner)) return;
-        await api.schedule({ notifications: [{
-          id: 1 + (crypto.getRandomValues(new Uint32Array(1))[0] % 2147483646),
-          title, body, channelId: NotificationPolicy.CHANNELS.reminder, smallIcon: "ic_express_notification", extra
-        }] });
+        await showNativeAlert(title, body, "reminder", extra);
       } else if (window.Notification?.permission === "granted" && navigator.serviceWorker) {
         const registration = await navigator.serviceWorker.getRegistration();
         if (registration && arrivalMonitor === monitor && isPushSession(owner)) {
@@ -3343,9 +3342,11 @@
       }
       if(!isPushSession(owner))return false;
       nativeOfferActions = false;
+      nativeManagedAlerts = false;
       try {
-        await window.ExpressNativePush.NotificationSettings.bindOfferNotifications({ owner: role === "courier" ? owner : "" });
+        await window.ExpressNativePush.NotificationSettings.bindOfferNotifications({ owner, courier: role === "courier" });
         nativeOfferActions = role === "courier" && isPushSession(owner);
+        nativeManagedAlerts = managedAlertsSupported && isPushSession(owner);
       } catch (error) { console.warn("Atalhos de oferta indisponíveis:", error.code || error.name); }
       if(!isPushSession(owner))return false;
       await withTimeout(new Promise((resolve,reject)=>{
@@ -3457,7 +3458,11 @@
 
   window.addEventListener('online',()=>restoreDeviceNotifications());
   window.addEventListener('focus',()=>restoreDeviceNotifications());
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)restoreDeviceNotifications();});
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)return;
+    updateHeroClock();
+    restoreDeviceNotifications();
+  });
 
   function esc(x){ return String(x==null?"":x).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
   function cash(x){ return (Number(x)||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"}); }
@@ -4392,7 +4397,7 @@
     appLayout.classList.toggle("store-workspace", storeWorkspace);
     appLayout.classList.toggle("courier-workspace", courierWorkspace);
     appLayout.classList.toggle("admin-workspace", adminWorkspace);
-    appLayout.classList.toggle("admin-live-workspace", adminWorkspace && role === "admin" && view === "dashboard");
+    appLayout.classList.toggle("admin-general-workspace", adminWorkspace && role === "admin");
     appLayout.classList.toggle("has-account-status", restricted);
     const accountStatus = document.getElementById("account-status");
     const entering = accountStatus.hidden;
@@ -5403,12 +5408,13 @@
     }
     const issues = [...issueOrders.values()].slice(0, 5).map(({ order, labels }) =>
       row(order, labels.join(" · "), orderMeta(order)));
-    const visibleStaff = staff.roster.filter(member => member.online || member.slots);
+    const visibleStaff = staff.roster.filter(member => member.available || member.slots)
+      .sort((a,b) => Number(b.available && b.slots < 2) - Number(a.available && a.slots < 2) ||
+        a.slots - b.slots || a.name.localeCompare(b.name, "pt-BR"));
     const featuredStaff = visibleStaff.slice(0, 5);
     const remainingStaff = staff.roster.filter(member => !featuredStaff.includes(member));
     const teamRow = member => {
-      const state = !member.online ? (member.slots ? "Sem conexão · com corrida" : "Offline") :
-        member.slots >= 2 ? "Ocupado · sem vagas" : member.available ? "Pode receber" :
+      const state = member.slots >= 2 ? "Ocupado · sem vagas" : member.available ? "Disponível" :
         member.slots ? "Com corrida · novas ofertas pausadas" : "Pausado";
       return '<button type="button" class="admin-live-row" data-action="admin-courier" data-id="' + esc(member.id) + '">' +
         '<span><strong>' + esc(member.name) + '</strong><small>' + member.slots + '/2 vagas ocupadas</small></span>' +
@@ -5434,8 +5440,8 @@
       '<section class="panel" id="admin-live-running" tabindex="-1"><header><h2>Entregas em execução</h2><button class="store-text-button" type="button" data-action="admin-filter" data-id="status:run">Ver todas</button></header>' +
         (running.length ? '<div class="admin-live-list">' + running.join("") + '</div>' : '<p>Nenhuma entrega em execução.</p>') + '</section>' +
       '<section class="panel" id="admin-live-team" tabindex="-1"><header><h2>Motoboys agora</h2></header><p>' +
-        staff.online + ' online · ' + occupied + ' com corrida ou reserva · ' + staff.offline + ' offline</p>' +
-        (featuredStaff.length ? '<div class="admin-live-list">' + featuredStaff.map(teamRow).join("") + '</div>' : '<p>Nenhum motoboy conectado ou com corrida.</p>') +
+        staff.available + ' disponíveis · ' + occupied + ' com corrida ou reserva</p>' +
+        (featuredStaff.length ? '<div class="admin-live-list">' + featuredStaff.map(teamRow).join("") + '</div>' : '<p>Nenhum motoboy disponível ou com corrida.</p>') +
         (remainingStaff.length ? '<details id="admin-team"><summary>Ver mais motoboys (' + remainingStaff.length + ')</summary><div class="admin-live-list">' +
           remainingStaff.map(teamRow).join("") + '</div></details>' : '') + '</section>' +
       '<section class="panel" id="admin-live-deliveries" tabindex="-1"><header><h2>Entregas e valores de hoje</h2><button class="store-text-button" type="button" data-action="admin-live-report">Ver relatório de hoje</button></header>' +

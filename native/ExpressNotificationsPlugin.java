@@ -23,6 +23,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 public class ExpressNotificationsPlugin extends Plugin {
     private static final String[] CATEGORIES = {"orders", "quotes", "reminders", "updates", "alerts"};
     private static final String OFFER = "courier_offers";
+    private static final String QUIET_CHANNEL = "express_night_silent_v1";
     private static final String PREFERENCES = "express_notification_audio";
     private static final String BELL_DURATION = "bell_duration";
     private static final String SILENT_MODE = "ring_in_silent_mode";
@@ -31,8 +32,18 @@ public class ExpressNotificationsPlugin extends Plugin {
     private static final long[] OFFER_VIBRATION = {0, 180, 80, 180, 80, 180, 260, 180, 80, 180};
 
     @PluginMethod public void bindOfferNotifications(PluginCall call) {
-        ExpressOfferNotice.bind(getContext(), call.getString("owner", ""));
+        String owner = call.getString("owner", "");
+        boolean courier = Boolean.TRUE.equals(call.getBoolean("courier", true));
+        ExpressOfferNotice.bind(getContext(), courier ? owner : "");
+        ExpressManagedNotice.bind(getContext(), owner, courier);
         call.resolve();
+    }
+
+    @PluginMethod public void postAlert(PluginCall call) {
+        if (ExpressManagedNotice.showLocal(getContext(), call.getString("title"), call.getString("body"),
+            call.getString("category"), call.getObject("extra"), Boolean.TRUE.equals(call.getBoolean("courier")))) {
+            call.resolve();
+        } else call.reject("Permita as notificações do Express nas configurações do Android.");
     }
 
     @PluginMethod public void sampleOfferNotice(PluginCall call) {
@@ -42,10 +53,17 @@ public class ExpressNotificationsPlugin extends Plugin {
 
     @Override public void load() {
         routeOfferIntent(getActivity().getIntent());
+        routeNotificationIntent(getActivity().getIntent());
     }
 
     @Override protected void handleOnNewIntent(Intent intent) {
         routeOfferIntent(intent);
+        routeNotificationIntent(intent);
+    }
+
+    private void routeNotificationIntent(Intent intent) {
+        JSObject result = ExpressManagedNotice.consumeTap(getContext(), intent);
+        if (result != null) notifyListeners("managedNoticeAction", result, true);
     }
 
     private void routeOfferIntent(Intent intent) {
@@ -125,16 +143,40 @@ public class ExpressNotificationsPlugin extends Plugin {
         if (courier) createChannel(context, OFFER, "Ofertas de corrida", audible, duration, OFFER_VIBRATION);
     }
 
-    static String offerChannel(Context context, String requested) {
-        boolean reminder = requested.startsWith("express_reminders_");
+    static String notificationChannel(Context context, String kind, boolean courier, boolean quiet) {
+        if (quiet) {
+            if (Build.VERSION.SDK_INT >= 26) {
+                NotificationManager manager = context.getSystemService(NotificationManager.class);
+                if (manager.getNotificationChannel(QUIET_CHANNEL) == null) {
+                    NotificationChannel channel = new NotificationChannel(QUIET_CHANNEL, "Avisos no horário silencioso", NotificationManager.IMPORTANCE_DEFAULT);
+                    channel.setSound(null, null);
+                    channel.enableVibration(false);
+                    channel.setLockscreenVisibility(android.app.Notification.VISIBILITY_PRIVATE);
+                    manager.createNotificationChannel(channel);
+                }
+            }
+            return QUIET_CHANNEL;
+        }
+        int index = switch (kind == null ? "" : kind) {
+            case "order" -> 0;
+            case "quote" -> 1;
+            case "reminder" -> 2;
+            case "alert" -> 4;
+            default -> 3;
+        };
+        boolean offer = courier && index == 0;
         boolean audible = ringsInSilentMode(context);
-        String category = reminder ? CATEGORIES[2] : OFFER;
+        String category = offer ? OFFER : CATEGORIES[index];
         int duration = bellDuration(context);
         if (Build.VERSION.SDK_INT >= 26) {
-            createChannel(context, category, reminder ? NAMES[2] : "Ofertas de corrida", audible, duration,
-                reminder ? STANDARD_VIBRATION : OFFER_VIBRATION);
+            createChannel(context, category, offer ? "Ofertas de corrida" : NAMES[index], audible, duration,
+                offer ? OFFER_VIBRATION : STANDARD_VIBRATION);
         }
         return channelId(category, audible, duration);
+    }
+
+    static String offerChannel(Context context, String requested, boolean quiet) {
+        return notificationChannel(context, requested.startsWith("express_reminders_") ? "reminder" : "order", true, quiet);
     }
 
     @PluginMethod public void prepare(PluginCall call) {
@@ -150,6 +192,7 @@ public class ExpressNotificationsPlugin extends Plugin {
                 : (audible ? "sound-v3-audible-" : "sound-v3-") + duration + "s";
             result.put("notificationSchema", schema);
             result.put("offerSound", courier);
+            result.put("managedAlerts", true);
             call.resolve(result);
         } catch (RuntimeException error) {
             call.reject("Não foi possível preparar os canais de notificação.");

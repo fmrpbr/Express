@@ -1,5 +1,5 @@
 {
-  "notes": "Painel administrativo em tempo real, ajuda no cabeçalho, histórico compacto do motoboy e ajustes de largura no celular.",
+  "notes": "Disponibilidade dos motoboys no painel administrativo e modo silêncio dos avisos no Android entre 0h e 6h30.",
   "version": "2.2.0",
   "display_version": "2.2 Beta",
   "name": "Express Entregas",

@@ -44,6 +44,15 @@
 }
 
 .express-workspace .main { background: var(--store-bg); }
+.app-quiet-hours {
+  margin: 8px clamp(16px, 3.5vw, 44px) 0;
+  padding: 8px 12px;
+  border-radius: 9px;
+  color: var(--store-payment-text);
+  background: var(--store-payment-bg);
+  font-weight: 650;
+}
+.app-quiet-hours[hidden] { display: none; }
 .express-workspace.compact-web .main > .content {
   width: min(100%, 1220px);
   max-width: none;

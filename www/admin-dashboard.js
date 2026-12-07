@@ -103,7 +103,7 @@
       const locations=assigned.filter(o=>o.status==='run'&&validLocation(o.location,now)).map(o=>o.location).sort((a,b)=>b.updatedAt-a.updatedAt);
       return {id:courier.id,name:courier.name||'Motoboy',online,available:p.availableForWork===true,slots:assigned.reduce((n,o)=>n+(o.kind==='route'?2:1),0),running:assigned.filter(o=>o.status==='run').length,assigned,location:locations[0]||null};
     }).sort((a,b)=>Number(b.online)-Number(a.online)||b.slots-a.slots||a.name.localeCompare(b.name,'pt-BR'));
-    return {roster,total:roster.length,online:roster.filter(r=>r.online).length,offline:roster.filter(r=>!r.online).length,zero:roster.filter(r=>r.slots===0).length,one:roster.filter(r=>r.slots===1).length,two:roster.filter(r=>r.slots>=2).length,available:roster.filter(r=>r.online&&r.available&&r.slots<2).length};
+    return {roster,total:roster.length,online:roster.filter(r=>r.online).length,offline:roster.filter(r=>!r.online).length,zero:roster.filter(r=>r.slots===0).length,one:roster.filter(r=>r.slots===1).length,two:roster.filter(r=>r.slots>=2).length,available:roster.filter(r=>r.available&&r.slots<2).length};
   }
   function liveOperation(orders, startedAt, now = Date.now()) {
     const current = operationOrders(orders, startedAt);

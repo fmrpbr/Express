@@ -17,6 +17,15 @@ const channelIds=suffix=>Object.fromEntries(Object.entries(PREVIOUS_CHANNELS).ma
 const CHANNELS=channelIds('sound_v2');
 const OFFER_CHANNEL='express_courier_offers_v2';
 const LABELS={order:'Novos pedidos',quote:'Novas cotações',reminder:'Lembretes',update:'Atualizações de entregas',alert:'Alertas operacionais'};
+const quietClock = new Intl.DateTimeFormat('pt-BR', {
+  timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+});
+function quietHours(now = Date.now()) {
+  const parts = quietClock.formatToParts(now);
+  const hour = Number(parts.find(part => part.type === 'hour').value);
+  const minute = Number(parts.find(part => part.type === 'minute').value);
+  return hour * 60 + minute < 390;
+}
 function category(value){return Object.hasOwn(CHANNELS,value)?value:'update';}
 function isBellSchema(schema){return typeof schema==='string'&&Object.hasOwn(BELL_SCHEMAS,schema);}
 function normalizeSchema(schema){return schema===PREVIOUS_SCHEMA||isBellSchema(schema)?schema:'legacy';}
@@ -41,5 +50,5 @@ function sound(device,kind){
 }
 function validWebEndpoint(endpoint){try{const u=new URL(endpoint);return u.protocol==='https:'&&!u.username&&!u.password&&(!u.port||u.port==='443')&&(u.hostname==='fcm.googleapis.com'||u.hostname==='web.push.apple.com'||u.hostname.endsWith('.push.services.mozilla.com')||u.hostname.endsWith('.notify.windows.com'));}catch(_){return false;}}
 function failure(error){const code=String(error?.code||error?.statusCode||'unknown').slice(0,120);return {code,invalid:['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(code)||[404,410].includes(error?.statusCode),retryable:['messaging/server-unavailable','messaging/quota-exceeded','messaging/message-rate-exceeded'].includes(code)||[429,503].includes(error?.statusCode)};}
-return {SCHEMA,AUDIBLE_SCHEMA,PREVIOUS_SCHEMA,normalizeSchema,isBellSchema,LEGACY,CHANNELS,LABELS,category,channel,sound,validWebEndpoint,failure};
+return {SCHEMA,AUDIBLE_SCHEMA,PREVIOUS_SCHEMA,normalizeSchema,isBellSchema,LEGACY,CHANNELS,LABELS,category,channel,sound,quietHours,validWebEndpoint,failure};
 });
