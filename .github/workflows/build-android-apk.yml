@@ -34,6 +34,28 @@ jobs:
       - run: npm ci --prefix tests/security
       - name: Verificar aplicativo, notificações e permissões
         run: npm run check && npm test && npm test --prefix tests/firebase-rules
+      - name: Conferir os limites do horário silencioso
+        run: |
+          test_dir="$(mktemp -d)"
+          cat > "$test_dir/VerifyQuietHours.java" <<'JAVA'
+          package com.fmrpbr.express.v2;
+          import java.time.Instant;
+          public class VerifyQuietHours {
+            public static void main(String[] args) {
+              verify("2026-12-07T02:59:59Z", false);
+              verify("2026-12-07T03:00:00Z", true);
+              verify("2026-12-07T09:29:59Z", true);
+              verify("2026-12-07T09:30:00Z", false);
+              System.out.println("Horários-limite do Android conferidos.");
+            }
+            private static void verify(String timestamp, boolean expected) {
+              if (ExpressQuietHours.activeAt(Instant.parse(timestamp).toEpochMilli()) != expected)
+                throw new AssertionError(timestamp);
+            }
+          }
+          JAVA
+          javac -d "$test_dir" native/ExpressQuietHours.java "$test_dir/VerifyQuietHours.java"
+          java -cp "$test_dir" com.fmrpbr.express.v2.VerifyQuietHours
       - name: Preparar o aplicativo e conferir o canal de som
         run: npm run build:web && cmp browser/notification-policy.js www/notification-policy.js && grep -Fq sound-v2-audible www/notification-policy.js
       - run: cp www/firebase-config.example.js www/firebase-config.js
