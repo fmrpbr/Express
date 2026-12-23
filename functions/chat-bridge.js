@@ -1,6 +1,6 @@
 "use strict";
 
-// Ponte chat–app (fases 1 e 2).
+// Ponte chat–app (fases 1 a 3).
 // Fase 1: cota corridas e consulta pedidos da própria loja, somente leitura.
 // Fase 2: cria o pedido confirmado reaproveitando o orderCommand (execute),
 // com requestId obrigatório para a idempotência que o backend já garante.
@@ -142,11 +142,57 @@ function createChatBridge(db, clock = Date.now, execute = null) {
     return { ...result, requestId };
   }
 
+  const EVENT_MESSAGES = {
+    saveOrder: "Pedido publicado, aguardando motoboy.",
+    accept: "Motoboy aceitou a corrida.",
+    picked: "Motoboy coletou o pedido.",
+    finish: "Entrega concluída.",
+    cancel: "Pedido cancelado.",
+    "cancel-free": "Pedido cancelado.",
+    "report-payment": "Pagamento informado.",
+    "confirm-payment": "Pagamento confirmado.",
+    "toggle-pay": "Pagamento atualizado.",
+    arrived: "Motoboy chegou ao destino.",
+    "favorite-declined": "Motoboy favorito recusou a oferta.",
+    "favorite-expired": "Oferta ao motoboy favorito expirou.",
+  };
+
+  async function orderEvents(auth, input = {}) {
+    const { uid } = await approvedStore(auth);
+    const orderId = key(input.orderId, "Pedido");
+    const order = await read(`orders/${orderId}`);
+    fail(order && order.storeId === uid, "Pedido não encontrado.", "not-found");
+    const since = input.since === undefined ? 0 : input.since;
+    fail(Number.isSafeInteger(since) && since >= 0, "Marco de leitura inválido.", "invalid-argument");
+    const snapshot = await db.ref("pushUpdates")
+      .orderByChild("orderId").equalTo(orderId).once("value");
+    const events = Object.entries(snapshot.val() || {})
+      .map(([eventId, event]) => ({ eventId, ...event }))
+      .filter(event => Array.isArray(event.recipients) && event.recipients.includes(uid))
+      .filter(event => (event.createdAt || 0) > since)
+      .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
+      .map(event => ({
+        eventId: event.eventId,
+        action: event.action || null,
+        status: event.status || null,
+        message: EVENT_MESSAGES[event.action] || "Pedido atualizado.",
+        createdAt: event.createdAt || null,
+      }));
+    return {
+      orderId,
+      orderCode: order.orderCode || null,
+      status: order.status || null,
+      events,
+      lastEventAt: events.length ? events[events.length - 1].createdAt : since,
+    };
+  }
+
   return async function chatBridge(auth, data = {}) {
     const { action, input } = data || {};
     if (action === "quote") return quote(auth, input);
     if (action === "orderStatus") return orderStatus(auth, input);
     if (action === "createOrder") return createOrder(auth, input);
+    if (action === "orderEvents") return orderEvents(auth, input);
     throw new ChatBridgeError("invalid-argument", "Ação não suportada na ponte chat–app.");
   };
 }

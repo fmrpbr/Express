@@ -5,10 +5,17 @@ const assert = require("node:assert/strict");
 const { createChatBridge } = require("../chat-bridge");
 
 function fakeDb(data) {
+  const node = path => path.split("/").reduce((acc, part) => acc?.[part], data) ?? null;
   return {
     ref: path => ({
-      once: async () => ({
-        val: () => path.split("/").reduce((node, part) => node?.[part], data) ?? null,
+      once: async () => ({ val: () => node(path) }),
+      orderByChild: field => ({
+        equalTo: value => ({
+          once: async () => ({
+            val: () => Object.fromEntries(
+              Object.entries(node(path) || {}).filter(([, item]) => item?.[field] === value)),
+          }),
+        }),
       }),
     }),
   };
@@ -108,4 +115,28 @@ test("createOrder requires confirmation and requestId, then reuses saveOrder", a
   assert.equal(calls[0].command.input.city, "Aracruz");
   assert.equal(calls[0].command.input.serviceDate, "2026-12-23");
   assert.equal(calls[0].command.input.expectedFee, 7);
+});
+
+test("orderEvents returns only this store's events after the watermark", async () => {
+  const data = {
+    ...base,
+    pushUpdates: {
+      pedido1_1: { orderId: "pedido1", action: "saveOrder", status: "open", recipients: ["loja1"], createdAt: NOW },
+      pedido1_2: { orderId: "pedido1", action: "accept", status: "run", recipients: ["loja1"], createdAt: NOW + 1000 },
+      pedido1_3: { orderId: "pedido1", action: "picked", status: "run", recipients: ["motoboy1"], createdAt: NOW + 2000 },
+      pedido2_1: { orderId: "pedido2", action: "accept", status: "run", recipients: ["outraLoja"], createdAt: NOW + 3000 },
+    },
+  };
+  const bridge = createChatBridge(fakeDb(data), () => NOW);
+  const all = await bridge(auth, { action: "orderEvents", input: { orderId: "pedido1" } });
+  assert.deepEqual(all.events.map(event => event.action), ["saveOrder", "accept"]);
+  assert.equal(all.events[1].message, "Motoboy aceitou a corrida.");
+  assert.equal(all.lastEventAt, NOW + 1000);
+  const fresh = await bridge(auth, {
+    action: "orderEvents", input: { orderId: "pedido1", since: NOW + 1000 },
+  });
+  assert.equal(fresh.events.length, 0);
+  await assert.rejects(
+    bridge(auth, { action: "orderEvents", input: { orderId: "pedido2" } }),
+    /não encontrado/);
 });
