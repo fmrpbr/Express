@@ -44,6 +44,11 @@ async function androidMessage({ device, uid, delivery, data, title, body, ttl, n
   const route = key ? offerRouteLabel(order) : "";
   if (!device.offerActions || (!key && data.type !== "test") ||
       (!key && data.category !== "order")) {
+    if (device.managedAlerts === true) {
+      const managedData = { ...data, notificationMode: "express-managed-v1", owner: uid,
+        title, body: route || body, expiresAt: String(now + ttl) };
+      return { token: device.token, data: managedData, android: { ...android, collapseKey: data.notificationId } };
+    }
     return { token: device.token, notification: { title, body: route || body }, data, android: {
       ...android, collapseKey: data.notificationId, notification: { channelId, tag: data.notificationId,
         sound: Policy.sound(device, data.category), icon: "ic_express_notification", priority: "max", visibility: "private" }

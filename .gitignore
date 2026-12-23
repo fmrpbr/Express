@@ -38,3 +38,15 @@ www/notice-policy.js
 !marketing/assets/**
 !www/cadastro/assets/
 !www/cadastro/assets/**
+
+# Credenciais locais (recuperação Firebase 2026-12-23)
+.env
+.env.*
+!.env.example
+functions-ihub/.env*
+*.pem
+*.key
+*.p12
+*.pfx
+service-account*.json
+*-service-account.json

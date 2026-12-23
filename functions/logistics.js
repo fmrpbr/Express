@@ -1,9 +1,11 @@
 'use strict';
+const City = require('./city-access');
+const { completionDurations } = require('./durations');
 const RETURN_WINDOW=300000;
 const MAX_ROUTE_STOPS=20;
 const actions=new Set(['getCapabilities','requestReturn','releaseReturn','cancelReturn','createRoute','releaseRoute','dissolveRoute','routePickup','finishRouteStop','publishDraft','discardDraft','cancelRoute']);
 const inProgress=o=>o&&o.status==='run';
-function complete(o,who,uid,now){Object.assign(o,{status:'done',completed:now,durationMs:Math.max(0,now-o.accepted),paid:false,paymentStatus:'pending',paymentSchemaVersion:2,location:null});if(who.pix)o.paymentPix={...who.pix};}
+function complete(o,who,uid,now){Object.assign(o,{status:'done',completed:now,...completionDurations(o,now),paid:false,paymentStatus:'pending',paymentSchemaVersion:2,location:null});if(who.pix)o.paymentPix={...who.pix};}
 function careFor(state,o){
  if(o.kind!=='route')return {fragile:o.fragile===true,importantNotes:o.importantNotes===true,notes:o.fragile||o.importantNotes?o.notes||'':'',revision:Number(o.revision||0)};
  const stops=o.routeOrderIds.map(id=>state.orders[id]);
@@ -20,13 +22,17 @@ function linkRoundtrip(state,id,o,previous,completing,ctx,a){
  let firstFee,secondFee,total;
  if(previous?.roundtripSchema&&!completing){firstFee=previous.fee;secondFee=old.fee;total=Math.round((firstFee+secondFee)*100)/100;}
  else if(completing){const cents=Math.round(o.fee*100);fail(cents>=2,'A cotação deve cobrir as duas viagens.');firstFee=Math.floor(cents/2)/100;secondFee=(cents-Math.floor(cents/2))/100;total=cents/100;}
- else{firstFee=o.fee;secondFee=o.fee;total=Math.round(o.fee*200)/100;}
+ else{firstFee=o.fee;secondFee=Math.round((o.fee-(o.urgencyFee||0))*100)/100;total=Math.round((firstFee+secondFee)*100)/100;}
  Object.assign(o,{serviceType:'collection',roundtripSchema:1,roundtripGroupId:id,legNumber:1,returnOrderId:secondId,roundtripTotalFee:total,fee:firstFee});
  if(completing)o.agreedFee=firstFee;
  const second={...o,id:undefined,orderCode:o.orderCode+'-VOLTA',serviceType:'delivery',legNumber:2,firstOrderId:id,status:'awaiting_return',fee:secondFee,created:old?.created||now,revision:old?.revision||0,offerGeneration:0,paid:false};
  for(const field of ['id','returnOrderId','courierId','assignedCourierId','courierName','accepted','picked','tripStage','queuePosition','location','bids','trackingToken','trackingExpiresAt','quoteAcceptedAt','careAcknowledgedAt','careAcknowledgedBy'])delete second[field];
  if(o.agreedFee!==undefined)second.agreedFee=secondFee;else delete second.agreedFee;
- if(second.priceSnapshot)second.priceSnapshot={...second.priceSnapshot,fee:secondFee};
+ delete second.urgencyFee;
+ if(second.priceSnapshot){
+  const {urgencyFee,baseFee,...snapshot}=second.priceSnapshot;
+  second.priceSnapshot={...snapshot,fee:secondFee};
+ }
  commit(state,secondId,second,old,now,uid,'prepare-return',requestId);
 }
 function expireReturns(state,now,a){let changed=false;for(const [id,timer]of Object.entries(state.returnTimers||{})){
@@ -57,11 +63,12 @@ function dispatch(state,uid,who,action,id,input,ctx,a){
   fail(Array.isArray(input.orderIds)&&input.orderIds.length>=2&&input.orderIds.length<=MAX_ROUTE_STOPS,'Selecione de 2 a '+MAX_ROUTE_STOPS+' entregas.');
   const ids=input.orderIds.map(x=>key(x));fail(new Set(ids).size===ids.length,'Entrega repetida na rota.');
   const stops=ids.map(k=>state.orders?.[k]);
-  for(const stop of stops)fail(stop&&stop.storeId===uid&&stop.serviceType==='delivery'&&!stop.roundtripSchema&&!stop.routeId&&!stop.kind&&['open','route_draft'].includes(stop.status)&&!stop.courierId&&!stop.assignedCourierId,'Use entregas simples da mesma loja, sem motoboy e fora de outras rotas.');
+  for(const stop of stops)fail(stop&&stop.storeId===uid&&stop.serviceType==='delivery'&&!stop.roundtripSchema&&!stop.routeId&&!stop.kind&&!stop.externalOrder?.sourceKey&&['open','route_draft'].includes(stop.status)&&!stop.courierId&&!stop.assignedCourierId&&(!stop.favoriteOffer||stop.favoriteOffer.status==='released'),'Use entregas manuais simples da mesma loja, sem motoboy, oferta exclusiva ou outra rota.');
   fail(stops.every(s=>s.serviceDate===stops[0].serviceDate),'Agrupe entregas da mesma data.');
   fail(stops.every(s=>s.storeAddress===stops[0].storeAddress),'As entregas devem ter o mesmo ponto de coleta.');
   const routeId=ctx.newId;const fee=stops.reduce((sum,s)=>sum+Math.round(s.fee*100),0)/100;
-  const route={kind:'route',orderCode:'ROTA-'+routeId.slice(-8).toUpperCase(),storeId:uid,storeName:who.name,storeAddress:stops[0].storeAddress,status:'route_open',serviceType:'route',serviceDate:stops[0].serviceDate,city:stops[0].city,clientNeighborhood:stops.map(s=>s.clientNeighborhood).join(' · '),routeOrderIds:ids,deliveryCount:ids.length,completedStops:0,routeValues:stops.map(s=>({neighborhood:s.clientNeighborhood,fee:s.fee})),fee,fragile:stops.some(s=>s.fragile),importantNotes:stops.some(s=>s.importantNotes),created:now,revision:0,offerGeneration:1};
+  const urgencyFee = stops.reduce((total, stop) => total + Math.round((stop.urgencyFee || 0) * 100), 0) / 100;
+  const route={kind:'route',orderCode:'ROTA-'+routeId.slice(-8).toUpperCase(),storeId:uid,storeName:who.name,storeAddress:stops[0].storeAddress,operationCityId:City.cityForOrder(stops[0]),status:'route_open',serviceType:'route',serviceDate:stops[0].serviceDate,city:stops[0].city,clientNeighborhood:stops.map(s=>s.clientNeighborhood).join(' · '),routeOrderIds:ids,deliveryCount:ids.length,completedStops:0,routeValues:stops.map(s=>({neighborhood:s.clientNeighborhood,fee:s.fee})),fee,...(urgencyFee&&{urgencyFee}),fragile:stops.some(s=>s.fragile),importantNotes:stops.some(s=>s.importantNotes),created:now,revision:0,offerGeneration:1};
   ids.forEach((stopId,index)=>{const stop=stops[index],before=structuredClone(stop);Object.assign(stop,{routeId,routeSequence:index+1,routeOriginalStatus:stop.status,status:'grouped'});change(stopId,stop,before,'group-route');});
   change(routeId,route,null);return {ok:true,orderId:routeId};
  }
@@ -104,7 +111,7 @@ function dispatch(state,uid,who,action,id,input,ctx,a){
   const stopId=key(input.stopId);const next=o.routeOrderIds.find(k=>state.orders[k].status!=='done');fail(stopId===next,'Conclua a próxima entrega da sequência.');
   const stop=state.orders[stopId],old=structuredClone(stop);fail(stop.routeId===id&&stop.courierId===uid&&inProgress(stop),'Entrega não pertence à sua rota.','permission-denied');
   complete(stop,who,uid,now);change(stopId,stop,old,'finish');o.completedStops=stops.filter(s=>s.status==='done').length;
-  if(o.completedStops===o.deliveryCount)Object.assign(o,{status:'route_done',completed:now,durationMs:now-o.accepted,location:null});
+  if(o.completedStops===o.deliveryCount)Object.assign(o,{status:'route_done',completed:now,...completionDurations(o,now),location:null});
  }else fail(false,'Ação de rota inválida.');
  change(id,o,before);return {ok:true,orderId:id};
 }

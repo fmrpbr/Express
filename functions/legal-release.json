@@ -1,0 +1,12 @@
+{
+  "terms": {
+    "version": "1.0",
+    "path": "termos/index.html",
+    "sha256": "dd20de94080c769ac73798ba191d59a29addbb9dea25444bad356c5c553440a5"
+  },
+  "privacy": {
+    "version": "1.1",
+    "path": "privacidade/index.html",
+    "sha256": "bce108da03a33a0baae595f5ce74a3d42dcd2abe69f5e5eee564a4abe778cc67"
+  }
+}
