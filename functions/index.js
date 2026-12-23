@@ -17,6 +17,7 @@ const { createStoreLogoService } = require("./store-logo");
 const { createOrderContact } = require("./order-contact");
 const { createAndroidDecline } = require("./android-offer");
 const { createChatBridge, ChatBridgeError } = require("./chat-bridge");
+const { createShop, ShopError } = require("./shop");
 const { createRouteEstimate } = require("./order-route-estimate");
 const { createExpressRouteEstimate } = require("./express-route-estimate");
 const { createPublicDeliveryRoute } = require("./public-delivery-route");
@@ -45,6 +46,20 @@ exports.chatBridge = onCall(async request => {
     throw new HttpsError("internal", "Não foi possível concluir. Tente novamente.");
   }
 });
+// Loja própria (MVP): leitura pública e pedido do cliente sem login;
+// ações do lojista exigem loja aprovada dentro do próprio handler.
+const shop = createShop(db, Date.now, execute);
+exports.shop = onCall(async request => {
+  try {
+    return await shop(request.auth, request.data, { ip: request.rawRequest?.ip || "" });
+  } catch (error) {
+    if (error instanceof ShopError) throw new HttpsError(error.code, error.message);
+    console.error("Falha na loja própria", error.code || error.name);
+    throw new HttpsError("internal", "Não foi possível concluir. Tente novamente.");
+  }
+});
+exports.expireShopOrders = onSchedule({ schedule: "every 5 minutes", maxInstances: 1 },
+  () => shop.expireDue());
 exports.declineAndroidOffer = onRequest({ timeoutSeconds: 10 }, async (request, response) => {
   response.set("Cache-Control", "no-store");
   if (request.method !== "POST") { response.set("Allow", "POST").status(405).end(); return; }

@@ -513,6 +513,50 @@
         ".read": "auth != null && auth.uid === $uid && root.child('profiles/stores').child($uid).exists() && (!root.child('profiles/stores').child($uid).child('accessStatus').exists() || root.child('profiles/stores').child($uid).child('accessStatus').val() === 'approved')",
         ".write": false
       }
+    },
+    "storefronts": {
+      "$uid": {
+        ".read": "auth != null && (auth.token.admin === true || (auth.uid === $uid && (root.child('profiles/stores').child(auth.uid).exists() && (!root.child('profiles/stores').child(auth.uid).child('accessStatus').exists() || root.child('profiles/stores').child(auth.uid).child('accessStatus').val() === 'approved'))))",
+        ".write": false
+      }
+    },
+    "catalogs": {
+      "$uid": {
+        ".read": "auth != null && (auth.token.admin === true || (auth.uid === $uid && (root.child('profiles/stores').child(auth.uid).exists() && (!root.child('profiles/stores').child(auth.uid).child('accessStatus').exists() || root.child('profiles/stores').child(auth.uid).child('accessStatus').val() === 'approved'))))",
+        ".write": false
+      }
+    },
+    "storefrontPix": {
+      ".read": false,
+      ".write": false
+    },
+    "shopSlugs": {
+      ".read": false,
+      ".write": false
+    },
+    "shopOrderCodes": {
+      ".read": false,
+      ".write": false
+    },
+    "shopPhoneOrders": {
+      ".read": false,
+      ".write": false
+    },
+    "shopIpOrders": {
+      ".read": false,
+      ".write": false
+    },
+    "shopOrders": {
+      ".read": "auth != null && auth.token.admin === true",
+      "$orderId": {
+        ".read": "auth != null && (auth.token.admin === true || (data.child('storeUid').val() === auth.uid && (root.child('profiles/stores').child(auth.uid).exists() && (!root.child('profiles/stores').child(auth.uid).child('accessStatus').exists() || root.child('profiles/stores').child(auth.uid).child('accessStatus').val() === 'approved'))))",
+        ".write": false
+      },
+      ".indexOn": [
+        "storeUid",
+        "status",
+        "expiresAt"
+      ]
     }
   }
 }
