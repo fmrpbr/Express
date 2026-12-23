@@ -836,17 +836,129 @@ function renderPedidos() {
          Quando um cliente pedir pelo seu link, o pedido aparece nesta lista.</div>`}`;
 }
 
-function imageFieldHtml({ name, label, value, cover }) {
-  const valid = Modo.isHttpsUrl(value);
-  return `<label>${label}
+function imageFieldHtml({ name, label, value, cover, kind, productId }) {
+  const valid = Modo.isHttpsUrl(value) || /^data:image\//.test(value || "");
+  const shown = Modo.isHttpsUrl(value) ? value : "";
+  return `<div class="img-field">${label}
     <span class="img-preview">
       ${valid ? `<img class="${cover ? "cover" : ""}" src="${esc(value)}" alt="Prévia de ${esc(label)}" data-preview-for="${name}">`
         : `<span class="placeholder" data-preview-for="${name}">sem imagem</span>`}
-      <input class="grow" name="${name}" type="url" inputmode="url" placeholder="https://…"
-        value="${esc(value || "")}" data-image-input="${name}">
+      <span class="img-actions">
+        <label class="btn-soft img-upload">Enviar imagem
+          <input type="file" accept="image/*" hidden data-image-upload="${kind}"
+            ${productId ? `data-product-id="${esc(productId)}"` : ""} data-image-name="${name}">
+        </label>
+        ${valid ? `<button class="btn-ghost" type="button" data-action="image-remove"
+          data-kind="${kind}" ${productId ? `data-id="${esc(productId)}"` : ""}
+          data-image-name="${name}">Remover</button>` : ""}
+        <span class="img-status" data-image-status="${name}" role="status"></span>
+      </span>
     </span>
-    <small>Endereço https da imagem. Enviar a foto direto do celular é a próxima etapa; por enquanto cole o link de uma imagem já publicada.</small>
-  </label>`;
+    <label class="img-url">ou cole o endereço https
+      <input name="${name}" type="url" inputmode="url" placeholder="https://…"
+        value="${esc(shown)}" data-image-input="${name}"></label>
+    <small>Foto do celular é comprimida antes de enviar (logo/produto até 800px, capa até 1600px) e fica salva na loja.</small>
+  </div>`;
+}
+
+/* Compressão no cliente: redimensiona mantendo proporção e gera JPEG
+ * leve para o upload caber no limite do servidor (512 KB). */
+async function compressImage(file, maxSide) {
+  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" })
+    .catch(() => createImageBitmap(file));
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  for (const quality of [0.82, 0.7, 0.55]) {
+    const dataUrl = canvas.toDataURL("image/jpeg", quality);
+    if (dataUrl.length <= 680000) return dataUrl;
+  }
+  throw new Error("imagem-grande");
+}
+
+async function handleImageUpload(input) {
+  const kind = input.dataset.imageUpload;
+  const name = input.dataset.imageName;
+  const productId = input.dataset.productId || null;
+  const file = input.files?.[0];
+  if (!file) return;
+  const status = document.querySelector(`[data-image-status="${name}"]`);
+  const setStatus = (text) => { if (status) status.textContent = text; };
+  if (!/^image\//.test(file.type)) { toast("Escolha um arquivo de imagem."); return; }
+  if (kind === "product" && !productId && !isDemoDash()) {
+    toast("Salve o produto primeiro, depois envie a foto."); return;
+  }
+  setStatus("Comprimindo…");
+  try {
+    const dataUrl = await compressImage(file, kind === "cover" ? 1600 : 800);
+    if (isDemoDash()) {
+      if (kind === "product") {
+        if (dash.productDraft) dash.productDraft.photoUrl = dataUrl;
+        const product = dash.products.find((p) => String(p.id) === String(productId));
+        if (product) product.photoUrl = dataUrl;
+      } else {
+        dash.store[kind === "logo" ? "logoUrl" : "coverUrl"] = dataUrl;
+      }
+      syncDemoCustomer();
+      renderSection(kind === "product" ? "catalogo" : "loja");
+      demoToast("Imagem aplicada na demonstração. Na loja real ela fica salva no servidor.");
+      return;
+    }
+    setStatus("Enviando…");
+    const result = await callShop("uploadImage",
+      { kind, ...(productId ? { productId } : {}), data: dataUrl });
+    if (kind === "product") {
+      const product = dash.products.find((p) => String(p.id) === String(productId));
+      if (product) product.photoUrl = result.url;
+      if (dash.productDraft && String(dash.productDraft.id) === String(productId)) {
+        dash.productDraft.photoUrl = result.url;
+      }
+      renderSection("catalogo");
+    } else {
+      dash.store[kind === "logo" ? "logoUrl" : "coverUrl"] = result.url;
+      renderSection("loja");
+    }
+    toast("Imagem salva na loja.");
+  } catch (error) {
+    console.warn("Upload de imagem:", error?.code || error);
+    setStatus("");
+    toast(error?.message === "imagem-grande"
+      ? "Imagem muito grande mesmo comprimida. Tente outra foto."
+      : /failed-precondition/.test(error?.code || "")
+        ? "Armazenamento de imagens ainda não habilitado. Avise o suporte."
+        : "Não foi possível enviar a imagem. Confira a conexão e tente de novo.");
+  } finally {
+    input.value = "";
+  }
+}
+
+async function handleImageRemove(el) {
+  const kind = el.dataset.kind;
+  const productId = el.dataset.id || null;
+  if (isDemoDash()) {
+    if (kind === "product") {
+      if (dash.productDraft) dash.productDraft.photoUrl = "";
+      const product = dash.products.find((p) => String(p.id) === String(productId));
+      if (product) product.photoUrl = "";
+    } else dash.store[kind === "logo" ? "logoUrl" : "coverUrl"] = "";
+    syncDemoCustomer();
+    renderSection(kind === "product" ? "catalogo" : "loja");
+    demoToast("Imagem removida.");
+    return;
+  }
+  await callShop("removeImage", { kind, ...(productId ? { productId } : {}) });
+  if (kind === "product") {
+    const product = dash.products.find((p) => String(p.id) === String(productId));
+    if (product) product.photoUrl = "";
+    if (dash.productDraft) dash.productDraft.photoUrl = "";
+    renderSection("catalogo");
+  } else {
+    dash.store[kind === "logo" ? "logoUrl" : "coverUrl"] = "";
+    renderSection("loja");
+  }
+  toast("Imagem removida.");
 }
 
 function renderLoja() {
@@ -895,8 +1007,8 @@ function renderLoja() {
             <input name="category" list="store-categories" value="${esc(s.category)}" placeholder="Ex.: Marmitas">
             <datalist id="store-categories">${STORE_CATEGORIES.map((c) => `<option value="${esc(c)}">`).join("")}</datalist></label>
           <label>Descrição<textarea name="description" maxlength="300" placeholder="O que você vende, para quem, o diferencial…">${esc(s.description)}</textarea></label>
-          ${imageFieldHtml({ name: "logoUrl", label: "Logo", value: s.logoUrl })}
-          ${imageFieldHtml({ name: "coverUrl", label: "Foto de capa", value: s.coverUrl, cover: true })}
+          ${imageFieldHtml({ name: "logoUrl", label: "Logo", value: s.logoUrl, kind: "logo" })}
+          ${imageFieldHtml({ name: "coverUrl", label: "Foto de capa", value: s.coverUrl, cover: true, kind: "cover" })}
           <label>Endereço de coleta (onde o motoboy retira)
             <input name="pickupAddress" value="${esc(s.pickupAddress)}" placeholder="Rua, número — bairro, Aracruz"></label>
           <div class="form-grid">
@@ -1074,7 +1186,7 @@ function productFormHtml() {
           <small>Menor aparece primeiro.</small></label>
       </div>
       <label>Descrição<textarea name="description" maxlength="500" placeholder="Ingredientes, tamanho, serve quantas pessoas…">${esc(d.description)}</textarea></label>
-      ${imageFieldHtml({ name: "photoUrl", label: "Foto do produto", value: d.photoUrl })}
+      ${imageFieldHtml({ name: "photoUrl", label: "Foto do produto", value: d.photoUrl, kind: "product", productId: d.id || "" })}
       <div class="form-grid">
         <label class="toggle-row"><span><strong>Disponível</strong><small>Desligue quando acabar.</small></span>
           <input type="checkbox" name="available" ${d.available ? "checked" : ""}><span class="toggle" aria-hidden="true"></span></label>
@@ -1467,7 +1579,7 @@ async function saveProductFromForm(form) {
   if (!name) { toast("Informe o nome do produto."); return; }
   if (!categoryId) { toast("Crie uma categoria antes de salvar o produto."); return; }
   if (!(priceCents > 0)) { toast("Informe um preço válido, ex.: 22,90."); return; }
-  if (photoUrl && !Modo.isHttpsUrl(photoUrl)) { toast("A foto precisa ser um endereço https."); return; }
+  if (photoUrl && !Modo.isHttpsUrl(photoUrl) && !(isDemoDash() && /^data:image\//.test(photoUrl))) { toast("A foto precisa ser um endereço https ou enviada pelo botão."); return; }
   const groupsError = validateOptionGroups(dash.productDraft.optionGroups);
   if (groupsError) { toast(groupsError); return; }
   const payload = {
@@ -1541,6 +1653,7 @@ async function reloadMyStore() {
 }
 
 const dashActions = {
+  "image-remove": (btn) => handleImageRemove(btn),
   section: (btn) => setDashSection(btn.dataset.section),
   "copy-link": () => {
     const link = dashStoreLink();
@@ -1830,9 +1943,9 @@ const dashForms = {
     const slug = slugRaw ? Modo.normalizeSlug(slugRaw) : Modo.slugifyName(name);
     if (!name) { toast("Informe o nome da loja."); return; }
     if (!slug) { toast("Endereço da loja inválido ou reservado. Use letras, números e hífens."); return; }
-    const logoUrl = String(data.get("logoUrl") || "").trim();
-    const coverUrl = String(data.get("coverUrl") || "").trim();
-    if ((logoUrl && !Modo.isHttpsUrl(logoUrl)) || (coverUrl && !Modo.isHttpsUrl(coverUrl))) {
+    const logoUrl = String(data.get("logoUrl") || "").trim() || (isDemoDash() ? dash.store.logoUrl || "" : "");
+    const coverUrl = String(data.get("coverUrl") || "").trim() || (isDemoDash() ? dash.store.coverUrl || "" : "");
+    if (((logoUrl && !Modo.isHttpsUrl(logoUrl)) || (coverUrl && !Modo.isHttpsUrl(coverUrl))) && !isDemoDash()) {
       toast("Logo e capa precisam ser endereços https."); return;
     }
     const whatsapp = String(data.get("whatsapp") || "").replace(/\D/g, "");
@@ -2000,6 +2113,8 @@ function bindDashboard() {
       .finally(() => { if (submit?.isConnected) submit.disabled = false; });
   });
   root.addEventListener("change", async (event) => {
+    const upload = event.target.closest("[data-image-upload]");
+    if (upload) { await handleImageUpload(upload); return; }
     const el = event.target.closest("[data-change]");
     if (!el) return;
     try {
@@ -2064,7 +2179,7 @@ function bindDashboard() {
     }
     const imageInput = event.target.closest("[data-image-input]");
     if (imageInput) {
-      const preview = imageInput.closest(".img-preview")?.querySelector("[data-preview-for]");
+      const preview = imageInput.closest(".img-field")?.querySelector("[data-preview-for]");
       const value = imageInput.value.trim();
       if (preview && Modo.isHttpsUrl(value)) {
         if (preview.tagName === "IMG") preview.src = value;
@@ -2091,7 +2206,7 @@ function syncDemoCustomer() {
       featured: p.featured === true,
       cat: catName.get(String(p.categoryId)) || "Cardápio",
       name: p.name, desc: p.description || "", price: p.priceCents / 100,
-      available: p.available !== false, photoUrl: Modo.isHttpsUrl(p.photoUrl) ? p.photoUrl : "",
+      available: p.available !== false, photoUrl: (Modo.isHttpsUrl(p.photoUrl) || /^data:image\//.test(p.photoUrl || "")) ? p.photoUrl : "",
       hue: [...p.name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 360,
       initials: p.name.slice(0, 2).toUpperCase(),
       optionGroups: (p.optionGroups || []).map((g) => ({
@@ -2106,10 +2221,10 @@ function syncDemoCustomer() {
   $("#store-sub").textContent = dash.store.description ||
     "Marmitas e lanches · Centro, Aracruz · loja de exemplo";
   const logo = $("#store-logo");
-  if (Modo.isHttpsUrl(dash.store.logoUrl)) logo.innerHTML = `<img src="${esc(dash.store.logoUrl)}" alt="">`;
+  if (Modo.isHttpsUrl(dash.store.logoUrl) || /^data:image\//.test(dash.store.logoUrl || "")) logo.innerHTML = `<img src="${esc(dash.store.logoUrl)}" alt="">`;
   else logo.textContent = (dash.store.name || "SL").slice(0, 2).toUpperCase();
   const cover = document.querySelector(".hero-cover");
-  if (Modo.isHttpsUrl(dash.store.coverUrl)) {
+  if (Modo.isHttpsUrl(dash.store.coverUrl) || /^data:image\//.test(dash.store.coverUrl || "")) {
     cover.style.backgroundImage = `url("${dash.store.coverUrl.replace(/"/g, "")}")`;
     cover.style.backgroundSize = "cover"; cover.style.backgroundPosition = "center";
   } else { cover.style.backgroundImage = ""; }
