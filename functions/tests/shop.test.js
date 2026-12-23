@@ -204,7 +204,7 @@ test("pending, blocked and unknown slugs are distinct public answers", async () 
   assert.equal(store.acceptingOrders, true);
 });
 
-test("listStoreApprovals is admin-only and never leaks Pix or contact", async () => {
+test("listStoreApprovals is admin-only and never leaks the full Pix key", async () => {
   const { data, shop } = setup();
   data.storefronts.loja2.city = "Aracruz";
   data.storefronts.loja2.whatsapp = "27999990000";
@@ -241,7 +241,10 @@ test("listStoreApprovals is admin-only and never leaks Pix or contact", async ()
   assert.equal(pending.hoursConfigured, true);
   const serialized = JSON.stringify(stores);
   assert.ok(!serialized.includes("pendente@exemplo.invalid"));
-  assert.ok(!serialized.includes("27999990000"));
+  // Admin gerencia a loja: contato e recebedor mascarado são visíveis.
+  assert.equal(pending.whatsapp, "27999990000");
+  assert.equal(pending.pixReceiverName, "Loja Pendente");
+  assert.equal(pending.pixKeyMasked, "p***@exemplo.invalid");
   // Aprovar pela fila abre o link; bloquear fecha com estado próprio.
   await shop(admin, { action: "approveStore",
     input: { storeUid: pending.storeUid, approvalStatus: "approved" } });
@@ -253,6 +256,83 @@ test("listStoreApprovals is admin-only and never leaks Pix or contact", async ()
   await assert.rejects(shop(null,
     { action: "getStorefront", input: { slug: "loja-pendente" } }),
     /bloqueada/);
+});
+
+test("admin manages every store: list all statuses and pause/resume", async () => {
+  const { data, shop } = setup();
+  const admin = { uid: "admin1", token: { admin: true } };
+  const { stores } = await shop(admin, { action: "listStoreApprovals",
+    input: { approvalStatuses: ["pending", "approved", "blocked"] } });
+  assert.deepEqual(stores.map(s => s.slug).sort(),
+    ["loja-exemplo", "loja-pendente"]);
+  const approved = stores.find(s => s.slug === "loja-exemplo");
+  assert.equal(approved.paused, false);
+  assert.equal(approved.areasCount, 2);
+  assert.ok(!JSON.stringify(stores).includes(PIX_KEY));
+  await assert.rejects(shop({ uid: "loja1" },
+    { action: "adminSetStorePaused", input: { storeUid: "loja1", paused: true } }),
+    /administrador/);
+  const paused = await shop(admin, { action: "adminSetStorePaused",
+    input: { storeUid: "loja1", paused: true } });
+  assert.equal(paused.paused, true);
+  assert.equal(data.storefronts.loja1.paused, true);
+  assert.equal(data.storefronts.loja1.approvalStatus, "approved");
+  const publicStore = await shop(null,
+    { action: "getStorefront", input: { slug: "loja-exemplo" } });
+  assert.equal(publicStore.paused, true);
+  assert.equal(publicStore.acceptingOrders, false);
+  await shop(admin, { action: "adminSetStorePaused",
+    input: { storeUid: "loja1", paused: false } });
+  assert.equal(data.storefronts.loja1.paused, false);
+  await assert.rejects(shop(admin, { action: "adminSetStorePaused",
+    input: { storeUid: "inexistente", paused: true } }), /não encontrada/);
+});
+
+test("saveStore não desfaz bloqueio/pausa do admin nem deixa slug órfão", async () => {
+  const { data, shop } = setup();
+  const auth = { uid: "loja1" };
+  const admin = { uid: "admin1", token: { admin: true } };
+  await shop(admin, { action: "approveStore",
+    input: { storeUid: "loja1", approvalStatus: "blocked" } });
+  await shop(admin, { action: "adminSetStorePaused",
+    input: { storeUid: "loja1", paused: true } });
+  const saved = await shop(auth, { action: "saveStore", input: {
+    name: "Loja Exemplo", slug: "loja-exemplo", areas: [Tariffs.SEDE],
+    description: "Nova descrição",
+  } });
+  assert.equal(saved.storefront.approvalStatus, "blocked");
+  assert.equal(saved.storefront.paused, true);
+  assert.equal(saved.storefront.description, "Nova descrição");
+  assert.equal(data.storefronts.loja1.reviewedBy, "admin1");
+  await assert.rejects(shop(auth, { action: "saveStore", input: {
+    name: "Loja Exemplo", slug: "slug-novo", areas: [Tariffs.SEDE],
+    whatsapp: "123",
+  } }), /WhatsApp/);
+  assert.equal(data.shopSlugs["slug-novo"], undefined);
+  data.shopSlugs["slug-antigo"] = "loja1";
+  await assert.rejects(shop(null,
+    { action: "getStorefront", input: { slug: "slug-antigo" } }),
+    /não encontrada/);
+});
+
+test("savePix valida tipo de chave e registra troca mascarada", async () => {
+  const { data, shop } = setup();
+  const auth = { uid: "loja1" };
+  for (const key of ["a", "....", "12345678901", "loja@invalido"]) {
+    await assert.rejects(shop(auth, { action: "savePix", input: {
+      key, receiverName: "Loja Exemplo", city: "Aracruz",
+    } }), /Chave Pix inválida/);
+  }
+  const saved = await shop(auth, { action: "savePix", input: {
+    key: "+55 (27) 99999-0000", receiverName: "Loja Exemplo", city: "Aracruz",
+  } });
+  assert.equal(saved.keyMasked, "***0000");
+  assert.equal(data.storefrontPix.loja1.key, "+5527999990000");
+  assert.equal(data.storefrontPix.loja1.previousKeyMasked, "l***@exemplo.invalid");
+  await assert.rejects(shop(auth, { action: "savePix", input: {
+    key: "loja@exemplo.invalid",
+    receiverName: "Nome Muito Longo Demais Para O Pix", city: "Aracruz",
+  } }), /Texto inválido/);
 });
 
 test("createOrder prices items and delivery on the server, ignoring browser prices", async () => {
@@ -375,7 +455,8 @@ test("public status needs code + phone and hides the full address", async () => 
   const serialized = JSON.stringify(status);
   assert.ok(!serialized.includes("Rua das Flores"));
   assert.ok(!serialized.includes("27999990001"));
-  assert.ok(!serialized.includes(PIX_KEY));
+  // Com código+telefone o cliente recupera o copia-e-cola p/ pagar.
+  assert.ok(status.pix.brCode.includes(PIX_KEY));
   await assert.rejects(shop(null, { action: "orderStatus",
     input: { code: created.code, phone: "27988880001" } }), /não encontrado/);
 });

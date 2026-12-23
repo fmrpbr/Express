@@ -352,3 +352,28 @@ html,body{max-width:100%;overflow-x:clip}
   .dash-wrap{padding-left:14px;padding-right:14px}
   .panel{padding:16px 14px}
 }
+
+/* ---------- Login igual ao Express (www/login.css) ----------
+ * A identidade/layout vêm de ../login.css; aqui só o que no painel
+ * mora no CSS embutido do www/index.html (tela cheia, botões, campo
+ * de senha) e os ajustes desta página. */
+#login-screen.shop-login{position:fixed;inset:0;z-index:300;overflow-y:auto;
+  display:flex;align-items:stretch;justify-content:center}
+#login-screen.shop-login[hidden]{display:none!important}
+#login-screen .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  min-height:44px;padding:10px 18px;border-radius:9px;border:1px solid var(--login-line);
+  background:var(--login-surface);color:var(--login-text);font-weight:800;cursor:pointer;
+  text-decoration:none}
+#login-screen .btn.full{width:100%}
+#login-screen .btn:disabled{opacity:.55;cursor:wait}
+#login-screen .field{display:grid;gap:3px;min-width:0}
+#login-screen .pwd-box{position:relative}
+#login-screen .pwd-toggle{position:absolute;top:50%;transform:translateY(-50%);
+  border:0;background:transparent;cursor:pointer;display:grid;place-items:center}
+#login-screen .shop-auth-feedback{min-height:20px;margin-top:10px;font-size:.9rem;
+  overflow-wrap:anywhere}
+#login-screen .shop-auth-feedback.error{color:#b42318;font-weight:700}
+#login-screen .shop-auth-feedback.ok{color:#0d5c40;font-weight:700}
+#login-screen .shop-auth-fine{font-size:12px;color:var(--login-muted)}
+#login-screen .login-account a{min-height:36px;display:inline-flex;align-items:center}
+body.shop-login-open{overflow:hidden}

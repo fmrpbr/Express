@@ -361,16 +361,18 @@ function renderTimeline() {
 }
 
 /* ---------- Dashboard do lojista ----------
- * Sem login: demonstração identificada, todas as telas navegáveis e ações
- * simuladas com toast. Com login de lojista (mesma conta/sessão do painel,
- * Firebase Auth): dados reais pela Function callable `shop` e salvar de
- * verdade. Erro de permissão/loja não aprovada mostra aviso claro e não
- * mistura dados de exemplo com os da conta. Taxas sempre do servidor. */
+ * Sem slug e sem sessão: primeiro a tela de login igual à do painel
+ * Express (mesma conta Firebase Auth, sem seletor de perfil); a
+ * demonstração identificada é escolha explícita. Com login, o sistema
+ * identifica lojista x administrador (claim) e carrega dados reais
+ * pela Function callable `shop`, salvando de verdade. Erro de
+ * permissão mostra aviso claro e não mistura exemplos com a conta.
+ * Link público (?loja=) nunca pede login. Taxas sempre do servidor. */
 const DASH_SECTIONS = [
   ["visao", "Visão geral"], ["pedidos", "Pedidos"], ["loja", "Loja"],
   ["horarios", "Horários"], ["catalogo", "Catálogo"], ["pix", "Pix"],
   ["entrega", "Entrega"], ["cupons", "Cupons"], ["relatorios", "Relatórios"],
-  ["config", "Configurações"], ["aprovacoes", "Aprovações"],
+  ["config", "Configurações"], ["aprovacoes", "Lojas e aprovações"],
 ];
 /* Aprovações só aparece para administrador (claim admin) logado; conta
  * admin sem loja própria vê só essa seção. */
@@ -383,10 +385,14 @@ function visibleDashSections() {
   return DASH_SECTIONS.filter(([id]) => id !== "aprovacoes");
 }
 const pendingApprovalsCount = () =>
-  (dash?.adminStores || []).filter((s) => s.approvalStatus !== "blocked").length;
+  (dash?.adminStores || []).filter((s) => s.approvalStatus === "pending").length;
 const STORE_CATEGORIES = ["Marmitas", "Lanches", "Açaí e sobremesas", "Pizza e massas",
   "Mercado", "Farmácia", "Pet shop", "Bebidas", "Outros"];
 let dash = null;
+let shopDemoChosen = false;
+let shopAuthChecked = false;
+let shopOrderPollTimer = null;
+let shopKnownOrderIds = null;
 
 const slugId = (name, fallback) => norm(name).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || fallback;
 const centsMoney = (cents) => money((Number(cents) || 0) / 100);
@@ -513,6 +519,7 @@ function demoDashState() {
     importDraft: null, productSearch: "", pixTest: null, alert: null,
     loadingUid: null, isAdmin: false, adminOnly: false,
     adminStores: null, adminError: null, adminLoading: false,
+    adminFilter: "pending", adminSearch: "",
   };
 }
 
@@ -628,12 +635,15 @@ function renderDashHeader() {
   const demo = isDemoDash();
   $("#dash-eyebrow").textContent = demo
     ? "Painel da loja · demonstração"
-    : dash.mode === "real" ? "Painel da loja" : "Painel da loja";
-  $("#dash-title").textContent = dash.store.name || "Sua loja, seu cliente, seu Pix.";
+    : dash.adminOnly ? "Administração Express" : "Painel da loja";
+  $("#dash-title").textContent = dash.adminOnly
+    ? "Lojas próprias da Express"
+    : dash.store.name || "Sua loja, seu cliente, seu Pix.";
+  $("#dash-link-card").hidden = Boolean(dash.adminOnly);
   $("#dash-subtitle").textContent = demo
     ? "Demonstração com dados de exemplo: navegue por todas as telas. Entre com a conta do painel para configurar a sua loja de verdade."
     : dash.adminOnly
-      ? "Conta de administrador da Express: aprove ou bloqueie as lojas próprias aguardando revisão."
+      ? "Conta de administrador da Express: gerencie aprovações, bloqueios e pausas das lojas próprias."
       : "Configure a loja, acompanhe pedidos e vendas. A Express cuida da entrega; quem vende e recebe é você.";
   const link = dashStoreLink();
   $("#dash-link-label").textContent = demo ? "Link da sua loja (exemplo)" : "Link da sua loja";
@@ -662,20 +672,16 @@ function renderDashAuth() {
     return;
   }
   box.innerHTML = `<div class="auth-card">
-    <div><strong>Já é lojista Express?</strong>
-    <p>Entre com o mesmo e-mail e senha do painel para ver e configurar a sua loja. A senha vai direto para o Firebase Auth.</p></div>
-    <form class="login-form" data-form="login">
-      <label>E-mail<input name="email" type="email" required autocomplete="username" placeholder="voce@loja.com.br"></label>
-      <label>Senha<input name="password" type="password" required autocomplete="current-password" placeholder="Sua senha do painel"></label>
-      <button class="btn-primary" type="submit">Entrar</button>
-    </form></div>`;
+    <div><strong>Você está na demonstração</strong>
+    <p>Entre com a mesma conta do painel Express para configurar a sua loja de verdade. Lojista e administrador usam a mesma tela de login.</p></div>
+    <button class="btn-primary" type="button" data-action="open-login">Entrar na minha conta</button></div>`;
 }
 
 function renderDashAlert() {
   const box = $("#dash-alert");
   if (dash.mode === "denied") {
     box.innerHTML = `<div class="dash-notice error" role="alert">
-      <p><strong>Esta conta não tem uma loja aprovada na Express.</strong></p>
+      <p><strong>Esta conta não é de lojista aprovado na Express.</strong></p>
       <p>${esc(dash.alert || "O acesso ao painel da loja própria é só para lojistas aprovados. Se você já fez o cadastro, aguarde a aprovação ou fale com o suporte.")}</p>
       <p>Nenhum dado da sua conta é mostrado aqui, e os exemplos da demonstração não são da sua loja.</p>
       <div class="btn-row">
@@ -699,7 +705,7 @@ function renderDashAlert() {
   const notes = [];
   if (dash.mode === "real" && dash.adminOnly) {
     notes.push(`<div class="dash-notice warn"><p><strong>Você entrou como administrador.</strong>
-      Esta conta não tem loja própria; use a aba Aprovações para revisar as lojas aguardando aprovação.</p></div>`);
+      Esta conta não tem loja própria; use a aba Lojas e aprovações para gerenciar as lojas próprias.</p></div>`);
   } else if (dash.mode === "real" && !dash.hasStorefront) {
     notes.push(`<div class="dash-notice warn"><p><strong>Sua loja ainda não foi montada.</strong>
       Comece pela aba Loja (nome e endereço), depois Catálogo, Pix e Entrega. O link só recebe pedidos depois da aprovação da loja própria.</p></div>`);
@@ -1278,7 +1284,7 @@ function importHtml() {
   const draft = dash.importDraft;
   return `<div class="import-box">
     <strong>Importar cardápio</strong>
-    <p>Traga produtos e preços sem recadastrar tudo. A importação entra como rascunho revisável: nada é salvo sem a sua confirmação.</p>
+    <p>Traga produtos e preços sem recadastrar tudo. A importação entra como rascunho revisável: nada é salvo sem a sua confirmação.${isDemoDash() ? "" : " Foto ou link de outra plataforma: envie para a Muse no chat e ela monta a planilha para importar aqui."}</p>
     <form class="dash-form" data-form="import-csv">
       <label>Planilha CSV (colar ou arquivo)
         <textarea name="csv" placeholder="nome;categoria;preço;descrição&#10;Marmita executiva;Marmitas;22,90;Serve 1 pessoa"></textarea>
@@ -1287,8 +1293,8 @@ function importHtml() {
         <button class="btn-soft" type="submit">Ler planilha colada</button>
         <label class="btn-ghost" style="display:inline-flex;align-items:center;cursor:pointer">
           Arquivo .csv<input type="file" accept=".csv,.txt,text/csv,text/plain" data-change="import-file" hidden></label>
-        <button class="btn-ghost" type="button" data-action="import-sample" data-kind="foto">Foto do cardápio (simulado)</button>
-        <button class="btn-ghost" type="button" data-action="import-sample" data-kind="link">Link da loja (simulado)</button>
+        ${isDemoDash() ? `<button class="btn-ghost" type="button" data-action="import-sample" data-kind="foto">Foto do cardápio (simulado)</button>
+        <button class="btn-ghost" type="button" data-action="import-sample" data-kind="link">Link da loja (simulado)</button>` : ""}
       </div>
     </form>
     ${draft ? `<div id="import-preview">
@@ -1361,8 +1367,8 @@ function renderPix() {
         <form class="dash-form" data-form="pix">
           <label>Chave Pix<input name="key" required autocomplete="off" placeholder="CPF, CNPJ, e-mail, telefone ou chave aleatória">
             <small>${pix.configured ? "Para trocar recebedor ou cidade, informe a chave novamente." : "Use a chave da conta que deve receber as vendas."}</small></label>
-          <label>Nome do recebedor<input name="receiverName" required maxlength="80" value="${esc(pix.receiverName.replace(" (exemplo)", ""))}" placeholder="Como aparece no banco"></label>
-          <label>Cidade<input name="city" required maxlength="60" value="${esc(pix.city || "Aracruz")}"></label>
+          <label>Nome do recebedor<input name="receiverName" required maxlength="25" value="${esc(pix.receiverName.replace(" (exemplo)", ""))}" placeholder="Como aparece no banco"></label>
+          <label>Cidade<input name="city" required maxlength="15" value="${esc(pix.city || "Aracruz")}"></label>
           <div class="btn-row"><button class="btn-primary" type="submit">Salvar Pix</button></div>
         </form></div>
     </div>`;
@@ -1487,7 +1493,10 @@ function renderConfig() {
           ${notifyRow("notifyNewOrder", "Novo pedido", "Avisar quando um cliente pedir pelo link.")}
           ${notifyRow("notifyPix", "Cliente informou pagamento", "Avisar para conferir o Pix na conta.")}
           ${notifyRow("notifyDelivery", "Entrega concluída", "Avisar quando o motoboy entregar.")}
-          <div class="btn-row"><button class="btn-primary" type="submit">Salvar notificações</button></div>
+          <p class="fine">Com o painel aberto neste aparelho, pedidos novos são conferidos automaticamente e avisados aqui${typeof Notification !== "undefined" && Notification.permission === "granted" ? " e na notificação do navegador" : ""}.</p>
+          <div class="btn-row"><button class="btn-primary" type="submit">Salvar notificações</button>
+          ${dash.mode === "real" && typeof Notification !== "undefined" && Notification.permission !== "granted"
+            ? `<button class="btn-ghost" type="button" data-action="enable-notifications">Ativar avisos neste aparelho</button>` : ""}</div>
         </form></div>
       <div class="panel"><div class="panel-head"><h2>Conta</h2></div>
         ${dash.mode === "real"
@@ -1504,47 +1513,86 @@ function renderConfig() {
     </div>`;
 }
 
-/* Fila de aprovação (só administrador): lojas pendentes/bloqueadas com
- * identificação e prontidão; aprovar/bloquear chama approveStore. */
+/* Gestão de lojas (só administrador): todas as lojas próprias com
+ * filtro por situação e busca; aprovar/bloquear/voltar pendente chama
+ * approveStore e pausar/reabrir chama adminSetStorePaused. Nenhum dado
+ * de Pix/contato vem do servidor nesta lista. */
+function adminStoreListHtml() {
+  const all = dash.adminStores || [];
+  const query = norm(dash.adminSearch || "");
+  const stores = all.filter((store) =>
+    (dash.adminFilter === "all" || store.approvalStatus === dash.adminFilter) &&
+    (!query || norm([store.name, store.slug, store.city, store.category]
+      .filter(Boolean).join(" ")).includes(query)));
+  if (!stores.length) {
+    return `<p class="fine">${all.length
+      ? "Nenhuma loja neste filtro ou busca."
+      : "Nenhuma loja própria criada ainda."}</p>`;
+  }
+  return stores.map((store) => {
+    const missing = Modo.missingSetup({
+      productCount: store.productCount, pixConfigured: store.pixConfigured,
+      hours: store.hoursConfigured ? { 1: true } : null,
+    });
+    const status = store.approvalStatus || "pending";
+    const tone = status === "approved" ? "ok" : status === "blocked" ? "bad" : "warn";
+    const actions = [];
+    if (status !== "approved") actions.push(
+      `<button class="btn-soft" type="button" data-action="admin-review"
+        data-id="${esc(store.storeUid)}" data-status="approved">Aprovar</button>`);
+    if (status === "approved") actions.push(store.paused
+      ? `<button class="btn-soft" type="button" data-action="admin-pause"
+          data-id="${esc(store.storeUid)}" data-paused="false">Reabrir loja</button>`
+      : `<button class="btn-ghost" type="button" data-action="admin-pause"
+          data-id="${esc(store.storeUid)}" data-paused="true">Pausar loja</button>`);
+    if (status !== "pending") actions.push(
+      `<button class="btn-ghost" type="button" data-action="admin-review"
+        data-id="${esc(store.storeUid)}" data-status="pending">Voltar p/ pendente</button>`);
+    if (status !== "blocked") actions.push(
+      `<button class="btn-danger" type="button" data-action="admin-review"
+        data-id="${esc(store.storeUid)}" data-status="blocked">Bloquear</button>`);
+    return `<article class="approval-card">
+      <div class="approval-head">
+        <strong class="approval-name">${esc(store.name || "(sem nome)")}</strong>
+        <span class="order-status ${tone}">${esc(Modo.approvalStatusLabel(status))}${store.paused ? " · pausada" : ""}</span>
+      </div>
+      <div class="approval-info">
+        <small>${esc([store.slug ? `/${store.slug}` : "", store.city, store.category].filter(Boolean).join(" · "))}${store.createdAt ? ` · criada em ${fmtDate(store.createdAt)}` : ""}</small>
+        <small>${store.productCount || 0} produto(s) · Pix ${store.pixConfigured ? "configurado" : "não configurado"} · horários ${store.hoursConfigured ? "configurados" : "não configurados"} · ${store.areasCount || 0} área(s)${missing.length ? ` · falta: ${esc(missing.join(", "))}` : " · pronta para vender"}</small>
+        <small>${esc([store.whatsapp ? `WhatsApp ${store.whatsapp}` : "",
+          store.pickupAddress ? `Coleta: ${store.pickupAddress}` : "",
+          store.pixReceiverName ? `Pix: ${store.pixReceiverName} (${store.pixKeyMasked || "mascarada"})` : ""]
+          .filter(Boolean).join(" · "))}</small>
+        ${store.slug ? `<small><a href="./?loja=${encodeURIComponent(store.slug)}" target="_blank" rel="noopener">Abrir link da loja</a></small>` : ""}
+      </div>
+      <div class="approval-actions">${actions.join("")}</div>
+    </article>`;
+  }).join("");
+}
 function renderAprovacoes() {
   const panel = dashPanel("aprovacoes");
   if (!panel) return;
   if (!(dash.mode === "real" && dash.isAdmin)) { panel.innerHTML = ""; return; }
-  const stores = dash.adminStores || [];
-  const row = (s) => {
-    const missing = Modo.missingSetup({
-      productCount: s.productCount, pixConfigured: s.pixConfigured,
-      hours: s.hoursConfigured ? { 1: true } : null,
-    });
-    const blocked = s.approvalStatus === "blocked";
-    return `<article class="approval-card">
-      <div class="approval-head">
-        <strong class="approval-name">${esc(s.name || "(sem nome)")}</strong>
-        <span class="order-status ${blocked ? "bad" : "warn"}">${esc(Modo.approvalStatusLabel(s.approvalStatus))}</span>
-      </div>
-      <div class="approval-info">
-      <small>${esc([s.slug ? `/${s.slug}` : "", s.city, s.category].filter(Boolean).join(" · "))}${s.createdAt ? ` · criada em ${fmtDate(s.createdAt)}` : ""}</small>
-      <small>${s.productCount || 0} produto(s) · Pix ${s.pixConfigured ? "configurado" : "não configurado"} · horários ${s.hoursConfigured ? "configurados" : "não configurados"}${missing.length ? ` · falta: ${esc(missing.join(", "))}` : " · pronta para vender"}</small></div>
-      <div class="approval-actions">
-        <button class="btn-soft" type="button" data-action="admin-review"
-          data-id="${esc(s.storeUid)}" data-status="approved">Aprovar</button>
-        ${blocked
-          ? `<button class="btn-ghost" type="button" data-action="admin-review"
-              data-id="${esc(s.storeUid)}" data-status="pending">Voltar p/ pendente</button>`
-          : `<button class="btn-danger" type="button" data-action="admin-review"
-              data-id="${esc(s.storeUid)}" data-status="blocked">Bloquear</button>`}
-      </div></article>`;
-  };
+  const filters = [["pending", "Pendentes"], ["approved", "Aprovadas"],
+    ["blocked", "Bloqueadas"], ["all", "Todas"]];
   panel.innerHTML = `
-    <h2 class="sec-title">Aprovação de lojas</h2>
-    <p class="sec-sub">Lojas próprias aguardando revisão da Express. Aprovar libera o link para receber pedidos (catálogo, Pix e horários são do lojista).</p>
-    <div class="panel"><div class="panel-head"><h2>Aguardando revisão</h2>
+    <h2 class="sec-title">Lojas e aprovações</h2>
+    <p class="sec-sub">Gestão das lojas próprias da Express: aprove, bloqueie, volte para pendente ou pause uma loja. Catálogo, Pix e horários são do lojista.</p>
+    <div class="panel"><div class="panel-head"><h2>Lojas próprias</h2>
       <button class="btn-ghost" type="button" data-action="admin-refresh">Atualizar</button></div>
-      ${dash.adminLoading ? `<p class="fine">Buscando lojas aguardando aprovação…</p>`
+      <div class="filter-chips" role="group" aria-label="Filtrar lojas por situação">
+        ${filters.map(([id, label]) => `<button type="button" class="chip ${dash.adminFilter === id ? "active" : ""}"
+          data-action="admin-filter" data-filter="${id}" aria-pressed="${dash.adminFilter === id}">${label}</button>`).join("")}
+      </div>
+      <label class="search-box"><span class="sr-only">Buscar loja</span>
+        <input type="search" data-input="admin-search" value="${esc(dash.adminSearch || "")}"
+          placeholder="Buscar por nome, endereço da loja, cidade ou categoria…" autocomplete="off"></label>
+      <div id="admin-store-list">
+      ${dash.adminLoading ? `<p class="fine">Buscando lojas…</p>`
         : dash.adminError ? `<div class="dash-notice error"><p>${esc(dash.adminError)}</p>
             <div class="btn-row"><button class="btn-soft" type="button" data-action="admin-refresh">Tentar de novo</button></div></div>`
-        : stores.length ? stores.map(row).join("")
-        : `<p class="fine">Nenhuma loja aguardando aprovação agora.</p>`}
+        : adminStoreListHtml()}
+      </div>
     </div>`;
 }
 
@@ -1611,15 +1659,15 @@ async function loadAdminStores() {
   renderSection("aprovacoes");
   try {
     const result = await callShop("listStoreApprovals",
-      { approvalStatuses: ["pending", "blocked"] });
+      { approvalStatuses: ["pending", "approved", "blocked"] });
     dash.adminStores = Array.isArray(result?.stores) ? result.stores : [];
     return true;
   } catch (error) {
     console.warn("listStoreApprovals:", error?.code || error);
     dash.adminStores = dash.adminStores || [];
     dash.adminError = /permission-denied/.test(error?.code || "")
-      ? "Esta conta não tem permissão de administrador para aprovar lojas."
-      : (error?.message || "Não foi possível buscar as lojas aguardando aprovação agora.");
+      ? "Esta conta não tem permissão de administrador para gerenciar lojas."
+      : (error?.message || "Não foi possível buscar as lojas agora.");
     return false;
   } finally {
     dash.adminLoading = false;
@@ -1627,13 +1675,44 @@ async function loadAdminStores() {
   }
 }
 
+function notifyNewOrders(orders) {
+  const ids = new Set((orders || []).map((o) => String(o.id)));
+  if (shopKnownOrderIds) {
+    const fresh = (orders || []).filter((o) =>
+      !shopKnownOrderIds.has(String(o.id)) &&
+      ["awaiting_payment", "awaiting_confirmation"].includes(o.status));
+    if (fresh.length && dash.store.settings?.notifyNewOrder !== false) {
+      const message = fresh.length === 1
+        ? `Novo pedido ${fresh[0].code} na loja própria.`
+        : `${fresh.length} pedidos novos na loja própria.`;
+      toast(message);
+      if (typeof Notification !== "undefined" &&
+          Notification.permission === "granted" && document.hidden) {
+        try { new Notification("Express Entregas", { body: message }); } catch { /* sem aviso */ }
+      }
+    }
+  }
+  shopKnownOrderIds = ids;
+}
+function startOrderPolling() {
+  if (shopOrderPollTimer) return;
+  shopOrderPollTimer = setInterval(() => {
+    if (dash?.mode === "real" && !dash.adminOnly &&
+        !Modo.slugFromUrl(location.search, location.pathname)) {
+      refreshRealData().catch(() => {});
+    }
+  }, 30000);
+}
 async function refreshRealData() {
   if (dash.adminOnly) return loadAdminStores();
   const [ordersResult, statsResult] = await Promise.allSettled([
     callShop("listOrders", { limit: 50 }),
     callShop("dashboard", { days: dash.statsDays }),
   ]);
-  if (ordersResult.status === "fulfilled") dash.orders = ordersResult.value?.orders || [];
+  if (ordersResult.status === "fulfilled") {
+    dash.orders = ordersResult.value?.orders || [];
+    notifyNewOrders(dash.orders);
+  }
   if (statsResult.status === "fulfilled") dash.stats = statsResult.value;
   renderDashNav(); renderSection("visao"); renderSection("pedidos"); renderSection("relatorios");
   return ordersResult.status === "fulfilled";
@@ -1790,12 +1869,40 @@ const dashActions = {
   },
   "share-link": () => shareStoreLink(),
   "sign-out": async () => { await signOutDash(); },
-  "back-to-demo": () => resetDashToDemo(),
+  "open-login": () => showShopLogin(),
+  "enable-notifications": async () => {
+    if (typeof Notification === "undefined") { toast("Este navegador não suporta avisos."); return; }
+    const permission = await Notification.requestPermission().catch(() => "denied");
+    toast(permission === "granted"
+      ? "Avisos ativados neste aparelho."
+      : "Avisos não ativados. Confira a permissão do navegador.");
+    renderSection("config");
+  },
+  "back-to-demo": () => { shopDemoChosen = true; hideShopLogin(); resetDashToDemo(); },
   "retry-real": () => { if (dash.user) loadRealDashboard(dash.user, true); },
   "admin-refresh": async (btn) => {
     btn.disabled = true;
     const ok = await loadAdminStores();
     toast(ok ? "Lista de aprovações atualizada." : "Não foi possível atualizar agora.");
+  },
+  "admin-filter": (btn) => { dash.adminFilter = btn.dataset.filter; renderSection("aprovacoes"); },
+  "admin-pause": async (btn) => {
+    const store = (dash.adminStores || []).find((s) => String(s.storeUid) === btn.dataset.id);
+    const paused = btn.dataset.paused === "true";
+    if (!window.confirm(`${paused ? "Pausar" : "Reabrir"} a loja ${store?.name || ""}?`)) return;
+    btn.disabled = true;
+    try {
+      await callShop("adminSetStorePaused", { storeUid: btn.dataset.id, paused });
+      toast(paused ? `Loja ${store?.name || ""} pausada.` : `Loja ${store?.name || ""} reaberta.`);
+      await loadAdminStores();
+      if (dash.user?.uid === btn.dataset.id && !dash.adminOnly) {
+        await reloadMyStore().catch(() => {});
+        renderDashboard();
+      }
+    } catch (error) {
+      dashError(error, "Não foi possível alterar a pausa da loja agora.");
+      btn.disabled = false;
+    }
   },
   "admin-review": async (btn) => {
     const store = (dash.adminStores || []).find((s) => String(s.storeUid) === btn.dataset.id);
@@ -2078,24 +2185,6 @@ function syncImportDraftFromDom() {
 }
 
 const dashForms = {
-  login: async (form) => {
-    const data = new FormData(form);
-    const fb = initFirebase();
-    if (!fb) { toast("Login indisponível neste endereço agora."); return; }
-    const submit = form.querySelector("[type=submit]");
-    submit.disabled = true;
-    try {
-      await fb.signInWithEmailAndPassword(fb.auth,
-        String(data.get("email") || "").trim(), String(data.get("password") || ""));
-      // onAuthStateChanged carrega a loja real.
-    } catch (error) {
-      console.warn("Login:", error?.code || error);
-      toast(/invalid-credential|wrong-password|user-not-found/.test(error?.code || "")
-        ? "E-mail ou senha não conferem. Use a mesma conta do painel Express."
-        : "Não foi possível entrar agora. Confira a conexão e tente de novo.");
-      submit.disabled = false;
-    }
-  },
   store: async (form) => {
     const data = new FormData(form);
     const name = String(data.get("name") || "").trim();
@@ -2330,6 +2419,13 @@ function bindDashboard() {
     }
   });
   root.addEventListener("input", (event) => {
+    const adminSearch = event.target.closest("[data-input=admin-search]");
+    if (adminSearch) {
+      dash.adminSearch = adminSearch.value;
+      const list = $("#admin-store-list");
+      if (list) list.innerHTML = adminStoreListHtml();
+      return;
+    }
     const search = event.target.closest("[data-input=product-search]");
     if (search) {
       dash.productSearch = search.value;
@@ -2411,8 +2507,10 @@ function resetDashToDemo() {
 async function signOutDash() {
   const fb = initFirebase();
   try { if (fb) await fb.signOut(fb.auth); } catch { /* sessão já encerrada */ }
+  shopDemoChosen = false;
   resetDashToDemo();
-  toast("Você saiu. A demonstração continua disponível.");
+  showShopLogin();
+  toast("Você saiu da conta.");
 }
 
 async function loadRealDashboard(user, force = false) {
@@ -2421,6 +2519,8 @@ async function loadRealDashboard(user, force = false) {
   dash.user = { uid: user.uid, email: user.email || "" };
   dash.mode = "loading"; dash.alert = null;
   dash.isAdmin = false; dash.adminOnly = false;
+  hideShopLogin();
+  setView(true);
   renderDashboard();
   try {
     const fb = initFirebase();
@@ -2473,6 +2573,8 @@ async function loadRealDashboard(user, force = false) {
       dash.alert = "Pedidos ou relatórios estão indisponíveis agora; as configurações da loja foram carregadas.";
     }
     dash.expandedOrders = new Set(dash.orders.slice(0, 1).map((o) => o.id));
+    shopKnownOrderIds = new Set(dash.orders.map((o) => String(o.id)));
+    startOrderPolling();
     renderDashboard();
     if (dash.isAdmin) await loadAdminStores();
   } catch (error) {
@@ -2489,21 +2591,166 @@ async function loadRealDashboard(user, force = false) {
   }
 }
 
+function setShopAuthFeedback(id, message, kind = "") {
+  const box = $(id);
+  if (!box) return;
+  box.textContent = message || "";
+  box.className = `shop-auth-feedback ${kind}`.trim();
+}
+function showShopLogin() {
+  if (Modo.slugFromUrl(location.search, location.pathname)) return;
+  const screen = $("#login-screen");
+  if (!screen) return;
+  screen.hidden = false;
+  document.body.classList.add("shop-login-open");
+  $("#shop-login-email")?.focus({ preventScroll: true });
+}
+function hideShopLogin() {
+  const screen = $("#login-screen");
+  if (screen) screen.hidden = true;
+  document.body.classList.remove("shop-login-open");
+}
+function showShopRecovery(show) {
+  $("#shop-login-form").hidden = show;
+  $("#shop-login-heading").hidden = show;
+  $("#shop-recovery-panel").hidden = !show;
+  setShopAuthFeedback("#shop-login-feedback", "");
+  setShopAuthFeedback("#shop-recovery-feedback", "");
+  if (show) {
+    const email = $("#shop-login-email").value.trim();
+    if (email) $("#shop-recovery-email").value = email;
+    $("#shop-login-password").value = "";
+    $("#shop-recovery-email")?.focus({ preventScroll: true });
+  } else {
+    $("#shop-login-email")?.focus({ preventScroll: true });
+  }
+}
+function bindShopLogin() {
+  const form = $("#shop-login-form");
+  if (!form || form.dataset.bound) return;
+  form.dataset.bound = "1";
+  $("#shop-toggle-password").addEventListener("click", () => {
+    const input = $("#shop-login-password");
+    const visible = input.type === "password";
+    input.type = visible ? "text" : "password";
+    const btn = $("#shop-toggle-password");
+    btn.setAttribute("aria-pressed", String(visible));
+    btn.setAttribute("aria-label", visible ? "Ocultar senha" : "Mostrar senha");
+    input.focus({ preventScroll: true });
+  });
+  $("#shop-open-recovery").addEventListener("click", () => showShopRecovery(true));
+  $("#shop-recovery-back").addEventListener("click", () => showShopRecovery(false));
+  $("#shop-open-demo").addEventListener("click", () => {
+    shopDemoChosen = true;
+    hideShopLogin();
+    resetDashToDemo();
+    setView(false);
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const email = $("#shop-login-email").value.trim();
+    const password = $("#shop-login-password").value;
+    if (!email || !password) {
+      setShopAuthFeedback("#shop-login-feedback",
+        "Informe o e-mail e a senha da sua conta Express.", "error");
+      return;
+    }
+    const fb = initFirebase();
+    if (!fb?.auth || !fb.signInWithEmailAndPassword) {
+      setShopAuthFeedback("#shop-login-feedback",
+        "O login não está disponível neste endereço agora. Tente de novo em instantes.", "error");
+      return;
+    }
+    const submit = $("#shop-login-submit");
+    submit.disabled = true;
+    submit.textContent = "Entrando…";
+    setShopAuthFeedback("#shop-login-feedback", "");
+    try {
+      await fb.authReady;
+      await fb.signInWithEmailAndPassword(fb.auth, email, password);
+      $("#shop-login-password").value = "";
+      // onAuthStateChanged identifica lojista/admin e carrega o painel.
+    } catch (error) {
+      console.warn("Login:", error?.code || "erro");
+      setShopAuthFeedback("#shop-login-feedback",
+        Modo.authErrorMessage(error), "error");
+    } finally {
+      submit.disabled = false;
+      submit.textContent = "Entrar";
+    }
+  });
+  $("#shop-recovery-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const email = $("#shop-recovery-email").value.trim();
+    if (!email) {
+      setShopAuthFeedback("#shop-recovery-feedback",
+        "Informe o e-mail da conta.", "error");
+      return;
+    }
+    const fb = initFirebase();
+    if (!fb?.auth || !fb.sendPasswordResetEmail) {
+      setShopAuthFeedback("#shop-recovery-feedback",
+        "A recuperação não está disponível neste endereço agora.", "error");
+      return;
+    }
+    const submit = $("#shop-recovery-submit");
+    submit.disabled = true;
+    submit.textContent = "Enviando…";
+    try {
+      await fb.authReady;
+      await fb.sendPasswordResetEmail(fb.auth, email);
+    } catch (error) {
+      // Não vaza se a conta existe; só falha de rede/limite é avisada.
+      if (!/user-not-found|invalid-email/.test(error?.code || "")) {
+        console.warn("Recuperação:", error?.code || "erro");
+        setShopAuthFeedback("#shop-recovery-feedback",
+          Modo.authErrorMessage(error), "error");
+        submit.disabled = false;
+        submit.textContent = "Enviar link de recuperação";
+        return;
+      }
+    }
+    setShopAuthFeedback("#shop-recovery-feedback",
+      Modo.passwordRecoveryMessage(), "ok");
+    submit.disabled = false;
+    submit.textContent = "Reenviar link";
+  });
+}
+
 function initDashboard() {
   dash = demoDashState();
   bindDashboard();
+  bindShopLogin();
   renderDashboard();
   // Com slug de loja real a visão do lojista fica oculta: nada de login aqui.
-  if (Modo.slugFromUrl(location.search, location.pathname)) return;
+  if (Modo.slugFromUrl(location.search, location.pathname)) {
+    hideShopLogin();
+    return;
+  }
   const fb = initFirebase();
   dash.authAvailable = Boolean(fb?.auth && fb.signInWithEmailAndPassword && fb.onAuthStateChanged);
   renderDashAuth();
-  if (!fb) return;
+  if (!fb) {
+    // Sem backend neste endereço: demonstração identificada, sem fingir login.
+    shopDemoChosen = true;
+    hideShopLogin();
+    return;
+  }
+  // Primeira tela sem sessão é o login (igual ao painel); se houver
+  // sessão persistente, onAuthStateChanged troca direto para o painel.
+  showShopLogin();
   fb.onAuthStateChanged(fb.auth, (user) => {
-    if (user) {
+    shopAuthChecked = true;
+    const gate = Modo.loginGate({ user, demoChosen: shopDemoChosen });
+    if (gate === "dashboard") {
+      hideShopLogin();
       if (dash.mode === "demo" || dash.user?.uid !== user.uid) loadRealDashboard(user);
-    } else if (dash.mode !== "demo") {
-      resetDashToDemo();
+      else setView(true);
+    } else if (gate === "login") {
+      if (dash.mode !== "demo") resetDashToDemo();
+      showShopLogin();
+    } else {
+      hideShopLogin();
     }
   });
 }
@@ -2587,10 +2834,15 @@ function initFirebase() {
     fb.connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
   }
   const callable = fb.httpsCallable(functions, "shop", { timeout: 20000 });
+  // Sessão persistente igual ao painel: continua logado ao reabrir.
+  const authReady = auth && fb.setPersistence && fb.browserLocalPersistence
+    ? fb.setPersistence(auth, fb.browserLocalPersistence).catch(() => {})
+    : Promise.resolve();
   firebaseCtx = {
-    app, auth,
+    app, auth, authReady,
     callShop: async (action, input) => (await callable({ action, input })).data,
     signInWithEmailAndPassword: fb.signInWithEmailAndPassword,
+    sendPasswordResetEmail: fb.sendPasswordResetEmail,
     signOut: fb.signOut,
     onAuthStateChanged: fb.onAuthStateChanged,
     getIdTokenResult: fb.getIdTokenResult,
