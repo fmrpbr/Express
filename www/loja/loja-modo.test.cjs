@@ -232,7 +232,7 @@ test("dashboard: cupom percentual/fixo, datas e validações", () => {
   assert.equal(fixed.input.value, 500);
   assert.equal(fixed.input.maxUses, 50);
   assert.match(Modo.buildCouponInput({ code: "x", type: "percent", value: "10" }).error, /Código/);
-  assert.match(Modo.buildCouponInput({ code: "ABC", type: "percent", value: "150" }).error, /100%/);
+  assert.match(Modo.buildCouponInput({ code: "ABC", type: "percent", value: "95" }).error, /90%/);
   assert.equal(Modo.couponLabel({ type: "percent", value: 10 }, (v) => `R$ ${v}`), "10% de desconto");
   assert.equal(Modo.pauseUntilFrom(30, 1000), 1000 + 30 * 60000);
 });

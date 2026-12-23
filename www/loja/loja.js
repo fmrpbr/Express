@@ -500,7 +500,7 @@ function demoDashState() {
       hours: { 1: { open: "10:30", close: "22:00" }, 2: { open: "10:30", close: "22:00" },
         3: { open: "10:30", close: "22:00" }, 4: { open: "10:30", close: "22:00" },
         5: { open: "10:30", close: "22:00" }, 6: { open: "10:30", close: "22:00" } },
-      prepMinutes: 35, minOrderCents: 1500, areas: [], paused: false, pauseUntil: null,
+      prepMinutes: 35, minOrderCents: 1500, areas: [], areasConfigured: true, paused: false, pauseUntil: null,
       approvalStatus: "approved",
       settings: { notifyNewOrder: true, notifyPix: true, notifyDelivery: true },
     },
@@ -514,7 +514,7 @@ function demoDashState() {
         minOrderCents: 0, startsAt: null, endsAt: null, maxUses: 50, active: false },
     ],
     zones: [], orders: demoOrders, stats: demoStats(7), statsDays: 7,
-    orderFilter: "todos", expandedOrders: new Set(["demo-ord-1043"]),
+    orderFilter: "todos", orderSearch: "", orderLimit: 50, expandedOrders: new Set(["demo-ord-1043"]),
     productDraft: null, categoryDraft: null, couponDraft: null,
     importDraft: null, productSearch: "", pixTest: null, alert: null,
     loadingUid: null, isAdmin: false, adminOnly: false,
@@ -537,6 +537,7 @@ function applyMyStore(data) {
     prepMinutes: sf?.prepMinutes ?? 30,
     minOrderCents: sf?.minOrderCents || 0,
     areas: Array.isArray(sf?.areas) ? sf.areas : [],
+    areasConfigured: sf?.areasConfigured === true,
     paused: sf?.paused === true,
     pauseUntil: sf?.pauseUntil || null,
     approvalStatus: sf?.approvalStatus || null,
@@ -574,7 +575,11 @@ function buildStorePayload(overrides = {}) {
     settings: { ...dash.store.settings, ...(overrides.settings || {}) },
   };
   if (s.slug) payload.slug = s.slug;
-  if (Array.isArray(s.areas) && s.areas.length) payload.areas = [...s.areas];
+  // Áreas só vão no save da aba Entrega: os demais saves não reenviam
+  // regiões (uma zona que saiu da tabela não bloqueia Horários/Loja).
+  if (Array.isArray(overrides.areas) && overrides.areas.length) {
+    payload.areas = [...overrides.areas];
+  }
   return payload;
 }
 
@@ -633,18 +638,24 @@ const awaitingCount = () => dash.orders.filter((o) =>
 
 function renderDashHeader() {
   const demo = isDemoDash();
+  const blocked = ["loading", "denied", "error"].includes(dash.mode);
   $("#dash-eyebrow").textContent = demo
     ? "Painel da loja · demonstração"
     : dash.adminOnly ? "Administração Express" : "Painel da loja";
   $("#dash-title").textContent = dash.adminOnly
     ? "Lojas próprias da Express"
+    : blocked ? "Painel da loja"
     : dash.store.name || "Sua loja, seu cliente, seu Pix.";
-  $("#dash-link-card").hidden = Boolean(dash.adminOnly);
+  $("#dash-link-card").hidden = Boolean(dash.adminOnly || blocked);
   $("#dash-subtitle").textContent = demo
     ? "Demonstração com dados de exemplo: navegue por todas as telas. Entre com a conta do painel para configurar a sua loja de verdade."
     : dash.adminOnly
       ? "Conta de administrador da Express: gerencie aprovações, bloqueios e pausas das lojas próprias."
-      : "Configure a loja, acompanhe pedidos e vendas. A Express cuida da entrega; quem vende e recebe é você.";
+      : dash.mode === "loading"
+        ? "Buscando os dados da sua conta no servidor…"
+        : blocked
+          ? "Entre com uma conta de lojista aprovado ou de administrador da Express."
+          : "Configure a loja, acompanhe pedidos e vendas. A Express cuida da entrega; quem vende e recebe é você.";
   const link = dashStoreLink();
   $("#dash-link-label").textContent = demo ? "Link da sua loja (exemplo)" : "Link da sua loja";
   $("#dash-link-text").textContent = link
@@ -745,7 +756,7 @@ function renderDashAlert() {
 
 function renderDashNav() {
   const nav = $("#dash-nav");
-  const blocked = dash.mode === "denied" || dash.mode === "error";
+  const blocked = ["loading", "denied", "error"].includes(dash.mode);
   nav.hidden = blocked;
   document.querySelector(".dash-wrap").hidden = blocked;
   nav.innerHTML = visibleDashSections().map(([id, label]) => `
@@ -776,7 +787,7 @@ function renderVisao() {
       hint: `${dash.products.length} produto(s) cadastrado(s)`, section: "catalogo" },
     { done: dash.pix.configured, title: "Pix de recebimento",
       hint: dash.pix.configured ? `Chave ${dash.pix.keyMasked}` : "Sem Pix a loja não recebe pedidos", section: "pix" },
-    { done: dash.store.areas.length > 0, title: "Áreas de entrega",
+    { done: dash.store.areasConfigured && dash.store.areas.length > 0, title: "Áreas de entrega",
       hint: dash.store.areas.length ? dash.store.areas.join(" · ") : "Escolha as regiões atendidas", section: "entrega" },
     { done: Boolean(dash.store.hours && Object.keys(dash.store.hours).length),
       title: "Horários de funcionamento",
@@ -811,7 +822,7 @@ function renderVisao() {
       ${stats ? `<div class="panel"><div class="panel-head"><h2>Últimos ${stats.period.days} dias</h2>
         <button class="btn-ghost" type="button" data-action="section" data-section="relatorios">Relatórios</button></div>
         <div class="dash-grid">
-          <div class="stat-card"><span>Pedidos</span><strong>${stats.period.orders}</strong></div>
+          <div class="stat-card"><span>Pedidos pagos</span><strong>${stats.period.paidOrders ?? stats.period.orders}</strong><small>${stats.period.orders} no total</small></div>
           <div class="stat-card"><span>Faturamento</span><strong>${centsMoney(stats.period.revenueCents)}</strong></div>
           <div class="stat-card"><span>Ticket médio</span><strong>${centsMoney(stats.period.avgTicketCents)}</strong></div>
         </div>
@@ -876,7 +887,10 @@ function orderCardHtml(order) {
 }
 
 function renderPedidos() {
-  const visible = dash.orders.filter((o) => Modo.orderMatchesFilter(o, dash.orderFilter));
+  const term = norm((dash.orderSearch || "").trim());
+  const visible = dash.orders.filter((o) => Modo.orderMatchesFilter(o, dash.orderFilter) &&
+    (!term || norm([o.code, o.customer?.name, o.customer?.phone, o.neighborhood]
+      .filter(Boolean).join(" ")).includes(term)));
   dashPanel("pedidos").innerHTML = `
     <h2 class="sec-title">Pedidos</h2>
     <p class="sec-sub">Confira o Pix na sua conta antes de confirmar. Ao marcar pronto, o motoboy Express é chamado.</p>
@@ -886,9 +900,14 @@ function renderPedidos() {
         data-action="order-filter" data-filter="${f.id}" aria-pressed="${dash.orderFilter === f.id}">${f.label}</button>`).join("")}
       <button type="button" class="chip" data-action="refresh-orders">Atualizar</button>
     </div>
+    <label class="search-row">Buscar pedido
+      <input type="search" data-input="order-search" value="${esc(dash.orderSearch || "")}"
+        placeholder="Código, cliente, telefone ou bairro"></label>
     ${visible.length ? visible.map(orderCardHtml).join("")
       : `<div class="empty-state"><strong>Nenhum pedido aqui</strong>
-         Quando um cliente pedir pelo seu link, o pedido aparece nesta lista.</div>`}`;
+         ${term ? "Nenhum pedido bate com a busca neste filtro." : "Quando um cliente pedir pelo seu link, o pedido aparece nesta lista."}</div>`}
+    ${dash.mode === "real" && dash.orders.length >= (dash.orderLimit || 50) && (dash.orderLimit || 50) < 100
+      ? `<div class="btn-row"><button class="btn-ghost" type="button" data-action="orders-more">Carregar mais pedidos</button></div>` : ""}`;
 }
 
 function imageFieldHtml({ name, label, value, cover, kind, productId }) {
@@ -933,6 +952,19 @@ async function compressImage(file, maxSide) {
   throw new Error("imagem-grande");
 }
 
+/* Preserva edições ainda não salvas antes de re-renderizar por causa
+ * de upload/remoção de imagem (produto e dados da loja). */
+function syncDraftsBeforeImageRender(kind) {
+  if (kind === "product") { syncProductDraftFromDom(); return; }
+  const form = document.querySelector('[data-form="store"]');
+  if (!form) return;
+  const data = new FormData(form);
+  for (const field of ["name", "slug", "category", "description",
+      "pickupAddress", "whatsapp", "phone"]) {
+    if (data.has(field)) dash.store[field] = String(data.get(field) || "");
+  }
+}
+
 async function handleImageUpload(input) {
   const kind = input.dataset.imageUpload;
   const name = input.dataset.imageName;
@@ -945,6 +977,7 @@ async function handleImageUpload(input) {
   if (kind === "product" && !productId && !isDemoDash()) {
     toast("Salve o produto primeiro, depois envie a foto."); return;
   }
+  syncDraftsBeforeImageRender(kind);
   setStatus("Comprimindo…");
   try {
     const dataUrl = await compressImage(file, kind === "cover" ? 1600 : 800);
@@ -988,6 +1021,7 @@ async function handleImageUpload(input) {
 async function handleImageRemove(el) {
   const kind = el.dataset.kind;
   const productId = el.dataset.id || null;
+  syncDraftsBeforeImageRender(kind);
   if (isDemoDash()) {
     if (kind === "product") {
       if (dash.productDraft) dash.productDraft.photoUrl = "";
@@ -1468,7 +1502,7 @@ function renderRelatorios() {
     </div>
     ${stats ? `<div class="dash-grid">
         <div class="stat-card highlight"><span>Faturamento no período</span><strong>${centsMoney(stats.period.revenueCents)}</strong></div>
-        <div class="stat-card"><span>Pedidos</span><strong>${stats.period.orders}</strong></div>
+        <div class="stat-card"><span>Pedidos pagos</span><strong>${stats.period.paidOrders ?? stats.period.orders}</strong><small>${stats.period.orders} no total</small></div>
         <div class="stat-card"><span>Ticket médio</span><strong>${centsMoney(stats.period.avgTicketCents)}</strong></div>
         <div class="stat-card"><span>Hoje</span><strong>${stats.today.orders} pedido(s)</strong><small>${centsMoney(stats.today.revenueCents)} · ${stats.today.delivered} entregue(s)</small></div>
       </div>
@@ -1706,7 +1740,7 @@ function startOrderPolling() {
 async function refreshRealData() {
   if (dash.adminOnly) return loadAdminStores();
   const [ordersResult, statsResult] = await Promise.allSettled([
-    callShop("listOrders", { limit: 50 }),
+    callShop("listOrders", { limit: dash.orderLimit || 50 }),
     callShop("dashboard", { days: dash.statsDays }),
   ]);
   if (ordersResult.status === "fulfilled") {
@@ -1727,7 +1761,11 @@ async function handleOrderAction(action, orderId, btn) {
   if (!order) return;
   let reason = "";
   if (action === "rejectOrder") {
-    reason = window.prompt("Motivo da recusa (o cliente recebe esse aviso):", "Não conseguimos atender agora.");
+    const paid = ["confirmed", "preparing", "ready"].includes(order.status);
+    reason = window.prompt(paid
+      ? "Este pedido já teve o Pix confirmado: ao recusar, devolva o valor ao cliente pelo seu banco. Motivo da recusa (o cliente recebe esse aviso):"
+      : "Motivo da recusa (o cliente recebe esse aviso):",
+      "Não conseguimos atender agora.");
     if (reason === null) return;
   }
   if (isDemoDash()) {
@@ -1744,8 +1782,20 @@ async function handleOrderAction(action, orderId, btn) {
   }
   btn.disabled = true;
   try {
-    const updated = await callShop(action,
-      { orderId, ...(action === "rejectOrder" ? { reason } : {}) });
+    let updated;
+    try {
+      updated = await callShop(action,
+        { orderId, ...(action === "rejectOrder" ? { reason } : {}) });
+    } catch (error) {
+      // Tarifa mudou desde o pedido: o lojista decide chamar mesmo assim.
+      const feeChanged = (action === "markReady" || action === "callCourier") &&
+        /tarifa|taxa de entrega/i.test(String(error?.message || ""));
+      if (!feeChanged || !window.confirm(
+        `${error.message}
+
+Chamar o motoboy mesmo assim, pela tarifa atual?`)) throw error;
+      updated = await callShop(action, { orderId, acceptFeeChange: true });
+    }
     if (updated?.id) {
       dash.orders = dash.orders.map((o) => (String(o.id) === String(updated.id) ? updated : o));
     }
@@ -1756,6 +1806,7 @@ async function handleOrderAction(action, orderId, btn) {
   } catch (error) {
     dashError(error, "Não foi possível atualizar o pedido.");
     btn.disabled = false;
+    refreshRealData().catch(() => {});
   }
 }
 
@@ -1938,6 +1989,10 @@ const dashActions = {
     toast(ok ? "Pedidos atualizados." : "Não foi possível atualizar agora.");
   },
   "order-filter": (btn) => { dash.orderFilter = btn.dataset.filter; renderSection("pedidos"); },
+  "orders-more": async () => {
+    dash.orderLimit = Math.min(100, (dash.orderLimit || 50) + 50);
+    await refreshRealData();
+  },
   "order-toggle": (btn) => {
     const id = btn.dataset.id;
     if (dash.expandedOrders.has(id)) dash.expandedOrders.delete(id);
@@ -2426,6 +2481,15 @@ function bindDashboard() {
       if (list) list.innerHTML = adminStoreListHtml();
       return;
     }
+    const orderSearch = event.target.closest("[data-input=order-search]");
+    if (orderSearch) {
+      dash.orderSearch = orderSearch.value;
+      const pos = orderSearch.selectionStart;
+      renderSection("pedidos");
+      const again = document.querySelector("[data-input=order-search]");
+      if (again) { again.focus(); again.setSelectionRange(pos, pos); }
+      return;
+    }
     const search = event.target.closest("[data-input=product-search]");
     if (search) {
       dash.productSearch = search.value;
@@ -2513,8 +2577,31 @@ async function signOutDash() {
   toast("Você saiu da conta.");
 }
 
+/* Estado vazio do modo real: nenhum dado da demonstração aparece
+ * enquanto carrega, para admin sem loja ou conta negada. */
+function emptyRealDashState() {
+  const state = demoDashState();
+  state.mode = "loading";
+  state.store = { name: "", slug: "", description: "", category: "",
+    logoUrl: "", coverUrl: "", whatsapp: "", phone: "", pickupAddress: "",
+    hours: null, prepMinutes: 30, minOrderCents: 0, areas: [],
+    areasConfigured: false, paused: false, pauseUntil: null,
+    approvalStatus: null,
+    settings: { notifyNewOrder: true, notifyPix: true, notifyDelivery: true } };
+  state.pix = { configured: false, keyMasked: "", receiverName: "", city: "" };
+  state.categories = []; state.products = []; state.coupons = [];
+  state.orders = []; state.stats = null;
+  state.expandedOrders = new Set();
+  state.hasStorefront = false;
+  return state;
+}
+
 async function loadRealDashboard(user, force = false) {
   if (!force && dash.loadingUid === user.uid && dash.mode === "real") return;
+  const keep = { section: dash.section, zones: dash.zones,
+    authAvailable: dash.authAvailable, statsDays: dash.statsDays };
+  dash = emptyRealDashState();
+  Object.assign(dash, keep);
   dash.loadingUid = user.uid;
   dash.user = { uid: user.uid, email: user.email || "" };
   dash.mode = "loading"; dash.alert = null;
@@ -2564,7 +2651,7 @@ async function loadRealDashboard(user, force = false) {
       } catch { dash.zones = []; }
     }
     const [ordersResult, statsResult] = await Promise.allSettled([
-      callShop("listOrders", { limit: 50 }),
+      callShop("listOrders", { limit: dash.orderLimit || 50 }),
       callShop("dashboard", { days: dash.statsDays }),
     ]);
     dash.orders = ordersResult.status === "fulfilled" ? (ordersResult.value?.orders || []) : [];

@@ -436,9 +436,9 @@
     const value = type === "fixed"
       ? parseMoneyToCents(form.value)
       : Math.round(Number(String(form.value || "").replace(",", ".")) || 0);
-    if (!(value > 0) || (type === "percent" && value > 100)) {
+    if (!(value > 0) || (type === "percent" && value > 90)) {
       return { error: type === "percent"
-        ? "Desconto percentual entre 1% e 100%."
+        ? "Desconto percentual entre 1% e 90%."
         : "Informe o valor do desconto em reais." };
     }
     const minOrderCents = form.minOrder ? parseMoneyToCents(form.minOrder) : 0;

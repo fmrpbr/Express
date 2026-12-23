@@ -793,13 +793,23 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const name = text(input.name ?? existing?.name, 80, true);
     const slug = validSlug(input.slug ?? existing?.slug ?? slugify(name));
     const { rates } = await ratesFor(existing?.cityId || City.cityForProfile(profile), now);
-    const areasInput = input.areas ?? existing?.areas ?? [Tariffs.SEDE];
+    // Áreas explícitas (aba Entrega) são validadas; sem areas no save,
+    // mantém as atuais descartando zona que saiu da tabela — ela não
+    // pode bloquear salvar Horários/Loja/Configurações.
+    const areasExplicit = input.areas !== undefined;
+    const areasInput = areasExplicit ? input.areas
+      : (existing?.areas ?? [Tariffs.SEDE]);
     fail(Array.isArray(areasInput) && areasInput.length >= 1 && areasInput.length <= 50,
       "Escolha as regiões de entrega da loja.", "invalid-argument");
-    const areas = [...new Set(areasInput.map(area => text(area, 120, true)))];
-    for (const area of areas) {
-      fail(Object.hasOwn(rates.zones || {}, area),
-        `Região sem tarifa vigente: ${area}`, "invalid-argument");
+    let areas = [...new Set(areasInput.map(area => text(area, 120, true)))];
+    if (areasExplicit) {
+      for (const area of areas) {
+        fail(Object.hasOwn(rates.zones || {}, area),
+          `Região sem tarifa vigente: ${area}`, "invalid-argument");
+      }
+    } else {
+      areas = areas.filter(area => Object.hasOwn(rates.zones || {}, area));
+      if (!areas.length) areas = [Tariffs.SEDE];
     }
     const validPhone = (value, label) => {
       const digits = String(value ?? "").replace(/\D/g, "");
@@ -837,6 +847,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         ? intIn(input.minOrderCents, 0, MAX_TOTAL_CENTS, "Pedido mínimo")
         : (existing?.minOrderCents || 0),
       areas,
+      areasConfigured: areasExplicit ? true : existing?.areasConfigured === true,
     };
     const claim = await transact(`shopSlugs/${slug}`,
       current => (current === null || current === uid ? uid : undefined));
@@ -1237,6 +1248,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           `${item.note ? ` (${item.note})` : ""}`;
       })
       .join("; ");
+    const storefront = await read(`storefronts/${auth.uid}`).catch(() => null);
+    const pickup = storefront?.pickupAddress
+      ? ` | Coleta: ${storefront.pickupAddress}` : "";
     const today = new Intl.DateTimeFormat("en-CA", {
       timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
     }).format(new Date(clock()));
@@ -1255,7 +1269,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       // A corrida é paga direto ao motoboy como combinado (não é cartão);
       // vazio mantém a mesma taxa cobrada do cliente no pedido.
       paymentMethod: "",
-      notes: `Loja própria ${order.code}: ${itemsSummary}${order.notes ? ` | ${order.notes}` : ""}`.slice(0, 500),
+      notes: `Loja própria ${order.code}: ${itemsSummary}${pickup}${order.notes ? ` | ${order.notes}` : ""}`.slice(0, 500),
       manualOrigin: "loja-propria",
     };
     // Garante que a corrida nasce pela taxa que o cliente pagou; se a
@@ -1531,7 +1545,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         revenueCents: revenue(today),
       },
       period: {
-        days, orders: period.length, revenueCents: revenue(period),
+        days, orders: period.length, paidOrders: paidPeriod.length,
+        revenueCents: revenue(period),
         avgTicketCents: paidPeriod.length
           ? Math.round(revenue(period) / paidPeriod.length) : 0,
         topProducts: [...productTotals.values()]
