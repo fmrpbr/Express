@@ -6,7 +6,7 @@
 <title>Loja própria Express — sua loja, seu cliente, seu Pix</title>
 <meta name="description" content="Loja própria da Express Entregas: sua loja, seu cliente, seu Pix.">
 <link rel="stylesheet" href="../login.css">
-<link rel="stylesheet" href="./loja.css?v=20261223-avisos">
+<link rel="stylesheet" href="./loja.css?v=20261223-entregas">
 </head>
 <body>
 <div class="demo-banner" id="demo-banner" role="note">Demonstração — loja, produtos, Pix e pedidos são exemplos. Entre como lojista ou abra o link de uma loja para ver a loja real.</div>
@@ -307,6 +307,9 @@
 
   <div id="dash-auth"></div>
   <div id="dash-alert"></div>
+  <!-- Atalho para o sistema de entregas Express: preenchido por loja.js
+       só para lojista/administrador logado (nunca cliente/demonstração). -->
+  <div id="dash-express"></div>
 
   <nav class="dash-nav" id="dash-nav" aria-label="Seções do painel da loja"></nav>
 
@@ -340,7 +343,7 @@
 <script src="../vendor/firebase.bundle.js"></script>
 <script src="./loja-modo.js?v=20261223-avisos"></script>
 <script src="./qr.js?v=20261223-avisos"></script>
-<script src="./loja.js?v=20261223-avisos"></script>
+<script src="./loja.js?v=20261223-entregas"></script>
 <script src="./chat-loja.js?v=20261223-avisos"></script>
 <script src="./chat-loja-ui.js?v=20261223-avisos"></script>
 </body>
