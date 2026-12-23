@@ -139,3 +139,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 
 .qty button:disabled{opacity:.45;cursor:not-allowed}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.toggle,.toggle::after{transition:none}}
+
+/* Modo loja real / degradação para demonstração */
+.real-notice{max-width:1080px;margin:14px auto 0;padding:12px 18px;border:1px solid #f0d9a8;background:#fff8e8;color:#6b4e00;border-radius:14px;font-size:.92rem}
+@media(max-width:1120px){.real-notice{margin-left:16px;margin-right:16px}}
+.store-logo img{width:100%;height:100%;object-fit:cover;border-radius:18px}
+.product-thumb img{width:100%;height:100%;object-fit:cover;border-radius:14px}
+.btn-primary:disabled{background:#c9cfcb;cursor:wait}
