@@ -188,6 +188,17 @@ exports.onIhubDeliveryUpdated = onValueUpdated({ ref: "/ihub/orders/{storeUid}/{
     console.warn("Chamada iFood continua disponível no painel", error.code);
   }
 });
+
+exports.onOrderPickedIhubDispatch = onValueUpdated({ ref: "/orders/{orderId}", region: "us-central1", retry: true, secrets: [ihubToken] }, async event => {
+  const before = event.data.before.val();
+  const after = event.data.after.val();
+  if (before?.picked || !after?.picked) return;
+  if (!ihubCourier.dispatchEligible(after)) return;
+  const result = await ihubCourier.notifyDispatch(event.params.orderId);
+  // Pendência com tentativas restantes: relança para o retry do gatilho
+  // tentar de novo com backoff; a coleta nunca é desfeita por isso.
+  if (result.pending && result.attempts < 5) throw new Error("ihub-dispatch-pending");
+});
 const orderContact = createOrderContact(db);
 exports.orderContact = onCall(async request => {
   try { return await orderContact(request); }
