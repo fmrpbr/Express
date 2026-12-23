@@ -45,10 +45,20 @@ function fakeDb(data) {
       },
       remove: async () => setAt(path, null),
       transaction: async update => {
-        const current = structuredClone(node(path));
-        const next = update(current);
+        // Simula a conexão fria do SDK real: a função é chamada primeiro
+        // com null (especulativo); abortar aí aborta de verdade, devolver
+        // valor com dado existente no servidor faz repetir com o valor
+        // real. Sem isso, o teste não pegava o 404 ao aprovar loja.
+        const actual = structuredClone(node(path));
+        let next = update(null);
         if (next === undefined) {
           return { committed: false, snapshot: { val: () => structuredClone(node(path)) } };
+        }
+        if (actual !== null) {
+          next = update(actual);
+          if (next === undefined) {
+            return { committed: false, snapshot: { val: () => structuredClone(node(path)) } };
+          }
         }
         setAt(path, next);
         return { committed: true, snapshot: { val: () => structuredClone(node(path)) } };
@@ -749,4 +759,29 @@ test("dashboard: pixTest, importCatalog e números do dia", async () => {
   assert.equal(dash.period.avgTicketCents, order.totalCents);
   assert.equal(dash.period.topProducts[0].name, "X-Exemplo");
   assert.equal(dash.period.topProducts[0].qty, 2);
+});
+
+test("approveStore works on cold transaction (speculative null is not 404)", async () => {
+  // Regressão 2026-12-23: aprovar a loja pendente na aba Aprovações
+  // respondia "Loja própria não encontrada." porque a transação recebia
+  // null especulativo na conexão fria e abortava. O fakeDb simula isso
+  // em toda transação; aqui o cenário exato da tela.
+  const { data, shop } = setup();
+  const admin = { uid: "admin1", token: { admin: true } };
+  const { stores } = await shop(admin, { action: "listStoreApprovals", input: {} });
+  const pending = stores.find(s => s.slug === "loja-pendente");
+  const approved = await shop(admin, { action: "approveStore",
+    input: { storeUid: pending.storeUid, approvalStatus: "approved" } });
+  assert.equal(approved.approvalStatus, "approved");
+  assert.equal(data.storefronts.loja2.approvalStatus, "approved");
+  const blocked = await shop(admin, { action: "approveStore",
+    input: { storeUid: pending.storeUid, approvalStatus: "blocked" } });
+  assert.equal(blocked.approvalStatus, "blocked");
+  const back = await shop(admin, { action: "approveStore",
+    input: { storeUid: pending.storeUid, approvalStatus: "pending" } });
+  assert.equal(back.approvalStatus, "pending");
+  // Loja inexistente de verdade continua not-found.
+  await assert.rejects(shop(admin, { action: "approveStore",
+    input: { storeUid: "nao-existe", approvalStatus: "approved" } }),
+    error => error.code === "not-found");
 });

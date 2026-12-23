@@ -325,3 +325,30 @@ button,input,select,textarea{font:inherit}
 .img-upload{display:inline-flex;align-items:center;cursor:pointer}
 .img-status{font-size:.85rem;color:var(--muted,#667)}
 .img-url{display:grid;gap:6px;font-weight:600}
+
+/* ---------- Correção mobile: Aprovações + sacola (2026-12-23) ----------
+ * [hidden] precisa vencer display:flex/grid das classes (a barra da
+ * sacola .cart-bar{display:flex} ignorava o hidden e aparecia sobre a
+ * visão do lojista, mesmo com 0 itens). */
+[hidden]{display:none!important}
+html,body{max-width:100%;overflow-x:clip}
+.dash-wrap,.dash-section,.panel,.merchant-head{min-width:0;max-width:100%}
+.merchant-head>*{min-width:0}
+.store-link-card{overflow-wrap:anywhere}
+.panel-head{flex-wrap:wrap}
+.approval-card{display:flex;flex-direction:column;gap:8px;min-width:0;max-width:100%;
+  padding:16px 0;border-bottom:1px solid var(--line)}
+.approval-card:last-child{border-bottom:0;padding-bottom:2px}
+.approval-head{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;
+  justify-content:space-between;min-width:0}
+.approval-name{font-size:1.05rem;min-width:0;overflow-wrap:anywhere}
+.approval-head .order-status{flex:0 1 auto;white-space:normal;text-align:center}
+.approval-info{display:flex;flex-direction:column;gap:3px;min-width:0}
+.approval-info small{color:var(--muted);overflow-wrap:anywhere}
+.approval-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.approval-actions button{flex:1 1 140px;min-height:48px}
+@media(max-width:640px){
+  .approval-actions button{flex:1 1 120px}
+  .dash-wrap{padding-left:14px;padding-right:14px}
+  .panel{padding:16px 14px}
+}
