@@ -1,5 +1,13 @@
 "use strict";
-/* Protótipo da loja própria Express — dados simulados, sem backend e sem Pix real. */
+/* Loja própria Express — dois modos, degradável:
+ * - Demonstração (padrão, sem ?loja=<slug>): dados simulados identificados,
+ *   sem backend e sem Pix real. É o protótipo original, intacto.
+ * - Loja real (?loja=<slug>, ou /loja/<slug> se o hosting entregar a página
+ *   nesse caminho): catálogo/pedido/Pix via Function callable `shop`
+ *   (contrato em docs/LOJA-PROPRIA-BACKEND.md, PR #23 — depende do deploy
+ *   dele). Loja não encontrada, backend indisponível ou erro de rede voltam
+ *   para a demonstração identificada, nunca para uma loja fingida.
+ * Preço/total exibidos são prévia; o valor que vale é o do servidor. */
 const money = (v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -15,7 +23,12 @@ let products = [
   { id: 7, cat: "Sobremesas", name: "Pudim de leite", desc: "Fatia generosa com calda de caramelo.", price: 9.9, available: true, hue: 32, initials: "PU" },
 ];
 let nextId = 100;
-const cart = new Map();
+const cart = new Map(); // productId (string) -> qty, nos dois modos
+let mode = "demo"; // "demo" | "real" — só vira "real" após getStorefront OK
+let realStore = null;
+let realOrder = null; // { code, phone } do pedido real criado
+let lastRequest = null; // { fingerprint, requestId } p/ retry idempotente
+let trackTimer = null;
 let activeCat = "Tudo";
 let storeOpen = true;
 
@@ -44,7 +57,7 @@ function renderChips() {
 function qtyControl(p) {
   const q = cart.get(p.id) || 0;
   if (q === 0 && !p.available) return `<button class="add-btn" disabled>Indisponível</button>`;
-  if (q === 0 && !storeOpen) return `<button class="add-btn" disabled>Loja pausada</button>`;
+  if (q === 0 && !storeOpen) return `<button class="add-btn" disabled>${esc(mode === "real" ? window.LojaModo.acceptingLabel(realStore) : "Loja pausada")}</button>`;
   if (q === 0) return `<button class="add-btn" data-add="${p.id}">Adicionar</button>`;
   const canAdd = p.available && storeOpen;
   return `<span class="qty"><button data-dec="${p.id}" aria-label="Diminuir ${esc(p.name)}">−</button><strong>${q}</strong><button data-add="${p.id}" aria-label="Aumentar ${esc(p.name)}" ${canAdd ? "" : "disabled"}>+</button></span>`;
@@ -62,15 +75,16 @@ function renderCatalog() {
       <article class="product ${p.available ? "" : "unavailable"}">
         <div class="product-info"><h3>${esc(p.name)}</h3><p>${esc(p.desc)}</p>
           <span class="product-price">${money(p.price)}</span>${qtyControl(p)}</div>
-        <div class="product-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${esc(p.initials)}</div>
+        <div class="product-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="" loading="lazy">` : esc(p.initials)}</div>
       </article>`).join("")}</div>`).join("");
   $("#catalog-empty").hidden = visible.length > 0;
-  document.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click", () => changeQty(+b.dataset.add, 1)));
-  document.querySelectorAll("[data-dec]").forEach((b) => b.addEventListener("click", () => changeQty(+b.dataset.dec, -1)));
+  document.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click", () => changeQty(b.dataset.add, 1)));
+  document.querySelectorAll("[data-dec]").forEach((b) => b.addEventListener("click", () => changeQty(b.dataset.dec, -1)));
   renderCartBar();
 }
 
 function changeQty(id, delta) {
+  id = String(id);
   const q = (cart.get(id) || 0) + delta;
   if (q <= 0) cart.delete(id); else cart.set(id, q);
   renderCatalog();
@@ -79,8 +93,11 @@ function changeQty(id, delta) {
 
 function cartTotals() {
   let count = 0, subtotal = 0;
-  cart.forEach((q, id) => { const p = products.find((x) => x.id === id); if (p) { count += q; subtotal += q * p.price; } });
-  const delivery = Number($("#bairro").value);
+  cart.forEach((q, id) => { const p = products.find((x) => String(x.id) === id); if (q && p) { count += q; subtotal += q * p.price; } });
+  const area = $("#bairro").selectedOptions[0];
+  const delivery = mode === "real"
+    ? (Number(area?.dataset.feeCents) || 0) / 100
+    : Number($("#bairro").value);
   return { count, subtotal, delivery, total: subtotal + delivery };
 }
 
@@ -93,7 +110,7 @@ function renderCartBar() {
 }
 
 function renderCart() {
-  const items = [...cart.entries()].map(([id, q]) => ({ p: products.find((x) => x.id === id), q })).filter((x) => x.p);
+  const items = [...cart.entries()].map(([id, q]) => ({ p: products.find((x) => String(x.id) === id), q })).filter((x) => x.p);
   $("#cart-items").innerHTML = items.length
     ? items.map(({ p, q }) => `<li><span>${q}× ${esc(p.name)}</span><strong>${money(q * p.price)}</strong></li>`).join("")
     : "<li>Sua sacola está vazia.</li>";
@@ -110,7 +127,10 @@ function openSheet(step) {
   if (step === "cart") renderCart();
   $("#sheet-close").focus();
 }
-function closeSheet() { $("#sheet-backdrop").hidden = true; $("#checkout").hidden = true; }
+function closeSheet() {
+  $("#sheet-backdrop").hidden = true; $("#checkout").hidden = true;
+  if (trackTimer) { clearInterval(trackTimer); trackTimer = null; }
+}
 
 /* QR decorativo de demonstração (não é um código Pix válido). */
 (function drawQr() {
@@ -128,8 +148,10 @@ function renderTimeline() {
     const s = +li.dataset.step;
     li.className = s < trackStep ? "done" : s === trackStep ? "current" : "";
   });
-  $("#track-advance").disabled = trackStep >= 4;
-  $("#track-advance").textContent = trackStep >= 4 ? "Pedido entregue (exemplo)" : "Simular próximo passo";
+  if (mode !== "real") {
+    $("#track-advance").disabled = trackStep >= 4;
+    $("#track-advance").textContent = trackStep >= 4 ? "Pedido entregue (exemplo)" : "Simular próximo passo";
+  }
 }
 
 /* ---------- Lojista ---------- */
@@ -168,7 +190,7 @@ function renderMerchantCatalog() {
       </label>
     </div>`).join("");
   document.querySelectorAll("[data-avail]").forEach((c) => c.addEventListener("change", () => {
-    const p = products.find((x) => x.id === +c.dataset.avail);
+    const p = products.find((x) => String(x.id) === c.dataset.avail);
     p.available = c.checked;
     toast(`${p.name} ${p.available ? "voltou ao cardápio" : "foi pausado no cardápio"}.`);
     renderCatalog();
@@ -232,20 +254,26 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#che
 $("#bairro").addEventListener("change", renderCart);
 $("#delivery-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  if (!storeOpen) { toast("A loja está pausada e não está recebendo pedidos agora."); return; }
+  if (!storeOpen) { toast(mode === "real" ? "A loja não está recebendo pedidos agora." : "A loja está pausada e não está recebendo pedidos agora."); return; }
   if (cartTotals().count === 0) { toast("Adicione pelo menos um item."); return; }
+  if (mode === "real") { createRealOrder(e.target); return; }
   $("#pix-amount").textContent = money(cartTotals().total);
   openSheet("pix");
 });
 $("#pix-copy-btn").addEventListener("click", async () => {
-  try { await navigator.clipboard.writeText($("#pix-code").value); toast("Código de demonstração copiado."); }
-  catch { $("#pix-code").select(); toast("Selecione e copie o código de demonstração."); }
+  const label = mode === "real" ? "Pix copia-e-cola" : "Código de demonstração";
+  try { await navigator.clipboard.writeText($("#pix-code").value); toast(`${label} copiado. Cole no app do seu banco.`); }
+  catch { $("#pix-code").select(); toast(`Selecione e copie: ${label}.`); }
 });
 $("#paid-btn").addEventListener("click", () => {
+  if (mode === "real") { reportRealPaid(); return; }
   trackStep = 0; renderTimeline(); openSheet("track");
   toast("A loja foi avisada para conferir o Pix (simulação).");
 });
-$("#track-advance").addEventListener("click", () => { trackStep = Math.min(4, trackStep + 1); renderTimeline(); });
+$("#track-advance").addEventListener("click", () => {
+  if (mode === "real") { refreshRealStatus(); return; }
+  trackStep = Math.min(4, trackStep + 1); renderTimeline();
+});
 $("#copy-link").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText("https://expressentregas.com.br/loja/sabor-da-lu"); toast("Link de exemplo copiado."); }
   catch { toast("Link de exemplo: expressentregas.com.br/loja/sabor-da-lu"); }
@@ -258,6 +286,7 @@ $("#add-product").addEventListener("click", () => {
 });
 document.querySelectorAll("[data-import]").forEach((b) => b.addEventListener("click", () => showImport(b.dataset.import)));
 $("#store-open").addEventListener("change", (e) => {
+  if (mode === "real") return; // visão do lojista é só da demonstração
   storeOpen = e.target.checked;
   const badge = $("#store-status");
   badge.textContent = storeOpen ? "Aberta agora" : "Pausada";
@@ -269,4 +298,202 @@ $("#pix-test").addEventListener("click", () => {
   $("#pix-test-result").textContent = "Simulação: código de R$ 0,01 gerado para a chave da loja. No produto, você confirma se caiu na conta certa antes de abrir.";
 });
 
+
+/* ---------- Loja real (Function `shop`) ---------- */
+const Modo = window.LojaModo;
+let callShop = null;
+
+function showNotice(text) {
+  const n = $("#real-notice");
+  n.textContent = text || "";
+  n.hidden = !text;
+}
+
+/* Mesmo padrão do painel (www/index.html): config pública em
+ * ../firebase-config.js (window.EXPRESS_FIREBASE_CONFIG, sem segredo) e
+ * bundle em ../vendor/firebase.bundle.js (window.ExpressFirebase),
+ * httpsCallable na região southamerica-east1. Só inicializa com slug. */
+function initShopCallable() {
+  const config = window.EXPRESS_FIREBASE_CONFIG || {};
+  const fb = window.ExpressFirebase;
+  if (!config.apiKey || !fb?.initializeApp || !fb?.getFunctions || !fb?.httpsCallable) return null;
+  const localEmulator = config.useEmulators === true &&
+    ["localhost", "127.0.0.1"].includes(location.hostname) &&
+    String(config.projectId || "").startsWith("demo-express-entregas");
+  if (config.projectId !== "express-entregas-2-testes" && !localEmulator) return null;
+  const app = fb.initializeApp(config);
+  const functions = fb.getFunctions(app, "southamerica-east1");
+  if (localEmulator && fb.connectFunctionsEmulator) {
+    fb.connectFunctionsEmulator(functions, "127.0.0.1", 5001);
+  }
+  const callable = fb.httpsCallable(functions, "shop", { timeout: 20000 });
+  return async (action, input) => (await callable({ action, input })).data;
+}
+
+function applyRealStore(store) {
+  mode = "real";
+  realStore = store;
+  storeOpen = store.acceptingOrders === true;
+  products = Modo.mapCatalog(store);
+  cart.clear();
+  activeCat = "Tudo";
+  document.title = `${store.name} — peça pelo link da loja`;
+  $("#demo-banner").hidden = true; // banner some só no modo loja real
+  $("#view-switch").hidden = true;
+  $("#view-lojista").hidden = true;
+  $("#view-cliente").hidden = false;
+  showNotice("");
+  $("#store-name").textContent = store.name;
+  const badge = $("#store-status");
+  badge.textContent = Modo.acceptingLabel(store);
+  badge.classList.toggle("closed", !storeOpen);
+  $("#store-sub").textContent = store.description || "Peça direto da loja, com entrega Express.";
+  const logo = $("#store-logo");
+  if (/^https:\/\//.test(store.logoUrl || "")) {
+    logo.innerHTML = `<img src="${esc(store.logoUrl)}" alt="">`;
+  } else {
+    logo.textContent = String(store.name || "LO").slice(0, 2).toUpperCase();
+  }
+  const fees = (store.areas || []).map((a) => a.deliveryFeeCents).filter(Number.isFinite);
+  const facts = [];
+  if (store.prepMinutes) facts.push(`<li><strong>${esc(store.prepMinutes)} min</strong><span>preparo estimado</span></li>`);
+  if (fees.length) facts.push(`<li><strong>a partir de ${money(Math.min(...fees) / 100)}</strong><span>entrega, conforme a área</span></li>`);
+  if (store.minOrderCents > 0) facts.push(`<li><strong>${money(store.minOrderCents / 100)}</strong><span>pedido mínimo (produtos)</span></li>`);
+  facts.push("<li><strong>Pix direto</strong><span>para a loja</span></li>");
+  $("#store-facts").innerHTML = facts.join("");
+  const hours = Modo.hoursSummary(store.hours);
+  const areasText = (store.areas || [])
+    .map((a) => `${a.zone}: ${money((a.deliveryFeeCents || 0) / 100)}`).join(" · ");
+  $("#hero-note").textContent = [
+    areasText ? `Entrega — ${areasText}.` : "",
+    hours ? `Horários: ${hours}.` : "",
+    "Valores exibidos são prévia; o total que vale é o confirmado ao criar o pedido.",
+  ].filter(Boolean).join(" ");
+  $("#how-note").textContent =
+    `Você compra direto de ${store.name}: quem vende e recebe o Pix é a loja. A Express organiza a entrega.`;
+  $("#footer-line").innerHTML =
+    `<strong>Express Entregas</strong> · Aracruz, ES · loja ${esc(store.name)} pelo link próprio.`;
+  // Áreas/taxas vêm do servidor; bairro continua texto livre do cliente.
+  $("#bairro-label").textContent = "Área de entrega";
+  $("#bairro-nome-wrap").hidden = false;
+  $("#bairro-nome").required = true;
+  $("#bairro").innerHTML = (store.areas || []).map((a) =>
+    `<option value="${esc(a.zone)}" data-fee-cents="${Number(a.deliveryFeeCents) || 0}">${esc(a.zone)} — ${money((a.deliveryFeeCents || 0) / 100)}</option>`).join("");
+  $("#bairro-fine").textContent =
+    "Informe o nome do bairro e a área correspondente. Se a loja não entregar aí, o pedido não é criado e nada é cobrado.";
+  renderChips(); renderCatalog();
+}
+
+async function loadRealStore(slug) {
+  showNotice("Carregando a loja…");
+  try {
+    callShop = initShopCallable();
+    if (!callShop) throw Object.assign(new Error("config"), { code: "functions/unavailable" });
+    const store = await callShop("getStorefront", { slug });
+    if (!store?.name) throw Object.assign(new Error("vazia"), { code: "functions/not-found" });
+    applyRealStore(store);
+  } catch (error) {
+    // Degradação segura: continua a demonstração identificada, com aviso.
+    console.warn("Loja real indisponível; mostrando demonstração.", error?.code || error);
+    mode = "demo"; realStore = null; callShop = null;
+    showNotice(Modo.fallbackNotice(error));
+  }
+}
+
+function newRequestId() {
+  if (window.crypto?.randomUUID) return `loja-${window.crypto.randomUUID()}`;
+  return `loja-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+async function createRealOrder(formEl) {
+  const data = new FormData(formEl);
+  const form = {
+    nome: String(data.get("nome") || ""), telefone: String(data.get("telefone") || ""),
+    rua: String(data.get("rua") || ""), numero: String(data.get("numero") || ""),
+    complemento: String(data.get("complemento") || ""), referencia: String(data.get("referencia") || ""),
+    bairroNome: String(data.get("bairroNome") || ""), zona: $("#bairro").value,
+    observacao: String(data.get("observacao") || ""),
+  };
+  if (!form.bairroNome.trim()) { toast("Informe o nome do bairro."); $("#bairro-nome").focus(); return; }
+  const slug = Modo.slugFromUrl(location.search, location.pathname);
+  const sansId = Modo.buildCreateOrderInput({ slug, requestId: "", cart, form });
+  lastRequest = Modo.requestIdFor(sansId, lastRequest, newRequestId);
+  const input = { ...sansId, requestId: lastRequest.requestId };
+  const submit = $("#checkout-submit");
+  submit.disabled = true; submit.textContent = "Criando pedido…";
+  try {
+    const order = await callShop("createOrder", input);
+    if (!order?.code || !order?.pix?.brCode) {
+      toast(order?.message || "O pedido não pôde ser criado agora. Nada foi cobrado.");
+      return;
+    }
+    realOrder = { code: order.code, phone: input.customer.phone };
+    $("#pix-receiver").textContent = order.pix.receiverName || realStore.name;
+    $("#pix-intro").firstChild.textContent = "Pague direto para ";
+    $("#qr-demo").hidden = true; // sem lib de QR no projeto: copia-e-cola, sem CDN
+    $("#pix-copy-label").textContent = "Pix copia-e-cola da loja";
+    $("#pix-code").value = order.pix.brCode;
+    $("#pix-amount").textContent = money((order.pix.amountCents ?? order.totalCents) / 100);
+    $("#pix-fine").textContent =
+      `Pedido ${order.code}. Abra o app do seu banco, escolha Pix copia-e-cola, confira o recebedor (${order.pix.receiverName || realStore.name}) e o valor antes de confirmar. Quem recebe é a loja, não a Express. Depois toque em "Já paguei": a loja confere no banco dela antes de preparar.`;
+    openSheet("pix");
+  } catch (error) {
+    // Erro do servidor/rede: nenhum pedido fingido; retry reusa o requestId.
+    console.warn("createOrder falhou.", error?.code || error);
+    toast(error?.message || "Não foi possível criar o pedido agora. Confira os dados e tente de novo — nada foi cobrado.");
+  } finally {
+    submit.disabled = false; submit.textContent = "Continuar para o Pix";
+  }
+}
+
+function showRealTrack(order) {
+  trackStep = Modo.statusStep(order);
+  $("#order-code").textContent = order.code;
+  $("#order-code-suffix").textContent = "";
+  const msg = $("#track-message");
+  msg.textContent = order.message || "";
+  msg.hidden = !order.message;
+  renderTimeline();
+  const advance = $("#track-advance");
+  advance.disabled = Modo.isTerminal(order);
+  advance.textContent = Modo.isTerminal(order) ? "Pedido encerrado" : "Atualizar status";
+  openSheet("track");
+  if (trackTimer) clearInterval(trackTimer);
+  if (!Modo.isTerminal(order)) {
+    trackTimer = setInterval(refreshRealStatus, 15000);
+  }
+}
+
+async function refreshRealStatus() {
+  if (!realOrder || !callShop) return;
+  try {
+    const order = await callShop("orderStatus", realOrder);
+    if (!$("#checkout").hidden) showRealTrack(order);
+  } catch (error) {
+    console.warn("orderStatus falhou.", error?.code || error);
+    toast("Não foi possível atualizar o status agora. Tente de novo em instantes.");
+  }
+}
+
+async function reportRealPaid() {
+  if (!realOrder || !callShop) return;
+  const btn = $("#paid-btn");
+  btn.disabled = true;
+  try {
+    const order = await callShop("reportPaid", realOrder);
+    toast("A loja foi avisada para conferir o Pix na conta dela.");
+    showRealTrack(order);
+  } catch (error) {
+    console.warn("reportPaid falhou.", error?.code || error);
+    toast(error?.message || "Não foi possível avisar a loja agora. Guarde o código do pedido e tente de novo.");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 renderChips(); renderCatalog(); renderOrders(); renderMerchantCatalog(); renderTimeline();
+/* Sem slug: fica a demonstração, sem tocar na rede. Com slug: tenta a
+ * loja real e degrada para a demonstração identificada se não der. */
+const lojaSlug = Modo.slugFromUrl(location.search, location.pathname);
+if (lojaSlug) loadRealStore(lojaSlug);
+

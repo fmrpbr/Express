@@ -8,36 +8,37 @@
 <link rel="stylesheet" href="./loja.css">
 </head>
 <body>
-<div class="demo-banner" role="note">Protótipo de demonstração — loja, produtos, Pix e pedidos são exemplos. Nada é cobrado nem publicado.</div>
+<div class="demo-banner" id="demo-banner" role="note">Protótipo de demonstração — loja, produtos, Pix e pedidos são exemplos. Nada é cobrado nem publicado.</div>
 
 <header class="topbar">
   <a class="brand" href="#" aria-label="Express Entregas">
     <span class="brand-mark" aria-hidden="true">E</span>
     <span class="brand-text"><strong>EXPRESS</strong><small>ENTREGAS · ARACRUZ</small></span>
   </a>
-  <nav class="view-switch" aria-label="Alternar visão do protótipo">
+  <nav class="view-switch" id="view-switch" aria-label="Alternar visão do protótipo">
     <button id="tab-cliente" class="switch-btn active" type="button" aria-pressed="true">Visão do cliente</button>
     <button id="tab-lojista" class="switch-btn" type="button" aria-pressed="false">Visão do lojista</button>
   </nav>
 </header>
+<div class="real-notice" id="real-notice" role="status" hidden></div>
 
 <!-- ============ CLIENTE ============ -->
 <main id="view-cliente">
   <section class="store-hero">
     <div class="hero-cover" aria-hidden="true"><span class="hero-pattern"></span></div>
     <div class="hero-card">
-      <div class="store-logo" aria-hidden="true">SL</div>
+      <div class="store-logo" id="store-logo" aria-hidden="true">SL</div>
       <div class="store-meta">
-        <h1>Sabor da Lú <span class="badge-open" id="store-status">Aberta agora</span></h1>
-        <p class="store-sub">Marmitas e lanches · Centro, Aracruz · loja de exemplo</p>
-        <ul class="store-facts">
+        <h1><span id="store-name">Sabor da Lú</span> <span class="badge-open" id="store-status">Aberta agora</span></h1>
+        <p class="store-sub" id="store-sub">Marmitas e lanches · Centro, Aracruz · loja de exemplo</p>
+        <ul class="store-facts" id="store-facts">
           <li><strong>30–45 min</strong><span>tempo estimado</span></li>
           <li><strong>R$ 7,00</strong><span>entrega na sede*</span></li>
           <li><strong>Pix direto</strong><span>para a loja</span></li>
         </ul>
       </div>
     </div>
-    <p class="hero-note">* Taxa de exemplo da sede e bairros. O valor final aparece antes do pagamento, conforme o bairro.</p>
+    <p class="hero-note" id="hero-note">* Taxa de exemplo da sede e bairros. O valor final aparece antes do pagamento, conforme o bairro.</p>
   </section>
 
   <section class="catalog-wrap">
@@ -57,7 +58,7 @@
       <li><strong>Pague Pix para a loja</strong><span>QR Code ou copia-e-cola, valor exato com a entrega.</span></li>
       <li><strong>Acompanhe</strong><span>A loja confirma, prepara e o motoboy Express leva até você.</span></li>
     </ol>
-    <p class="how-note">Você compra direto da loja. A Express cuida da entrega. Participação gratuita durante a fase de testes em Aracruz.</p>
+    <p class="how-note" id="how-note">Você compra direto da loja. A Express cuida da entrega. Participação gratuita durante a fase de testes em Aracruz.</p>
   </section>
 </main>
 
@@ -82,7 +83,8 @@
         <label class="grow">Rua<input name="rua" required placeholder="Rua / avenida"></label>
         <label class="small">Número<input name="numero" required placeholder="123"></label>
       </div>
-      <label>Bairro
+      <label id="bairro-nome-wrap" hidden>Bairro (nome)<input name="bairroNome" id="bairro-nome" placeholder="Ex.: Guanabara"></label>
+      <label><span id="bairro-label">Bairro</span>
         <select name="bairro" id="bairro">
           <option value="7">Centro / sede e bairros — R$ 7,00</option>
           <option value="7">Guanabara — R$ 7,00</option>
@@ -96,7 +98,7 @@
           <option value="70">Vila do Riacho — R$ 70,00</option>
         </select>
       </label>
-      <p class="fine">Não achou seu bairro? Fale com a loja antes de pedir. Neste exemplo, a entrega cobre só os bairros listados, em Aracruz.</p>
+      <p class="fine" id="bairro-fine">Não achou seu bairro? Fale com a loja antes de pedir. Neste exemplo, a entrega cobre só os bairros listados, em Aracruz.</p>
       <label>Complemento (opcional)<input name="complemento" placeholder="Apto, bloco, casa…"></label>
       <label>Referência (opcional)<input name="referencia" placeholder="Perto de… / casa de muro…"></label>
       <label>Observação do pedido (opcional)<input name="observacao" placeholder="Ex.: sem cebola, ponto da carne…"></label>
@@ -105,23 +107,24 @@
         <div><dt>Entrega</dt><dd id="tot-delivery">R$ 7,00</dd></div>
         <div class="grand"><dt>Total no Pix</dt><dd id="tot-grand">R$ 0,00</dd></div>
       </dl>
-      <button class="btn-primary" type="submit">Continuar para o Pix</button>
+      <button class="btn-primary" type="submit" id="checkout-submit">Continuar para o Pix</button>
     </form>
   </div>
 
   <div id="step-pix" hidden>
-    <p class="pix-intro">Pague direto para <strong>Sabor da Lú (exemplo)</strong>. Confira o nome do recebedor no seu banco antes de confirmar.</p>
-    <div class="qr-demo" aria-label="QR Code de demonstração"><span class="qr-grid" id="qr-grid"></span><span class="qr-tag">EXEMPLO</span></div>
+    <p class="pix-intro" id="pix-intro">Pague direto para <strong id="pix-receiver">Sabor da Lú (exemplo)</strong>. Confira o nome do recebedor no seu banco antes de confirmar.</p>
+    <div class="qr-demo" id="qr-demo" aria-label="QR Code de demonstração"><span class="qr-grid" id="qr-grid"></span><span class="qr-tag">EXEMPLO</span></div>
     <p class="pix-value">Valor exato: <strong id="pix-amount">R$ 0,00</strong></p>
-    <label class="pix-copy">Pix copia-e-cola (demonstração)
+    <label class="pix-copy"><span id="pix-copy-label">Pix copia-e-cola (demonstração)</span>
       <span class="pix-copy-row"><input id="pix-code" readonly value="00020126EXEMPLO-PIX-DEMONSTRACAO-EXPRESS-LOJA-PROPRIA-NAO-PAGAR"><button class="btn-ghost" id="pix-copy-btn" type="button">Copiar</button></span>
     </label>
     <button class="btn-primary" id="paid-btn" type="button">Já paguei</button>
-    <p class="fine">Neste protótipo nenhum pagamento é feito. No produto, a loja confirma o recebimento no banco dela antes de preparar.</p>
+    <p class="fine" id="pix-fine">Neste protótipo nenhum pagamento é feito. No produto, a loja confirma o recebimento no banco dela antes de preparar.</p>
   </div>
 
   <div id="step-track" hidden>
-    <p class="order-code">Pedido <strong id="order-code">EXP-LOJA-0001</strong> · exemplo</p>
+    <p class="order-code">Pedido <strong id="order-code">EXP-LOJA-0001</strong><span id="order-code-suffix"> · exemplo</span></p>
+    <p class="fine" id="track-message" role="status" hidden></p>
     <ol class="timeline" id="timeline">
       <li data-step="0"><strong>Pedido recebido</strong><span>A loja foi avisada.</span></li>
       <li data-step="1"><strong>Pix confirmado pela loja</strong><span>Preparo liberado.</span></li>
@@ -187,11 +190,18 @@
 </main>
 
 <footer class="footer">
-  <p><strong>Express Entregas</strong> · Aracruz, ES · protótipo da loja própria, sem valor comercial.</p>
+  <p id="footer-line"><strong>Express Entregas</strong> · Aracruz, ES · protótipo da loja própria, sem valor comercial.</p>
   <p>Participação gratuita durante a fase de testes. Quem vende e recebe é a loja; a Express organiza a entrega.</p>
 </footer>
 
 <div class="toast" id="toast" role="status" hidden></div>
+<!-- Modo loja real (?loja=<slug>): mesma config pública e mesmo bundle do
+     painel (www/index.html). Sem slug, nada é inicializado e a página é só
+     a demonstração. Se os arquivos/backend não existirem, a página volta
+     para a demonstração identificada (ver loja.js). -->
+<script src="../firebase-config.js"></script>
+<script src="../vendor/firebase.bundle.js"></script>
+<script src="./loja-modo.js"></script>
 <script src="./loja.js"></script>
 </body>
 </html>
