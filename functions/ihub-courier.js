@@ -53,7 +53,7 @@ function deliveryFields(details, now) {
 
 function createIhubCourier(db, execute, secret, clock = Date.now, fetcher = fetch, pinReady = () => false) {
   const read = async path => (await db.ref(path).get()).val();
-  async function ihub(path, body) {
+  async function ihub(path, body, kind = 'pin') {
     const token = secret();
     fail(token, "A integração iFood aguarda configuração.");
     try {
@@ -61,8 +61,8 @@ function createIhubCourier(db, execute, secret, clock = Date.now, fetcher = fetc
         ...(body && { method:'POST',body:JSON.stringify(body) }),
         headers: { Authorization: `Bearer ${token}`, Accept: "application/json", ...(body && { 'Content-Type':'application/json' }) }, redirect: "error", signal: AbortSignal.timeout(8000),
       });
-      if (body && [400,422].includes(response.status)) throw new DomainError('invalid-argument','O iFood recusou o PIN. Confira o código com o cliente.');
-      if (body && response.status===404) throw new DomainError('failed-precondition','O iFood não disponibilizou a validação deste pedido. Registre uma ocorrência e peça orientação à loja.');
+      if (body && [400,422].includes(response.status)) throw new DomainError('invalid-argument', kind === 'dispatch' ? 'O iHub recusou o despacho deste pedido.' : 'O iFood recusou o PIN. Confira o código com o cliente.');
+      if (body && response.status===404) throw new DomainError('failed-precondition', kind === 'dispatch' ? 'O iHub não localizou este pedido para despacho.' : 'O iFood não disponibilizou a validação deste pedido. Registre uma ocorrência e peça orientação à loja.');
       if (!response.ok) throw new Error("unavailable");
       return await response.json();
     } catch (error) {
@@ -95,6 +95,69 @@ function createIhubCourier(db, execute, secret, clock = Date.now, fetcher = fetc
     const verified=await ihub('orders/verify-delivery-code',{domain:'www.expressentregas.com.br',merchantId:source.merchantId,orderId:source.id,code});
     fail(verified?.success===true,'O iFood não confirmou o PIN. Confira o código e tente novamente.');
     return execute(auth,{ action:'confirmIhubPin',orderId,requestId:randomUUID() },{ key:linked.sourceKey,verifiedPin:true });
+  }
+
+
+  const MAX_DISPATCH_ATTEMPTS = 5;
+
+  function dispatchEligible(order) {
+    const linked = order?.externalOrder;
+    return Boolean(order?.picked && linked?.provider === "ifood" &&
+      linked.dispatchMode === "live" && linked.stage !== "cancelled" &&
+      /^ihub-[a-f0-9]{64}$/.test(linked.sourceKey || "") &&
+      !linked.dispatchNotifiedAt);
+  }
+
+  // Avisa o iHub que o pedido saiu para entrega (action=dispatch) quando o
+  // motoboy coleta. Idempotente pela trava em ihubDispatchJobs/{orderId}:
+  // repetir a coleta ou o gatilho não repete a chamada. Falha do iHub não
+  // desfaz a coleta; fica registrada como pendência com limite de tentativas.
+  async function notifyDispatch(orderId) {
+    fail(typeof orderId === "string" && /^[\w-]{1,128}$/.test(orderId), "Pedido inválido.", "invalid-argument");
+    const order = await read(`orders/${orderId}`);
+    if (!dispatchEligible(order)) return { skipped: true };
+    const jobRef = db.ref(`ihubDispatchJobs/${orderId}`);
+    const now = clock();
+    const claim = await jobRef.transaction(job => {
+      if (job?.notifiedAt || job?.status === "skipped") return undefined;
+      if (Number(job?.attempts || 0) >= MAX_DISPATCH_ATTEMPTS) return undefined;
+      if (job?.status === "sending" && now - Number(job.updatedAt || 0) < 60_000) return undefined;
+      return { status: "sending", attempts: Number(job?.attempts || 0) + 1,
+        createdAt: job?.createdAt || now, updatedAt: now, storeId: order.storeId,
+        sourceKey: order.externalOrder.sourceKey };
+    });
+    if (!claim.committed) {
+      const job = (await jobRef.get()).val();
+      return job?.notifiedAt ? { already: true, notifiedAt: job.notifiedAt }
+        : { pending: true, attempts: Number(job?.attempts || 0) };
+    }
+    const attempts = claim.snapshot.val().attempts;
+    try {
+      const linked = order.externalOrder;
+      const source = (await read(`ihub/orders/${order.storeId}/${linked.sourceKey}`))?.externalOrder;
+      fail(source?.dispatchId === orderId && source.dispatchMode === "live" && source.stage !== "cancelled" &&
+        /^[A-Za-z0-9_-]{1,128}$/.test(source.id) && /^[A-Fa-f0-9-]{36}$/.test(source.merchantId),
+        "Pedido iFood não vinculado para despacho.");
+      const link = await read(`ihub/merchants/${source.merchantId}`);
+      fail(link?.storeUid === order.storeId && !link.sandbox,
+        "O vínculo desta loja com o iFood precisa ser conferido.");
+      const result = await ihub("ifood/action",
+        { domain: "www.expressentregas.com.br", merchantId: source.merchantId, orderId: source.id, action: "dispatch" },
+        "dispatch");
+      fail(result?.success !== false, "O iHub não confirmou o despacho.");
+      const notifiedAt = clock();
+      await Promise.all([
+        jobRef.update({ status: "notified", notifiedAt, updatedAt: notifiedAt, lastError: null }),
+        db.ref(`orders/${orderId}/externalOrder`).update({ dispatchNotifiedAt: notifiedAt }),
+        db.ref(`ihub/orders/${order.storeId}/${linked.sourceKey}/externalOrder`).update({ dispatchNotifiedAt: notifiedAt }),
+      ]);
+      return { notified: true, notifiedAt, attempts };
+    } catch (error) {
+      const failedAt = clock();
+      await jobRef.update({ status: attempts >= MAX_DISPATCH_ATTEMPTS ? "failed" : "pending",
+        updatedAt: failedAt, lastError: String(error.code || error.name || "unavailable").slice(0, 80) });
+      return { pending: true, attempts, error: error.code || "unavailable" };
+    }
   }
 
   async function handle(auth, input, automatic = false) {
@@ -163,6 +226,8 @@ function createIhubCourier(db, execute, secret, clock = Date.now, fetcher = fetc
   }
   const call = (auth, input) => handle(auth, input);
   call.automatic = (uid, sourceKey) => handle({ uid }, { action: "dispatch", sourceKey }, true);
+  call.notifyDispatch = notifyDispatch;
+  call.dispatchEligible = dispatchEligible;
   return call;
 }
 
