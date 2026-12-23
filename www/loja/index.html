@@ -136,6 +136,36 @@
   </div>
 </section>
 
+
+<!-- Montagem do produto (açaí: tamanho, cobertura, frutas, complementos) -->
+<section class="sheet builder" id="builder" role="dialog" aria-modal="true" aria-labelledby="builder-name" hidden>
+  <div class="sheet-head">
+    <h2 id="builder-title">Montar item</h2>
+    <button class="icon-btn" id="builder-close" type="button" aria-label="Fechar montagem">×</button>
+  </div>
+  <div class="builder-hero">
+    <div class="product-thumb big" id="builder-thumb" aria-hidden="true"></div>
+    <div>
+      <h3 id="builder-name"></h3>
+      <p id="builder-desc"></p>
+      <span class="product-price" id="builder-base"></span>
+    </div>
+  </div>
+  <div id="builder-groups"></div>
+  <label class="builder-note">Observação (opcional)
+    <input id="builder-note" placeholder="Ex.: sem açúcar, capricha na granola…">
+  </label>
+  <div class="builder-foot">
+    <span class="qty big">
+      <button type="button" id="builder-dec" aria-label="Diminuir quantidade">−</button>
+      <strong id="builder-qty">1</strong>
+      <button type="button" id="builder-inc" aria-label="Aumentar quantidade">+</button>
+    </span>
+    <button class="btn-primary builder-add" type="button" id="builder-add">Adicionar</button>
+  </div>
+  <p class="fine" id="builder-hint" role="status"></p>
+</section>
+
 <!-- ============ LOJISTA ============ -->
 <main id="view-lojista" hidden>
   <section class="merchant-head">
@@ -170,6 +200,7 @@
         <div id="import-preview" aria-live="polite" hidden></div>
       </div>
       <div id="merchant-catalog"></div>
+      <div id="options-editor" hidden></div>
     </div>
 
     <div class="panel">

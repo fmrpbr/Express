@@ -413,3 +413,118 @@ test("reject, list own orders, rate limit and unknown action", async () => {
     /Muitos pedidos/);
   await assert.rejects(shop(null, { action: "nada", input: {} }), /não suportada/);
 });
+
+const acaiGroups = [
+  { id: "tamanho", name: "Tamanho", min: 1, max: 1, options: [
+    { id: "300ml", name: "300 ml", priceCents: 0 },
+    { id: "500ml", name: "500 ml", priceCents: 500 },
+    { id: "700ml", name: "700 ml", priceCents: 900 },
+  ] },
+  { id: "cobertura", name: "Cobertura", min: 0, max: 2, options: [
+    { id: "leite-ninho", name: "Leite ninho", priceCents: 0 },
+    { id: "nutella", name: "Nutella", priceCents: 400 },
+  ] },
+  { id: "frutas", name: "Frutas", min: 0, max: 3, options: [
+    { id: "banana", name: "Banana", priceCents: 0 },
+    { id: "morango", name: "Morango", priceCents: 300 },
+    { id: "kiwi", name: "Kiwi", priceCents: 300, available: false },
+  ] },
+  { id: "complementos", name: "Complementos", min: 0, max: 3, options: [
+    { id: "granola", name: "Granola", priceCents: 0 },
+    { id: "pacoca", name: "Paçoca", priceCents: 200 },
+  ] },
+];
+
+async function seedAcai(shop) {
+  const auth = { uid: "loja1" };
+  const saved = await shop(auth, { action: "saveProduct", input: {
+    id: "acai", categoryId: "cat1", name: "Açaí montável", priceCents: 1800,
+    optionGroups: acaiGroups,
+  } });
+  assert.equal(saved.optionGroups.length, 4);
+  return saved;
+}
+
+test("montagem de açaí: grupos no catálogo público e preço com adicionais no servidor", async () => {
+  const { shop } = setup();
+  await seedAcai(shop);
+  const store = await shop(null, { action: "getStorefront", input: { slug: "loja-exemplo" } });
+  const acai = store.products.find(product => product.id === "acai");
+  assert.deepEqual(acai.optionGroups.map(group => group.name),
+    ["Tamanho", "Cobertura", "Frutas", "Complementos"]);
+  // Opção indisponível some da vitrine pública.
+  assert.ok(!JSON.stringify(acai.optionGroups).includes("Kiwi"));
+
+  const order = await shop(null, { action: "createOrder", input: orderInput({
+    requestId: "req-acai",
+    items: [{ productId: "acai", qty: 2, note: "sem açúcar", options: [
+      { groupId: "tamanho", optionId: "500ml" },
+      { groupId: "cobertura", optionId: "nutella" },
+      { groupId: "cobertura", optionId: "leite-ninho" },
+      { groupId: "frutas", optionId: "banana" },
+      { groupId: "frutas", optionId: "morango" },
+      { groupId: "complementos", optionId: "granola" },
+      { groupId: "complementos", optionId: "pacoca" },
+    ] }],
+  }) });
+  // Unidade: 1800 + 500 + 400 + 0 + 0 + 300 + 0 + 200 = 3200; 2 un. = 6400.
+  assert.equal(order.items[0].basePriceCents, 1800);
+  assert.equal(order.items[0].priceCents, 3200);
+  assert.equal(order.itemsTotalCents, 6400);
+  assert.equal(order.totalCents, 6400 + 700);
+  assert.equal(order.items[0].options.length, 7);
+  assert.ok(order.items[0].options.some(option => option.name === "Nutella" && option.priceCents === 400));
+});
+
+test("montagem inválida é recusada: obrigatório, limite, inexistente e indisponível", async () => {
+  const { shop } = setup();
+  await seedAcai(shop);
+  const attempt = (requestId, options) => shop(null, { action: "createOrder", input: orderInput({
+    requestId, items: [{ productId: "acai", qty: 1, options }],
+  }) });
+  await assert.rejects(attempt("req-sem-tamanho", [
+    { groupId: "frutas", optionId: "banana" },
+  ]), /Escolha uma opção em "Tamanho"/);
+  await assert.rejects(attempt("req-dois-tamanhos", [
+    { groupId: "tamanho", optionId: "300ml" },
+    { groupId: "tamanho", optionId: "500ml" },
+  ]), /só uma opção em "Tamanho"/);
+  await assert.rejects(attempt("req-frutas-demais", [
+    { groupId: "tamanho", optionId: "300ml" },
+    { groupId: "frutas", optionId: "banana" },
+    { groupId: "frutas", optionId: "morango" },
+    { groupId: "frutas", optionId: "kiwi" },
+  ]), /acabou|no máximo/);
+  await assert.rejects(attempt("req-inexistente", [
+    { groupId: "tamanho", optionId: "1l" },
+  ]), /não existe mais/);
+  await assert.rejects(attempt("req-indisponivel", [
+    { groupId: "tamanho", optionId: "300ml" },
+    { groupId: "frutas", optionId: "kiwi" },
+  ]), /acabou/);
+  // Mesmo produto em duas montagens diferentes entra como duas linhas.
+  const order = await shop(null, { action: "createOrder", input: orderInput({
+    requestId: "req-duas-montagens",
+    items: [
+      { productId: "acai", qty: 1, options: [{ groupId: "tamanho", optionId: "300ml" }] },
+      { productId: "acai", qty: 1, options: [{ groupId: "tamanho", optionId: "700ml" }] },
+    ],
+  }) });
+  assert.equal(order.items.length, 2);
+  assert.equal(order.itemsTotalCents, 1800 + 2700);
+});
+
+test("saveProduct valida grupos de opções", async () => {
+  const { shop } = setup();
+  const auth = { uid: "loja1" };
+  await assert.rejects(shop(auth, { action: "saveProduct", input: {
+    id: "x1", categoryId: "cat1", name: "X", priceCents: 1000,
+    optionGroups: [{ id: "g", name: "G", min: 2, max: 1,
+      options: [{ id: "a", name: "A", priceCents: 0 }] }],
+  } }), /máximo do grupo/);
+  await assert.rejects(shop(auth, { action: "saveProduct", input: {
+    id: "x2", categoryId: "cat1", name: "X", priceCents: 1000,
+    optionGroups: [{ id: "g", name: "G", min: 0, max: 1,
+      options: [{ id: "a", name: "A", priceCents: -1 }] }],
+  } }), /Preço adicional inválido/);
+});

@@ -74,16 +74,39 @@
       photoUrl: /^https:\/\//.test(p.photoUrl || "") ? p.photoUrl : "",
       hue: 210,
       initials: String(p.name || "LO").slice(0, 2).toUpperCase(),
+      // Grupos de montagem (açaí: tamanho/cobertura/frutas/complementos).
+      optionGroups: (Array.isArray(p.optionGroups) ? p.optionGroups : []).map((g) => ({
+        id: String(g.id), name: String(g.name || ""),
+        min: Number(g.min) || 0, max: Number(g.max) || 1,
+        options: (Array.isArray(g.options) ? g.options : []).map((o) => ({
+          id: String(o.id), name: String(o.name || ""),
+          price: (Number(o.priceCents) || 0) / 100,
+          available: o.available !== false,
+        })),
+      })),
     }));
   }
 
   /* Payload de createOrder conforme o contrato. Nenhum preço vai daqui:
-   * só productId/qty; itens, taxa e total são recalculados no servidor. */
+   * só productId/qty/escolhas; itens, adicionais, taxa e total são
+   * recalculados no servidor. A sacola é uma lista de linhas (o mesmo
+   * produto pode entrar em montagens diferentes); Map antigo também é
+   * aceito por compatibilidade. */
   function buildCreateOrderInput({ slug, requestId, cart, form }) {
+    const lines = Array.isArray(cart)
+      ? cart.map((line) => ({
+          productId: String(line.productId), qty: line.qty,
+          ...(line.note ? { note: String(line.note) } : {}),
+          ...(Array.isArray(line.options) && line.options.length
+            ? { options: line.options.map((o) => ({
+                groupId: String(o.groupId), optionId: String(o.optionId) })) }
+            : {}),
+        }))
+      : [...cart.entries()].map(([productId, qty]) => ({ productId: String(productId), qty }));
     return {
       slug,
       requestId,
-      items: [...cart.entries()].map(([productId, qty]) => ({ productId: String(productId), qty })),
+      items: lines,
       customer: {
         name: form.nome.trim(),
         phone: form.telefone.replace(/\D/g, ""),

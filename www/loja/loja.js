@@ -13,7 +13,37 @@ const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const norm = (v) => String(v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
+/* Grupos de montagem do açaí de exemplo (mesmo modelo do backend shop:
+ * tamanho escolha 1 obrigatório; cobertura/frutas/complementos até N,
+ * grátis ou com adicional). */
+const acaiGroupsDemo = () => ([
+  { id: "tamanho", name: "Tamanho", min: 1, max: 1, options: [
+    { id: "300ml", name: "300 ml", price: 0, available: true },
+    { id: "500ml", name: "500 ml", price: 5, available: true },
+    { id: "700ml", name: "700 ml", price: 9, available: true },
+  ] },
+  { id: "cobertura", name: "Cobertura", min: 0, max: 2, options: [
+    { id: "leite-ninho", name: "Leite ninho", price: 0, available: true },
+    { id: "leite-condensado", name: "Leite condensado", price: 0, available: true },
+    { id: "nutella", name: "Nutella", price: 4, available: true },
+    { id: "ovomaltine", name: "Ovomaltine", price: 3.5, available: true },
+  ] },
+  { id: "frutas", name: "Frutas", min: 0, max: 3, options: [
+    { id: "banana", name: "Banana", price: 0, available: true },
+    { id: "morango", name: "Morango", price: 3, available: true },
+    { id: "kiwi", name: "Kiwi", price: 3, available: false },
+    { id: "manga", name: "Manga", price: 0, available: true },
+  ] },
+  { id: "complementos", name: "Complementos", min: 0, max: 3, options: [
+    { id: "granola", name: "Granola", price: 0, available: true },
+    { id: "pacoca", name: "Paçoca", price: 2, available: true },
+    { id: "amendoim", name: "Amendoim", price: 0, available: true },
+    { id: "confete", name: "Confete", price: 2.5, available: true },
+  ] },
+]);
+
 let products = [
+  { id: 8, cat: "Açaí", name: "Açaí montável", desc: "Monte do seu jeito: tamanho, cobertura, frutas e complementos. Exemplo.", price: 18, available: true, hue: 275, initials: "AÇ", optionGroups: acaiGroupsDemo() },
   { id: 1, cat: "Marmitas", name: "Marmita executiva", desc: "Arroz, feijão, frango grelhado, legumes e salada. Serve 1 pessoa.", price: 22.9, available: true, hue: 8, initials: "ME" },
   { id: 2, cat: "Marmitas", name: "Marmita fit", desc: "Arroz integral, tilápia, brócolis e purê de abóbora.", price: 26.9, available: true, hue: 145, initials: "MF" },
   { id: 3, cat: "Lanches", name: "Sanduíche natural", desc: "Frango desfiado, cenoura, alface e maionese da casa no pão integral.", price: 14.5, available: true, hue: 36, initials: "SN" },
@@ -23,7 +53,8 @@ let products = [
   { id: 7, cat: "Sobremesas", name: "Pudim de leite", desc: "Fatia generosa com calda de caramelo.", price: 9.9, available: true, hue: 32, initials: "PU" },
 ];
 let nextId = 100;
-const cart = new Map(); // productId (string) -> qty, nos dois modos
+let cart = []; // linhas { lineId, productId, qty, options:[{groupId,optionId}], note }
+let nextLineId = 1;
 let mode = "demo"; // "demo" | "real" — só vira "real" após getStorefront OK
 let realStore = null;
 let realOrder = null; // { code, phone } do pedido real criado
@@ -33,6 +64,7 @@ let activeCat = "Tudo";
 let storeOpen = true;
 
 let orders = [
+  { code: "EXP-LOJA-1043", client: "Juliana · Centro", items: "1× Açaí montável [500 ml, Nutella, Banana, Morango, Granola]", total: 38.0, status: "Aguardando Pix", stage: 0 },
   { code: "EXP-LOJA-1042", client: "Mariana · Guanabara", items: "1× Marmita executiva, 1× Suco natural", total: 39.8, status: "Aguardando Pix", stage: 0 },
   { code: "EXP-LOJA-1041", client: "Carlos · Centro", items: "2× Tapioca de queijo e presunto", total: 39.0, status: "Em preparo", stage: 2 },
   { code: "EXP-LOJA-1040", client: "Ana · Jequitibá", items: "1× Marmita fit, 1× Pudim de leite", total: 43.8, status: "Saiu para entrega", stage: 3 },
@@ -45,6 +77,26 @@ function toast(msg) {
   clearTimeout(toast._timer); toast._timer = setTimeout(() => { t.hidden = true; }, 3200);
 }
 
+/* ---------- Sacola por linhas (montagens diferentes = linhas diferentes) ---------- */
+const productById = (id) => products.find((x) => String(x.id) === String(id));
+const hasOptions = (p) => Array.isArray(p?.optionGroups) && p.optionGroups.length > 0;
+function lineOptionsDetail(line) {
+  const p = productById(line.productId);
+  if (!p) return [];
+  return (line.options || []).map((sel) => {
+    const group = (p.optionGroups || []).find((g) => g.id === sel.groupId);
+    const option = group?.options.find((o) => o.id === sel.optionId);
+    return option ? { groupName: group.name, name: option.name, price: option.price || 0 } : null;
+  }).filter(Boolean);
+}
+const lineUnitPrice = (line) => {
+  const p = productById(line.productId);
+  return p ? p.price + lineOptionsDetail(line).reduce((sum, o) => sum + o.price, 0) : 0;
+};
+const cartCount = () => cart.reduce((sum, line) => sum + line.qty, 0);
+const productCartQty = (id) => cart.filter((l) => String(l.productId) === String(id))
+  .reduce((sum, l) => sum + l.qty, 0);
+
 /* ---------- Cliente ---------- */
 function categories() { return ["Tudo", ...new Set(products.map((p) => p.cat))]; }
 
@@ -55,12 +107,16 @@ function renderChips() {
 }
 
 function qtyControl(p) {
-  const q = cart.get(p.id) || 0;
-  if (q === 0 && !p.available) return `<button class="add-btn" disabled>Indisponível</button>`;
-  if (q === 0 && !storeOpen) return `<button class="add-btn" disabled>${esc(mode === "real" ? window.LojaModo.acceptingLabel(realStore) : "Loja pausada")}</button>`;
+  if (!p.available) return `<button class="add-btn" disabled>Indisponível</button>`;
+  if (!storeOpen) return `<button class="add-btn" disabled>${esc(mode === "real" ? window.LojaModo.acceptingLabel(realStore) : "Loja pausada")}</button>`;
+  if (hasOptions(p)) {
+    const q = productCartQty(p.id);
+    return `<button class="add-btn" data-build="${p.id}">${q ? `Montar outro (${q} na sacola)` : "Montar"}</button>`;
+  }
+  const line = cart.find((l) => String(l.productId) === String(p.id) && !l.options?.length);
+  const q = line?.qty || 0;
   if (q === 0) return `<button class="add-btn" data-add="${p.id}">Adicionar</button>`;
-  const canAdd = p.available && storeOpen;
-  return `<span class="qty"><button data-dec="${p.id}" aria-label="Diminuir ${esc(p.name)}">−</button><strong>${q}</strong><button data-add="${p.id}" aria-label="Aumentar ${esc(p.name)}" ${canAdd ? "" : "disabled"}>+</button></span>`;
+  return `<span class="qty"><button data-dec="${p.id}" aria-label="Diminuir ${esc(p.name)}">−</button><strong>${q}</strong><button data-add="${p.id}" aria-label="Aumentar ${esc(p.name)}">+</button></span>`;
 }
 
 function renderCatalog() {
@@ -74,26 +130,34 @@ function renderCatalog() {
     <div class="product-grid">${visible.filter((p) => p.cat === cat).map((p) => `
       <article class="product ${p.available ? "" : "unavailable"}">
         <div class="product-info"><h3>${esc(p.name)}</h3><p>${esc(p.desc)}</p>
-          <span class="product-price">${money(p.price)}</span>${qtyControl(p)}</div>
+          <span class="product-price">${hasOptions(p) ? `a partir de ${money(p.price)}` : money(p.price)}</span>${qtyControl(p)}</div>
         <div class="product-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="" loading="lazy">` : esc(p.initials)}</div>
       </article>`).join("")}</div>`).join("");
   $("#catalog-empty").hidden = visible.length > 0;
   document.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click", () => changeQty(b.dataset.add, 1)));
   document.querySelectorAll("[data-dec]").forEach((b) => b.addEventListener("click", () => changeQty(b.dataset.dec, -1)));
+  document.querySelectorAll("[data-build]").forEach((b) => b.addEventListener("click", () => openBuilder(b.dataset.build)));
   renderCartBar();
 }
 
 function changeQty(id, delta) {
   id = String(id);
-  const q = (cart.get(id) || 0) + delta;
-  if (q <= 0) cart.delete(id); else cart.set(id, q);
+  let line = cart.find((l) => String(l.productId) === id && !l.options?.length);
+  if (!line && delta > 0) {
+    line = { lineId: nextLineId++, productId: id, qty: 0, options: [], note: "" };
+    cart.push(line);
+  }
+  if (line) {
+    line.qty += delta;
+    if (line.qty <= 0) cart = cart.filter((l) => l !== line);
+  }
   renderCatalog();
   if (!$("#checkout").hidden && !$("#step-cart").hidden) renderCart();
 }
 
 function cartTotals() {
   let count = 0, subtotal = 0;
-  cart.forEach((q, id) => { const p = products.find((x) => String(x.id) === id); if (q && p) { count += q; subtotal += q * p.price; } });
+  cart.forEach((line) => { count += line.qty; subtotal += line.qty * lineUnitPrice(line); });
   const area = $("#bairro").selectedOptions[0];
   const delivery = mode === "real"
     ? (Number(area?.dataset.feeCents) || 0) / 100
@@ -110,15 +174,160 @@ function renderCartBar() {
 }
 
 function renderCart() {
-  const items = [...cart.entries()].map(([id, q]) => ({ p: products.find((x) => String(x.id) === id), q })).filter((x) => x.p);
+  const items = cart.map((line) => ({ line, p: productById(line.productId) })).filter((x) => x.p);
   $("#cart-items").innerHTML = items.length
-    ? items.map(({ p, q }) => `<li><span>${q}× ${esc(p.name)}</span><strong>${money(q * p.price)}</strong></li>`).join("")
+    ? items.map(({ line, p }) => {
+        const choices = lineOptionsDetail(line)
+          .map((o) => `${esc(o.name)}${o.price ? ` (+${money(o.price)})` : ""}`).join(", ");
+        return `<li class="cart-line">
+          <div class="cart-line-head"><span>${line.qty}× ${esc(p.name)}</span><strong>${money(line.qty * lineUnitPrice(line))}</strong></div>
+          ${choices ? `<p class="choices">${choices}</p>` : ""}
+          ${line.note ? `<p class="choices">Obs.: ${esc(line.note)}</p>` : ""}
+          <div class="cart-line-actions">
+            <span class="qty"><button type="button" data-line-dec="${line.lineId}" aria-label="Diminuir">−</button><strong>${line.qty}</strong><button type="button" data-line-inc="${line.lineId}" aria-label="Aumentar">+</button></span>
+            ${hasOptions(p) ? `<button type="button" class="link-btn" data-line-edit="${line.lineId}">Editar montagem</button>` : ""}
+            <button type="button" class="link-btn" data-line-remove="${line.lineId}">Remover</button>
+          </div></li>`;
+      }).join("")
     : "<li>Sua sacola está vazia.</li>";
+  document.querySelectorAll("[data-line-inc]").forEach((b) => b.addEventListener("click", () => changeLineQty(+b.dataset.lineInc, 1)));
+  document.querySelectorAll("[data-line-dec]").forEach((b) => b.addEventListener("click", () => changeLineQty(+b.dataset.lineDec, -1)));
+  document.querySelectorAll("[data-line-remove]").forEach((b) => b.addEventListener("click", () => {
+    cart = cart.filter((l) => l.lineId !== +b.dataset.lineRemove);
+    renderCatalog(); renderCart();
+  }));
+  document.querySelectorAll("[data-line-edit]").forEach((b) => b.addEventListener("click", () => {
+    const line = cart.find((l) => l.lineId === +b.dataset.lineEdit);
+    if (line) openBuilder(line.productId, line);
+  }));
   const t = cartTotals();
   $("#tot-products").textContent = money(t.subtotal);
   $("#tot-delivery").textContent = money(t.delivery);
   $("#tot-grand").textContent = money(t.total);
 }
+
+function changeLineQty(lineId, delta) {
+  const line = cart.find((l) => l.lineId === lineId);
+  if (!line) return;
+  line.qty += delta;
+  if (line.qty <= 0) cart = cart.filter((l) => l !== line);
+  renderCatalog(); renderCart();
+}
+
+/* ---------- Montagem do produto (padrão Aiboo/iFood) ---------- */
+let builder = null; // { product, selections: Map groupId->Set optionId, qty, editingLineId }
+function openBuilder(productId, editLine = null) {
+  const p = productById(productId);
+  if (!p || !hasOptions(p)) return;
+  const selections = new Map(p.optionGroups.map((g) => [g.id, new Set()]));
+  if (editLine) {
+    (editLine.options || []).forEach((sel) => selections.get(sel.groupId)?.add(sel.optionId));
+  }
+  builder = { product: p, selections, qty: editLine?.qty || 1, editingLineId: editLine?.lineId || null };
+  $("#builder-title").textContent = editLine ? "Editar montagem" : `Montar ${p.name}`;
+  $("#builder-name").textContent = p.name;
+  $("#builder-desc").textContent = p.desc || "";
+  $("#builder-base").textContent = `a partir de ${money(p.price)}`;
+  const thumb = $("#builder-thumb");
+  thumb.style.background = `linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))`;
+  thumb.innerHTML = p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="">` : esc(p.initials);
+  $("#builder-note").value = editLine?.note || "";
+  $("#sheet-backdrop").hidden = false;
+  $("#builder").hidden = false;
+  renderBuilder();
+  $("#builder-close").focus();
+}
+function closeBuilder() {
+  $("#builder").hidden = true;
+  if ($("#checkout").hidden) $("#sheet-backdrop").hidden = true;
+  builder = null;
+}
+function builderUnitPrice() {
+  if (!builder) return 0;
+  let total = builder.product.price;
+  builder.product.optionGroups.forEach((g) => {
+    builder.selections.get(g.id)?.forEach((optionId) => {
+      total += g.options.find((o) => o.id === optionId)?.price || 0;
+    });
+  });
+  return total;
+}
+function builderMissing() {
+  if (!builder) return [];
+  return builder.product.optionGroups
+    .filter((g) => (builder.selections.get(g.id)?.size || 0) < (g.min || 0))
+    .map((g) => g.name);
+}
+function renderBuilder() {
+  if (!builder) return;
+  const p = builder.product;
+  $("#builder-groups").innerHTML = p.optionGroups.map((g) => {
+    const chosen = builder.selections.get(g.id) || new Set();
+    const rule = g.max === 1 ? "Escolha 1" : `Escolha até ${g.max}`;
+    const count = g.max > 1 ? ` · ${chosen.size}/${g.max}` : "";
+    return `<section class="option-group" aria-label="${esc(g.name)}">
+      <div class="option-group-head"><h4>${esc(g.name)}</h4>
+        <span class="option-rule">${rule}${count} ${g.min > 0 ? '<span class="req">obrigatório</span>' : ""}</span></div>
+      ${g.options.map((o) => {
+        const selected = chosen.has(o.id);
+        const full = !selected && chosen.size >= g.max && g.max > 1;
+        const disabled = o.available === false || full;
+        return `<button type="button" class="option-row ${selected ? "selected" : ""}"
+            data-group="${esc(g.id)}" data-option="${esc(o.id)}"
+            aria-pressed="${selected}" ${disabled ? "disabled" : ""}>
+          <span class="grow">${esc(o.name)}${o.available === false ? "<small>Acabou</small>" : ""}</span>
+          <span class="option-price ${o.price ? "" : "free"}">${o.price ? `+ ${money(o.price)}` : "Grátis"}</span>
+          <span class="option-mark ${g.max === 1 ? "radio" : "check"}" aria-hidden="true">${selected ? "✓" : ""}</span>
+        </button>`;
+      }).join("")}
+    </section>`;
+  }).join("");
+  document.querySelectorAll(".option-row").forEach((b) => b.addEventListener("click", () => {
+    const group = p.optionGroups.find((g) => g.id === b.dataset.group);
+    const chosen = builder.selections.get(group.id);
+    if (group.max === 1) {
+      chosen.clear(); chosen.add(b.dataset.option);
+    } else if (chosen.has(b.dataset.option)) {
+      chosen.delete(b.dataset.option);
+    } else if (chosen.size < group.max) {
+      chosen.add(b.dataset.option);
+    }
+    renderBuilder();
+  }));
+  $("#builder-qty").textContent = builder.qty;
+  const missing = builderMissing();
+  const add = $("#builder-add");
+  add.disabled = missing.length > 0;
+  add.textContent = `${builder.editingLineId ? "Salvar montagem" : "Adicionar"} · ${money(builderUnitPrice() * builder.qty)}`;
+  $("#builder-hint").textContent = missing.length
+    ? `Falta escolher: ${missing.join(", ")}.`
+    : "Confira as escolhas e adicione à sacola.";
+}
+$("#builder-close").addEventListener("click", closeBuilder);
+$("#builder-dec").addEventListener("click", () => { if (builder) { builder.qty = Math.max(1, builder.qty - 1); renderBuilder(); } });
+$("#builder-inc").addEventListener("click", () => { if (builder) { builder.qty = Math.min(99, builder.qty + 1); renderBuilder(); } });
+$("#builder-add").addEventListener("click", () => {
+  if (!builder || builderMissing().length) return;
+  const options = [];
+  builder.selections.forEach((set, groupId) =>
+    set.forEach((optionId) => options.push({ groupId, optionId })));
+  const line = {
+    lineId: builder.editingLineId || nextLineId++,
+    productId: String(builder.product.id), qty: builder.qty,
+    options, note: $("#builder-note").value.trim(),
+  };
+  if (builder.editingLineId) {
+    cart = cart.map((l) => (l.lineId === line.lineId ? line : l));
+  } else {
+    cart.push(line);
+  }
+  const wasEditing = Boolean(builder.editingLineId);
+  const productName = builder.product.name;
+  closeBuilder();
+  renderCatalog();
+  if (!$("#checkout").hidden) renderCart();
+  toast(wasEditing ? "Montagem atualizada na sacola." : `${line.qty}× ${productName} na sacola.`);
+});
 
 function openSheet(step) {
   $("#sheet-backdrop").hidden = false; $("#checkout").hidden = false;
@@ -128,7 +337,7 @@ function openSheet(step) {
   $("#sheet-close").focus();
 }
 function closeSheet() {
-  $("#sheet-backdrop").hidden = true; $("#checkout").hidden = true;
+  $("#sheet-backdrop").hidden = true; $("#checkout").hidden = true; $("#builder").hidden = true; builder = null;
   if (trackTimer) { clearInterval(trackTimer); trackTimer = null; }
 }
 
@@ -184,11 +393,13 @@ function renderMerchantCatalog() {
   $("#merchant-catalog").innerHTML = products.map((p) => `
     <div class="merchant-item">
       <div class="product-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${esc(p.initials)}</div>
-      <span class="grow"><strong>${esc(p.name)}</strong><small>${esc(p.cat)} · ${money(p.price)}</small></span>
+      <span class="grow"><strong>${esc(p.name)}</strong><small>${esc(p.cat)} · ${hasOptions(p) ? `a partir de ${money(p.price)} · ${p.optionGroups.length} grupos de opções` : money(p.price)}</small></span>
+      <button class="btn-ghost options-btn" type="button" data-options="${p.id}">Opções</button>
       <label class="toggle-row">
         <input type="checkbox" data-avail="${p.id}" aria-label="Disponibilidade de ${esc(p.name)}" ${p.available ? "checked" : ""}><span class="toggle" aria-hidden="true"></span>
       </label>
     </div>`).join("");
+  document.querySelectorAll("[data-options]").forEach((b) => b.addEventListener("click", () => openOptionsEditor(b.dataset.options)));
   document.querySelectorAll("[data-avail]").forEach((c) => c.addEventListener("change", () => {
     const p = products.find((x) => String(x.id) === c.dataset.avail);
     p.available = c.checked;
@@ -197,8 +408,117 @@ function renderMerchantCatalog() {
   }));
 }
 
+
+/* Editor de grupos de opções do lojista: tamanho/cobertura/frutas/
+ * complementos, regra mínimo/máximo e adicional por opção. Salvar
+ * reflete na hora na visão do cliente; no produto, grava pelo backend
+ * (saveProduct com optionGroups, validado no servidor). */
+let optionsDraft = null; // { productId, groups }
+const slugId = (name, fallback) => norm(name).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || fallback;
+function openOptionsEditor(productId) {
+  const p = productById(productId);
+  if (!p) return;
+  optionsDraft = {
+    productId: String(p.id),
+    groups: structuredClone(p.optionGroups || []),
+  };
+  renderOptionsEditor();
+  $("#options-editor").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+function renderOptionsEditor() {
+  const box = $("#options-editor");
+  if (!optionsDraft) { box.hidden = true; box.innerHTML = ""; return; }
+  const p = productById(optionsDraft.productId);
+  box.hidden = false;
+  box.className = "options-editor";
+  box.innerHTML = `
+    <h3>Opções de montagem — ${esc(p.name)}</h3>
+    <p class="fine">Grupos que o cliente escolhe ao tocar no produto. Ex.: Tamanho (escolha 1, obrigatório), Cobertura (até 2), Frutas (até 3). Adicional pode ser R$ 0,00 (grátis).</p>
+    ${optionsDraft.groups.map((g, gi) => `
+    <div class="editor-group">
+      <div class="editor-row">
+        <input class="grow" data-g-name="${gi}" value="${esc(g.name)}" aria-label="Nome do grupo" placeholder="Nome do grupo">
+        <label>Mín. <input class="small" type="number" min="0" max="20" data-g-min="${gi}" value="${g.min || 0}"></label>
+        <label>Máx. <input class="small" type="number" min="1" max="20" data-g-max="${gi}" value="${g.max || 1}"></label>
+        <button type="button" class="link-btn" data-g-remove="${gi}">Remover grupo</button>
+      </div>
+      ${g.options.map((o, oi) => `
+      <div class="editor-row">
+        <input class="grow" data-o-name="${gi}:${oi}" value="${esc(o.name)}" aria-label="Nome da opção" placeholder="Opção">
+        <label>+ R$ <input class="small" inputmode="decimal" data-o-price="${gi}:${oi}" value="${String(o.price || 0).replace(".", ",")}"></label>
+        <label><input type="checkbox" data-o-avail="${gi}:${oi}" ${o.available === false ? "" : "checked"}> disponível</label>
+        <button type="button" class="link-btn" data-o-remove="${gi}:${oi}">Remover</button>
+      </div>`).join("")}
+      <button type="button" class="btn-ghost" data-o-add="${gi}">+ Opção</button>
+    </div>`).join("")}
+    <div class="order-actions">
+      <button type="button" class="btn-soft" id="editor-add-group">+ Grupo de opções</button>
+      <button type="button" class="btn-primary" id="editor-save" style="width:auto;padding:12px 20px">Salvar opções</button>
+      <button type="button" class="btn-ghost" id="editor-cancel">Cancelar</button>
+    </div>`;
+  const sync = () => {
+    optionsDraft.groups.forEach((g, gi) => {
+      g.name = box.querySelector(`[data-g-name="${gi}"]`).value.trim();
+      g.min = Math.max(0, Math.min(20, parseInt(box.querySelector(`[data-g-min="${gi}"]`).value, 10) || 0));
+      g.max = Math.max(1, Math.min(20, parseInt(box.querySelector(`[data-g-max="${gi}"]`).value, 10) || 1));
+      g.options.forEach((o, oi) => {
+        o.name = box.querySelector(`[data-o-name="${gi}:${oi}"]`).value.trim();
+        const raw = box.querySelector(`[data-o-price="${gi}:${oi}"]`).value.trim();
+        o.price = parseFloat(raw.includes(",") ? raw.replace(/\./g, "").replace(",", ".") : raw) || 0;
+        o.available = box.querySelector(`[data-o-avail="${gi}:${oi}"]`).checked;
+      });
+    });
+  };
+  box.querySelector("#editor-add-group").addEventListener("click", () => {
+    sync();
+    optionsDraft.groups.push({ id: `grupo-${Date.now().toString(36)}`, name: "Novo grupo", min: 0, max: 1,
+      options: [{ id: `opcao-${Date.now().toString(36)}`, name: "Nova opção", price: 0, available: true }] });
+    renderOptionsEditor();
+  });
+  box.querySelectorAll("[data-g-remove]").forEach((b) => b.addEventListener("click", () => {
+    sync(); optionsDraft.groups.splice(+b.dataset.gRemove, 1); renderOptionsEditor();
+  }));
+  box.querySelectorAll("[data-o-add]").forEach((b) => b.addEventListener("click", () => {
+    sync();
+    optionsDraft.groups[+b.dataset.oAdd].options.push(
+      { id: `opcao-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, name: "Nova opção", price: 0, available: true });
+    renderOptionsEditor();
+  }));
+  box.querySelectorAll("[data-o-remove]").forEach((b) => b.addEventListener("click", () => {
+    sync();
+    const [gi, oi] = b.dataset.oRemove.split(":").map(Number);
+    optionsDraft.groups[gi].options.splice(oi, 1); renderOptionsEditor();
+  }));
+  box.querySelector("#editor-cancel").addEventListener("click", () => { optionsDraft = null; renderOptionsEditor(); });
+  box.querySelector("#editor-save").addEventListener("click", () => {
+    sync();
+    const problems = [];
+    const groupIds = new Set();
+    optionsDraft.groups.forEach((g) => {
+      if (!g.name) problems.push("grupo sem nome");
+      if (g.max < g.min) problems.push(`"${g.name}": máximo menor que o mínimo`);
+      if (!g.options.length) problems.push(`"${g.name}" sem opções`);
+      if (g.options.some((o) => !o.name || !(o.price >= 0))) problems.push(`"${g.name}" com opção sem nome ou preço inválido`);
+      g.id = slugId(g.name, g.id);
+      if (groupIds.has(g.id)) g.id = `${g.id}-${Math.random().toString(36).slice(2, 6)}`;
+      groupIds.add(g.id);
+      const optionIds = new Set();
+      g.options.forEach((o) => {
+        o.id = slugId(o.name, o.id);
+        if (optionIds.has(o.id)) o.id = `${o.id}-${Math.random().toString(36).slice(2, 6)}`;
+        optionIds.add(o.id);
+      });
+    });
+    if (problems.length) { toast(`Confira as opções: ${problems[0]}. Nada foi salvo.`); return; }
+    p.optionGroups = structuredClone(optionsDraft.groups);
+    optionsDraft = null; renderOptionsEditor();
+    renderCatalog(); renderMerchantCatalog();
+    toast(`Opções de ${p.name} salvas no rascunho. O cliente já vê a montagem nova.`);
+  });
+}
+
 const importSamples = {
-  planilha: [["Suco detox 500 ml", "Bebidas", "12,00"], ["Escondidinho de frango", "Marmitas", "24,90"], ["Bolo de cenoura (fatia)", "Sobremesas", "8,50"]],
+  planilha: [["Açaí montável 300 ml", "Açaí", "18,00", "opcoes"], ["Suco detox 500 ml", "Bebidas", "12,00"], ["Escondidinho de frango", "Marmitas", "24,90"]],
   foto: [["Marmita de domingo", "Marmitas", "27,90"], ["Vitamina de banana", "Bebidas", "11,00"]],
   link: [["Combo casal", "Combos", "49,90"], ["Salada caesar", "Lanches", "19,90"]],
 };
@@ -209,7 +529,7 @@ function showImport(kind) {
   $("#import-preview").innerHTML = `
     <p class="fine">Prévia da importação por ${label}. Confira nomes e preços — nada entra sem a sua confirmação.</p>
     <table class="import-table"><thead><tr><th>Produto</th><th>Categoria</th><th>Preço (R$)</th></tr></thead>
-    <tbody>${rows.map((r) => `<tr><td><input value="${esc(r[0])}" aria-label="Nome do produto"></td><td><input value="${esc(r[1])}" aria-label="Categoria"></td><td class="price"><input value="${esc(r[2])}" inputmode="decimal" aria-label="Preço"></td></tr>`).join("")}</tbody></table>
+    <tbody>${rows.map((r) => `<tr><td><input value="${esc(r[0])}" aria-label="Nome do produto">${r[3] === "opcoes" ? ' <small>com opções de montagem (tamanho, cobertura, frutas, complementos)</small>' : ""}</td><td><input value="${esc(r[1])}" aria-label="Categoria"></td><td class="price"><input value="${esc(r[2])}" inputmode="decimal" aria-label="Preço"></td></tr>`).join("")}</tbody></table>
     <div class="order-actions">
       <button class="btn-primary" id="import-confirm" type="button" style="width:auto;padding:13px 22px">Confirmar importação</button>
       <button class="btn-ghost" id="import-cancel" type="button">Cancelar</button>
@@ -224,8 +544,10 @@ function showImport(kind) {
     const seen = new Set(products.map((p) => norm(p.name)));
     const problems = rows.filter((r) => !r.name || !(r.value > 0) || seen.has(norm(r.name)) || (seen.add(norm(r.name)), false));
     if (problems.length) { toast("Confira a prévia: há item sem nome, preço inválido ou produto duplicado. Nada foi importado."); return; }
-    rows.forEach(({ name, cat, value }) => {
-      products.push({ id: nextId++, cat: cat || "Outros", name, desc: "Item importado — edite a descrição.", price: value, available: true, hue: 210, initials: name.slice(0, 2).toUpperCase() });
+    rows.forEach(({ name, cat, value }, index) => {
+      const withOptions = importSamples[kind][index]?.[3] === "opcoes";
+      products.push({ id: nextId++, cat: cat || "Outros", name, desc: "Item importado — edite a descrição.", price: value, available: true, hue: 210, initials: name.slice(0, 2).toUpperCase(),
+        ...(withOptions ? { optionGroups: acaiGroupsDemo() } : {}) });
     });
     $("#import-preview").hidden = true;
     renderChips(); renderCatalog(); renderMerchantCatalog();
@@ -250,7 +572,7 @@ $("#search").addEventListener("input", renderCatalog);
 $("#cart-bar").addEventListener("click", () => openSheet("cart"));
 $("#sheet-close").addEventListener("click", closeSheet);
 $("#sheet-backdrop").addEventListener("click", closeSheet);
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#checkout").hidden) closeSheet(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && (!$("#checkout").hidden || !$("#builder").hidden)) closeSheet(); });
 $("#bairro").addEventListener("change", renderCart);
 $("#delivery-form").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -280,9 +602,9 @@ $("#copy-link").addEventListener("click", async () => {
 });
 document.querySelectorAll("[data-hours]").forEach((i) => i.addEventListener("change", () => toast("Horário atualizado no rascunho (simulação).")));
 $("#add-product").addEventListener("click", () => {
-  products.push({ id: nextId++, cat: "Novidades", name: "Novo produto (edite)", desc: "Descreva o item para o cliente.", price: 10, available: true, hue: 265, initials: "NP" });
+  products.push({ id: nextId++, cat: "Novidades", name: "Novo produto (edite)", desc: "Descreva o item para o cliente.", price: 10, available: true, hue: 265, initials: "NP", optionGroups: [] });
+  toast("Produto criado. Use o botão Opções para montar grupos como tamanho e complementos.");
   renderChips(); renderCatalog(); renderMerchantCatalog();
-  toast("Produto criado no rascunho. No produto, você edita nome, foto e preço.");
 });
 document.querySelectorAll("[data-import]").forEach((b) => b.addEventListener("click", () => showImport(b.dataset.import)));
 $("#store-open").addEventListener("change", (e) => {
@@ -335,7 +657,7 @@ function applyRealStore(store) {
   realStore = store;
   storeOpen = store.acceptingOrders === true;
   products = Modo.mapCatalog(store);
-  cart.clear();
+  cart = [];
   activeCat = "Tudo";
   document.title = `${store.name} — peça pelo link da loja`;
   $("#demo-banner").hidden = true; // banner some só no modo loja real
