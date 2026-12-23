@@ -1539,6 +1539,7 @@ function originsHtml(origins) {
 const PROMO_ORIGINS = [
   ["instagram", "Instagram"], ["whatsapp", "WhatsApp"], ["balcao", "Balcão / QR na loja"],
   ["google", "Google"], ["panfleto", "Panfleto"], ["muse", "Muse (conversa)"],
+  ["loja-chat", "Chat da loja"],
 ];
 function renderDivulgacao() {
   const slug = dash.store.slug;
@@ -1569,6 +1570,10 @@ function renderDivulgacao() {
           <span class="grow"><strong>${label}</strong><small>${esc(Modo.originLink(slug, id, location.origin))}</small></span>
           <button class="btn-ghost" type="button" data-action="promo-copy-origin" data-origin="${id}">Copiar</button></div>`).join("")}
         <p class="fine">Use um link em cada lugar: o relatório separa visitas, pedidos e valor por origem.</p>
+      </div>
+      <div class="panel"><div class="panel-head"><h2>Chat da loja</h2></div>
+        <p>Na página pública da sua loja há um botão flutuante com o assistente da loja: o cliente pede conversando ali mesmo, sem instalar nada — cardápio, montagem do item, Pix direto para você e acompanhamento. O pedido cai aqui em Pedidos identificado como <strong>Chat da loja</strong> (alerta sonoro, comanda e agendamento iguais) e entra nos Relatórios nessa origem.</p>
+        <p class="fine">Divulgue o link da loja normalmente: quem abrir a página vê o botão do chat. O link com origem Chat da loja (ao lado) serve para medir uma divulgação específica desse canal.</p>
       </div>
       <div class="panel"><div class="panel-head"><h2>Pedir pelo Muse</h2></div>
         <p>Cliente com o Muse instalado pode pedir conversando, sem abrir o link toda vez. Ele cola uma vez no Muse dele a instrução abaixo (código da sua loja: <strong>${esc(slug)}</strong>) e depois pede por texto, áudio ou foto. O Muse monta com seu catálogo e preços reais, confirma itens, endereço e total com o cliente, passa o Pix direto da loja e o pedido cai aqui em Pedidos, identificado como <strong>Muse (conversa)</strong> — alerta sonoro, comanda e agendamento funcionam igual.</p>
@@ -2834,6 +2839,7 @@ function syncDemoCustomer() {
   badge.textContent = storeOpen ? "Aberta agora" : storeStatusInfo().label;
   badge.classList.toggle("closed", !storeOpen);
   renderChips(); renderCatalog();
+  if (window.ExpressLojaChat) window.ExpressLojaChat.setStore(store);
 }
 
 /* ---------- Login e dados reais ---------- */
@@ -3206,6 +3212,15 @@ $("#track-advance").addEventListener("click", () => {
 /* ---------- Loja real (Function `shop`) ---------- */
 const Modo = window.LojaModo;
 let callShop = null;
+/* Ponte do chat da loja (chat-loja-ui.js): só loja real aprovada tem
+ * chat; a demonstração nunca expõe catálogo/Pix de exemplo para ele. */
+window.ExpressLojaChatBridge = {
+  getStore: () => (mode === "real" ? realStore : null),
+  callShop: (action, input) => (callShop
+    ? callShop(action, input)
+    : Promise.reject(new Error("Serviço indisponível neste endereço agora."))),
+  newRequestId: () => newRequestId(),
+};
 
 function showNotice(text) {
   const n = $("#real-notice");
@@ -3405,6 +3420,7 @@ function showStoreState(state, slug) {
   $("#store-state-slug").textContent = slug
     ? `Endereço acessado: /loja/?loja=${slug}` : "";
   $("#store-state").hidden = false;
+  if (window.ExpressLojaChat) window.ExpressLojaChat.setStore(null);
   document.title = `${state.title} — Express Entregas`;
 }
 

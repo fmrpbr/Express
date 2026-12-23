@@ -396,3 +396,60 @@ body.shop-login-open{overflow:hidden}
 .muse-box h3{margin:0 0 6px}.muse-box p{color:var(--muted);margin:0 0 12px}
 .order-origin{margin:4px 0;color:var(--muted)}
 .muse-box .muse-open{width:auto;padding:14px 22px}
+
+/* ---------- Chat da loja (assistente na página pública) ----------
+ * Botão flutuante circular com o avatar aprovado; painel mobile-first.
+ * Não cobre a sacola: sobe acima da barra (.above-cart) e some com
+ * checkout/montagem/login abertos (chat-loja-ui.js). */
+.chat-fab{position:fixed;right:16px;bottom:18px;z-index:45;display:flex;flex-direction:column;
+  align-items:center;gap:2px;border:0;background:transparent;cursor:pointer;padding:0;
+  filter:drop-shadow(0 10px 24px rgba(6,29,39,.35))}
+.chat-fab.above-cart{bottom:92px}
+.chat-fab img{width:64px;height:64px;border-radius:50%;object-fit:cover;background:#fff;
+  border:3px solid var(--red)}
+.chat-fab-label{background:var(--red);color:#fff;font-weight:900;font-size:.72rem;
+  padding:3px 10px;border-radius:999px;margin-top:-12px;position:relative}
+.chat-fab:hover img{border-color:var(--red-dark)}
+.chat-panel{position:fixed;right:16px;bottom:18px;z-index:55;width:min(400px,calc(100vw - 32px));
+  height:min(640px,calc(100dvh - 36px));display:flex;flex-direction:column;background:#fff;
+  border:1px solid var(--line);border-radius:22px;box-shadow:0 24px 60px rgba(6,29,39,.3);
+  overflow:hidden}
+.chat-panel.above-cart{bottom:92px;height:min(640px,calc(100dvh - 110px))}
+.chat-head{display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--navy);color:#fff}
+.chat-head-avatar{width:44px;height:44px;border-radius:50%;object-fit:cover;background:#fff;flex:0 0 auto}
+.chat-head-text{display:flex;flex-direction:column;flex:1;min-width:0}
+.chat-head-text strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-head-text small{color:#b5c5cd;font-size:.78rem}
+.chat-close{background:rgba(255,255,255,.14);color:#fff;flex:0 0 auto}
+.chat-messages{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;
+  background:var(--paper)}
+.chat-msg{max-width:88%;padding:10px 13px;border-radius:16px;white-space:pre-wrap;
+  overflow-wrap:anywhere;font-size:.95rem;line-height:1.45}
+.chat-msg.bot{align-self:flex-start;background:#fff;border:1px solid var(--line);
+  border-bottom-left-radius:4px}
+.chat-msg.user{align-self:flex-end;background:var(--red);color:#fff;border-bottom-right-radius:4px}
+.chat-card{align-self:stretch;background:#fff;border:1px solid var(--line);border-radius:14px;
+  padding:12px;display:flex;flex-direction:column;gap:10px}
+.chat-card label{display:flex;flex-direction:column;gap:6px;font-weight:700;font-size:.88rem}
+.chat-card input{padding:12px;border:1px solid var(--line);border-radius:11px;width:100%;font-weight:400}
+.chat-chips{display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px 4px;background:#fff;
+  max-height:168px;overflow-y:auto}
+.chat-chip{border:1px solid var(--red);background:#fff;color:var(--red-dark);font-weight:800;
+  border-radius:999px;padding:10px 15px;cursor:pointer;min-height:44px;font-size:.9rem}
+.chat-chip.primary{background:var(--red);color:#fff}
+.chat-chip.selected{background:var(--navy);border-color:var(--navy);color:#fff}
+.chat-chip:disabled{opacity:.45;cursor:not-allowed}
+.chat-form{display:flex;gap:8px;padding:10px 12px;background:#fff}
+.chat-form input{flex:1;min-width:0;padding:13px 14px;border:1px solid var(--line);
+  border-radius:999px;font-size:1rem}
+.chat-send{border:0;background:var(--red);color:#fff;font-weight:900;border-radius:999px;
+  padding:0 20px;cursor:pointer;min-height:48px}
+.chat-send:disabled{opacity:.5;cursor:wait}
+.chat-fine{margin:0;padding:0 14px 12px;background:#fff;color:var(--muted);font-size:.74rem}
+@media(max-width:640px){
+  .chat-panel{right:8px;left:8px;width:auto;bottom:8px;height:min(640px,calc(100dvh - 16px))}
+  .chat-panel.above-cart{bottom:84px;height:min(640px,calc(100dvh - 92px))}
+  .chat-fab{right:12px}
+  .chat-fab img{width:58px;height:58px}
+}
+@media(prefers-reduced-motion:reduce){.chat-fab{filter:none}}

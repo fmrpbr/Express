@@ -438,6 +438,7 @@ test("pedir pelo Muse: instrução com código/link e rótulo de origem", () => 
   assert.match(instruction, /confirmando itens, endereço e total antes de criar/);
   assert.equal(Modo.museInstruction("slug inválido!", "Loja"), "");
   assert.equal(Modo.originLabel("muse"), "Muse (conversa)");
+  assert.equal(Modo.originLabel("loja-chat"), "Chat da loja");
   assert.equal(Modo.originLabel("instagram"), "Instagram");
   const fs = require("node:fs");
   const path = require("node:path");

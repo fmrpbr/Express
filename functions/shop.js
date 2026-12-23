@@ -35,6 +35,13 @@
 // mensagens prontas (resumo, Pix copia-e-cola, acompanhamento) para a
 // conversa. Não há diretório Muse Network nem aviso automático: o
 // acompanhamento é consultado na conversa por código+telefone.
+//
+// Chat da loja (assistente dentro da página pública ?loja=<slug>): o
+// mesmo contrato, com channel:"loja-chat" — também exige confirmed:true
+// e força origin:"loja-chat", para o dashboard/comanda/relatórios
+// identificarem "Veio de: Chat da loja". Não é o Muse do aplicativo;
+// é a conversa guiada da própria página, conferida contra o catálogo
+// real no cliente e precificada/validada aqui no servidor.
 
 const crypto = require("node:crypto");
 const Tariffs = require("./tariffs");
@@ -560,6 +567,12 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       scheduling: schedulingOf(storefront),
       acceptingOrders: open && !paused && Boolean(pix?.key) && areas.length > 0,
       muse: museInfo(slug, storefront.name),
+      chat: {
+        channel: "loja-chat", origin: "loja-chat", label: "Chat da loja",
+        note: "Assistente dentro da página pública da loja: cardápio, " +
+          "montagem, cotação no servidor, confirmação explícita, Pix " +
+          "direto da loja e acompanhamento por código+telefone.",
+      },
       areas,
       ...catalogView(catalog, true),
     };
@@ -903,8 +916,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         : summaryMessage,
       nextStep: canOrder
         ? "Mostre o resumo e o endereço completo ao cliente e só crie " +
-          "o pedido (createOrder channel:muse, confirmed:true, " +
-          "requestId único) depois do \"sim\" explícito dele."
+          "o pedido (createOrder channel:muse ou loja-chat, " +
+          "confirmed:true, requestId único) depois do \"sim\" " +
+          "explícito dele."
         : "Resolva os avisos com o cliente e cote de novo antes de criar o pedido.",
     };
   }
@@ -914,12 +928,17 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const requestId = key(input.requestId, "Operação");
     const { storeUid, storefront } = await storefrontBySlug(slug);
     const now = clock();
-    // Canal Muse (conversa): origem forçada e confirmação explícita do
-    // cliente após o resumo — sem confirmed:true nada é criado.
-    const channel = text(input.channel, 20).toLowerCase() === "muse" ? "muse" : "link";
-    if (channel === "muse" && input.confirmed !== true) {
+    // Canais de conversa (Muse do cliente e chat da loja): origem
+    // forçada e confirmação explícita após o resumo — sem
+    // confirmed:true nada é criado. Canal desconhecido cai no link.
+    const rawChannel = text(input.channel, 20).toLowerCase();
+    const channel = ["muse", "loja-chat"].includes(rawChannel)
+      ? rawChannel : "link";
+    if (channel !== "link" && input.confirmed !== true) {
       throw new ShopError("failed-precondition",
-        "Confirme o resumo com o cliente antes de criar o pedido pelo Muse.",
+        channel === "muse"
+          ? "Confirme o resumo com o cliente antes de criar o pedido pelo Muse."
+          : "Confirme o resumo antes de criar o pedido pelo chat da loja.",
         { needsConfirmation: true });
     }
 
@@ -938,7 +957,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const neighborhood = text(input.neighborhood, 120, true);
     const notes = text(input.notes, 500);
     const couponCode = text(input.couponCode, 40).toUpperCase();
-    const origin = channel === "muse" ? "muse" : validOrigin(input.origin);
+    const origin = channel !== "link" ? channel : validOrigin(input.origin);
     const scheduledFor = validScheduledFor(storefront, input.scheduledFor, now);
     const fingerprint = sha256(JSON.stringify({
       slug, requestedItems, customer, neighborhood, couponCode, origin, channel, scheduledFor,
@@ -1611,7 +1630,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       // A corrida é paga direto ao motoboy como combinado (não é cartão);
       // vazio mantém a mesma taxa cobrada do cliente no pedido.
       paymentMethod: "",
-      notes: `Loja própria ${order.code}${order.channel === "muse" ? " (pelo Muse)" : ""}: ${itemsSummary}${pickup}${order.notes ? ` | ${order.notes}` : ""}`.slice(0, 500),
+      notes: `Loja própria ${order.code}${order.channel === "muse" ? " (pelo Muse)" : order.channel === "loja-chat" ? " (pelo chat da loja)" : ""}: ${itemsSummary}${pickup}${order.notes ? ` | ${order.notes}` : ""}`.slice(0, 500),
       manualOrigin: "loja-propria",
     };
     // Garante que a corrida nasce pela taxa que o cliente pagou; se a
@@ -1898,7 +1917,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     }
     const origins = [...originTotals.values()]
       .map(entry => ({ ...entry,
-        // Muse é conversa, não visita ao link: conversão não se aplica.
+        // Muse é conversa fora do link: conversão não se aplica.
+        // Chat da loja é da página: converte quando há visita medida
+        // na origem (link ?origem=loja-chat).
         conversionPercent: entry.origin !== "muse" && entry.visits
           ? Math.round(entry.orders / entry.visits * 1000) / 10 : null }))
       .sort((a, b) => b.revenueCents - a.revenueCents || b.orders - a.orders || b.visits - a.visits);

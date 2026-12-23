@@ -293,7 +293,8 @@
   }
 
   const ORIGIN_LABELS = {
-    muse: "Muse (conversa)", instagram: "Instagram", whatsapp: "WhatsApp",
+    muse: "Muse (conversa)", "loja-chat": "Chat da loja",
+    instagram: "Instagram", whatsapp: "WhatsApp",
     balcao: "Balcão / QR na loja", google: "Google", panfleto: "Panfleto",
     direto: "Direto",
   };
