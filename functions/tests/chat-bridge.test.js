@@ -6,9 +6,19 @@ const { createChatBridge } = require("../chat-bridge");
 
 function fakeDb(data) {
   const node = path => path.split("/").reduce((acc, part) => acc?.[part], data) ?? null;
+  const ensure = path => path.split("/").reduce((acc, part) => (acc[part] ??= {}), data);
   return {
     ref: path => ({
       once: async () => ({ val: () => node(path) }),
+      set: async value => {
+        const parts = path.split("/"); const last = parts.pop();
+        ensure(parts.join("/"))[last] = value;
+      },
+      update: async value => { Object.assign(ensure(path), value); },
+      remove: async () => {
+        const parts = path.split("/"); const last = parts.pop();
+        delete ensure(parts.join("/"))[last];
+      },
       orderByChild: field => ({
         equalTo: value => ({
           once: async () => ({
@@ -139,4 +149,33 @@ test("orderEvents returns only this store's events after the watermark", async (
   await assert.rejects(
     bridge(auth, { action: "orderEvents", input: { orderId: "pedido2" } }),
     /não encontrado/);
+});
+
+test("pairing code exchanges once for a scoped chat token", async () => {
+  const data = structuredClone(base);
+  const bridge = createChatBridge(fakeDb(data), () => NOW);
+  const started = await bridge(auth, { action: "pairStart" });
+  assert.match(started.code, /^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+  const paired = await bridge(null, { action: "pairComplete", input: { code: started.code } });
+  assert.ok(paired.chatToken.length >= 32);
+  assert.equal(paired.storeName, "Loja Um");
+  await assert.rejects(
+    bridge(null, { action: "pairComplete", input: { code: started.code } }), /já usado/);
+  const quote = await bridge(null, {
+    action: "quote", input: { chatToken: paired.chatToken, clientNeighborhood: "Guanabara" } });
+  assert.equal(quote.fee, 7);
+  const status = await bridge(auth, { action: "pairStatus" });
+  assert.equal(status.linked, true);
+});
+
+test("revoking the link kills the chat token immediately", async () => {
+  const data = structuredClone(base);
+  const bridge = createChatBridge(fakeDb(data), () => NOW);
+  const started = await bridge(auth, { action: "pairStart" });
+  const paired = await bridge(null, { action: "pairComplete", input: { code: started.code } });
+  await bridge(auth, { action: "pairRevoke" });
+  await assert.rejects(
+    bridge(null, { action: "quote", input: { chatToken: paired.chatToken } }), /desfeito/);
+  const status = await bridge(auth, { action: "pairStatus" });
+  assert.equal(status.linked, false);
 });

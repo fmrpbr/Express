@@ -1,10 +1,11 @@
 "use strict";
 
-// Ponte chat–app (fases 1 a 3).
+// Ponte chat–app (fases 1 a 4). Fase 4: vínculo loja–chat por código de pareamento.
 // Fase 1: cota corridas e consulta pedidos da própria loja, somente leitura.
 // Fase 2: cria o pedido confirmado reaproveitando o orderCommand (execute),
 // com requestId obrigatório para a idempotência que o backend já garante.
 
+const crypto = require("node:crypto");
 const Tariffs = require("./tariffs");
 const City = require("./city-access");
 const defaultRates = require("./default-rates.json");
@@ -36,6 +37,66 @@ function createChatBridge(db, clock = Date.now, execute = null) {
     fail(!profile.accessStatus || profile.accessStatus === "approved",
       "Acesso pendente, reprovado ou bloqueado. Aguarde a aprovação.", "permission-denied");
     return { uid, profile };
+  }
+
+
+  const sha256 = value => crypto.createHash("sha256").update(value).digest("hex");
+  const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  const randomCode = () => Array.from(crypto.randomBytes(8),
+    byte => CODE_ALPHABET[byte % CODE_ALPHABET.length]).join("");
+
+  async function resolveAuth(auth, input = {}) {
+    if (auth?.uid) return auth;
+    const token = typeof input.chatToken === "string" ? input.chatToken : "";
+    fail(token.length >= 32 && token.length <= 128, "Entre na sua conta.", "unauthenticated");
+    const link = await read(`chatLinks/tokens/${sha256(token)}`);
+    fail(link && !link.revokedAt && link.expiresAt > clock(),
+      "Vínculo do chat expirado ou desfeito. Pareie novamente pelo app.", "unauthenticated");
+    return { uid: link.storeUid, viaChatLink: true };
+  }
+
+  async function pairStart(auth) {
+    const { uid } = await approvedStore(auth);
+    const code = randomCode();
+    const expiresAt = clock() + 10 * 60 * 1000;
+    await db.ref(`chatLinks/codes/${sha256(code)}`).set(
+      { storeUid: uid, expiresAt, createdAt: clock(), usedAt: null });
+    return { code: `${code.slice(0, 4)}-${code.slice(4)}`, expiresAt };
+  }
+
+  async function pairComplete(input = {}) {
+    const code = String(input.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    fail(code.length === 8, "Código de pareamento inválido.", "invalid-argument");
+    const ref = db.ref(`chatLinks/codes/${sha256(code)}`);
+    const record = (await ref.once("value")).val();
+    fail(record && !record.usedAt && record.expiresAt > clock(),
+      "Código expirado ou já usado. Gere um novo no app.", "failed-precondition");
+    const { profile } = await approvedStore({ uid: record.storeUid });
+    const token = crypto.randomBytes(32).toString("base64url");
+    const expiresAt = clock() + 90 * 24 * 60 * 60 * 1000;
+    await ref.update({ usedAt: clock() });
+    await db.ref(`chatLinks/tokens/${sha256(token)}`).set(
+      { storeUid: record.storeUid, createdAt: clock(), expiresAt, revokedAt: null });
+    await db.ref(`chatLinks/stores/${record.storeUid}`).set(
+      { linkedAt: clock(), expiresAt, tokenHash: sha256(token) });
+    return { chatToken: token, expiresAt, storeName: profile.name || "" };
+  }
+
+  async function pairStatus(auth) {
+    const { uid } = await approvedStore(auth);
+    const link = await read(`chatLinks/stores/${uid}`);
+    return { linked: Boolean(link && link.expiresAt > clock()), linkedAt: link?.linkedAt || null,
+      expiresAt: link?.expiresAt || null };
+  }
+
+  async function pairRevoke(auth) {
+    const { uid } = await approvedStore(auth);
+    const link = await read(`chatLinks/stores/${uid}`);
+    if (link?.tokenHash) {
+      await db.ref(`chatLinks/tokens/${link.tokenHash}`).update({ revokedAt: clock() });
+    }
+    await db.ref(`chatLinks/stores/${uid}`).remove();
+    return { linked: false };
   }
 
   async function quote(auth, input = {}) {
@@ -189,10 +250,15 @@ function createChatBridge(db, clock = Date.now, execute = null) {
 
   return async function chatBridge(auth, data = {}) {
     const { action, input } = data || {};
-    if (action === "quote") return quote(auth, input);
-    if (action === "orderStatus") return orderStatus(auth, input);
-    if (action === "createOrder") return createOrder(auth, input);
-    if (action === "orderEvents") return orderEvents(auth, input);
+    if (action === "pairStart") return pairStart(auth);
+    if (action === "pairComplete") return pairComplete(input);
+    if (action === "pairStatus") return pairStatus(auth);
+    if (action === "pairRevoke") return pairRevoke(auth);
+    const resolved = await resolveAuth(auth, input);
+    if (action === "quote") return quote(resolved, input);
+    if (action === "orderStatus") return orderStatus(resolved, input);
+    if (action === "createOrder") return createOrder(resolved, input);
+    if (action === "orderEvents") return orderEvents(resolved, input);
     throw new ChatBridgeError("invalid-argument", "Ação não suportada na ponte chat–app.");
   };
 }
