@@ -924,11 +924,7 @@ async function handleImageUpload(input) {
   } catch (error) {
     console.warn("Upload de imagem:", error?.code || error);
     setStatus("");
-    toast(error?.message === "imagem-grande"
-      ? "Imagem muito grande mesmo comprimida. Tente outra foto."
-      : /failed-precondition/.test(error?.code || "")
-        ? "Armazenamento de imagens ainda não habilitado. Avise o suporte."
-        : "Não foi possível enviar a imagem. Confira a conexão e tente de novo.");
+    toast(Modo.imageUploadErrorMessage(error));
   } finally {
     input.value = "";
   }

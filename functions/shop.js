@@ -242,8 +242,8 @@ function priceItemOptions(product, requestedOptions) {
   };
 }
 
-function createShop(db, clock = Date.now, execute = null, openBucket = null) {
-  const images = createShopImages(openBucket, ShopError);
+function createShop(db, clock = Date.now, execute = null, openBucket = null, imageOptions = {}) {
+  const images = createShopImages(openBucket, ShopError, imageOptions);
   const read = async path => (await db.ref(path).once("value")).val();
 
   // Transação com erro de domínio capturado: retornar undefined aborta no
@@ -1404,6 +1404,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null) {
     }
   };
   handler.expireDue = expireDue;
+  // Leitura pública das imagens (Function shopImage no index.js).
+  handler.images = images;
   return handler;
 }
 

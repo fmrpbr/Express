@@ -373,6 +373,35 @@
       minOrderCents, startsAt, endsAt, maxUses, active: form.active !== false } };
   }
 
+  /* Mensagem do upload de imagem para o lojista: mostra a mensagem real
+   * do servidor (loja aguardando aprovação, formato/tamanho,
+   * armazenamento não habilitado, tente de novo) em vez de genérico.
+   * Só confia em mensagem pt-BR do backend; erro de rede/SDK em inglês
+   * ou só o código cai no aviso de conexão. */
+  function imageUploadErrorMessage(error) {
+    if (error?.message === "imagem-grande") {
+      return "Imagem muito grande mesmo comprimida. Tente outra foto.";
+    }
+    const code = String(error?.code || "").replace(/^functions\//, "");
+    const message = String(error?.message || "").trim();
+    const serverMessage = message.length >= 10 && message.length <= 220 &&
+      /[áéíóúâêôãõç]|\b(não|tente|imagem|loja|conta|armazenamento|envie|salve|acesso|produto|suporte|novamente|habilitado|aprovação|aguardando)\b/i
+        .test(message);
+    if (serverMessage && code !== "cancelled") return message;
+    if (code === "permission-denied") {
+      return "Sua loja ainda está aguardando aprovação. Depois de aprovada, envie a imagem de novo.";
+    }
+    if (code === "unauthenticated") return "Entre na sua conta e tente enviar a imagem de novo.";
+    if (code === "invalid-argument") {
+      return "Envie uma imagem JPG, PNG ou WebP de até 512 KB após a compressão.";
+    }
+    if (code === "failed-precondition") {
+      return "O armazenamento de imagens ainda não foi habilitado. Avise o suporte da Express.";
+    }
+    if (code === "not-found") return "Salve a loja ou o produto antes de enviar a imagem.";
+    return "Não foi possível enviar a imagem. Confira a conexão e tente de novo.";
+  }
+
   /* Pausa temporária: minutos a partir de agora -> pauseUntil (ms). */
   const pauseUntilFrom = (minutes, now = Date.now()) =>
     now + Math.max(1, Number(minutes) || 0) * 60000;
@@ -384,6 +413,6 @@
     isHttpsUrl, parseMoneyToCents, centsToInput, storeLink, slugifyName,
     hoursToRows, rowsToHours, WEEK_ORDER, WEEK_LABELS, orderStatusMeta, ORDER_ACTION_LABELS,
     ORDER_FILTERS, orderMatchesFilter, parseCsvCatalog,
-    couponLabel, buildCouponInput, pauseUntilFrom,
+    couponLabel, buildCouponInput, pauseUntilFrom, imageUploadErrorMessage,
   };
 });
