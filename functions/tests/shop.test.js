@@ -195,6 +195,40 @@ test("createOrder resolves neighborhood zone and refuses unserved areas", async 
   }) }), /não entrega neste bairro/);
 });
 
+test("deliveryZones exposes every current zone/fee from the server tariff plan", async () => {
+  const { shop } = setup();
+  const result = await shop(null, { action: "deliveryZones", input: {} });
+  const byZone = Object.fromEntries(result.areas.map(a => [a.zone, a.deliveryFeeCents]));
+  // Tabela vigente completa (fallback sem config/), não a lista curta da demo.
+  assert.equal(result.areas[0].zone, Tariffs.SEDE);
+  assert.equal(byZone[Tariffs.SEDE], 700);
+  assert.equal(byZone["Coqueiral (Bairros)"], 5000);
+  assert.equal(byZone["Barra do Riacho"], 6000);
+  assert.equal(byZone["Santa Rosa"], 6000);
+  assert.equal(byZone["Vila do Riacho"], 7000);
+  assert.ok(result.areas.length >= 20, `zonas: ${result.areas.length}`);
+  for (const zone of ["Rancho Triunfo", "Jacupemba", "Fundão", "Guaraná"]) {
+    assert.ok(zone in byZone, zone);
+  }
+  assert.ok(!JSON.stringify(result).includes(PIX_KEY));
+  const bySlug = await shop(null, { action: "deliveryZones", input: { slug: "loja-exemplo" } });
+  assert.deepEqual(bySlug.areas, result.areas);
+});
+
+test("store without configured areas serves every current zone; unknown zone refused", async () => {
+  const { data, shop } = setup();
+  delete data.storefronts.loja1.areas;
+  const store = await shop(null, { action: "getStorefront", input: { slug: "loja-exemplo" } });
+  assert.ok(store.areas.length >= 20);
+  const order = await shop(null, { action: "createOrder", input: orderInput({
+    requestId: "req-santa-rosa", neighborhood: "Santa Rosa", selectedZone: "Santa Rosa",
+  }) });
+  assert.equal(order.deliveryFeeCents, 6000);
+  await assert.rejects(shop(null, { action: "createOrder", input: orderInput({
+    requestId: "req-zona-inexistente", neighborhood: "Nárnia", selectedZone: "Nárnia",
+  }) }), /não entrega neste bairro|sem tarifa/);
+});
+
 test("createOrder is idempotent by requestId", async () => {
   const { data, shop } = setup();
   const first = await shop(null, { action: "createOrder", input: orderInput() });

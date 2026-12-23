@@ -301,9 +301,47 @@ function createShop(db, clock = Date.now, execute = null) {
     return Math.round(priced.fee * 100);
   }
 
-  const areasOf = storefront =>
+  // Sem áreas configuradas, a loja atende todas as zonas vigentes da
+  // cidade; com áreas configuradas, só aquelas (restrição do lojista).
+  const areasOf = (storefront, rates) =>
     Array.isArray(storefront?.areas) && storefront.areas.length
-      ? storefront.areas : [Tariffs.SEDE];
+      ? storefront.areas
+      : Object.keys(rates?.zones || { [Tariffs.SEDE]: 0 });
+
+  // Zonas/taxas vigentes calculadas do plano tarifário ativo no servidor
+  // (config/), nunca de lista fixa no cliente. Sede primeiro, depois por
+  // valor e nome. Zona sem tarifa válida não é ofertada.
+  function zonesView(zones, rates, config, now) {
+    const areas = [];
+    for (const zone of zones) {
+      try {
+        areas.push({ zone, deliveryFeeCents: deliveryFeeCents(zone, "", rates, config, now) });
+      } catch { /* zona sem tarifa vigente não é ofertada */ }
+    }
+    return areas.sort((a, b) =>
+      (a.zone === Tariffs.SEDE ? -1 : b.zone === Tariffs.SEDE ? 1 : 0) ||
+      a.deliveryFeeCents - b.deliveryFeeCents || a.zone.localeCompare(b.zone));
+  }
+
+  // Ação pública: zonas e taxas vigentes da cidade (da loja, se slug
+  // informado; senão da cidade piloto). Serve também à demonstração, para
+  // o seletor nunca mostrar lista fixa inventada. Sem dados pessoais.
+  async function deliveryZones(input = {}) {
+    const now = clock();
+    let cityId = City.PILOT;
+    if (input.slug) {
+      const { storefront } = await storefrontBySlug(validSlug(input.slug));
+      cityId = storefront.cityId || City.PILOT;
+    } else if (input.cityId) {
+      cityId = text(input.cityId, 60, true);
+    }
+    const { rates, config } = await ratesFor(cityId, now);
+    return {
+      cityId,
+      tariffPlanId: rates.id || "legacy",
+      areas: zonesView(Object.keys(rates.zones || {}), rates, config, now),
+    };
+  }
 
   function catalogView(catalog, onlyAvailable) {
     const categories = Object.entries(catalog?.categories || {})
@@ -349,12 +387,7 @@ function createShop(db, clock = Date.now, execute = null) {
       read(`catalogs/${storeUid}`), read(`storefrontPix/${storeUid}`),
       ratesFor(storefront.cityId || City.PILOT, now),
     ]);
-    const areas = [];
-    for (const zone of areasOf(storefront)) {
-      try {
-        areas.push({ zone, deliveryFeeCents: deliveryFeeCents(zone, "", rates, config, now) });
-      } catch { /* zona sem tarifa vigente não é ofertada */ }
-    }
+    const areas = zonesView(areasOf(storefront, rates), rates, config, now);
     const open = openNow(storefront, now);
     const paused = storefront.paused === true;
     return {
@@ -556,7 +589,7 @@ function createShop(db, clock = Date.now, execute = null) {
       "O pedido está abaixo do valor mínimo da loja.", "failed-precondition");
 
     const { rates, config } = await ratesFor(storefront.cityId || City.PILOT, now);
-    const areas = areasOf(storefront);
+    const areas = areasOf(storefront, rates);
     let zone = text(input.selectedZone, 120);
     if (!zone) {
       const mismatched = Tariffs.mismatchedNeighborhoodZones(
@@ -1005,6 +1038,7 @@ function createShop(db, clock = Date.now, execute = null) {
     const { action, input } = data || {};
     switch (action) {
       case "getStorefront": return getStorefront(input);
+      case "deliveryZones": return deliveryZones(input);
       case "createOrder": return createOrder(input, context);
       case "orderStatus": return orderStatus(input);
       case "reportPaid": return reportPaid(input);
