@@ -19,6 +19,6 @@ Branch de recuperação preparada a partir de `android/express-2.2-beta-build` (
 ## Antes de qualquer deploy
 
 1. As funções no ar rodam snapshots de datas diferentes; esta branch reconcilia tudo no snapshot de 07/12/2026, então um deploy seria **atualização de comportamento**, não redeploy idêntico.
-2. ~~Rodar testes e validar em emulador~~ — feito em 23/12/2026: testes 44/45 (falha só do teste que importa , ausente na branch), emulador carregou 26+2 funções e as regras compilaram negando leitura sem login.
-3. ~~Simular deploy~~ —  concluído em 23/12/2026 sem exclusões reportadas. A simulação revelou que padrões  no  do  esvaziavam o pacote principal (22 bytes); corrigidos para o ignore padrão (pacote de 176,96 KB). O deploy também exige os parâmetros , , ,  e  num  local (nomes em ; valores reais fora do Git).
+2. ~~Rodar testes e validar em emulador~~ — feito em 23/12/2026: testes 44/45 (falha só do teste que importa `public/web-push-environment`, ausente na branch), emulador carregou 26+2 funções e as regras compilaram negando leitura sem login.
+3. ~~Simular deploy~~ — `firebase deploy --dry-run --only functions,database` concluído em 23/12/2026 sem exclusões reportadas. A simulação revelou que padrões `.env.*` no `ignore` do `firebase.json` esvaziavam o pacote principal (22 bytes); corrigidos para o ignore padrão (pacote de 176,96 KB). O deploy também exige os parâmetros `EXPRESS_MEDIA_BUCKET`, `EXPRESS_SMART_OFFERS_READY`, `EXPRESS_VAPID_PUBLIC_KEY`, `EXPRESS_VAPID_SUBJECT` e `EXPRESS_IFOOD_PIN_READY` num `.env.<projeto>` local (nomes em `.env.example`; valores reais fora do Git).
 4. Só então decidir merge e descongelar deploys.
