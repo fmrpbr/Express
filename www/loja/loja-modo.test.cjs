@@ -190,3 +190,25 @@ test("dashboard: cupom percentual/fixo, datas e validações", () => {
   assert.equal(Modo.couponLabel({ type: "percent", value: 10 }, (v) => `R$ ${v}`), "10% de desconto");
   assert.equal(Modo.pauseUntilFrom(30, 1000), 1000 + 30 * 60000);
 });
+
+test("upload de imagem mostra a mensagem real do servidor, não genérico", () => {
+  const msg = Modo.imageUploadErrorMessage;
+  assert.equal(msg({ code: "functions/permission-denied",
+    message: "Acesso pendente, reprovado ou bloqueado. Aguarde a aprovação." }),
+    "Acesso pendente, reprovado ou bloqueado. Aguarde a aprovação.");
+  assert.match(msg({ code: "functions/failed-precondition",
+    message: "O armazenamento de imagens ainda não foi habilitado para a Express. Avise o suporte para habilitar e tente de novo." }),
+    /armazenamento de imagens ainda não foi habilitado/);
+  assert.match(msg({ code: "functions/invalid-argument",
+    message: "Envie uma imagem JPG, PNG ou WebP de até 512 KB após a compressão." }),
+    /JPG, PNG ou WebP/);
+  assert.match(msg({ code: "functions/unavailable",
+    message: "Não foi possível salvar a imagem agora. Tente novamente em instantes." }),
+    /Tente novamente/);
+  // Rede/SDK sem mensagem do servidor: aviso de conexão, sem inglês cru.
+  assert.match(msg({ code: "functions/unavailable", message: "unavailable" }), /Confira a conexão/);
+  assert.match(msg(new Error("Failed to fetch")), /Confira a conexão/);
+  assert.match(msg({ message: "imagem-grande" }), /muito grande/);
+  assert.match(msg({ code: "functions/permission-denied", message: "permission-denied" }),
+    /aguardando aprovação/);
+});

@@ -48,7 +48,12 @@ exports.chatBridge = onCall(async request => {
 });
 // Loja própria (MVP): leitura pública e pedido do cliente sem login;
 // ações do lojista exigem loja aprovada dentro do próprio handler.
-const shop = createShop(db, Date.now, execute, () => openPrivateMediaBucket());
+const shop = createShop(db, Date.now, execute, () => openPrivateMediaBucket(), {
+  // URL salva das imagens da loja: endpoint público shopImage abaixo
+  // (objeto privado no bucket, sem makePublic).
+  baseUrl: process.env.EXPRESS_SHOP_IMAGE_BASE_URL ||
+    `https://southamerica-east1-${projectId}.cloudfunctions.net/shopImage`,
+});
 exports.shop = onCall(async request => {
   try {
     return await shop(request.auth, request.data, { ip: request.rawRequest?.ip || "" });
@@ -60,6 +65,33 @@ exports.shop = onCall(async request => {
 });
 exports.expireShopOrders = onSchedule({ schedule: "every 5 minutes", maxInstances: 1 },
   () => shop.expireDue());
+// Leitura pública de logo/capa/fotos da loja própria. O objeto fica
+// privado no bucket (makePublic falha com acesso público prevenido);
+// aqui só sai shop-images/{storeUid}/arquivo.(jpg|png|webp), validado em
+// shop-images.js. Aceita /shopImage/shop-images/... e ?path=shop-images/...
+exports.shopImage = onRequest({ maxInstances: 5, timeoutSeconds: 15 }, async (request, response) => {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    response.set("Allow", "GET, HEAD").status(405).end(); return;
+  }
+  const fromPath = String(request.path || "")
+    .replace(/^\/shopImage(?=\/|$)/, "").replace(/^\/+/, "");
+  const rawPath = fromPath || request.query?.path || "";
+  try {
+    const image = await shop.images.readPublic(rawPath);
+    if (!image) {
+      response.set("Cache-Control", "no-store").status(404).end(); return;
+    }
+    response.set({
+      "Content-Type": image.contentType,
+      "Content-Length": String(image.bytes.length),
+      "Cache-Control": image.cacheControl,
+      "X-Content-Type-Options": "nosniff",
+    }).status(200).end(request.method === "HEAD" ? undefined : image.bytes);
+  } catch (error) {
+    console.error("Falha ao servir imagem da loja", error.code || error.name);
+    response.set("Cache-Control", "no-store").status(503).end();
+  }
+});
 exports.declineAndroidOffer = onRequest({ timeoutSeconds: 10 }, async (request, response) => {
   response.set("Cache-Control", "no-store");
   if (request.method !== "POST") { response.set("Allow", "POST").status(405).end(); return; }

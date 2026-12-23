@@ -40,9 +40,15 @@ Testes da lógica de modo: `node --test www/loja/loja-modo.test.cjs`.
 No dashboard, botão **Enviar imagem**: a foto é comprimida no aparelho
 (logo/produto até 800px, capa até 1600px, JPEG) e enviada à Function
 `shop` (`uploadImage`), que confere lojista dono, tipo por magic bytes
-(JPG/PNG/WebP) e limite de 512 KB, grava o arquivo no Cloud Storage
-(bucket de mídia existente, pasta `shop-images/{storeUid}/`, leitura
-pública só dessa pasta — ver `storage.rules`) e salva URL+caminho no
-Realtime Database. Trocar/remover apaga o objeto anterior. Firestore
+(JPG/PNG/WebP) e limite de 512 KB, grava o arquivo **privado** no
+Cloud Storage (bucket de mídia, pasta `shop-images/{storeUid}/`; se o
+bucket não existir, a primeira gravação tenta criá-lo em
+`southamerica-east1`) e salva URL+caminho no Realtime Database. Quem
+serve a imagem ao cliente é a Function pública `shopImage`
+(`.../shopImage/shop-images/{storeUid}/arquivo.jpg`), que só lê essa
+pasta — objeto público/`makePublic` não é usado (bucket com acesso
+público prevenido recusa). Erro do servidor (aprovação pendente,
+formato/tamanho, armazenamento não habilitado) aparece na tela com a
+mensagem real. Trocar/remover apaga o objeto anterior. Firestore
 não guarda os arquivos: ele é banco de documentos; arquivo é Storage.
 Na demonstração o upload é local e identificado, sem rede.
