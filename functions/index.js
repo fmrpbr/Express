@@ -16,6 +16,7 @@ const { createCourierPhotoService } = require("./courier-photo");
 const { createStoreLogoService } = require("./store-logo");
 const { createOrderContact } = require("./order-contact");
 const { createAndroidDecline } = require("./android-offer");
+const { createChatBridge, ChatBridgeError } = require("./chat-bridge");
 const { createRouteEstimate } = require("./order-route-estimate");
 const { createExpressRouteEstimate } = require("./express-route-estimate");
 const { createPublicDeliveryRoute } = require("./public-delivery-route");
@@ -34,6 +35,16 @@ const gpsWriter = admin.initializeApp({ ...admin.app().options,
   databaseAuthVariableOverride: { uid: GPS_WRITER, expressLocationWriter: true } }, GPS_WRITER).database();
 const execute = createCommandHandler(db, Date.now, createCourierPosition(db, gpsWriter));
 const androidDecline = createAndroidDecline(db, execute);
+const chatBridge = createChatBridge(db);
+exports.chatBridge = onCall(async request => {
+  try {
+    return await chatBridge(request.auth, request.data);
+  } catch (error) {
+    if (error instanceof ChatBridgeError) throw new HttpsError(error.code, error.message);
+    console.error("Falha na ponte chat–app", error.code || error.name);
+    throw new HttpsError("internal", "Não foi possível concluir. Tente novamente.");
+  }
+});
 exports.declineAndroidOffer = onRequest({ timeoutSeconds: 10 }, async (request, response) => {
   response.set("Cache-Control", "no-store");
   if (request.method !== "POST") { response.set("Allow", "POST").status(405).end(); return; }
