@@ -35,7 +35,7 @@ const gpsWriter = admin.initializeApp({ ...admin.app().options,
   databaseAuthVariableOverride: { uid: GPS_WRITER, expressLocationWriter: true } }, GPS_WRITER).database();
 const execute = createCommandHandler(db, Date.now, createCourierPosition(db, gpsWriter));
 const androidDecline = createAndroidDecline(db, execute);
-const chatBridge = createChatBridge(db);
+const chatBridge = createChatBridge(db, Date.now, execute);
 exports.chatBridge = onCall(async request => {
   try {
     return await chatBridge(request.auth, request.data);

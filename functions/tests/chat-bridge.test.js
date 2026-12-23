@@ -69,13 +69,43 @@ test("orderStatus only exposes the store's own orders", async () => {
     /não encontrado/);
 });
 
-test("bridge requires an approved store and rejects write actions", async () => {
+test("bridge requires an approved store and rejects unknown actions", async () => {
   const bridge = createChatBridge(fakeDb(base), () => NOW);
   await assert.rejects(bridge(null, { action: "quote", input: {} }), /Entre na sua conta/);
   await assert.rejects(
     bridge({ uid: "desconhecida" }, { action: "quote", input: {} }),
     /não encontrado/);
   await assert.rejects(
-    bridge(auth, { action: "createOrder", input: {} }),
-    /somente leitura/);
+    bridge(auth, { action: "cancelOrder", input: {} }),
+    /não suportada/);
+});
+
+test("createOrder requires confirmation and requestId, then reuses saveOrder", async () => {
+  const calls = [];
+  const execute = async (who, command) => {
+    calls.push({ who, command });
+    return { orderId: "pedido9", orderCode: "EXP-0009" };
+  };
+  const bridge = createChatBridge(fakeDb(base), () => NOW, execute);
+  const input = {
+    client: "Maria", phone: "27999990001", clientStreet: "Rua Macacita",
+    clientNumber: "10", clientNeighborhood: "Guanabara", notes: "um celular",
+  };
+  await assert.rejects(
+    bridge(auth, { action: "createOrder", input: { ...input, requestId: "req-1" } }),
+    /confirme antes de publicar/);
+  await assert.rejects(
+    bridge(auth, { action: "createOrder", input: { ...input, confirmed: true } }),
+    /Operação inválido/);
+  const result = await bridge(auth, {
+    action: "createOrder",
+    input: { ...input, confirmed: true, requestId: "req-1", expectedFee: 7 },
+  });
+  assert.equal(result.orderCode, "EXP-0009");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].command.action, "saveOrder");
+  assert.equal(calls[0].command.requestId, "req-1");
+  assert.equal(calls[0].command.input.city, "Aracruz");
+  assert.equal(calls[0].command.input.serviceDate, "2026-12-23");
+  assert.equal(calls[0].command.input.expectedFee, 7);
 });
