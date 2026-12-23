@@ -476,3 +476,21 @@ test("botão Pedir pelo Muse detecta aparelho e loja oficial", () => {
   assert.match(js, /Instrução copiada ✓ Abrindo a/);
   assert.ok(!/hatch:\/\/|muse:\/\//.test(js));
 });
+
+test("chat visível na loja real aprovada, mesmo incompleta", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  const ui = fs.readFileSync(path.join(__dirname, "chat-loja-ui.js"), "utf8");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  // applyRealStore entrega a loja ao chat (era a causa do botão sumido).
+  const apply = js.slice(js.indexOf("function applyRealStore"));
+  assert.match(apply, /ExpressLojaChat\.setStore\(store\)/);
+  // Rede de segurança na interface e rótulo visível do botão.
+  assert.match(ui, /setInterval/);
+  assert.match(ui, /Pedir no chat/);
+  assert.match(ui, /fab\.hidden = !S\.store \|\| sheetOpen/);
+  // Cache velho não segura a versão sem o botão.
+  assert.match(html, /chat-loja-ui\.js\?v=/);
+  assert.match(html, /loja\.js\?v=/);
+});

@@ -920,4 +920,16 @@
   const initial = bridge().getStore ? bridge().getStore() : null;
   if (initial) setStore(initial);
   syncVisibility();
+  /* Rede de segurança: a loja real carrega de forma assíncrona; se a
+   * entrega direta falhar, conferir a ponte por alguns segundos para o
+   * botão nunca ficar invisível numa loja aprovada. */
+  if (!S.store) {
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries += 1;
+      const store = bridge().getStore ? bridge().getStore() : null;
+      if (store) { setStore(store); clearInterval(timer); }
+      else if (tries >= 40) clearInterval(timer);
+    }, 500);
+  }
 })();
