@@ -1,0 +1,168 @@
+"use strict";
+/* Testes da lógica do chat da loja (busca no catálogo real, montagem,
+ * estados da loja, payloads). Rodar: node --test www/loja/chat-loja.test.cjs */
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const Chat = require("./chat-loja.js");
+
+const categories = [
+  { id: "acai", name: "Açaí" },
+  { id: "lanches", name: "Lanches" },
+];
+const products = [
+  { id: "acai-montavel", categoryId: "acai", name: "Açaí montável",
+    description: "Monte do seu jeito", priceCents: 1800, available: true,
+    optionGroups: [
+      { id: "tamanho", name: "Tamanho", min: 1, max: 1, options: [
+        { id: "300", name: "300 ml", priceCents: 0, available: true },
+        { id: "500", name: "500 ml", priceCents: 500, available: true },
+      ] },
+      { id: "frutas", name: "Frutas", min: 0, max: 2, options: [
+        { id: "banana", name: "Banana", priceCents: 0, available: true },
+        { id: "morango", name: "Morango", priceCents: 300, available: true },
+        { id: "kiwi", name: "Kiwi", priceCents: 300, available: false },
+      ] },
+    ] },
+  { id: "acai-tradicional", categoryId: "acai", name: "Açaí tradicional",
+    description: "", priceCents: 1500, available: true, optionGroups: [] },
+  { id: "x-burger", categoryId: "lanches", name: "X-Burger",
+    description: "Pão, carne e queijo", priceCents: 2200, available: true,
+    optionGroups: [] },
+  { id: "esgotado", categoryId: "lanches", name: "Sanduíche natural",
+    description: "", priceCents: 1200, available: false, optionGroups: [] },
+];
+
+test("texto livre acha produto real com quantidade, sem inventar", () => {
+  const one = Chat.matchProducts(products, categories, "quero 2 x-burger");
+  assert.equal(one.kind, "one");
+  assert.equal(one.qty, 2);
+  assert.equal(one.matches[0].id, "x-burger");
+  const words = Chat.matchProducts(products, categories, "dois açaí montável");
+  assert.equal(words.kind, "one");
+  assert.equal(words.qty, 2);
+  // Fora do cardápio: nenhum item é inventado.
+  const none = Chat.matchProducts(products, categories, "quero pizza de calabresa");
+  assert.equal(none.kind, "none");
+  assert.deepEqual(none.matches, []);
+  // Produto indisponível não entra na conversa.
+  const gone = Chat.matchProducts(products, categories, "sanduíche natural");
+  assert.equal(gone.kind, "none");
+});
+
+test("ambiguidade pergunta com opções em vez de chutar", () => {
+  const many = Chat.matchProducts(products, categories, "quero um açaí");
+  assert.equal(many.kind, "many");
+  assert.deepEqual(many.matches.map((p) => p.id).sort(),
+    ["acai-montavel", "acai-tradicional"]);
+});
+
+test("intenções da conversa guiada", () => {
+  assert.equal(Chat.parseIntent("ver cardápio"), "menu");
+  assert.equal(Chat.parseIntent("minha sacola"), "cart");
+  assert.equal(Chat.parseIntent("finalizar pedido"), "checkout");
+  assert.equal(Chat.parseIntent("já paguei"), "paid");
+  assert.equal(Chat.parseIntent("como está meu pedido?"), "track");
+  assert.equal(Chat.parseIntent("remarcar o horário"), "reschedule");
+  assert.equal(Chat.parseIntent("cancelar meu pedido"), "cancel");
+  assert.equal(Chat.parseIntent("quanto é a taxa de entrega?"), "delivery");
+  assert.equal(Chat.parseIntent("quero um x-burger"), null);
+  assert.equal(Chat.isYes("sim"), true);
+  assert.equal(Chat.isYes("pode confirmar"), true);
+  assert.equal(Chat.isYes("talvez"), false);
+  assert.equal(Chat.isNo("não"), true);
+});
+
+test("montagem respeita grupos, limites e adicionais", () => {
+  const [acai] = products;
+  const [tamanho, frutas] = acai.optionGroups;
+  assert.equal(Chat.groupRule(tamanho), "escolha 1 (obrigatório)");
+  assert.equal(Chat.validGroupSelection(tamanho, []).ok, false);
+  assert.equal(Chat.validGroupSelection(tamanho, ["500"]).ok, true);
+  assert.equal(Chat.validGroupSelection(frutas, ["banana", "morango", "kiwi"]).ok, false);
+  // max 1 troca a escolha; acima do máximo não entra.
+  assert.deepEqual(Chat.toggleOption(tamanho, ["300"], "500").selected, ["500"]);
+  const full = Chat.toggleOption(frutas, ["banana", "morango"], "kiwi");
+  assert.deepEqual(full.selected, ["banana", "morango"]);
+  assert.match(full.message, /até 2/);
+  assert.deepEqual(Chat.toggleOption(frutas, ["banana"], "banana").selected, []);
+  // Prévia: base + adicional do tamanho, vezes quantidade.
+  const options = [
+    { groupId: "tamanho", optionId: "500" },
+    { groupId: "frutas", optionId: "banana" },
+  ];
+  assert.equal(Chat.linePreviewCents(acai, options, 2), 4600);
+  assert.deepEqual(Chat.optionNames(acai, options), ["500 ml", "Banana"]);
+  // Opção citada no texto; indisponível não é oferecida.
+  assert.equal(Chat.matchOption(frutas, "com banana, por favor")?.id, "banana");
+  assert.equal(Chat.matchOption(frutas, "com kiwi"), null);
+});
+
+test("loja incompleta/pausada/fechada explica e não finge pedido", () => {
+  const incomplete = Chat.storeChatState({
+    name: "RePhone", products: [], pixConfigured: false, hours: null,
+    areas: [], openNow: true, paused: false,
+  });
+  assert.equal(incomplete.canOrderNow, false);
+  assert.equal(incomplete.canSchedule, false);
+  assert.deepEqual(incomplete.missing, [
+    "produtos no cardápio", "Pix de recebimento",
+    "horários de funcionamento", "áreas de entrega",
+  ]);
+  assert.match(Chat.storeBlockMessage(incomplete), /ainda não recebe pedidos/);
+
+  const base = {
+    name: "Loja", products, pixConfigured: true,
+    hours: { 3: { open: "08:00", close: "22:00" } },
+    areas: [{ zone: "Sede", deliveryFeeCents: 700 }],
+    scheduling: { enabled: true, leadMinutes: 60, maxDays: 7 },
+  };
+  const open = Chat.storeChatState({ ...base, openNow: true, paused: false });
+  assert.equal(open.canOrderNow, true);
+  const closed = Chat.storeChatState({ ...base, openNow: false, paused: false });
+  assert.equal(closed.canOrderNow, false);
+  assert.equal(closed.scheduleOnly, true);
+  assert.match(Chat.storeBlockMessage(closed), /agendar/);
+  const paused = Chat.storeChatState({ ...base, openNow: true, paused: true });
+  assert.equal(paused.canOrderNow, false);
+  assert.equal(paused.canSchedule, false);
+  assert.match(Chat.storeBlockMessage(paused), /pausou/);
+});
+
+test("endereço, telefone e agendamento por texto", () => {
+  assert.deepEqual(Chat.parseAddress("Rua das Flores, 10"),
+    { street: "Rua das Flores", number: "10" });
+  assert.deepEqual(Chat.parseAddress("Av. Central 250"),
+    { street: "Av. Central", number: "250" });
+  assert.equal(Chat.parseAddress("perto da praça"), null);
+  assert.equal(Chat.validPhone("(27) 99999-0001"), true);
+  assert.equal(Chat.validPhone("9999"), false);
+  const now = new Date(2026, 11, 23, 15, 0).getTime();
+  const tomorrow = Chat.parseScheduleText("amanhã 19h", now);
+  assert.equal(new Date(tomorrow).getDate(), 24);
+  assert.equal(new Date(tomorrow).getHours(), 19);
+  assert.equal(Chat.parseScheduleText("semana que vem", now), null);
+});
+
+test("payloads: cotação sem preço e pedido com canal/origem do chat", () => {
+  const cart = [{ productId: "acai-montavel", qty: 1, note: "",
+    options: [{ groupId: "tamanho", optionId: "500" }] }];
+  const quote = Chat.buildQuoteInput({
+    slug: "loja-exemplo", cart, neighborhood: "Guanabara",
+    zone: "Sede e Bairros", couponCode: "bemvindo10", scheduledFor: null,
+  });
+  assert.equal(quote.couponCode, "BEMVINDO10");
+  assert.equal(JSON.stringify(quote).includes("priceCents"), false);
+
+  const create = Chat.buildCreateInput({
+    slug: "loja-exemplo", requestId: "chat-req-1", cart,
+    customer: { name: "Maria", phone: "(27) 99999-0001",
+      street: "Rua das Flores", number: "10", complement: "", reference: "" },
+    neighborhood: "Guanabara", zone: "Sede e Bairros",
+    couponCode: "", scheduledFor: null, notes: "sem açúcar",
+  });
+  assert.equal(create.channel, "loja-chat");
+  assert.equal(create.origin, "loja-chat");
+  assert.equal(create.confirmed, true);
+  assert.equal(create.customer.phone, "27999990001");
+  assert.equal(JSON.stringify(create).includes("priceCents"), false);
+});

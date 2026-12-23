@@ -1,0 +1,108 @@
+# Chat da loja — assistente dentro da página pública
+
+Na página pública da loja aprovada (`/loja/?loja=<slug>`) há um botão
+flutuante circular com o assistente da loja. O cliente pede
+conversando ali mesmo, sem instalar nada: cardápio, busca, montagem do
+item, sacola, endereço, cotação, confirmação, Pix direto da loja,
+"já paguei", acompanhamento e agendamento/remarcação/cancelamento.
+
+É o **assistente desta loja**, não o Muse completo do aplicativo. O
+botão **Pedir pelo Muse** continua na página para quem quer pedir
+pelo Muse dele (ver `docs/PEDIDO-PELO-MUSE.md`).
+
+## Como funciona para o cliente
+
+1. Toca no botão flutuante (canto inferior direito; sobe acima da
+   barra da sacola e some com checkout/montagem abertos).
+2. Conversa guiada com botões tocáveis e texto livre: "ver cardápio",
+   categorias, "quero 2 açaí", busca pelo nome. O texto é conferido
+   contra o **catálogo real** da loja — item que não existe não é
+   inventado; nome ambíguo vira pergunta com opções tocáveis.
+3. Item com montagem (ex.: açaí) é montado grupo a grupo, respeitando
+   mínimo/máximo e adicionais grátis ou pagos; depois quantidade e
+   sacola (remover item, limpar, adicionar mais).
+4. Fechamento guiado: nome, WhatsApp, rua+número, bairro, região de
+   entrega com a **taxa vigente do servidor**, complemento/referência,
+   observação, cupom e "o quanto antes" ou agendamento (seletor de
+   data/hora ou texto simples como "amanhã 19h").
+5. O chat cota a sacola no servidor (`quoteCart`) e mostra o resumo
+   completo (itens com montagem, endereço, bairro/região, taxa,
+   desconto, total, agendamento). **Só cria o pedido depois do "sim"
+   explícito** (`createOrder` com `channel:"loja-chat"`,
+   `confirmed:true` e `requestId` idempotente — tentar de novo não
+   duplica).
+6. Criado o pedido, mostra o Pix copia-e-cola direto da loja com botão
+   de copiar. "Já paguei" registra para o lojista conferir
+   (`reportPaid`); quem confirma o Pix é a loja, como no link.
+7. Acompanhamento por código+telefone (`orderStatus`); pedido
+   agendado pode ser remarcado ou cancelado no chat, nas mesmas
+   regras do link (`rescheduleOrder`/`cancelScheduled`).
+
+## Loja incompleta, pausada ou fechada
+
+- Sem produtos, Pix, horários ou áreas de entrega: o chat explica o
+  que falta e **não cria pedido**. Se houver cardápio, dá para ver;
+  acompanhar pedido já feito continua disponível.
+- Pausada: explica, não agenda nem cria pedido.
+- Fechada agora, mas completa: monta a sacola e **agenda** para um
+  horário de funcionamento.
+- Demonstração sem slug: **não há chat** (nada de misturar dado de
+  exemplo com loja real). Loja pendente/bloqueada/inexistente mantém
+  a tela própria existente, sem chat.
+
+## Identificação e métricas
+
+- Pedido do chat nasce com `channel:"loja-chat"` e origem forçada
+  `loja-chat` no servidor (origem enviada pelo cliente é ignorada).
+- Dashboard do lojista: "Veio de: **Chat da loja**", comanda com a
+  origem, alerta sonoro e chamada do motoboy iguais aos demais canais.
+- Divulgação: painel "Chat da loja" e link/QR com
+  `?origem=loja-chat` para medir uma divulgação específica; Relatórios
+  separam visitas/pedidos/valor dessa origem (conversão quando há
+  visita medida).
+- Privacidade: mesmas regras do link e do Muse — status só com
+  código+telefone, mensagens de resumo sem rua/número/telefone, Pix
+  só para o próprio cliente enquanto aguarda pagamento, privacidade
+  pré-aceite do motoboy mantida. O código+telefone do último pedido
+  fica só na sessão do navegador do cliente (`sessionStorage`), para
+  acompanhar sem redigitar.
+
+## Contrato técnico
+
+Mesma Function callable `shop`, sem ação nova:
+
+| Ação | Uso no chat |
+|---|---|
+| `getStorefront` | Loja aprovada, catálogo com grupos de montagem, áreas/taxas do servidor, `acceptingOrders` e bloco `chat {channel, origin, label}`. |
+| `quoteCart` | Cotação da sacola (opções, cupom, taxa vigente, agendamento) sem criar pedido; avisos estruturados quando não dá para fechar. |
+| `createOrder` | `channel:"loja-chat"`, `confirmed:true` obrigatório (sem isso o servidor recusa com `needsConfirmation`), origem forçada, preço/taxa recalculados no servidor, idempotente por `requestId`. |
+| `reportPaid` / `orderStatus` | "Já paguei" e acompanhamento por código+telefone. |
+| `rescheduleOrder` / `cancelScheduled` | Remarcar/cancelar agendamento nas regras existentes. |
+
+## Onde está implementado
+
+- Interface: `www/loja/chat-loja-ui.js` (botão flutuante, painel
+  mobile-first, conversa guiada, acessível por teclado/leitor de tela)
+  com o avatar aprovado embutido (WebP otimizado); estilos em
+  `www/loja/loja.css`; ponte com a loja real em `www/loja/loja.js`
+  (`ExpressLojaChatBridge`/`ExpressLojaChat.setStore`).
+- Lógica pura testável: `www/loja/chat-loja.js` (busca no catálogo,
+  ambiguidade, intenções, montagem, estado da loja, payloads) com
+  testes em `www/loja/chat-loja.test.cjs`.
+- Backend: `functions/shop.js` (canal `loja-chat`, bloco `chat` no
+  `getStorefront`, nota da corrida) com testes em
+  `functions/tests/shop-chat.test.js`.
+- Rótulo da origem: `www/loja/loja-modo.js` (`loja-chat` →
+  "Chat da loja").
+
+## Limites honestos
+
+- Não entende áudio nem foto: é conversa por texto e botões dentro da
+  página. Para áudio/foto, o caminho é o Muse do aplicativo.
+- Não há aviso automático (push) quando o status muda: o cliente
+  pergunta "como está meu pedido?" no chat. Quem recebe alerta sonoro
+  é o lojista, no dashboard.
+- O Pix continua manual: cliente paga direto para a loja e o lojista
+  confirma no banco dele antes do preparo/motoboy.
+- A sacola do chat é própria da conversa (não mistura com a sacola da
+  página); o pedido criado é o mesmo dos outros canais.

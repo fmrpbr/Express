@@ -1,0 +1,923 @@
+"use strict";
+/* Chat da loja — interface do assistente dentro da página pública da
+ * loja aprovada (?loja=<slug>). Conversa guiada com botões tocáveis e
+ * texto livre conferido contra o catálogo real (chat-loja.js).
+ *
+ * Não é o Muse completo do aplicativo: é o assistente desta loja,
+ * para ver o cardápio, montar o pedido, pagar o Pix direto da loja e
+ * acompanhar. O botão "Pedir pelo Muse" continua na página.
+ *
+ * Só aparece em loja real aprovada (ponte em loja.js): na demonstração
+ * sem slug não há chat, para nunca misturar dado de exemplo com real.
+ * Pedido só depois do "sim" explícito, cotado no servidor (quoteCart)
+ * e criado com channel "loja-chat" + requestId idempotente. */
+(function () {
+  if (typeof document === "undefined") return;
+  const Chat = window.ChatLoja;
+  const Modo = window.LojaModo;
+  if (!Chat || !Modo) return;
+  const bridge = () => window.ExpressLojaChatBridge || {};
+  /* Avatar aprovado (boné de lanchonete), WebP 192px otimizado e
+   * embutido: sem requisição extra e sem arquivo binário no repo. */
+  const AVATAR = "data:image/webp;base64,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";
+
+  const S = {
+    store: null, open: false, greeted: false, busy: false,
+    step: "menu", cart: [], building: null,
+    customer: { name: "", phone: "", street: "", number: "",
+      complement: "", reference: "" },
+    neighborhood: "", zone: "", coupon: "", notes: "",
+    scheduledFor: null, quote: null, lastRequest: null,
+    order: null, // {code, phone}
+  };
+
+  /* ---------- DOM ---------- */
+  const fab = document.createElement("button");
+  fab.type = "button";
+  fab.id = "chat-loja-fab";
+  fab.className = "chat-fab";
+  fab.hidden = true;
+  fab.setAttribute("aria-label", "Abrir o chat da loja para pedir conversando");
+  fab.setAttribute("aria-expanded", "false");
+  fab.setAttribute("aria-controls", "chat-loja-panel");
+  fab.innerHTML = '<img src="' + AVATAR + '" alt="" width="64" height="64">' +
+    '<span class="chat-fab-label">Pedir no chat</span>';
+
+  const panel = document.createElement("section");
+  panel.id = "chat-loja-panel";
+  panel.className = "chat-panel";
+  panel.hidden = true;
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-label", "Chat da loja");
+  panel.innerHTML =
+    '<div class="chat-head">' +
+      '<img src="' + AVATAR + '" alt="" width="44" height="44" class="chat-head-avatar">' +
+      '<div class="chat-head-text"><strong id="chat-loja-title">Assistente da loja</strong>' +
+      '<small id="chat-loja-subtitle">Peça conversando, com Pix direto para a loja</small></div>' +
+      '<button type="button" class="icon-btn chat-close" aria-label="Fechar o chat">×</button>' +
+    "</div>" +
+    '<div class="chat-messages" id="chat-loja-messages" role="log" aria-live="polite" aria-label="Conversa com o assistente da loja"></div>' +
+    '<div class="chat-chips" id="chat-loja-chips" role="group" aria-label="Opções rápidas"></div>' +
+    '<form class="chat-form" id="chat-loja-form">' +
+      '<label class="sr-only" for="chat-loja-input">Escreva sua mensagem</label>' +
+      '<input id="chat-loja-input" type="text" autocomplete="off" placeholder="Escreva aqui… ex.: quero um açaí">' +
+      '<button type="submit" class="chat-send">Enviar</button>' +
+    "</form>" +
+    '<p class="chat-fine">Assistente desta loja na Express: monta seu pedido com o ' +
+    "cardápio real, confirma tudo com você e passa o Pix direto da loja. " +
+    "Para pedir pelo Muse do aplicativo, use o botão “Pedir pelo Muse” na página.</p>";
+
+  document.body.append(fab, panel);
+  const messagesEl = panel.querySelector("#chat-loja-messages");
+  const chipsEl = panel.querySelector("#chat-loja-chips");
+  const formEl = panel.querySelector("#chat-loja-form");
+  const inputEl = panel.querySelector("#chat-loja-input");
+
+  const scrollDown = () => { messagesEl.scrollTop = messagesEl.scrollHeight; };
+  function addMsg(role, text) {
+    const div = document.createElement("div");
+    div.className = `chat-msg ${role}`;
+    div.textContent = text;
+    messagesEl.appendChild(div);
+    scrollDown();
+    return div;
+  }
+  const bot = (text) => addMsg("bot", text);
+  const user = (text) => addMsg("user", text);
+
+  function setChips(chips) {
+    chipsEl.innerHTML = "";
+    for (const chip of chips || []) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chat-chip" + (chip.primary ? " primary" : "") +
+        (chip.selected ? " selected" : "");
+      btn.textContent = chip.label;
+      btn.disabled = Boolean(chip.disabled) || S.busy;
+      if (chip.selected !== undefined) {
+        btn.setAttribute("aria-pressed", String(Boolean(chip.selected)));
+      }
+      btn.addEventListener("click", () => {
+        if (S.busy) return;
+        if (!chip.keepLabel) user(chip.label);
+        chip.onClick();
+      });
+      chipsEl.appendChild(btn);
+    }
+    scrollDown();
+  }
+  function setBusy(busy) {
+    S.busy = busy;
+    inputEl.disabled = busy;
+    formEl.querySelector(".chat-send").disabled = busy;
+    chipsEl.querySelectorAll("button").forEach((b) => { b.disabled = busy; });
+  }
+  function ask(text, chips, placeholder, inputMode) {
+    if (text) bot(text);
+    setChips(chips);
+    inputEl.placeholder = placeholder || "Escreva aqui…";
+    if (inputMode) inputEl.setAttribute("inputmode", inputMode);
+    else inputEl.removeAttribute("inputmode");
+  }
+
+  const storeState = () => Chat.storeChatState(S.store);
+  const products = () => S.store?.products || [];
+  const categories = () => S.store?.categories || [];
+  const cartCount = () => S.cart.reduce((sum, line) => sum + line.qty, 0);
+  const cartPreviewCents = () => S.cart.reduce((sum, line) => {
+    const product = products().find((p) => String(p.id) === line.productId);
+    return sum + (product ? Chat.linePreviewCents(product, line.options, line.qty) : 0);
+  }, 0);
+  function cartText() {
+    if (!S.cart.length) return "Sua sacola está vazia.";
+    const lines = S.cart.map((line, index) => {
+      const product = products().find((p) => String(p.id) === line.productId);
+      const names = product ? Chat.optionNames(product, line.options) : [];
+      const price = product
+        ? Chat.money(Chat.linePreviewCents(product, line.options, line.qty)) : "";
+      return `${index + 1}. ${line.qty}x ${product?.name || "Item"}` +
+        `${names.length ? ` (${names.join(", ")})` : ""} — ${price}`;
+    });
+    return `Sua sacola:\n${lines.join("\n")}\nProdutos (prévia): ` +
+      `${Chat.money(cartPreviewCents())}. A taxa de entrega e o total ` +
+      "que valem eu confirmo com o servidor antes de fechar.";
+  }
+  const menuChips = () => {
+    const state = storeState();
+    const chips = [];
+    if (state.canBrowse) {
+      chips.push({ label: "Ver cardápio", primary: true, onClick: showCategories });
+      chips.push({ label: "Buscar produto", onClick: () => {
+        S.step = "search";
+        ask("O que você procura? Escreva o nome, ex.: açaí, marmita, lanche.",
+          [{ label: "Ver cardápio", onClick: showCategories }],
+          "Buscar no cardápio…");
+      } });
+    }
+    if (S.cart.length) {
+      chips.push({ label: `Sacola (${cartCount()})`, onClick: showCart });
+      chips.push({ label: "Finalizar pedido", onClick: startCheckout });
+    }
+    chips.push({ label: "Acompanhar pedido", onClick: startTrack });
+    return chips;
+  };
+  function backToMenu(text) {
+    S.step = "menu";
+    ask(text, menuChips(), "Escreva aqui… ex.: quero um açaí");
+  }
+
+  /* ---------- Cardápio / busca / montagem ---------- */
+  function showCategories() {
+    S.step = "menu";
+    if (!products().length) {
+      backToMenu(Chat.storeBlockMessage(storeState()) ||
+        "O cardápio ainda está vazio por aqui.");
+      return;
+    }
+    const chips = categories()
+      .filter((cat) => products().some((p) => String(p.categoryId) === String(cat.id)))
+      .map((cat) => ({ label: cat.name, onClick: () => showProducts(cat) }));
+    chips.push({ label: "Ver tudo", onClick: () => showProducts(null) });
+    if (S.cart.length) chips.push({ label: `Sacola (${cartCount()})`, onClick: showCart });
+    ask("Escolha uma categoria ou escreva o que você quer pedir:", chips,
+      "Escreva aqui… ex.: quero 2 açaí");
+  }
+  function productChip(product, qty) {
+    return {
+      label: `${product.name} — ${Chat.money(product.priceCents)}`,
+      onClick: () => startBuilding(product, qty || 1),
+    };
+  }
+  function showProducts(category) {
+    S.step = "menu";
+    const list = products().filter((p) =>
+      !category || String(p.categoryId) === String(category.id));
+    const chips = list.slice(0, 24).map((p) => productChip(p, 1));
+    chips.push({ label: "Categorias", onClick: showCategories });
+    if (S.cart.length) chips.push({ label: `Sacola (${cartCount()})`, onClick: showCart });
+    ask(category ? `${category.name}: toque num item para montar, ou escreva o nome.`
+      : "Cardápio da loja: toque num item para montar, ou escreva o nome.",
+      chips, "Escreva o nome do item…");
+  }
+  function handleProductText(text) {
+    const result = Chat.matchProducts(products(), categories(), text);
+    if (result.kind === "none") {
+      ask(`Não encontrei “${text}” no cardápio de ${S.store.name}. ` +
+        "Não vou inventar item: veja o cardápio ou tente outro nome.",
+        menuChips(), "Escreva o nome do item…");
+      return;
+    }
+    if (result.kind === "many") {
+      S.step = "menu";
+      ask("Achei mais de uma opção parecida. Qual você quer?",
+        [...result.matches.map((p) => productChip(p, result.qty)),
+          { label: "Ver cardápio", onClick: showCategories }],
+        "Escreva o nome do item…");
+      return;
+    }
+    startBuilding(result.matches[0], result.qty);
+  }
+  function startBuilding(product, qty) {
+    const groups = product.optionGroups || [];
+    for (const group of groups) {
+      const available = (group.options || []).filter((o) => o.available !== false);
+      if ((Number(group.min) || 0) > available.length) {
+        backToMenu(`“${product.name}” está sem opção suficiente em ` +
+          `“${group.name}” agora e não dá para montar. Escolha outro item.`);
+        return;
+      }
+    }
+    S.building = { product, qty: qty || 1, groupIndex: 0, selections: {} };
+    bot(`${product.name} — ${Chat.money(product.priceCents)}` +
+      `${product.description ? `\n${product.description}` : ""}`);
+    if (!groups.length) { askQty(); return; }
+    askGroup();
+  }
+  function askGroup() {
+    const { product, groupIndex, selections } = S.building;
+    const group = product.optionGroups[groupIndex];
+    S.step = "building";
+    const selected = selections[group.id] || [];
+    const chips = (group.options || [])
+      .filter((o) => o.available !== false)
+      .map((option) => ({
+        label: `${option.name}${option.priceCents
+          ? ` + ${Chat.money(option.priceCents)}` : " (grátis)"}`,
+        selected: selected.includes(option.id),
+        keepLabel: true,
+        onClick: () => {
+          const result = Chat.toggleOption(group, selections[group.id] || [], option.id);
+          selections[group.id] = result.selected;
+          if (result.message) bot(result.message);
+          askGroup();
+        },
+      }));
+    const valid = Chat.validGroupSelection(group, selected).ok;
+    chips.push({
+      label: groupIndex + 1 < product.optionGroups.length ? "Continuar" : "Continuar",
+      primary: true, disabled: !valid,
+      onClick: () => {
+        const check = Chat.validGroupSelection(group, selections[group.id] || []);
+        if (!check.ok) { bot(check.message); askGroup(); return; }
+        S.building.groupIndex += 1;
+        if (S.building.groupIndex < product.optionGroups.length) askGroup();
+        else askQty();
+      },
+    });
+    chips.push({ label: "Cancelar item", onClick: () => {
+      S.building = null; backToMenu("Item cancelado. O que mais você quer?");
+    } });
+    const announce = S.building.announcedGroup !== groupIndex;
+    S.building.announcedGroup = groupIndex;
+    ask(announce
+      ? `${group.name} — ${Chat.groupRule(group)}. Toque para escolher` +
+        `${(Number(group.max) || 1) > 1 ? " (pode tocar em mais de uma)" : ""}:`
+      : null,
+      chips, "Ou escreva a opção…");
+  }
+  function askQty() {
+    S.step = "qty";
+    const chips = [1, 2, 3, 4].map((qty) => ({
+      label: `${qty}`, primary: qty === S.building.qty,
+      onClick: () => { S.building.qty = qty; finishBuilding(); },
+    }));
+    chips.push({ label: "Cancelar item", onClick: () => {
+      S.building = null; backToMenu("Item cancelado. O que mais você quer?");
+    } });
+    ask(`Quantos “${S.building.product.name}” você quer?`, chips,
+      "Quantidade… ex.: 2", "numeric");
+  }
+  function finishBuilding() {
+    const { product, qty, selections } = S.building;
+    const options = [];
+    for (const group of product.optionGroups || []) {
+      for (const optionId of selections[group.id] || []) {
+        options.push({ groupId: group.id, optionId });
+      }
+    }
+    S.cart.push({ productId: String(product.id), qty, options, note: "" });
+    S.building = null;
+    S.step = "menu";
+    bot(`Adicionei ${qty}x ${product.name} na sacola.`);
+    showCart(true);
+  }
+  function showCart(afterAdd) {
+    S.step = "cart";
+    if (!S.cart.length) { backToMenu("Sua sacola está vazia. Quer ver o cardápio?"); return; }
+    const chips = [
+      { label: "Finalizar pedido", primary: true, onClick: startCheckout },
+      { label: "Adicionar mais itens", onClick: showCategories },
+      ...S.cart.map((line, index) => ({
+        label: `Remover ${index + 1}`,
+        onClick: () => { S.cart.splice(index, 1); showCart(); },
+      })),
+      { label: "Limpar sacola", onClick: () => {
+        S.cart = []; backToMenu("Sacola limpa. Quer ver o cardápio?");
+      } },
+    ];
+    ask(cartText() + (afterAdd ? "\nQuer finalizar ou adicionar mais?" : ""),
+      chips, "Escreva aqui… ex.: finalizar");
+  }
+
+  /* ---------- Fechamento ---------- */
+  function startCheckout() {
+    const state = storeState();
+    if (!S.cart.length) { backToMenu("Sua sacola está vazia. Escolha um item do cardápio primeiro."); return; }
+    if (!state.canOrderNow && !state.canSchedule) {
+      backToMenu(Chat.storeBlockMessage(state) +
+        " Sua sacola fica guardada aqui no chat.");
+      return;
+    }
+    if (state.scheduleOnly) {
+      bot(Chat.storeBlockMessage(state));
+    }
+    const c = S.customer;
+    if (c.name && Chat.validPhone(c.phone) && c.street && c.number && S.neighborhood && S.zone) {
+      S.step = "checkoutReuse";
+      ask(`Entrego para ${c.name}, ${c.street}, ${c.number} — ${S.neighborhood} ` +
+        `(${S.zone}). Uso esses dados de novo?`,
+        [{ label: "Usar estes dados", primary: true, onClick: askCoupon },
+         { label: "Alterar dados", onClick: () => askName() }],
+        "Sim ou alterar…");
+      return;
+    }
+    askName();
+  }
+  const abortChips = () => [{ label: "Voltar à sacola", onClick: () => showCart() }];
+  function askName() {
+    S.step = "name";
+    ask("Para fechar, qual é o seu nome?", abortChips(), "Seu nome…", "text");
+  }
+  function askPhone() {
+    S.step = "phone";
+    ask("Seu WhatsApp com DDD (para acompanhar o pedido):", abortChips(),
+      "(27) 99999-0000", "tel");
+  }
+  function askAddress() {
+    S.step = "address";
+    ask("Endereço de entrega: rua e número (ex.: Rua das Flores, 10).",
+      abortChips(), "Rua e número…");
+  }
+  function askNeighborhood() {
+    S.step = "neighborhood";
+    ask("Qual é o bairro da entrega?", abortChips(), "Bairro… ex.: Guanabara");
+  }
+  function askZone() {
+    S.step = "zone";
+    const chips = (S.store.areas || []).map((area) => ({
+      label: `${area.zone} — ${Chat.money(area.deliveryFeeCents)}`,
+      primary: area.zone === S.zone,
+      onClick: () => { S.zone = area.zone; askComplement(); },
+    }));
+    chips.push(...abortChips());
+    ask(`Região de entrega de ${S.neighborhood} (taxa vigente do servidor):`,
+      chips, "Escreva a região…");
+  }
+  function askComplement() {
+    S.step = "complement";
+    ask("Complemento ou referência? (apto, bloco, perto de…) Se não tiver, toque em Pular.",
+      [{ label: "Pular", onClick: () => { S.customer.complement = ""; askNotes(); } },
+        ...abortChips()],
+      "Complemento/referência…");
+  }
+  function askNotes() {
+    S.step = "notes";
+    ask("Alguma observação para a loja? (ex.: sem cebola) Se não tiver, toque em Pular.",
+      [{ label: "Pular", onClick: () => { S.notes = ""; askCoupon(); } },
+        ...abortChips()],
+      "Observação…");
+  }
+  function askCoupon() {
+    S.step = "coupon";
+    ask("Tem cupom de desconto? Escreva o código ou toque em Pular.",
+      [{ label: "Pular", primary: true, onClick: () => { S.coupon = ""; askWhen(); } },
+        ...abortChips()],
+      "Cupom… ex.: BEMVINDO10");
+  }
+  function askWhen() {
+    const state = storeState();
+    S.step = "when";
+    const chips = [];
+    if (state.canOrderNow) {
+      chips.push({ label: "O quanto antes", primary: true, onClick: () => {
+        S.scheduledFor = null; doQuote();
+      } });
+    }
+    if (state.canSchedule) {
+      chips.push({ label: "Agendar para depois", primary: !state.canOrderNow,
+        onClick: askScheduleTime });
+    }
+    chips.push(...abortChips());
+    ask(state.scheduleOnly
+      ? "Como a loja está fechada agora, escolha o horário do agendamento:"
+      : "Quando você quer receber?", chips, "Agora ou agendar…");
+  }
+  function datetimeCard(label, onConfirm) {
+    const card = document.createElement("div");
+    card.className = "chat-card";
+    const lead = S.store?.scheduling?.leadMinutes ?? 60;
+    const maxDays = S.store?.scheduling?.maxDays ?? 7;
+    const toLocal = (ms) => {
+      const d = new Date(ms);
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
+        `T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
+    card.innerHTML = `<label>${label}<input type="datetime-local"></label>`;
+    const input = card.querySelector("input");
+    input.min = toLocal(Date.now() + lead * 60000);
+    input.max = toLocal(Date.now() + maxDays * 86400000);
+    input.value = input.min;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "chat-chip primary";
+    btn.textContent = "Usar este horário";
+    btn.addEventListener("click", () => {
+      const ms = new Date(input.value).getTime();
+      if (!Number.isFinite(ms)) { bot("Escolha uma data e hora válidas."); return; }
+      user(new Date(ms).toLocaleString("pt-BR",
+        { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }));
+      onConfirm(ms);
+    });
+    card.appendChild(btn);
+    messagesEl.appendChild(card);
+    scrollDown();
+    return input;
+  }
+  function askScheduleTime() {
+    S.step = "scheduleTime";
+    const lead = S.store?.scheduling?.leadMinutes ?? 60;
+    bot(`Escolha a data e a hora (pelo menos ${lead} minutos de antecedência, ` +
+      "dentro dos horários da loja), ou escreva “amanhã 19h”.");
+    datetimeCard("Data e hora da entrega", (ms) => {
+      S.scheduledFor = ms; doQuote();
+    });
+    setChips(abortChips());
+    inputEl.placeholder = "Ex.: amanhã 19h";
+  }
+
+  async function callShop(action, input) {
+    const fn = bridge().callShop;
+    if (!fn) throw new Error("Serviço indisponível neste endereço agora.");
+    return fn(action, input);
+  }
+  async function doQuote() {
+    setBusy(true);
+    bot("Conferindo itens, taxa e total no servidor…");
+    try {
+      const quote = await callShop("quoteCart", Chat.buildQuoteInput({
+        slug: S.store.slug, cart: S.cart, neighborhood: S.neighborhood,
+        zone: S.zone, couponCode: S.coupon, scheduledFor: S.scheduledFor,
+      }));
+      S.quote = quote;
+      setBusy(false);
+      if (!quote.canOrder) {
+        S.step = "menu";
+        ask(`Ainda não dá para fechar assim:\n${(quote.warnings || []).join("\n")}`,
+          [{ label: "Ver sacola", primary: true, onClick: () => showCart() },
+           { label: "Agendar para depois", onClick: askScheduleTime },
+           { label: "Adicionar itens", onClick: showCategories }],
+          "Escreva aqui…");
+        return;
+      }
+      S.step = "confirm";
+      const c = S.customer;
+      ask(`${quote.summaryMessage}\nEntregar para: ${c.name}, ${c.street}, ` +
+        `${c.number}${c.complement ? ` — ${c.complement}` : ""}, ` +
+        `${S.neighborhood} (${S.zone}).\nPosso confirmar o pedido assim? ` +
+        "Só crio depois do seu “sim”.",
+        [{ label: "Sim, confirmar pedido", primary: true, onClick: doCreate },
+         { label: "Não, quero mudar", onClick: () => showCart() }],
+        "Responda sim para confirmar…");
+    } catch (error) {
+      setBusy(false);
+      S.step = "coupon";
+      ask(error?.message || "Não consegui cotar agora. Confira os dados e tente de novo — nenhum pedido foi criado.",
+        [{ label: "Tentar de novo", primary: true, onClick: doQuote },
+         { label: "Sem cupom", onClick: () => { S.coupon = ""; doQuote(); } },
+         { label: "Voltar à sacola", onClick: () => showCart() }],
+        "Escreva aqui…");
+    }
+  }
+  async function doCreate() {
+    setBusy(true);
+    bot("Criando seu pedido…");
+    const sansId = Chat.buildCreateInput({
+      slug: S.store.slug, requestId: "", cart: S.cart, customer: S.customer,
+      neighborhood: S.neighborhood, zone: S.zone, couponCode: S.coupon,
+      scheduledFor: S.scheduledFor, notes: S.notes,
+    });
+    S.lastRequest = Modo.requestIdFor(sansId, S.lastRequest,
+      () => (bridge().newRequestId ? bridge().newRequestId() : `chat-${Date.now()}`));
+    try {
+      const order = await callShop("createOrder",
+        { ...sansId, requestId: S.lastRequest.requestId });
+      setBusy(false);
+      if (!order?.code) throw new Error(order?.message || "O pedido não pôde ser criado agora.");
+      S.order = { code: order.code, phone: S.customer.phone.replace(/\D/g, "") };
+      rememberOrder();
+      S.cart = [];
+      S.step = "menu";
+      bot(`Pedido criado: ${order.code} ✓\n${order.summaryMessage || ""}`);
+      if (order.pix?.brCode) showPix(order);
+      else afterOrderChips(order);
+    } catch (error) {
+      setBusy(false);
+      // Retry reusa o mesmo requestId: não duplica o pedido.
+      ask(error?.message || "Não foi possível criar o pedido agora. Nada foi cobrado; tente de novo.",
+        [{ label: "Tentar de novo", primary: true, onClick: doCreate },
+         { label: "Voltar à sacola", onClick: () => showCart() }],
+        "Escreva aqui…");
+    }
+  }
+  function showPix(order) {
+    bot(`Pague o Pix direto para a loja (${order.pix.receiverName}), ` +
+      `valor exato de ${Chat.money(order.pix.amountCents ?? order.totalCents)}. ` +
+      "Confira o recebedor no seu banco antes de confirmar.");
+    const card = document.createElement("div");
+    card.className = "chat-card";
+    card.innerHTML = '<label>Pix copia-e-cola<input readonly></label>';
+    const input = card.querySelector("input");
+    input.value = order.pix.brCode;
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "chat-chip primary";
+    copy.textContent = "Copiar Pix copia-e-cola";
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(order.pix.brCode);
+        bot("Pix copiado ✓ Cole no app do seu banco, confira recebedor e valor, e depois me avise “já paguei”.");
+      } catch {
+        input.select();
+        bot("Selecione e copie o código acima, cole no app do seu banco e depois me avise “já paguei”.");
+      }
+    });
+    card.appendChild(copy);
+    messagesEl.appendChild(card);
+    scrollDown();
+    afterOrderChips(order, true);
+  }
+  function afterOrderChips(order, awaitingPix) {
+    const chips = [];
+    if (awaitingPix) {
+      chips.push({ label: "Já paguei", primary: true, onClick: reportPaid });
+    }
+    chips.push({ label: "Acompanhar pedido", onClick: () => refreshStatus() });
+    if (order?.scheduledFor) {
+      chips.push({ label: "Remarcar", onClick: askReschedule });
+      chips.push({ label: "Cancelar agendamento", onClick: askCancel });
+    }
+    chips.push({ label: "Fazer novo pedido", onClick: showCategories });
+    setChips(chips);
+    inputEl.placeholder = "Escreva aqui… ex.: já paguei";
+  }
+
+  /* ---------- Acompanhamento / remarcar / cancelar ---------- */
+  function rememberOrder() {
+    try {
+      sessionStorage.setItem(`express-loja-chat-${S.store.slug}`,
+        JSON.stringify(S.order));
+    } catch { /* sessão sem armazenamento: acompanhamento manual continua */ }
+  }
+  function recallOrder() {
+    if (S.order) return S.order;
+    try {
+      const raw = sessionStorage.getItem(`express-loja-chat-${S.store.slug}`);
+      if (raw) S.order = JSON.parse(raw);
+    } catch { /* ignora */ }
+    return S.order;
+  }
+  function startTrack() {
+    const known = recallOrder();
+    if (known?.code && known?.phone) { refreshStatus(); return; }
+    S.step = "trackCode";
+    ask("Qual é o código do pedido? (está na confirmação, ex.: R7GD2FHU)",
+      menuChips(), "Código do pedido…");
+  }
+  async function refreshStatus() {
+    const known = recallOrder();
+    if (!known) { startTrack(); return; }
+    setBusy(true);
+    try {
+      const order = await callShop("orderStatus", known);
+      setBusy(false);
+      S.step = "menu";
+      bot(order.statusMessage || order.message || `Pedido ${order.code}: ${order.status}`);
+      const awaiting = ["awaiting_payment", "awaiting_confirmation"].includes(order.status);
+      if (awaiting && order.pix?.brCode && order.status === "awaiting_payment") {
+        showPix(order);
+      } else afterOrderChips(order, false);
+    } catch (error) {
+      setBusy(false);
+      S.order = null;
+      ask(error?.message || "Não encontrei esse pedido com esse telefone. Confira o código e o WhatsApp usado no pedido.",
+        [{ label: "Tentar de novo", primary: true, onClick: startTrack },
+         { label: "Ver cardápio", onClick: showCategories }],
+        "Escreva aqui…");
+    }
+  }
+  async function reportPaid() {
+    const known = recallOrder();
+    if (!known) { startTrack(); return; }
+    setBusy(true);
+    try {
+      const order = await callShop("reportPaid", known);
+      setBusy(false);
+      bot("Registrado ✓ A loja vai conferir o Pix na conta dela e confirmar. " +
+        (order.statusMessage || ""));
+      afterOrderChips(order, false);
+    } catch (error) {
+      setBusy(false);
+      ask(error?.message || "Não foi possível avisar a loja agora. Guarde o código do pedido e tente de novo.",
+        [{ label: "Tentar de novo", primary: true, onClick: reportPaid },
+         { label: "Acompanhar pedido", onClick: refreshStatus }],
+        "Escreva aqui…");
+    }
+  }
+  function askReschedule() {
+    if (!recallOrder()) { startTrack(); return; }
+    S.step = "rescheduleTime";
+    bot("Para quando você quer remarcar? Escolha a data e a hora, ou escreva “amanhã 19h”.");
+    datetimeCard("Novo horário da entrega", (ms) => doReschedule(ms));
+    setChips([{ label: "Voltar", onClick: refreshStatus }]);
+    inputEl.placeholder = "Ex.: amanhã 19h";
+  }
+  async function doReschedule(ms) {
+    setBusy(true);
+    try {
+      const order = await callShop("rescheduleOrder",
+        { ...recallOrder(), scheduledFor: ms });
+      setBusy(false);
+      bot(`Agendamento remarcado ✓ ${order.statusMessage || ""}`);
+      afterOrderChips(order, false);
+    } catch (error) {
+      setBusy(false);
+      ask(error?.message || "Não foi possível remarcar agora.",
+        [{ label: "Escolher outro horário", primary: true, onClick: askReschedule },
+         { label: "Acompanhar pedido", onClick: refreshStatus }],
+        "Escreva aqui…");
+    }
+  }
+  function askCancel() {
+    if (!recallOrder()) { startTrack(); return; }
+    S.step = "cancelConfirm";
+    ask("Cancelar este pedido agendado? Se o Pix já foi confirmado, a loja devolve direto para você.",
+      [{ label: "Sim, cancelar pedido", primary: true, onClick: doCancel },
+       { label: "Não, manter pedido", onClick: refreshStatus }],
+      "Sim ou não…");
+  }
+  async function doCancel() {
+    setBusy(true);
+    try {
+      const order = await callShop("cancelScheduled", recallOrder());
+      setBusy(false);
+      bot(order.statusMessage || "Pedido agendado cancelado.");
+      S.order = null;
+      backToMenu("Quer fazer um novo pedido?");
+    } catch (error) {
+      setBusy(false);
+      ask(error?.message || "Não foi possível cancelar por aqui. Fale com a loja.",
+        [{ label: "Acompanhar pedido", primary: true, onClick: refreshStatus }],
+        "Escreva aqui…");
+    }
+  }
+
+  /* ---------- Texto livre ---------- */
+  function handleText(raw) {
+    const text = String(raw || "").trim();
+    if (!text || S.busy) return;
+    user(text);
+    const intent = Chat.parseIntent(text);
+    switch (S.step) {
+      case "name":
+        if (text.length < 2) { askName(); bot("Me diga seu nome para eu identificar o pedido."); return; }
+        S.customer.name = text; askPhone(); return;
+      case "phone":
+        if (!Chat.validPhone(text)) {
+          bot("Confira o WhatsApp com DDD (10 ou 11 dígitos)."); askPhone(); return;
+        }
+        S.customer.phone = text.replace(/\D/g, ""); askAddress(); return;
+      case "address": {
+        const parsed = Chat.parseAddress(text);
+        if (!parsed) {
+          bot("Preciso da rua e do número juntos, ex.: Rua das Flores, 10.");
+          askAddress(); return;
+        }
+        S.customer.street = parsed.street;
+        S.customer.number = parsed.number;
+        askNeighborhood(); return;
+      }
+      case "neighborhood":
+        S.neighborhood = text; askZone(); return;
+      case "zone": {
+        const area = (S.store.areas || []).find((a) =>
+          Chat.normalize(a.zone) === Chat.normalize(text) ||
+          Chat.normalize(a.zone).includes(Chat.normalize(text)));
+        if (!area) { bot("Escolha uma das regiões tocando num botão:"); askZone(); return; }
+        S.zone = area.zone; askComplement(); return;
+      }
+      case "complement":
+        S.customer.complement = Chat.isSkip(text) ? "" : text; askNotes(); return;
+      case "notes":
+        S.notes = Chat.isSkip(text) ? "" : text; askCoupon(); return;
+      case "coupon":
+        S.coupon = Chat.isSkip(text) ? "" : text.toUpperCase(); askWhen(); return;
+      case "when":
+        if (/\bagendar|depois\b/.test(Chat.normalize(text))) { askScheduleTime(); return; }
+        if (storeState().canOrderNow) { S.scheduledFor = null; doQuote(); return; }
+        askScheduleTime(); return;
+      case "scheduleTime": {
+        const ms = Chat.parseScheduleText(text);
+        if (!ms) { bot("Não entendi o horário. Use o seletor acima ou escreva “amanhã 19h”."); return; }
+        S.scheduledFor = ms; doQuote(); return;
+      }
+      case "rescheduleTime": {
+        const ms = Chat.parseScheduleText(text);
+        if (!ms) { bot("Não entendi o horário. Use o seletor acima ou escreva “amanhã 19h”."); return; }
+        doReschedule(ms); return;
+      }
+      case "confirm":
+        if (Chat.isYes(text)) { doCreate(); return; }
+        if (Chat.isNo(text)) { showCart(); return; }
+        bot("Para eu criar o pedido, preciso do seu “sim” explícito. " +
+          "Se algo estiver errado, toque em “Não, quero mudar”.");
+        return;
+      case "cancelConfirm":
+        if (Chat.isYes(text)) { doCancel(); return; }
+        refreshStatus(); return;
+      case "checkoutReuse":
+        if (Chat.isYes(text)) { askCoupon(); return; }
+        askName(); return;
+      case "trackCode":
+        S.order = { code: text.toUpperCase().replace(/[^A-Z0-9]/g, ""), phone: "" };
+        S.step = "trackPhone";
+        ask("E o WhatsApp usado no pedido (com DDD)?", menuChips(), "(27) 99999-0000", "tel");
+        return;
+      case "trackPhone":
+        if (!Chat.validPhone(text)) { bot("Confira o WhatsApp com DDD."); return; }
+        S.order.phone = text.replace(/\D/g, "");
+        rememberOrder();
+        refreshStatus(); return;
+      case "building": {
+        const group = S.building.product.optionGroups[S.building.groupIndex];
+        const option = Chat.matchOption(group, text);
+        if (option) {
+          const result = Chat.toggleOption(group,
+            S.building.selections[group.id] || [], option.id);
+          S.building.selections[group.id] = result.selected;
+          if (result.message) bot(result.message);
+          askGroup(); return;
+        }
+        if (intent === "yes" || ["continuar", "pronto", "ok"].includes(Chat.normalize(text))) {
+          const check = Chat.validGroupSelection(group,
+            S.building.selections[group.id] || []);
+          if (!check.ok) { bot(check.message); askGroup(); return; }
+          S.building.groupIndex += 1;
+          if (S.building.groupIndex < S.building.product.optionGroups.length) askGroup();
+          else askQty();
+          return;
+        }
+        bot(`Toque numa opção de “${group.name}” ou escreva o nome dela.`);
+        return;
+      }
+      case "qty": {
+        const qty = Number(text.replace(/\D/g, ""));
+        if (qty >= 1 && qty <= 20) { S.building.qty = qty; finishBuilding(); return; }
+        bot("Me diga a quantidade (1 a 20) ou toque num número."); return;
+      }
+      default:
+        break;
+    }
+    // Passos de navegação (menu/cart/search): intenções e busca.
+    if (intent === "menu" || intent === "categories") { showCategories(); return; }
+    if (intent === "cart") { showCart(); return; }
+    if (intent === "checkout") { startCheckout(); return; }
+    if (intent === "clear-cart") {
+      S.cart = []; backToMenu("Sacola limpa. Quer ver o cardápio?"); return;
+    }
+    if (intent === "paid") { reportPaid(); return; }
+    if (intent === "track") { startTrack(); return; }
+    if (intent === "reschedule") { askReschedule(); return; }
+    if (intent === "cancel") { askCancel(); return; }
+    if (intent === "schedule") {
+      if (!S.cart.length) {
+        backToMenu("Monte sua sacola primeiro e, no fechamento, você agenda o horário.");
+      } else startCheckout();
+      return;
+    }
+    if (intent === "hours") {
+      const hours = Modo.hoursSummary(S.store.hours);
+      backToMenu(hours ? `Horários de ${S.store.name}: ${hours}.`
+        : `${S.store.name} ainda não configurou os horários de funcionamento.`);
+      return;
+    }
+    if (intent === "delivery") {
+      const areas = (S.store.areas || [])
+        .map((a) => `${a.zone}: ${Chat.money(a.deliveryFeeCents)}`).join(" · ");
+      backToMenu(areas
+        ? `Entrega (taxas vigentes do servidor): ${areas}. O valor final eu confirmo na cotação, pelo seu bairro.`
+        : "A loja ainda não configurou as áreas de entrega.");
+      return;
+    }
+    if (intent === "help" || intent === "greeting") { greet(false); return; }
+    if (intent === "search") {
+      const term = text.replace(/^(buscar|procurar|pesquisar)\s+/i, "");
+      if (term && Chat.normalize(term) !== Chat.normalize(text)) {
+        handleProductText(term); return;
+      }
+      S.step = "search";
+      ask("O que você procura?", menuChips(), "Buscar no cardápio…");
+      return;
+    }
+    if (!products().length) {
+      backToMenu(Chat.storeBlockMessage(storeState()));
+      return;
+    }
+    handleProductText(text);
+  }
+
+  function greet(first) {
+    const state = storeState();
+    const block = Chat.storeBlockMessage(state);
+    const intro = first
+      ? `Oi! Sou o assistente de ${S.store.name} aqui na Express. ` +
+        "Posso mostrar o cardápio, montar seu pedido conversando, " +
+        "passar o Pix direto da loja e acompanhar a entrega."
+      : `Oi! Aqui é o assistente de ${S.store.name}. ` +
+        "Escreva o que você quer pedir ou toque numa opção.";
+    backToMenu(block ? `${intro}\n${block}` : intro);
+  }
+
+  /* ---------- Abrir/fechar e visibilidade ---------- */
+  function setOpen(open) {
+    S.open = open;
+    panel.hidden = !open;
+    fab.setAttribute("aria-expanded", String(open));
+    if (open) {
+      if (!S.greeted) { S.greeted = true; greet(true); }
+      if (window.matchMedia("(pointer: fine)").matches) inputEl.focus();
+    } else {
+      fab.focus();
+    }
+  }
+  fab.addEventListener("click", () => setOpen(!S.open));
+  panel.querySelector(".chat-close").addEventListener("click", () => setOpen(false));
+  panel.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") { event.stopPropagation(); setOpen(false); }
+  });
+  formEl.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const value = inputEl.value;
+    inputEl.value = "";
+    handleText(value);
+  });
+
+  /* Não cobrir sacola/checkout/montagem/login: some com folha aberta e
+   * sobe acima da barra da sacola quando ela está visível. */
+  function syncVisibility() {
+    const sheetOpen = ["#checkout", "#builder", "#login-screen"]
+      .some((sel) => { const el = document.querySelector(sel); return el && !el.hidden; });
+    const cartBar = document.querySelector("#cart-bar");
+    fab.classList.toggle("above-cart", Boolean(cartBar && !cartBar.hidden));
+    panel.classList.toggle("above-cart", Boolean(cartBar && !cartBar.hidden));
+    fab.hidden = !S.store || sheetOpen;
+    if (sheetOpen && S.open) { panel.hidden = true; S.open = false;
+      fab.setAttribute("aria-expanded", "false"); }
+  }
+  const observer = new MutationObserver(syncVisibility);
+  for (const sel of ["#checkout", "#builder", "#login-screen", "#cart-bar"]) {
+    const el = document.querySelector(sel);
+    if (el) observer.observe(el, { attributes: true, attributeFilter: ["hidden"] });
+  }
+
+  function setStore(store) {
+    if (!store?.slug) {
+      S.store = null;
+      fab.hidden = true;
+      panel.hidden = true;
+      S.open = false;
+      return;
+    }
+    if (S.store?.slug !== store.slug) {
+      S.cart = []; S.building = null; S.greeted = false; S.order = null;
+      messagesEl.innerHTML = "";
+    }
+    S.store = store;
+    panel.querySelector("#chat-loja-title").textContent =
+      `Assistente · ${store.name}`;
+    const state = storeState();
+    panel.querySelector("#chat-loja-subtitle").textContent = state.canOrderNow
+      ? "Loja aberta · peça conversando, Pix direto para a loja"
+      : state.scheduleOnly
+        ? "Loja fechada agora · dá para agendar pelo chat"
+        : "Peça conversando, com Pix direto para a loja";
+    fab.setAttribute("aria-label",
+      `Abrir o chat de ${store.name} para pedir conversando`);
+    syncVisibility();
+  }
+
+  window.ExpressLojaChat = { setStore };
+  const initial = bridge().getStore ? bridge().getStore() : null;
+  if (initial) setStore(initial);
+  syncVisibility();
+})();

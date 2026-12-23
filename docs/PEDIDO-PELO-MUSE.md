@@ -164,6 +164,10 @@ servidor.)
   "Veio de: Muse (conversa)", comanda com origem, Relatórios por
   origem (conversão não se aplica ao Muse, que é conversa, não
   visita).
+- Chat dentro da página: quem não quer instalar nada pede pelo
+  assistente da própria loja (botão flutuante, canal `loja-chat`) —
+  ver `docs/CHAT-DA-LOJA.md`. Os dois canais convivem e caem no mesmo
+  dashboard, cada um com sua origem.
 - Página da loja: caixa "Pedir pelo Muse" (só loja real aprovada)
   com código visível, botão de um toque que copia a instrução e abre
   a loja de apps do aparelho detectado (`museAppTarget` em

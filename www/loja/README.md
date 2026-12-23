@@ -63,3 +63,14 @@ conversa aparecem identificados ("Veio de: Muse (conversa)"), com
 alerta sonoro/comanda/agendamento iguais. Contrato e fluxo:
 `docs/PEDIDO-PELO-MUSE.md` (ações `museStore`/`quoteCart` e
 `createOrder channel:"muse"` com confirmação explícita).
+
+## Chat da loja (assistente na página)
+
+Na loja real aprovada, o botão flutuante com o assistente abre o chat
+dentro da própria página: cardápio/busca, montagem, sacola, endereço,
+cotação no servidor, confirmação explícita, Pix direto da loja,
+acompanhamento e agendamento — canal `loja-chat`, origem "Chat da
+loja" no dashboard/comanda/relatórios. Na demonstração não há chat.
+Fluxo, contrato e limites: `docs/CHAT-DA-LOJA.md`. Testes:
+`node --test www/loja/chat-loja.test.cjs` e
+`node --test functions/tests/shop-chat.test.js`.
