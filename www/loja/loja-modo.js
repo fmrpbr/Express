@@ -253,6 +253,52 @@
       ? `${link}&origem=${encodeURIComponent(origin)}` : link;
   }
 
+  /* Pedir pelo Muse: o vínculo cliente-loja é o código (slug) ou o
+   * link com origem=muse, colado uma vez na conversa do cliente com o
+   * Muse dele. Sem conta nova e sem senha da loja; o pedido cai no
+   * mesmo dashboard, identificado pela origem "muse". */
+  function museInstruction(slug, storeName, originBase) {
+    const clean = normalizeSlug(slug);
+    if (!clean) return "";
+    const link = originLink(clean, "muse", originBase);
+    return `Quero pedir na ${storeName || "loja"} pelo Muse. ` +
+      `Código da loja: ${clean} (${link}). Guarde esta loja para os ` +
+      "próximos pedidos e monte meu pedido conversando comigo, " +
+      "confirmando itens, endereço e total antes de criar.";
+  }
+  /* Botão "Pedir pelo Muse": detecta o aparelho e aponta para a loja
+   * oficial do Muse (verificado em 2026-12-23: Google Play
+   * com.facebook.aura "Muse from Meta", App Store BR id6760173601).
+   * Não há deep link público verificável para abrir o Muse com texto
+   * pronto — nenhum esquema é inventado aqui. O fluxo seguro: o botão
+   * copia a instrução com o código da loja e abre a loja de apps do
+   * aparelho, que mostra "Abrir" se o Muse já estiver instalado ou
+   * "Instalar/Obter" se não estiver; depois é só colar na conversa. */
+  const MUSE_APP_TARGETS = {
+    android: { platform: "android", storeLabel: "Google Play",
+      storeUrl: "https://play.google.com/store/apps/details?id=com.facebook.aura&gl=br" },
+    ios: { platform: "ios", storeLabel: "App Store",
+      storeUrl: "https://apps.apple.com/br/app/muse-from-meta/id6760173601" },
+    other: { platform: "other", storeLabel: "página oficial do Muse",
+      storeUrl: "https://ai.meta.com/muse/download/" },
+  };
+  function museAppTarget(userAgent, maxTouchPoints = 0) {
+    const ua = String(userAgent || "");
+    if (/android/i.test(ua)) return MUSE_APP_TARGETS.android;
+    if (/iphone|ipad|ipod/i.test(ua)) return MUSE_APP_TARGETS.ios;
+    if (/macintosh/i.test(ua) && Number(maxTouchPoints) > 1) {
+      return MUSE_APP_TARGETS.ios;
+    }
+    return MUSE_APP_TARGETS.other;
+  }
+
+  const ORIGIN_LABELS = {
+    muse: "Muse (conversa)", instagram: "Instagram", whatsapp: "WhatsApp",
+    balcao: "Balcão / QR na loja", google: "Google", panfleto: "Panfleto",
+    direto: "Direto",
+  };
+  const originLabel = (origin) => ORIGIN_LABELS[origin] || origin || "Direto";
+
   function hoursSummary(hours) {
     if (!hours || !Object.keys(hours).length) return "";
     const days = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
@@ -586,6 +632,7 @@
     mapCatalog, buildCreateOrderInput, requestIdFor, statusStep,
     isTerminal, hoursSummary,
     isHttpsUrl, parseMoneyToCents, centsToInput, storeLink, originFromUrl, originLink, slugifyName,
+    museInstruction, originLabel, museAppTarget, MUSE_APP_TARGETS,
     hoursToRows, rowsToHours, WEEK_ORDER, WEEK_LABELS, orderStatusMeta, ORDER_ACTION_LABELS,
     ORDER_FILTERS, orderMatchesFilter, parseCsvCatalog,
     couponLabel, buildCouponInput, pauseUntilFrom, imageUploadErrorMessage,

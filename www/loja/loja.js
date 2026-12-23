@@ -863,7 +863,8 @@ function orderCardHtml(order) {
   return `<article class="order-card">
     <header><strong>${esc(order.code || order.id)}</strong>
       <span class="order-status ${meta.tone}">${esc(meta.label)}</span></header>
-    ${order.scheduledFor ? `<p class="order-scheduled">Agendado para <strong>${fmtDateTime(order.scheduledFor)}</strong>${order.origin && order.origin !== "direto" ? ` · veio de ${esc(order.origin)}` : ""}</p>` : ""}
+    ${order.scheduledFor ? `<p class="order-scheduled">Agendado para <strong>${fmtDateTime(order.scheduledFor)}</strong></p>` : ""}
+    ${order.origin && order.origin !== "direto" ? `<p class="order-origin">Veio de: <strong>${esc(Modo.originLabel(order.origin))}</strong></p>` : ""}
     <p class="order-meta"><span>${fmtDateTime(order.createdAt)}</span>
       <span>${esc(customer.name || "Cliente")}</span>
       <span>${esc([order.neighborhood, order.zone].filter(Boolean).join(" · "))}</span></p>
@@ -1529,7 +1530,7 @@ function originsHtml(origins) {
   return `<div class="origin-table" role="table" aria-label="Visitas, pedidos e valor por origem">
     <div class="origin-row origin-head" role="row"><span>Origem</span><span>Visitas</span><span>Pedidos</span><span>Valor</span><span>Conversão</span></div>
     ${origins.map((o) => `<div class="origin-row" role="row">
-      <span><strong>${esc(o.origin)}</strong></span><span>${o.visits || 0}</span>
+      <span><strong>${esc(Modo.originLabel(o.origin))}</strong></span><span>${o.visits || 0}</span>
       <span>${o.orders || 0}</span><span>${centsMoney(o.revenueCents)}</span>
       <span>${o.conversionPercent == null ? "—" : `${String(o.conversionPercent).replace(".", ",")}%`}</span></div>`).join("")}
   </div><p class="fine">Visita conta uma vez por aparelho/dia em cada origem. Valor é dos pedidos com Pix confirmado.</p>`;
@@ -1537,7 +1538,7 @@ function originsHtml(origins) {
 
 const PROMO_ORIGINS = [
   ["instagram", "Instagram"], ["whatsapp", "WhatsApp"], ["balcao", "Balcão / QR na loja"],
-  ["google", "Google"], ["panfleto", "Panfleto"],
+  ["google", "Google"], ["panfleto", "Panfleto"], ["muse", "Muse (conversa)"],
 ];
 function renderDivulgacao() {
   const slug = dash.store.slug;
@@ -1568,6 +1569,15 @@ function renderDivulgacao() {
           <span class="grow"><strong>${label}</strong><small>${esc(Modo.originLink(slug, id, location.origin))}</small></span>
           <button class="btn-ghost" type="button" data-action="promo-copy-origin" data-origin="${id}">Copiar</button></div>`).join("")}
         <p class="fine">Use um link em cada lugar: o relatório separa visitas, pedidos e valor por origem.</p>
+      </div>
+      <div class="panel"><div class="panel-head"><h2>Pedir pelo Muse</h2></div>
+        <p>Cliente com o Muse instalado pode pedir conversando, sem abrir o link toda vez. Ele cola uma vez no Muse dele a instrução abaixo (código da sua loja: <strong>${esc(slug)}</strong>) e depois pede por texto, áudio ou foto. O Muse monta com seu catálogo e preços reais, confirma itens, endereço e total com o cliente, passa o Pix direto da loja e o pedido cai aqui em Pedidos, identificado como <strong>Muse (conversa)</strong> — alerta sonoro, comanda e agendamento funcionam igual.</p>
+        <p class="promo-link">${esc(Modo.museInstruction(slug, dash.store.name, location.origin))}</p>
+        <div class="btn-row">
+          <button class="btn-soft" type="button" data-action="promo-copy-muse">Copiar instrução para o cliente</button>
+          <button class="btn-ghost" type="button" data-action="promo-copy-origin" data-origin="muse">Copiar link Muse</button>
+        </div>
+        <p class="fine">Na página da loja o botão Pedir pelo Muse copia a instrução e abre o Muse ou a loja de apps do aparelho (Google Play no Android, App Store no iPhone); o cliente só cola na conversa. Divulgue no balcão, na embalagem e nas redes. O acompanhamento é na conversa do cliente, quando ele perguntar — não há aviso automático no Muse dele nem cadastro novo.</p>
       </div></div>`
     : `<div class="empty-state"><strong>Defina o endereço da loja</strong>Na aba Loja, salve nome e endereço (slug) para gerar o QR e os links.</div>`}`;
 }
@@ -1909,7 +1919,7 @@ function printOrder(order, format = "80mm") {
     </style></head><body>
     <h1>${esc(dash.store.name || "Loja")}</h1>
     <div class="center">Pedido <strong>${esc(order.code || order.id)}</strong><br>
-    ${fmtDateTime(order.createdAt)}${order.scheduledFor ? `<br><strong>AGENDADO: ${fmtDateTime(order.scheduledFor)}</strong>` : ""}</div>
+    ${fmtDateTime(order.createdAt)}${order.scheduledFor ? `<br><strong>AGENDADO: ${fmtDateTime(order.scheduledFor)}</strong>` : ""}${order.origin && order.origin !== "direto" ? `<br>Origem: ${esc(Modo.originLabel(order.origin))}` : ""}</div>
     <hr><div><strong>Cliente:</strong> ${esc(customer.name || "—")}<br>
     <strong>WhatsApp:</strong> ${esc(customer.phone || "—")}<br>
     <strong>Entrega:</strong> ${esc([customer.street, customer.number, customer.complement].filter(Boolean).join(", "))}<br>
@@ -2205,6 +2215,9 @@ const dashActions = {
   "promo-copy": () => copyText(
     Modo.originLink(dash.store.slug, dash.promoOrigin || "instagram", location.origin),
     "Link de divulgação copiado."),
+  "promo-copy-muse": () => copyText(
+    Modo.museInstruction(dash.store.slug, dash.store.name, location.origin),
+    "Instrução do Muse copiada. Envie para o cliente colar no Muse dele."),
   "promo-copy-origin": (btn) => copyText(
     Modo.originLink(dash.store.slug, btn.dataset.origin, location.origin),
     "Link de divulgação copiado."),
@@ -3297,6 +3310,31 @@ function applyRealStore(store) {
   ].filter(Boolean).join(" ");
   $("#how-note").textContent =
     `Você compra direto de ${store.name}: quem vende e recebe o Pix é a loja. A Express organiza a entrega.`;
+  const museBox = $("#muse-box");
+  if (museBox && store.slug) {
+    museBox.hidden = false;
+    $("#muse-code").textContent = store.slug;
+    const instruction = Modo.museInstruction(store.slug, store.name, location.origin);
+    const target = Modo.museAppTarget(navigator.userAgent, navigator.maxTouchPoints);
+    $("#muse-copy").onclick = () => copyText(instruction,
+      "Instrução copiada. Cole no seu Muse e peça conversando.");
+    // Um toque: copia a instrução com o código e abre a loja de apps
+    // do aparelho (mostra "Abrir" se o Muse já estiver instalado,
+    // "Instalar/Obter" se não). Sem deep link público do Muse, colar
+    // na conversa é o passo que resta — avisado na tela antes de sair.
+    $("#muse-open").onclick = async () => {
+      let copied = false;
+      try { await navigator.clipboard.writeText(instruction); copied = true; }
+      catch { /* sem permissão de área de transferência: mostra o código */ }
+      $("#muse-status").textContent = copied
+        ? `Instrução copiada ✓ Abrindo a ${target.storeLabel}: abra o Muse e cole na conversa para pedir.`
+        : `Código da loja: ${store.slug}. Abrindo a ${target.storeLabel}: abra o Muse e diga esse código para pedir.`;
+      setTimeout(() => {
+        if (target.platform === "other") window.open(target.storeUrl, "_blank", "noopener");
+        else location.href = target.storeUrl;
+      }, 900);
+    };
+  }
   $("#footer-line").innerHTML =
     `<strong>Express Entregas</strong> · Aracruz, ES · loja ${esc(store.name)} pelo link próprio.`;
   // Áreas/taxas vêm do servidor; bairro continua texto livre do cliente.

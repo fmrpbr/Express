@@ -429,3 +429,49 @@ test("quatro funções: origem, agendamento no payload e filtro de agendados", (
   assert.match(html, /data-panel="divulgacao"/);
   assert.match(html, /name="quando" value="agendar"/);
 });
+
+test("pedir pelo Muse: instrução com código/link e rótulo de origem", () => {
+  const instruction = Modo.museInstruction(
+    "rephone", "RePhone", "https://www.expressentregas.com.br");
+  assert.match(instruction, /Código da loja: rephone/);
+  assert.match(instruction, /loja=rephone&origem=muse/);
+  assert.match(instruction, /confirmando itens, endereço e total antes de criar/);
+  assert.equal(Modo.museInstruction("slug inválido!", "Loja"), "");
+  assert.equal(Modo.originLabel("muse"), "Muse (conversa)");
+  assert.equal(Modo.originLabel("instagram"), "Instagram");
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(js, /Pedir pelo Muse/);
+  assert.match(js, /promo-copy-muse/);
+  assert.match(js, /\["muse", "Muse \(conversa\)"\]/);
+  assert.match(html, /id="muse-box"/);
+  assert.match(html, /id="muse-open">Pedir pelo Muse/);
+});
+
+test("botão Pedir pelo Muse detecta aparelho e loja oficial", () => {
+  const android = Modo.museAppTarget(
+    "Mozilla/5.0 (Linux; Android 14; SM-A155M) AppleWebKit/537.36 Chrome/120 Mobile");
+  assert.equal(android.platform, "android");
+  assert.match(android.storeUrl, /play\.google\.com\/store\/apps\/details\?id=com\.facebook\.aura/);
+  const iphone = Modo.museAppTarget(
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15");
+  assert.equal(iphone.platform, "ios");
+  assert.match(iphone.storeUrl, /apps\.apple\.com\/br\/app\/muse-from-meta\/id6760173601/);
+  // iPad recente se anuncia como Mac, mas tem toque.
+  assert.equal(Modo.museAppTarget(
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", 5).platform, "ios");
+  assert.equal(Modo.museAppTarget(
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", 0).platform, "other");
+  assert.equal(Modo.museAppTarget(
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64)").storeUrl,
+    "https://ai.meta.com/muse/download/");
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  // Um toque copia e abre a loja do aparelho; nenhum esquema inventado.
+  assert.match(js, /museAppTarget\(navigator\.userAgent/);
+  assert.match(js, /Instrução copiada ✓ Abrindo a/);
+  assert.ok(!/hatch:\/\/|muse:\/\//.test(js));
+});

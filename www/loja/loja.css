@@ -391,3 +391,8 @@ body.shop-login-open{overflow:hidden}
 .origin-row { display: grid; grid-template-columns: 1.4fr .7fr .7fr 1fr .9fr; gap: 8px; align-items: center; min-width: 480px; padding: 8px 0; border-bottom: 1px solid var(--line, #eee); }
 .origin-head { font-weight: 700; color: var(--muted, #666); font-size: 13px; }
 #track-schedule { display: grid; gap: 8px; margin-top: 12px; }
+
+.muse-box{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-top:14px}
+.muse-box h3{margin:0 0 6px}.muse-box p{color:var(--muted);margin:0 0 12px}
+.order-origin{margin:4px 0;color:var(--muted)}
+.muse-box .muse-open{width:auto;padding:14px 22px}

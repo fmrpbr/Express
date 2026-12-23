@@ -25,6 +25,16 @@
 // Pedido não confirmado expira (30 min; "já paguei" estende +15 min) sem
 // chamar motoboy. A taxa de entrega sai das tarifas vigentes no servidor
 // (mesma fonte da cotação da chatBridge), nunca do navegador.
+//
+// Pedido pelo Muse (cliente conversando com o Muse dele): mesmas ações
+// públicas do link, sem conta e sem token — o vínculo cliente-loja é o
+// código/link da loja (slug, origem "muse") que o cliente cola uma vez
+// na conversa. quoteCart cota a sacola sem criar pedido; createOrder
+// com channel:"muse" exige confirmed:true (confirmação explícita do
+// cliente após o resumo) e força origin:"muse"; as respostas trazem
+// mensagens prontas (resumo, Pix copia-e-cola, acompanhamento) para a
+// conversa. Não há diretório Muse Network nem aviso automático: o
+// acompanhamento é consultado na conversa por código+telefone.
 
 const crypto = require("node:crypto");
 const Tariffs = require("./tariffs");
@@ -452,8 +462,82 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return { storeUid, storefront };
   }
 
+  // Slug a partir de slug/code/store/link: o cliente cola no Muse o
+  // código da loja ou o link inteiro (?loja=slug&origem=muse).
+  function slugFromInput(input = {}) {
+    const raw = text(input.slug ?? input.code ?? input.store ?? input.link, 500, true);
+    const fromQuery = raw.match(/[?&]loja=([a-z0-9-]+)/i);
+    if (fromQuery) return validSlug(fromQuery[1]);
+    const fromPath = raw.match(/\/loja\/([a-z0-9-]+)/i);
+    if (fromPath) return validSlug(fromPath[1]);
+    return validSlug(raw);
+  }
+
+  const brl = cents => `R$ ${(cents / 100).toFixed(2).replace(".", ",")}`;
+  const dateTimeSP = ms => new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit",
+    hour: "2-digit", minute: "2-digit",
+  }).format(new Date(ms));
+
+  // Vínculo cliente-loja pelo Muse: código = slug da loja aprovada.
+  // Sem senha/token: catálogo e pedido são públicos como no link; o
+  // status exige código do pedido + telefone do cliente.
+  function museInfo(slug, storeName) {
+    const link = `https://www.expressentregas.com.br/loja/?loja=${slug}&origem=muse`;
+    return {
+      code: slug, origin: "muse", link,
+      instruction: `Quero pedir na ${storeName} pelo Muse. ` +
+        `Código da loja: ${slug} (${link}). Guarde esta loja para os ` +
+        "próximos pedidos e monte meu pedido conversando comigo, " +
+        "confirmando itens, endereço e total antes de criar.",
+      note: "Cole a instrução uma vez no seu Muse. Depois é só pedir " +
+        "conversando (texto, áudio ou foto viram rascunho conferido " +
+        "com você). O Pix é direto para a loja e o acompanhamento é " +
+        "na conversa, quando você perguntar.",
+    };
+  }
+
+  function itemsText(items) {
+    return items.map(item => {
+      const choices = (item.options || []).map(option => option.name).join(", ");
+      return `${item.qty}x ${item.name}${choices ? ` (${choices})` : ""}` +
+        `${item.note ? ` — obs.: ${item.note}` : ""}: ${brl(item.lineTotalCents)}`;
+    }).join("\n");
+  }
+
+  // Mensagens prontas para a conversa (resumo/Pix/acompanhamento).
+  // Sem rua/número/telefone: quem lê é o próprio cliente, mas a
+  // mensagem pode ser reencaminhada; bairro/zona bastam para conferir.
+  function orderMessages(order) {
+    const scheduled = order.scheduledFor
+      ? `\nAgendado para: ${dateTimeSP(order.scheduledFor)}` : "";
+    const summaryMessage =
+      `Pedido ${order.code} — ${order.storeName}\n${itemsText(order.items)}\n` +
+      `Produtos: ${brl(order.itemsTotalCents)}` +
+      (order.discountCents ? `\nDesconto (cupom): - ${brl(order.discountCents)}` : "") +
+      `\nEntrega (${order.neighborhood} · ${order.zone}): ${brl(order.deliveryFeeCents)}` +
+      `\nTotal no Pix: ${brl(order.totalCents)}${scheduled}`;
+    const pixMessage = AWAITING.includes(order.status) && order.pix?.brCode
+      ? `Pague o Pix direto para a loja (${order.pix.receiverName}), ` +
+        `valor exato de ${brl(order.totalCents)}. Pix copia-e-cola:\n` +
+        `${order.pix.brCode}\nConfira o recebedor antes de pagar. ` +
+        "Depois me avise \"já paguei\" que eu registro para a loja conferir." +
+        (order.expiresAt ? ` Pague até ${dateTimeSP(order.expiresAt)}.` : "")
+      : null;
+    const delivery = order.delivery;
+    const statusMessage =
+      `Pedido ${order.code} (${order.storeName}): ` +
+      `${STATUS_MESSAGES[order.status] || "Pedido atualizado."}` +
+      (order.scheduledFor && !["cancelled", "expired", "rejected"].includes(order.status)
+        ? ` Agendado para ${dateTimeSP(order.scheduledFor)}.` : "") +
+      (delivery?.done ? " Entrega concluída."
+        : delivery?.picked ? " O motoboy já coletou e está a caminho."
+        : delivery ? " Aguardando o motoboy coletar na loja." : "");
+    return { summaryMessage, pixMessage, statusMessage };
+  }
+
   async function getStorefront(input = {}) {
-    const slug = validSlug(input.slug);
+    const slug = slugFromInput(input);
     const { storeUid, storefront } = await storefrontBySlug(slug);
     const now = clock();
     const [catalog, pix, { rates, config }] = await Promise.all([
@@ -475,6 +559,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       pixConfigured: Boolean(pix?.key),
       scheduling: schedulingOf(storefront),
       acceptingOrders: open && !paused && Boolean(pix?.key) && areas.length > 0,
+      muse: museInfo(slug, storefront.name),
       areas,
       ...catalogView(catalog, true),
     };
@@ -506,6 +591,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   }
 
   async function publicOrderView(order) {
+    const delivery = await deliveryView(order);
+    const messages = orderMessages({ ...order, delivery });
     return {
       id: order.id,
       code: order.code, status: order.status, pixStatus: order.pixStatus,
@@ -527,11 +614,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       neighborhood: order.neighborhood, zone: order.zone,
       scheduledFor: order.scheduledFor || null,
       origin: order.origin || "direto",
+      channel: order.channel || "link",
+      ...messages,
       createdAt: order.createdAt, expiresAt: order.expiresAt || null,
       // Cliente que fechou a página recupera o copia-e-cola com
       // código+telefone enquanto o pedido aguarda pagamento.
       pix: AWAITING.includes(order.status) ? order.pix : null,
-      delivery: await deliveryView(order),
+      delivery,
     };
   }
 
@@ -658,17 +747,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return Object.values(entries || {}).filter(at => typeof at === "number" && at > now - 3600000).length;
   }
 
-  async function createOrder(input = {}, context = {}) {
-    const slug = validSlug(input.slug);
-    const requestId = key(input.requestId, "Operação");
-    const { storeUid, storefront } = await storefrontBySlug(slug);
-    const now = clock();
-
-    // Itens e cliente normalizados antes da idempotência: a impressão
-    // digital decide se um requestId repetido é o mesmo pedido.
+  // Itens pedidos normalizados (sem preço: preço é sempre do catálogo).
+  function normalizeRequestedItems(input) {
     fail(Array.isArray(input.items) && input.items.length >= 1 &&
       input.items.length <= MAX_ITEMS_LINES, "Informe os itens do pedido.", "invalid-argument");
-    const requestedItems = input.items.map(item => ({
+    return input.items.map(item => ({
       productId: key(item?.productId, "Produto"),
       qty: intIn(item?.qty, 1, MAX_QTY, "Quantidade"),
       note: text(item?.note, 200),
@@ -681,6 +764,168 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         }))
         .sort((a, b) => `${a.groupId}:${a.optionId}`.localeCompare(`${b.groupId}:${b.optionId}`)),
     }));
+  }
+
+  // Precificação da sacola no servidor (catálogo + opções + cupom +
+  // taxa da zona vigente). Compartilhada por quoteCart (cotar sem
+  // criar) e createOrder: cotação e pedido nunca divergem de regra.
+  // neighborhood vazio = cotação só de produtos (sem taxa/total final).
+  async function priceCart({ storeUid, storefront, requestedItems,
+      neighborhood, selectedZone, couponCode, now }) {
+    const catalog = await read(`catalogs/${storeUid}`);
+    const items = requestedItems.map(requested => {
+      const product = catalog?.products?.[requested.productId];
+      fail(product && product.available !== false,
+        "Um item do pedido não está disponível. Atualize a página da loja.", "failed-precondition");
+      const category = catalog?.categories?.[product.categoryId];
+      fail(!category || category.active !== false,
+        "Um item do pedido não está disponível. Atualize a página da loja.", "failed-precondition");
+      fail(Number.isSafeInteger(product.priceCents) && product.priceCents >= 1,
+        "Item sem preço válido na loja.", "failed-precondition");
+      const { options, optionsTotalCents } =
+        priceItemOptions(product, requested.options);
+      const unitPriceCents = product.priceCents + optionsTotalCents;
+      fail(unitPriceCents <= MAX_TOTAL_CENTS, "Valor do item acima do limite.", "invalid-argument");
+      return {
+        productId: requested.productId, name: product.name,
+        basePriceCents: product.priceCents, options, optionsTotalCents,
+        priceCents: unitPriceCents, qty: requested.qty, note: requested.note,
+        lineTotalCents: unitPriceCents * requested.qty,
+      };
+    });
+    const itemsTotalCents = items.reduce((sum, item) => sum + item.lineTotalCents, 0);
+    // Cupom validado e precificado no servidor; desconto só sobre produtos.
+    let coupon = null, discountCents = 0;
+    if (couponCode) {
+      const coupons = await read(`shopCoupons/${storeUid}`);
+      const entry = Object.entries(coupons || {})
+        .find(([, c]) => c.code === couponCode);
+      fail(entry, "Cupom não encontrado. Confira o código.", "failed-precondition");
+      coupon = { id: entry[0], ...entry[1] };
+      fail(coupon.active !== false, "Este cupom não está ativo.", "failed-precondition");
+      fail(!coupon.startsAt || now >= coupon.startsAt,
+        "Este cupom ainda não começou a valer.", "failed-precondition");
+      fail(!coupon.endsAt || now <= coupon.endsAt,
+        "Este cupom já venceu.", "failed-precondition");
+      fail(itemsTotalCents >= (coupon.minOrderCents || 0),
+        "O pedido está abaixo do valor mínimo deste cupom.", "failed-precondition");
+      discountCents = coupon.type === "percent"
+        ? Math.floor(itemsTotalCents * coupon.value / 100)
+        : Math.min(coupon.value, itemsTotalCents);
+      fail(discountCents > 0, "Este cupom não gera desconto neste pedido.", "failed-precondition");
+    }
+    const { rates, config } = await ratesFor(storefront.cityId || City.PILOT, now);
+    const areas = zonesView(areasOf(storefront, rates), rates, config, now);
+    let zone = null, deliveryFee = null;
+    if (neighborhood || selectedZone) {
+      zone = selectedZone || "";
+      if (!zone) {
+        const mismatched = Tariffs.mismatchedNeighborhoodZones(
+          { selectedZone: Tariffs.SEDE, clientNeighborhood: neighborhood }, rates, null);
+        zone = mismatched.length === 1 ? mismatched[0] : Tariffs.SEDE;
+      }
+      fail(areasOf(storefront, rates).includes(zone),
+        "A loja não entrega neste bairro/região.", "failed-precondition");
+      deliveryFee = deliveryFeeCents(zone, neighborhood || "", rates, config, now);
+    }
+    const totalCents = deliveryFee === null ? null
+      : itemsTotalCents - discountCents + deliveryFee;
+    if (totalCents !== null) {
+      fail(totalCents <= MAX_TOTAL_CENTS, "Valor do pedido acima do limite.", "invalid-argument");
+    }
+    return { items, itemsTotalCents, coupon, discountCents, areas,
+      zone, deliveryFeeCents: deliveryFee, totalCents };
+  }
+
+  // Cotação da sacola para a conversa (Muse) e para o link: monta e
+  // precifica sem criar pedido, sem Pix e sem dado pessoal. Loja
+  // fechada/pausada/sem Pix/abaixo do mínimo viram avisos estruturados
+  // (canOrder:false) em vez de erro, para a conversa orientar o
+  // cliente; item/opção/cupom/zona inválidos continuam erro, igual ao
+  // createOrder.
+  async function quoteCart(input = {}) {
+    const slug = slugFromInput(input);
+    const { storeUid, storefront } = await storefrontBySlug(slug);
+    const now = clock();
+    const requestedItems = normalizeRequestedItems(input);
+    const neighborhood = text(input.neighborhood, 120);
+    const scheduledFor = validScheduledFor(storefront, input.scheduledFor, now);
+    const priced = await priceCart({
+      storeUid, storefront, requestedItems, neighborhood,
+      selectedZone: text(input.selectedZone, 120),
+      couponCode: text(input.couponCode, 40).toUpperCase(), now,
+    });
+    const pix = await read(`storefrontPix/${storeUid}`);
+    const open = openNow(storefront, now);
+    const paused = storefront.paused === true || Number(storefront.pauseUntil) > now;
+    const warnings = [];
+    if (!pix?.key) warnings.push("A loja ainda não configurou o Pix para receber pedidos.");
+    if (scheduledFor) {
+      if (storefront.paused === true || Number(storefront.pauseUntil) > scheduledFor) {
+        warnings.push("A loja estará pausada no horário escolhido.");
+      }
+    } else if (paused) warnings.push("A loja pausou os pedidos no momento.");
+    else if (!open) warnings.push("A loja está fechada neste horário. Você pode agendar para depois.");
+    const minOrderCents = storefront.minOrderCents || 0;
+    const belowMinOrderCents = Math.max(0, minOrderCents - priced.itemsTotalCents);
+    if (belowMinOrderCents > 0) {
+      warnings.push(`Pedido mínimo de ${brl(minOrderCents)} em produtos: faltam ${brl(belowMinOrderCents)}.`);
+    }
+    if (priced.deliveryFeeCents === null) {
+      warnings.push("Informe o bairro para fechar a taxa de entrega e o total.");
+    }
+    const canOrder = warnings.length === 0;
+    const summaryMessage =
+      `Resumo — ${storefront.name}\n${itemsText(priced.items)}\n` +
+      `Produtos: ${brl(priced.itemsTotalCents)}` +
+      (priced.discountCents ? `\nDesconto (cupom): - ${brl(priced.discountCents)}` : "") +
+      (priced.deliveryFeeCents === null ? ""
+        : `\nEntrega (${neighborhood} · ${priced.zone}): ${brl(priced.deliveryFeeCents)}` +
+          `\nTotal no Pix: ${brl(priced.totalCents)}`) +
+      (scheduledFor ? `\nAgendado para: ${dateTimeSP(scheduledFor)}` : "") +
+      (warnings.length ? `\n${warnings.join("\n")}` : "");
+    return {
+      slug, storeName: storefront.name, items: priced.items,
+      itemsTotalCents: priced.itemsTotalCents,
+      discountCents: priced.discountCents,
+      couponCode: priced.coupon?.code || null,
+      zone: priced.zone, neighborhood: neighborhood || null,
+      deliveryFeeCents: priced.deliveryFeeCents,
+      totalCents: priced.totalCents, scheduledFor,
+      minOrderCents, belowMinOrderCents,
+      openNow: open, paused, pixConfigured: Boolean(pix?.key),
+      areas: priced.areas, canOrder, warnings,
+      summaryMessage,
+      confirmationMessage: canOrder
+        ? `${summaryMessage}\nPosso confirmar o pedido assim? ` +
+          "Responda \"sim\" que eu crio o pedido e te passo o Pix " +
+          "direto da loja. Se algo estiver errado, me diga o que mudar."
+        : summaryMessage,
+      nextStep: canOrder
+        ? "Mostre o resumo e o endereço completo ao cliente e só crie " +
+          "o pedido (createOrder channel:muse, confirmed:true, " +
+          "requestId único) depois do \"sim\" explícito dele."
+        : "Resolva os avisos com o cliente e cote de novo antes de criar o pedido.",
+    };
+  }
+
+  async function createOrder(input = {}, context = {}) {
+    const slug = slugFromInput(input);
+    const requestId = key(input.requestId, "Operação");
+    const { storeUid, storefront } = await storefrontBySlug(slug);
+    const now = clock();
+    // Canal Muse (conversa): origem forçada e confirmação explícita do
+    // cliente após o resumo — sem confirmed:true nada é criado.
+    const channel = text(input.channel, 20).toLowerCase() === "muse" ? "muse" : "link";
+    if (channel === "muse" && input.confirmed !== true) {
+      throw new ShopError("failed-precondition",
+        "Confirme o resumo com o cliente antes de criar o pedido pelo Muse.",
+        { needsConfirmation: true });
+    }
+
+    // Itens e cliente normalizados antes da idempotência: a impressão
+    // digital decide se um requestId repetido é o mesmo pedido.
+    const requestedItems = normalizeRequestedItems(input);
     const customerInput = input.customer || {};
     const customer = {
       name: text(customerInput.name, 120, true),
@@ -693,10 +938,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const neighborhood = text(input.neighborhood, 120, true);
     const notes = text(input.notes, 500);
     const couponCode = text(input.couponCode, 40).toUpperCase();
-    const origin = validOrigin(input.origin);
+    const origin = channel === "muse" ? "muse" : validOrigin(input.origin);
     const scheduledFor = validScheduledFor(storefront, input.scheduledFor, now);
     const fingerprint = sha256(JSON.stringify({
-      slug, requestedItems, customer, neighborhood, couponCode, origin, scheduledFor,
+      slug, requestedItems, customer, neighborhood, couponCode, origin, channel, scheduledFor,
       selectedZone: text(input.selectedZone, 120), notes,
     }));
     const orderId = `shop_${sha256(`${storeUid}:${requestId}`).slice(0, 32)}`;
@@ -722,70 +967,20 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         "A loja pausou os pedidos no momento.", "failed-precondition");
       fail(openNow(storefront, now), "A loja está fechada neste horário.", "failed-precondition");
     }
-    const [catalog, pix] = await Promise.all([
-      read(`catalogs/${storeUid}`), read(`storefrontPix/${storeUid}`),
-    ]);
+    const pix = await read(`storefrontPix/${storeUid}`);
     fail(pix?.key && pix.receiverName && pix.city,
       "A loja ainda não configurou o Pix para receber pedidos.", "failed-precondition");
 
-    // Preço sempre do catálogo no servidor; qualquer preço vindo do
-    // navegador é ignorado.
-    const items = requestedItems.map(requested => {
-      const product = catalog?.products?.[requested.productId];
-      fail(product && product.available !== false,
-        "Um item do pedido não está disponível. Atualize a página da loja.", "failed-precondition");
-      const category = catalog?.categories?.[product.categoryId];
-      fail(!category || category.active !== false,
-        "Um item do pedido não está disponível. Atualize a página da loja.", "failed-precondition");
-      fail(Number.isSafeInteger(product.priceCents) && product.priceCents >= 1,
-        "Item sem preço válido na loja.", "failed-precondition");
-      const { options, optionsTotalCents } =
-        priceItemOptions(product, requested.options);
-      const unitPriceCents = product.priceCents + optionsTotalCents;
-      fail(unitPriceCents <= MAX_TOTAL_CENTS, "Valor do item acima do limite.", "invalid-argument");
-      return {
-        productId: requested.productId, name: product.name,
-        basePriceCents: product.priceCents, options, optionsTotalCents,
-        priceCents: unitPriceCents, qty: requested.qty, note: requested.note,
-        lineTotalCents: unitPriceCents * requested.qty,
-      };
+    // Preço sempre do catálogo no servidor (priceCart, mesma regra da
+    // cotação); qualquer preço vindo do cliente é ignorado.
+    const priced = await priceCart({
+      storeUid, storefront, requestedItems, neighborhood,
+      selectedZone: text(input.selectedZone, 120), couponCode, now,
     });
-    const itemsTotalCents = items.reduce((sum, item) => sum + item.lineTotalCents, 0);
+    const { items, itemsTotalCents, coupon, discountCents,
+      zone, deliveryFeeCents: feeCents, totalCents } = priced;
     fail(itemsTotalCents >= (storefront.minOrderCents || 0),
       "O pedido está abaixo do valor mínimo da loja.", "failed-precondition");
-
-    // Cupom validado e precificado no servidor; desconto só sobre produtos.
-    let coupon = null, discountCents = 0;
-    if (couponCode) {
-      const coupons = await read(`shopCoupons/${storeUid}`);
-      const entry = Object.entries(coupons || {})
-        .find(([, c]) => c.code === couponCode);
-      fail(entry, "Cupom não encontrado. Confira o código.", "failed-precondition");
-      coupon = { id: entry[0], ...entry[1] };
-      fail(coupon.active !== false, "Este cupom não está ativo.", "failed-precondition");
-      fail(!coupon.startsAt || now >= coupon.startsAt,
-        "Este cupom ainda não começou a valer.", "failed-precondition");
-      fail(!coupon.endsAt || now <= coupon.endsAt,
-        "Este cupom já venceu.", "failed-precondition");
-      fail(itemsTotalCents >= (coupon.minOrderCents || 0),
-        "O pedido está abaixo do valor mínimo deste cupom.", "failed-precondition");
-      discountCents = coupon.type === "percent"
-        ? Math.floor(itemsTotalCents * coupon.value / 100)
-        : Math.min(coupon.value, itemsTotalCents);
-      fail(discountCents > 0, "Este cupom não gera desconto neste pedido.", "failed-precondition");
-    }
-    const { rates, config } = await ratesFor(storefront.cityId || City.PILOT, now);
-    const areas = areasOf(storefront, rates);
-    let zone = text(input.selectedZone, 120);
-    if (!zone) {
-      const mismatched = Tariffs.mismatchedNeighborhoodZones(
-        { selectedZone: Tariffs.SEDE, clientNeighborhood: neighborhood }, rates, null);
-      zone = mismatched.length === 1 ? mismatched[0] : Tariffs.SEDE;
-    }
-    fail(areas.includes(zone), "A loja não entrega neste bairro/região.", "failed-precondition");
-    const feeCents = deliveryFeeCents(zone, neighborhood, rates, config, now);
-    const totalCents = itemsTotalCents - discountCents + feeCents;
-    fail(totalCents <= MAX_TOTAL_CENTS, "Valor do pedido acima do limite.", "invalid-argument");
 
     // Limite antifraude por telefone (e IP, quando a Function o informa).
     fail(await recentOrderCount(`shopPhoneOrders/${storeUid}/${sha256(customer.phone)}`, now) <
@@ -828,7 +1023,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       items, itemsTotalCents, discountCents,
       coupon: coupon ? { id: coupon.id, code: coupon.code, discountCents } : null,
       deliveryFeeCents: feeCents, totalCents,
-      zone, neighborhood, customer, notes, origin, scheduledFor, prepMinutes: storefront.prepMinutes ?? 30,
+      zone, neighborhood, customer, notes, origin, channel, scheduledFor, prepMinutes: storefront.prepMinutes ?? 30,
       status: "awaiting_payment", pixStatus: "pending",
       pix: { brCode, receiverName: pix.receiverName, txid, amountCents: totalCents },
       requestId, fingerprint, deliveryOrderId: null,
@@ -1416,7 +1611,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       // A corrida é paga direto ao motoboy como combinado (não é cartão);
       // vazio mantém a mesma taxa cobrada do cliente no pedido.
       paymentMethod: "",
-      notes: `Loja própria ${order.code}: ${itemsSummary}${pickup}${order.notes ? ` | ${order.notes}` : ""}`.slice(0, 500),
+      notes: `Loja própria ${order.code}${order.channel === "muse" ? " (pelo Muse)" : ""}: ${itemsSummary}${pickup}${order.notes ? ` | ${order.notes}` : ""}`.slice(0, 500),
       manualOrigin: "loja-propria",
     };
     // Garante que a corrida nasce pela taxa que o cliente pagou; se a
@@ -1703,7 +1898,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     }
     const origins = [...originTotals.values()]
       .map(entry => ({ ...entry,
-        conversionPercent: entry.visits
+        // Muse é conversa, não visita ao link: conversão não se aplica.
+        conversionPercent: entry.origin !== "muse" && entry.visits
           ? Math.round(entry.orders / entry.visits * 1000) / 10 : null }))
       .sort((a, b) => b.revenueCents - a.revenueCents || b.orders - a.orders || b.visits - a.visits);
     return {
@@ -1747,6 +1943,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const { action, input } = data || {};
     switch (action) {
       case "getStorefront": return getStorefront(input);
+      case "museStore": return getStorefront(input);
+      case "quoteCart": return quoteCart(input);
       case "deliveryZones": return deliveryZones(input);
       case "createOrder": return createOrder(input, context);
       case "orderStatus": return orderStatus(input);
