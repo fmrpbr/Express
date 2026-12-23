@@ -3357,6 +3357,9 @@ function applyRealStore(store) {
   $("#bairro-fine").textContent =
     "Informe o nome do bairro e a região correspondente. Se a loja não entregar aí, o pedido não é criado e nada é cobrado.";
   renderChips(); renderCatalog();
+  // Chat da loja: entregar a loja real aprovada (mesmo incompleta, ele
+  // explica o que falta). Sem isto o botão flutuante nunca aparecia.
+  if (window.ExpressLojaChat) window.ExpressLojaChat.setStore(store);
 }
 
 /* Seletor de região/taxas: sempre do servidor (deliveryZones ou áreas da
