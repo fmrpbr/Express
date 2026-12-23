@@ -1223,6 +1223,11 @@
   let pendingCourierRunId = null;
   let courierDetailId = null;
   let arrivalMonitor = null;
+  // PIN de entrega iFood: rascunho e erro só em memória, para sobreviver à
+  // atualização da tela em tempo real. Nunca vai para log, histórico ou banco
+  // e é apagado após cada tentativa de validação.
+  const ihubPinDrafts = new Map();
+  const ihubPinErrors = new Map();
   const digestKey = async value => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))), b => b.toString(16).padStart(2, "0")).join("");
 
 
@@ -1762,6 +1767,12 @@
 
   document.addEventListener("input", e => {
     const target = e.target;
+    if (target?.matches?.("[data-ihub-pin-input]")) {
+      const digits = target.value.replace(/\D/g, "").slice(0, 4);
+      if (digits !== target.value) target.value = digits;
+      ihubPinDrafts.set(target.dataset.ihubPinInput, digits);
+      return;
+    }
     const rateForm=target?.closest('#tariff-form,#rain-form,#admin-filter-form,#store-profile-form,#pix-profile-form,#ihub-link-form,#ihub-authorization-form,#anota-link-form');if(rateForm)rateForm.dataset.dirty='true';
     // Campos de login e criação de conta preservam a digitação original, inclusive nomes e senhas.
     if (target?.matches("input, textarea") && !target.hasAttribute("data-preserve-case") && !target.closest("#auth-form") &&
@@ -1786,6 +1797,12 @@
         }
       } catch(err){}
     }
+  });
+
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Enter" || !e.target?.matches?.("[data-ihub-pin-input]")) return;
+    e.preventDefault();
+    e.target.closest("[data-ihub-pin]")?.querySelector('[data-action="confirm-ihub-pin"]')?.click();
   });
 
   window.selectLoginRole = function(r) {
@@ -4176,7 +4193,15 @@
     let runNavigation = "", runCancel = "", arrival = "", nextAtStore = false;
     const codePending = role === "courier" && o.courierId === actor && o.status === "run" && o.externalOrder?.codeRequired === true && o.externalOrder.codeConfirmed !== true;
     const returningIfood = o.status==='run' && Boolean(o.externalOrder?.returnRequestedAt);
-    const finishButton = label => codePending ? '<button type="button" class="btn primary tiny" data-action="confirm-ihub-pin" data-id="'+esc(o.id)+'">Validar PIN do iFood</button>'
+    const finishButton = label => codePending
+      ? '<section class="ihub-pin" data-ihub-pin aria-label="PIN de entrega do iFood">' +
+        '<p class="ihub-pin-notice"><b>PIN exigido na entrega.</b> Peça o código de 4 dígitos ao cliente para finalizar.</p>' +
+        '<div class="ihub-pin-row">' +
+        '<input type="text" class="ihub-pin-input" data-ihub-pin-input="'+esc(o.id)+'" data-preserve-case inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4}" maxlength="4" placeholder="PIN" aria-label="PIN de 4 dígitos do cliente" value="'+esc(ihubPinDrafts.get(o.id) || "")+'">' +
+        '<button type="button" class="btn primary tiny" data-action="confirm-ihub-pin" data-id="'+esc(o.id)+'">Validar PIN e finalizar</button>' +
+        '</div>' +
+        (ihubPinErrors.get(o.id) ? '<p class="ihub-pin-error" role="alert">'+esc(ihubPinErrors.get(o.id))+'</p>' : '') +
+        '</section>'
       : '<button type="button" class="btn primary tiny" data-action="finish" data-id="' + esc(o.id) + '">' + label + '</button>';
 
     const logisticsClock = (timestamp) => Number(timestamp) > 0 ? Number(timestamp) : null;
@@ -4286,7 +4311,7 @@
           collecting ? "A caminho da retirada" : "A caminho do destino";
         const steps = ["Retirada", returningIfood ? "Devolução" : "Entrega", "Concluída"];
         const stepIndex = collecting ? 0 : 1;
-        const pendingPin = codePending && !collecting ? '<p class="focused-ride-pin">PIN exigido na entrega.</p>' : "";
+        const pendingPin = codePending && collecting ? '<p class="focused-ride-pin">PIN exigido na entrega. Peça o código de 4 dígitos ao cliente ao entregar.</p>' : "";
         const reference = !atStore && o.clientReference ? '<p><b>Referência</b> ' + esc(o.clientReference) + '</p>' : "";
         const serviceAction = o.expressService
           ? '<button type="button" class="btn primary" data-express-route-action="viewService" data-route-id="'+esc(o.id)+'">Abrir no Express Rotas</button>'
@@ -4306,7 +4331,7 @@
         urgentOrderPrice(o)+'<div class="courier-run-progress">'+queueBadge+pickupTimerHtml+'</div><ol class="courier-run-stops">'+stops.map(({name,address,current}, index)=>
           '<li'+(current?' aria-current="step"':'')+'><span class="courier-stop-dot" aria-hidden="true"></span><div><small>'+(index===0?'Coleta':'Destino')+'</small><strong>'+esc(name)+'</strong><span>'+esc(address)+'</span></div></li>').join('')+'</ol>' +
         (o.clientReference ? '<p class="courier-reference"><b>Ponto de referência</b> '+esc(o.clientReference)+'</p>' : '') +
-        careDetails(o) + (returningIfood ? '<p class="info">O pedido foi cancelado na plataforma de origem. Devolva o pedido à loja e confirme quando entregar.</p>' : codePending ? '<p class="courier-reference"><b>PIN exigido na entrega.</b> Solicite o código ao cliente. A conclusão depende da validação pela plataforma.</p>' : '') +
+        careDetails(o) + (returningIfood ? '<p class="info">O pedido foi cancelado na plataforma de origem. Devolva o pedido à loja e confirme quando entregar.</p>' : codePending && !o.picked ? '<p class="courier-reference"><b>PIN exigido na entrega.</b> Peça o código de 4 dígitos ao cliente ao entregar para finalizar.</p>' : '') +
         '<div class="courier-run-actions">'+(o.expressService?'<button type="button" class="btn primary" data-express-route-action="viewService" data-route-id="'+esc(o.id)+'">Abrir no Express Rotas</button>':runNavigation+(reminder ? "" : action))+'</div>'+
         (o.expressService?'':arrivalActions+arrival)+returnHtml+
         '<button type="button" class="btn secondary tiny" data-action="open-ride-detail" data-id="'+esc(o.id)+'">Ver corrida</button>'+
@@ -6760,11 +6785,40 @@
         await command(action,id);toast('Busca renovada para o mesmo pedido.');return;
       }
       if(action==='confirm-ihub-pin'){
-        const code=window.prompt('Informe o PIN de quatro dígitos que o cliente apresentou.','');
-        if(code===null)return;
-        if(!/^\d{4}$/.test(code.trim()))throw Error('Informe os quatro dígitos do PIN.');
-        await callIhubCourier({action:'verifyPin',orderId:id,code:code.trim()});
-        toast('PIN validado pelo iFood. Confirme a entrega para concluir a corrida.');return;
+        const pinBox=trigger?.closest('[data-ihub-pin]');
+        const pinInput=pinBox?.querySelector('[data-ihub-pin-input]')||document.querySelector('[data-ihub-pin-input="'+CSS.escape(id)+'"]');
+        const showPinError=message=>{
+          ihubPinErrors.set(id,message);
+          let errorBox=pinBox?.querySelector('.ihub-pin-error');
+          if(pinBox&&!errorBox){errorBox=document.createElement('p');errorBox.className='ihub-pin-error';errorBox.setAttribute('role','alert');pinBox.appendChild(errorBox);}
+          if(errorBox)errorBox.textContent=message;
+          pinInput?.focus({preventScroll:true});
+        };
+        const code=(pinInput?.value||ihubPinDrafts.get(id)||'').replace(/\D/g,'');
+        if(!/^\d{4}$/.test(code)){showPinError('Informe os 4 dígitos do PIN que o cliente apresentou.');return;}
+        if(trigger)trigger.disabled=true;
+        try{
+          await callIhubCourier({action:'verifyPin',orderId:id,code});
+        }catch(error){
+          ihubPinDrafts.delete(id);
+          if(pinInput)pinInput.value='';
+          if(trigger)trigger.disabled=false;
+          showPinError(error?.message||'Não foi possível validar o PIN. Confira o código com o cliente e tente de novo.');
+          return;
+        }
+        ihubPinDrafts.delete(id);ihubPinErrors.delete(id);
+        try{
+          await command('finish',id);
+        }catch(error){
+          if(trigger)trigger.disabled=false;
+          showPinError('PIN validado pelo iFood, mas a corrida não concluiu: '+(error?.message||'tente de novo.'));
+          return;
+        }
+        if(trackingOrderId===id)stopGpsTracking();
+        if(courierDetailId===id)courierDetailId=null;
+        view=role==='courier'&&courierRunningOrders().some(o=>o.id!==id)?'run':'done';
+        toast('PIN validado e entrega concluída. Aguardando o lojista informar o pagamento.');
+        render();return;
       }
       if(action==='confirmIhubReturn'){
         if(!await confirmInApp('Confirmar devolução','O pedido foi devolvido à loja? A corrida será encerrada no histórico como cancelada.'))return;

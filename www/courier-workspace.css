@@ -81,6 +81,13 @@
 .courier-run-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .courier-run-actions .btn { min-height: 45px; text-align: center; line-height: 1.25; white-space: normal; padding-inline: 7px; }
 .courier-run-actions [data-action='focus'], .courier-run-actions .btn:only-child { grid-column: 1 / -1; }
+.ihub-pin { grid-column: 1 / -1; display: grid; gap: 8px; padding: 10px; border: 1px solid var(--store-border); border-radius: 10px; background: var(--store-payment-bg); color: var(--store-payment-text); }
+.ihub-pin-notice { margin: 0; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+.ihub-pin-row { display: grid; grid-template-columns: minmax(92px, 120px) minmax(0, 1fr); gap: 7px; align-items: stretch; }
+.ihub-pin-input { min-height: 45px; width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--store-border); border-radius: 9px; background: var(--store-surface); color: var(--store-text); font-size: 20px; font-weight: 800; letter-spacing: .35em; text-align: center; }
+.ihub-pin-input:focus { outline: 2px solid var(--store-teal); outline-offset: 1px; }
+.ihub-pin-row .btn { min-height: 45px; }
+.ihub-pin-error { margin: 0; font-size: 13px; font-weight: 700; color: #b42318; overflow-wrap: anywhere; }
 .courier-map-link .store-icon { width: 16px; height: 16px; }
 .courier-run-details { border-top: 1px solid var(--store-border); padding-top: 7px; }
 .courier-run-details summary { min-height: 36px; padding: 6px 0; cursor: pointer; font-weight: 650; color: var(--store-teal); }
