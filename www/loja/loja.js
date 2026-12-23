@@ -124,7 +124,13 @@ function renderCatalog() {
           <span class="product-price">${hasOptions(p) ? `a partir de ${money(p.price)}` : money(p.price)}</span>${qtyControl(p)}</div>
         <div class="product-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="" loading="lazy">` : esc(p.initials)}</div>
       </article>`).join("")}</div>`).join("");
-  $("#catalog-empty").hidden = visible.length > 0;
+  const empty = $("#catalog-empty");
+  empty.hidden = visible.length > 0;
+  if (!visible.length) {
+    empty.textContent = mode === "real" && !products.length
+      ? "Esta loja ainda não cadastrou produtos. Volte em breve ou fale direto com a loja."
+      : "Nenhum item encontrado. Tente outra busca.";
+  }
   document.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click", () => changeQty(b.dataset.add, 1)));
   document.querySelectorAll("[data-dec]").forEach((b) => b.addEventListener("click", () => changeQty(b.dataset.dec, -1)));
   document.querySelectorAll("[data-build]").forEach((b) => b.addEventListener("click", () => openBuilder(b.dataset.build)));
@@ -711,6 +717,22 @@ function renderDashAlert() {
         ? `Enquanto a Express não aprova, deixe pronto: ${esc(missing.join(", "))}. O link passa a receber pedidos quando a loja for aprovada e tudo estiver configurado.`
         : "Catálogo, Pix e horários já estão configurados: falta só a aprovação da Express para o link receber pedidos."}</p></div>`);
   }
+  else if (dash.mode === "real" && dash.hasStorefront &&
+      dash.store.approvalStatus === "approved") {
+    const missing = Modo.setupMissing({
+      productCount: dash.products.length,
+      pixConfigured: dash.pix.configured, hours: dash.store.hours,
+      areas: dash.store.areas,
+    });
+    if (missing.length) {
+      notes.push(`<div class="dash-notice warn"><p><strong>Sua loja está aprovada e o link já é real</strong> — falta terminar a configuração para receber pedidos:</p>
+        <ul class="check-list">${missing.map((item) => `
+          <li><span class="check-mark" aria-hidden="true">!</span>
+            <span class="grow"><strong>${esc(item.title)}</strong><small>${esc(item.hint)}</small></span>
+            <button class="btn-ghost" type="button" data-action="section" data-section="${item.section}">Configurar</button></li>`).join("")}
+        </ul></div>`);
+    }
+  }
   if (dash.alert) notes.push(`<div class="dash-notice warn"><p>${esc(dash.alert)}</p></div>`);
   box.innerHTML = notes.join("");
 }
@@ -755,7 +777,7 @@ function renderVisao() {
       hint: Modo.hoursSummary(dash.store.hours) || "Defina quando a loja abre", section: "horarios" },
   ];
   dashPanel("visao").innerHTML = `
-    <h2 class="sec-title">Visão geral ${isDemoDash() ? "(exemplo)" : ""}</h2>
+    <h2 class="sec-title">Visão geral</h2>
     <p class="sec-sub"><span class="order-status ${status.tone}">${esc(status.label)}</span>
       ${dash.store.prepMinutes ? ` · preparo estimado de ${dash.store.prepMinutes} min` : ""}</p>
     ${stats ? `<div class="dash-grid">
@@ -850,7 +872,7 @@ function orderCardHtml(order) {
 function renderPedidos() {
   const visible = dash.orders.filter((o) => Modo.orderMatchesFilter(o, dash.orderFilter));
   dashPanel("pedidos").innerHTML = `
-    <h2 class="sec-title">Pedidos ${isDemoDash() ? "(exemplo)" : ""}</h2>
+    <h2 class="sec-title">Pedidos</h2>
     <p class="sec-sub">Confira o Pix na sua conta antes de confirmar. Ao marcar pronto, o motoboy Express é chamado.</p>
     <div class="filter-chips" role="group" aria-label="Filtrar pedidos por situação">
       ${Modo.ORDER_FILTERS.map((f) => `<button type="button"
@@ -989,7 +1011,7 @@ function renderLoja() {
   const status = storeStatusInfo();
   const link = dashStoreLink();
   dashPanel("loja").innerHTML = `
-    <h2 class="sec-title">Loja ${isDemoDash() ? "(exemplo)" : ""}</h2>
+    <h2 class="sec-title">Loja</h2>
     <p class="sec-sub">Como o cliente vê a sua loja e se ela está recebendo pedidos.</p>
     <div class="dash-cols">
       <div class="panel"><div class="panel-head"><h2>Recebimento de pedidos</h2>
@@ -1046,7 +1068,7 @@ function renderLoja() {
 function renderHorarios() {
   const rows = Modo.hoursToRows(dash.store.hours);
   dashPanel("horarios").innerHTML = `
-    <h2 class="sec-title">Horários ${isDemoDash() ? "(exemplo)" : ""}</h2>
+    <h2 class="sec-title">Horários</h2>
     <p class="sec-sub">Fora do horário o cliente vê a loja fechada e não consegue pedir. Fecha menor que abre vira a madrugada (ex.: 18:00–02:00).</p>
     <div class="panel">
       <form class="dash-form" data-form="hours">
@@ -1290,7 +1312,7 @@ function importHtml() {
 
 function renderCatalogo() {
   dashPanel("catalogo").innerHTML = `
-    <h2 class="sec-title">Catálogo ${isDemoDash() ? "(exemplo)" : ""}</h2>
+    <h2 class="sec-title">Catálogo</h2>
     <p class="sec-sub">Categorias, produtos, preços, fotos e opções de montagem que o cliente vê no seu link.</p>
     <div class="panel">
       <div class="panel-head"><h2>Categorias</h2>
@@ -1317,7 +1339,7 @@ function renderCatalogo() {
 function renderPix() {
   const pix = dash.pix;
   dashPanel("pix").innerHTML = `
-    <h2 class="sec-title">Pix de recebimento ${isDemoDash() ? "(exemplo)" : ""}</h2>
+    <h2 class="sec-title">Pix de recebimento</h2>
     <p class="sec-sub">O cliente paga direto na sua conta. A Express não recebe nem segura o valor; você confirma o recebimento no seu banco antes de preparar.</p>
     <div class="dash-cols">
       <div class="panel"><div class="panel-head"><h2>Chave cadastrada</h2>
@@ -1331,7 +1353,7 @@ function renderPix() {
         <div class="btn-row"><button class="btn-soft" type="button" data-action="pix-test">Gerar teste de R$ 0,01</button></div>
         ${dash.pixTest ? `<p class="pix-value">Valor: <strong>${centsMoney(dash.pixTest.amountCents)}</strong>
             · recebedor <strong>${esc(dash.pixTest.receiverName || pix.receiverName)}</strong></p>
-          <label class="pix-copy"><span>Pix copia-e-cola do teste${isDemoDash() ? " (exemplo)" : ""}</span>
+          <label class="pix-copy"><span>Pix copia-e-cola do teste</span>
             <span class="pix-copy-row"><input id="pix-test-code" readonly value="${esc(dash.pixTest.brCode)}">
             <button class="btn-ghost" type="button" data-action="copy-pix-test">Copiar</button></span></label>` : ""}
       </div>
@@ -1349,7 +1371,7 @@ function renderPix() {
 function renderEntrega() {
   const s = dash.store;
   dashPanel("entrega").innerHTML = `
-    <h2 class="sec-title">Entrega ${isDemoDash() ? "(exemplo)" : ""}</h2>
+    <h2 class="sec-title">Entrega</h2>
     <p class="sec-sub">Escolha as regiões que a loja atende. As taxas são as vigentes da Express em Aracruz, buscadas do servidor — o cliente paga a taxa junto no Pix e o motoboy é chamado ao marcar o pedido pronto.</p>
     <div class="panel">
       <form class="dash-form" data-form="delivery">
@@ -1420,7 +1442,7 @@ function couponFormHtml() {
 
 function renderCupons() {
   dashPanel("cupons").innerHTML = `
-    <h2 class="sec-title">Cupons ${isDemoDash() ? "(exemplo)" : ""}</h2>
+    <h2 class="sec-title">Cupons</h2>
     <p class="sec-sub">Desconto para atrair cliente pelo seu link. O desconto sai da loja e aparece separado no pedido.</p>
     <div class="btn-row" style="margin:12px 0">
       <button class="btn-soft" type="button" data-action="coupon-new">+ Novo cupom</button></div>
@@ -1432,7 +1454,7 @@ function renderCupons() {
 function renderRelatorios() {
   const stats = dash.stats;
   dashPanel("relatorios").innerHTML = `
-    <h2 class="sec-title">Relatórios ${isDemoDash() ? "(exemplo)" : ""}</h2>
+    <h2 class="sec-title">Relatórios</h2>
     <p class="sec-sub">Vendas da loja pelo link próprio, com Pix direto na sua conta.</p>
     <div class="period-toggle" role="group" aria-label="Período do relatório" style="margin:12px 0">
       ${[7, 30].map((days) => `<button type="button" class="${dash.statsDays === days ? "active" : ""}"
@@ -1457,7 +1479,7 @@ function renderConfig() {
       <input type="checkbox" name="${key}" ${settings[key] ? "checked" : ""}>
       <span class="toggle" aria-hidden="true"></span></label>`;
   dashPanel("config").innerHTML = `
-    <h2 class="sec-title">Configurações ${isDemoDash() ? "(exemplo)" : ""}</h2>
+    <h2 class="sec-title">Configurações</h2>
     <p class="sec-sub">Avisos, conta e ajuda.</p>
     <div class="dash-cols">
       <div class="panel"><div class="panel-head"><h2>Notificações</h2></div>
@@ -1533,7 +1555,21 @@ const DASH_RENDERERS = {
   config: renderConfig, aprovacoes: renderAprovacoes,
 };
 function renderSection(name) { DASH_RENDERERS[name]?.(); }
+/* Selos de demonstração só no modo demonstração: lojista logado (ou
+ * carregando a loja real) nunca vê banner/rodapé de protótipo. */
+function syncModeChrome() {
+  const demo = !dash || dash.mode === "demo";
+  if (mode !== "real") $("#demo-banner").hidden = !demo;
+  if (demo) {
+    $("#footer-line").innerHTML =
+      "<strong>Express Entregas</strong> · Aracruz, ES · demonstração da loja própria, sem valor comercial.";
+  } else if (mode !== "real") {
+    $("#footer-line").innerHTML =
+      "<strong>Express Entregas</strong> · Aracruz, ES · loja própria: sua loja, seu cliente, seu Pix.";
+  }
+}
 function renderDashboard() {
+  syncModeChrome();
   const visible = visibleDashSections().map(([id]) => id);
   if (!visible.includes(dash.section)) dash.section = visible[0] || "visao";
   renderDashHeader(); renderDashAuth(); renderDashAlert(); renderDashNav();
@@ -2579,7 +2615,7 @@ function applyRealStore(store) {
   $("#view-switch").hidden = true;
   $("#view-lojista").hidden = true;
   $("#view-cliente").hidden = false;
-  showNotice("");
+  showNotice(Modo.customerSetupNotice(store));
   $("#store-name").textContent = store.name;
   const badge = $("#store-status");
   badge.textContent = Modo.acceptingLabel(store);

@@ -84,6 +84,52 @@
     return missing;
   }
 
+  /* Checklist de prontidão da loja real aprovada (ou pendente): o que
+   * falta para receber pedidos, com a aba de cada item. Loja aprovada
+   * mas incompleta NÃO é protótipo — é loja real em configuração. */
+  function setupChecklist({ productCount = 0, pixConfigured = false,
+      hours = null, areas = [] } = {}) {
+    return [
+      { id: "produtos", section: "catalogo", done: productCount > 0,
+        title: "Produtos no catálogo",
+        hint: productCount > 0 ? `${productCount} produto(s) cadastrado(s)`
+          : "Cadastre pelo menos um produto com preço" },
+      { id: "pix", section: "pix", done: pixConfigured === true,
+        title: "Pix de recebimento",
+        hint: pixConfigured ? "Chave Pix configurada"
+          : "Informe a chave Pix da loja e faça o teste de R$ 0,01" },
+      { id: "horarios", section: "horarios",
+        done: Boolean(hours && Object.keys(hours).length),
+        title: "Horários de funcionamento",
+        hint: hours && Object.keys(hours).length ? "Horários definidos"
+          : "Defina os dias e horários em que a loja abre" },
+      { id: "entrega", section: "entrega",
+        done: Array.isArray(areas) && areas.length > 0,
+        title: "Áreas de entrega",
+        hint: Array.isArray(areas) && areas.length
+          ? `${areas.length} área(s) atendida(s)`
+          : "Escolha as regiões atendidas (taxas da Express)" },
+    ];
+  }
+  const setupMissing = (input) =>
+    setupChecklist(input).filter((i) => !i.done);
+
+  /* Aviso para o cliente de loja real aprovada mas ainda sem receber
+   * pedidos por configuração incompleta. Sem dados de exemplo. */
+  function customerSetupNotice(store) {
+    if (!store || store.acceptingOrders === true) return "";
+    const missing = setupMissing({
+      productCount: Array.isArray(store.products) ? store.products.length : 0,
+      pixConfigured: store.pixConfigured === true,
+      hours: store.hours || null,
+      areas: store.areas || [],
+    });
+    if (!missing.length) return "";
+    return `${store.name || "Esta loja"} ainda está terminando a configuração ` +
+      `(${missing.map((i) => i.title.toLowerCase()).join(", ")}) e ainda não recebe ` +
+      `pedidos por este link. Volte em breve ou fale direto com a loja.`;
+  }
+
   function approvalStatusLabel(status) {
     if (status === "approved") return "Aprovada";
     if (status === "blocked") return "Bloqueada";
@@ -479,7 +525,8 @@
 
   return {
     normalizeSlug, slugFromUrl, fallbackNotice, storefrontErrorState,
-    missingSetup, approvalStatusLabel, acceptingLabel,
+    missingSetup, setupChecklist, setupMissing, customerSetupNotice,
+    approvalStatusLabel, acceptingLabel,
     mapCatalog, buildCreateOrderInput, requestIdFor, statusStep,
     isTerminal, hoursSummary,
     isHttpsUrl, parseMoneyToCents, centsToInput, storeLink, slugifyName,
