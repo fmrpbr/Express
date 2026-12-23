@@ -1044,6 +1044,7 @@
   <div class="store-shortcuts">
     <p id="admin-account-role" hidden>Administrador</p>
     <button type="button" class="btn secondary" data-nav="profile">Perfil da loja</button>
+    <button type="button" class="btn secondary" data-nav="chat-link" hidden>Pedir pelo chat</button>
     <button type="button" class="btn secondary" data-action="push-settings">Notificações e som</button>
     <button type="button" class="btn secondary" data-express-install hidden>Instalar Express</button>
     <button type="button" class="btn danger" data-logout>Sair</button>
@@ -1152,6 +1153,7 @@
   const callIhubCourier = httpsCallable(functions, "ihubCourier", { timeout: 20000 });
   const callAnota = httpsCallable(functions, "anotaIntegration", { timeout: 90000 });
   const callSupportSettings = httpsCallable(functions, "supportSettings");
+  const callChatBridge = httpsCallable(functions, "chatBridge");
   const callExpressEstimate = httpsCallable(functions, "expressRouteEstimate");
   const expressRoutes = window.ExpressRoutesUI;
   expressRoutes.configure({
@@ -3481,6 +3483,7 @@
     dashboard: '<path d="m3 10 9-7 9 7v10h-6v-6H9v6H3z"/>',
     available: '<path d="M12 5v14M5 12h14"/>',
     quotes: '<path d="M21 11a9 8 0 0 1-9 8H8l-5 3 2-6a8 8 0 1 1 16-5Z"/>',
+    'chat-link': '<path d="M21 11a9 8 0 0 1-9 8H8l-5 3 2-6a8 8 0 1 1 16-5Z"/><path d="M8 10h8M8 14h5"/>',
     run: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',
     done: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
     menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
@@ -3609,7 +3612,7 @@
   function renderStoreNavigation(){
     const pageHasRequest = view === "dashboard" || view === "open";
     const main = [["dashboard", "Início"], ["quotes", "Cotações"], ["run", "Em execução"], ["done", "Concluídos"]];
-    const extra = [["open", "Pedidos em aberto"], ["routes", "Rotas múltiplas"], ["express-routes", "Express Rotas"], ["favorites", "Motoboys favoritos"], ["reports", "Relatórios"], ["alerts", "Alertas"], ["profile", "Perfil da loja"], ["tariffs", "Tarifas e avisos"]];
+    const extra = [["open", "Pedidos em aberto"], ["routes", "Rotas múltiplas"], ["express-routes", "Express Rotas"], ["favorites", "Motoboys favoritos"], ["reports", "Relatórios"], ["alerts", "Alertas"], ["profile", "Perfil da loja"], ["chat-link", "Pedir pelo chat"], ["tariffs", "Tarifas e avisos"]];
     const button = ([id, label]) => '<button type="button" data-nav="' + id + '" aria-label="' + label + '"' +
       (view === id ? ' class="active" aria-current="page"' : '') + '>' + storeIcon(id) + '<span class="store-nav-label">' + label + '</span></button>';
     const request = pageHasRequest ? '' : '<button type="button" data-open-sheet data-sheet-mode="delivery" aria-label="Pedir motoboy">' +
@@ -3962,7 +3965,7 @@
     else return [["dashboard","⌂","Visão geral"],["all","▣","Todos"],["quotes","💬","Cotações"],["alerts","🔔","Alertas"],["reports","📊","Relatórios"],["offers","↗","Ofertas"],["integrations","◇","Integrações"],["rates","R$","Taxas"],["registry","♙","Cadastros"]];
   }
 
-  function title(){ return ({dashboard:role === "store" ? (person()?.name || "Minha loja") : "Visão geral",new:"Solicitar motoboy",quotes:"Mural de Cotações",alerts:"Central de Alertas",reports:"Relatórios de Caixa",routes:"Rotas múltiplas",profile:role === "courier" ? "Meu perfil" : "Perfil da Loja",open:"Pedidos em aberto",available:"Pedidos disponíveis",run:"Em execução",done:"Concluídos",rates:"Tabela de Taxas",registry:"Cadastros Globais",integrations:"Integrações externas",support:"Suporte e Atendimento","express-routes":"Express Rotas"})[view]||"Visão geral"; }
+  function title(){ return ({dashboard:role === "store" ? (person()?.name || "Minha loja") : "Visão geral",new:"Solicitar motoboy",quotes:"Mural de Cotações",alerts:"Central de Alertas",reports:"Relatórios de Caixa",routes:"Rotas múltiplas",profile:role === "courier" ? "Meu perfil" : "Perfil da Loja",open:"Pedidos em aberto",available:"Pedidos disponíveis",run:"Em execução",done:"Concluídos",rates:"Tabela de Taxas",registry:"Cadastros Globais",integrations:"Integrações externas",support:"Suporte e Atendimento","express-routes":"Express Rotas","chat-link":"Pedir pelo chat"})[view]||"Visão geral"; }
   function toast(s,t){
     const e=document.createElement("div");
     e.className="toast "+(t||"");
@@ -4414,6 +4417,7 @@
       return;
     }
     document.querySelector('#store-account [data-nav="profile"]').hidden = adminWorkspace;
+    document.querySelector('#store-account [data-nav="chat-link"]').hidden = role !== 'store';
     document.getElementById('admin-account-role').hidden = !adminWorkspace;
     document.getElementById('admin-account-role').textContent = role === 'manager' ? 'Gerente local' : 'Administrador';
     document.querySelector('.store-header-actions [data-nav="alerts"]').hidden = role === 'manager';
@@ -4553,6 +4557,7 @@
     if(view==="offers"&&role==="admin")return offerDistributionView();
     if(view==="integrations"&&role==="admin")return integrationsView();
     if(view==="profile" && role==="store") return profileView();
+    if(view==="chat-link" && role==="store") return chatLinkView();
     if(view==="platform-connection" && role==="store") return storeIntegrationGuide();
     if(view==="profile" && role==="courier") return pixProfileView();
     if(view==="all" && role === "admin") return listView("all");
@@ -5108,6 +5113,63 @@
       '<div class="field full"><label for="pix-type">Tipo da chave</label><select id="pix-type" required>'+[['cpf','CPF'],['cnpj','CNPJ'],['email','E-mail'],['phone','Telefone'],['random','Aleatória']].map(([value,label]) => '<option value="'+value+'" '+(pix.type === value ? 'selected' : '')+'>'+label+'</option>').join('')+'</select></div>' +
       '<div class="field full" style="margin-top:12px"><label for="pix-key">Chave Pix</label><input id="pix-key" data-preserve-case autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="254" required value="'+esc(pix.key || '')+'"></div>' +
       '<div class="field full" style="margin-top:12px"><label for="pix-holder">Nome do titular</label><input id="pix-holder" maxlength="120" required value="'+esc(pix.holder || '')+'"></div><p>Alterações atualizam corridas pendentes. Pagamentos já informados mantêm a chave registrada naquele momento. O app não movimenta dinheiro.</p><button type="submit" class="btn primary full">Salvar chave Pix</button><div id="pix-feedback" role="status" aria-live="polite"></div></form>';
+  }
+
+  const chatLink = { status: null, code: "", codeExpiresAt: 0, busy: false, error: "", timer: null, uid: "" };
+
+  function chatLinkCountdown() {
+    const el = document.getElementById("chat-link-countdown");
+    if (!chatLink.code || chatLink.codeExpiresAt <= Date.now()) {
+      clearInterval(chatLink.timer); chatLink.timer = null;
+      if (chatLink.code) { chatLink.code = ""; chatLink.codeExpiresAt = 0; if (view === "chat-link") render(); }
+      return;
+    }
+    if (el) {
+      const seconds = Math.ceil((chatLink.codeExpiresAt - Date.now()) / 1000);
+      el.textContent = "Expira em " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+    }
+  }
+
+  async function refreshChatLink() {
+    if (role !== "store" || !currentUser || simulationMode) return;
+    const uid = currentUser.uid;
+    if (chatLink.uid !== uid) { chatLink.uid = uid; chatLink.status = null; chatLink.code = ""; chatLink.error = ""; }
+    try {
+      const { data } = await callChatBridge({ action: "pairStatus" });
+      if (currentUser?.uid !== uid) return;
+      chatLink.status = data; chatLink.error = "";
+    } catch (error) {
+      if (currentUser?.uid !== uid) return;
+      chatLink.error = error.message || "Não foi possível consultar o vínculo do chat.";
+    }
+    if (view === "chat-link") render();
+  }
+
+  function chatLinkView() {
+    const linked = chatLink.status?.linked === true;
+    const linkedAt = chatLink.status?.linkedAt
+      ? new Date(chatLink.status.linkedAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "";
+    const codeBlock = chatLink.code
+      ? '<div class="chat-link-code" aria-live="polite"><strong>' + esc(chatLink.code) + '</strong>' +
+        '<span id="chat-link-countdown"></span></div>' +
+        '<p>Envie este código ao seu Muse para vincular. Ele vale 10 minutos e só pode ser usado uma vez. Nunca envie sua senha.</p>'
+      : "";
+    const statusText = simulationMode
+      ? "O vínculo pelo chat não está disponível no painel de simulação."
+      : chatLink.error ? esc(chatLink.error)
+      : !chatLink.status ? "Consultando o vínculo…"
+      : linked ? "Chat vinculado" + (linkedAt ? " desde " + esc(linkedAt) : "") + ". Você já pode pedir motoboy pelo seu Muse."
+      : "Chat ainda não vinculado. Gere um código e envie ao seu Muse para começar a pedir motoboy pelo chat.";
+    return '<div class="store-page"><header class="store-page-heading"><h1>Pedir pelo chat</h1></header>' +
+      '<section class="store-page-surface chat-link-panel" aria-labelledby="chat-link-title">' +
+      '<h2 id="chat-link-title">Vínculo com o seu Muse</h2>' +
+      '<p role="status">' + statusText + '</p>' + codeBlock +
+      '<div class="store-page-actions">' +
+      (simulationMode ? "" : '<button type="button" class="btn primary" data-action="chat-link-generate"' +
+        (chatLink.busy ? " disabled" : "") + '>' + (linked ? "Gerar novo código" : "Gerar código de vínculo") + '</button>') +
+      (linked && !simulationMode ? '<button type="button" class="btn danger" data-action="chat-link-revoke"' +
+        (chatLink.busy ? " disabled" : "") + '>Desvincular chat</button>' : "") +
+      '</div></section></div>';
   }
 
   function profileView(){
@@ -6546,6 +6608,31 @@
   }
   const actionsInFlight = new Set();
   async function act(action, id, trigger) {
+    if (action === "chat-link-generate" || action === "chat-link-revoke") {
+      if (role !== "store" || simulationMode || chatLink.busy) return;
+      if (action === "chat-link-revoke" &&
+          !await confirmInApp("Desvincular chat", "O chat deixará de poder pedir motoboy em nome da sua loja. Você pode vincular de novo quando quiser.", "Desvincular", true)) return;
+      chatLink.busy = true; render();
+      try {
+        if (action === "chat-link-generate") {
+          const { data } = await callChatBridge({ action: "pairStart" });
+          chatLink.code = data.code; chatLink.codeExpiresAt = data.expiresAt; chatLink.error = "";
+          clearInterval(chatLink.timer);
+          chatLink.timer = setInterval(chatLinkCountdown, 1000);
+        } else {
+          await callChatBridge({ action: "pairRevoke" });
+          chatLink.code = ""; chatLink.codeExpiresAt = 0;
+          toast("Chat desvinculado.");
+        }
+      } catch (error) {
+        chatLink.error = error.message || "Não foi possível concluir. Tente novamente.";
+      } finally {
+        chatLink.busy = false;
+        await refreshChatLink();
+        if (view === "chat-link") { render(); chatLinkCountdown(); }
+      }
+      return;
+    }
     const lock = action + ":" + id;
     if(actionsInFlight.has(lock)) return;
     actionsInFlight.add(lock);
@@ -7426,6 +7513,7 @@
       if (v === "integrations" && role === "admin") { refreshIhubMerchants(); refreshAnotaLinks(); }
       if (v === "dashboard" && role === "store") { refreshIhubOrders(); refreshIhubConnection(); }
       if (v === "profile" && role === "store") refreshIhubConnection();
+      if (v === "chat-link" && role === "store") refreshChatLink();
     },
     doAction: function(a, id, trigger){ return act(a, id, trigger).catch(err => toast(err.message, "warn")); },
     enablePush: function(){ return openPushSettings().catch(err => toast(pushError(err), "warn")); },
