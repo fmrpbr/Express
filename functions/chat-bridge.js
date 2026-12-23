@@ -1,8 +1,9 @@
 "use strict";
 
-// Ponte chat–app (fase 1, somente leitura).
-// Cota corridas e consulta pedidos da própria loja, sem criar nem alterar nada.
-// A criação de pedidos (fase 2) reaproveitará o orderCommand com requestId.
+// Ponte chat–app (fases 1 e 2).
+// Fase 1: cota corridas e consulta pedidos da própria loja, somente leitura.
+// Fase 2: cria o pedido confirmado reaproveitando o orderCommand (execute),
+// com requestId obrigatório para a idempotência que o backend já garante.
 
 const Tariffs = require("./tariffs");
 const City = require("./city-access");
@@ -24,7 +25,7 @@ const text = (value, max) => {
   return value.trim();
 };
 
-function createChatBridge(db, clock = Date.now) {
+function createChatBridge(db, clock = Date.now, execute = null) {
   const read = async path => (await db.ref(path).once("value")).val();
 
   async function approvedStore(auth) {
@@ -100,11 +101,53 @@ function createChatBridge(db, clock = Date.now) {
     };
   }
 
+  async function createOrder(auth, input = {}) {
+    const { profile } = await approvedStore(auth);
+    fail(typeof execute === "function", "Criação pelo chat ainda não está ativa.", "failed-precondition");
+    fail(input.confirmed === true,
+      "Confira o resumo com o lojista e confirme antes de publicar.", "failed-precondition");
+    const requestId = key(input.requestId, "Operação");
+    const today = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(new Date(clock()));
+    const orderInput = {
+      serviceType: text(input.serviceType, 20) || "delivery",
+      serviceDate: text(input.serviceDate, 10) || today,
+      city: text(input.city, 120) || text(profile.city, 120) || "Aracruz",
+      clientNeighborhood: text(input.clientNeighborhood, 120),
+      client: text(input.client, 160),
+      phone: text(input.phone, 160),
+      clientStreet: text(input.clientStreet, 160),
+      clientNumber: text(input.clientNumber, 160),
+      clientReference: text(input.clientReference, 160),
+      notes: text(input.notes, 500),
+      selectedZone: text(input.selectedZone, 120),
+      paymentMethod: text(input.paymentMethod, 40),
+      bag: input.bag === true,
+      bank: input.bank === true,
+      fragile: input.fragile === true,
+      importantNotes: input.importantNotes === true,
+    };
+    if (input.urgencyCents !== undefined) {
+      fail(Number.isSafeInteger(input.urgencyCents) && input.urgencyCents >= 300,
+        "O adicional de urgência mínimo é de R$ 3,00.", "invalid-argument");
+      orderInput.urgencyCents = input.urgencyCents;
+    }
+    if (input.expectedFee !== undefined) {
+      fail(typeof input.expectedFee === "number" && Number.isFinite(input.expectedFee),
+        "Valor esperado inválido.", "invalid-argument");
+      orderInput.expectedFee = input.expectedFee;
+    }
+    const result = await execute(auth, { action: "saveOrder", requestId, input: orderInput });
+    return { ...result, requestId };
+  }
+
   return async function chatBridge(auth, data = {}) {
     const { action, input } = data || {};
     if (action === "quote") return quote(auth, input);
     if (action === "orderStatus") return orderStatus(auth, input);
-    throw new ChatBridgeError("invalid-argument", "Ação não suportada nesta fase (somente leitura).");
+    if (action === "createOrder") return createOrder(auth, input);
+    throw new ChatBridgeError("invalid-argument", "Ação não suportada na ponte chat–app.");
   };
 }
 
