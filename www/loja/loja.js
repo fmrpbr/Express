@@ -1577,7 +1577,7 @@ function renderDivulgacao() {
           <button class="btn-soft" type="button" data-action="promo-copy-muse">Copiar instrução para o cliente</button>
           <button class="btn-ghost" type="button" data-action="promo-copy-origin" data-origin="muse">Copiar link Muse</button>
         </div>
-        <p class="fine">Divulgue no balcão, na embalagem e nas redes. O acompanhamento é na conversa do cliente, quando ele perguntar — não há aviso automático no Muse dele nem cadastro novo.</p>
+        <p class="fine">Na página da loja o botão Pedir pelo Muse copia a instrução e abre o Muse ou a loja de apps do aparelho (Google Play no Android, App Store no iPhone); o cliente só cola na conversa. Divulgue no balcão, na embalagem e nas redes. O acompanhamento é na conversa do cliente, quando ele perguntar — não há aviso automático no Muse dele nem cadastro novo.</p>
       </div></div>`
     : `<div class="empty-state"><strong>Defina o endereço da loja</strong>Na aba Loja, salve nome e endereço (slug) para gerar o QR e os links.</div>`}`;
 }
@@ -3314,9 +3314,26 @@ function applyRealStore(store) {
   if (museBox && store.slug) {
     museBox.hidden = false;
     $("#muse-code").textContent = store.slug;
-    $("#muse-copy").onclick = () => copyText(
-      Modo.museInstruction(store.slug, store.name, location.origin),
+    const instruction = Modo.museInstruction(store.slug, store.name, location.origin);
+    const target = Modo.museAppTarget(navigator.userAgent, navigator.maxTouchPoints);
+    $("#muse-copy").onclick = () => copyText(instruction,
       "Instrução copiada. Cole no seu Muse e peça conversando.");
+    // Um toque: copia a instrução com o código e abre a loja de apps
+    // do aparelho (mostra "Abrir" se o Muse já estiver instalado,
+    // "Instalar/Obter" se não). Sem deep link público do Muse, colar
+    // na conversa é o passo que resta — avisado na tela antes de sair.
+    $("#muse-open").onclick = async () => {
+      let copied = false;
+      try { await navigator.clipboard.writeText(instruction); copied = true; }
+      catch { /* sem permissão de área de transferência: mostra o código */ }
+      $("#muse-status").textContent = copied
+        ? `Instrução copiada ✓ Abrindo a ${target.storeLabel}: abra o Muse e cole na conversa para pedir.`
+        : `Código da loja: ${store.slug}. Abrindo a ${target.storeLabel}: abra o Muse e diga esse código para pedir.`;
+      setTimeout(() => {
+        if (target.platform === "other") window.open(target.storeUrl, "_blank", "noopener");
+        else location.href = target.storeUrl;
+      }, 900);
+    };
   }
   $("#footer-line").innerHTML =
     `<strong>Express Entregas</strong> · Aracruz, ES · loja ${esc(store.name)} pelo link próprio.`;

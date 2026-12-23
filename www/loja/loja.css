@@ -395,3 +395,4 @@ body.shop-login-open{overflow:hidden}
 .muse-box{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-top:14px}
 .muse-box h3{margin:0 0 6px}.muse-box p{color:var(--muted);margin:0 0 12px}
 .order-origin{margin:4px 0;color:var(--muted)}
+.muse-box .muse-open{width:auto;padding:14px 22px}

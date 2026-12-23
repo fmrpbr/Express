@@ -161,8 +161,12 @@
     <p class="how-note" id="how-note">Você compra direto da loja. A Express cuida da entrega. Participação gratuita durante a fase de testes em Aracruz.</p>
     <div class="muse-box" id="muse-box" hidden>
       <h3>Pedir pelo Muse</h3>
-      <p>Tem o Muse instalado? Copie a instrução desta loja (código <strong id="muse-code"></strong>), cole uma vez no seu Muse e depois peça conversando — por texto, áudio ou foto. Ele confirma itens, endereço e total com você antes de criar o pedido e te passa o Pix direto da loja.</p>
-      <button class="btn-soft" type="button" id="muse-copy">Copiar instrução para o meu Muse</button>
+      <p>Toque no botão: ele copia a instrução desta loja (código <strong id="muse-code"></strong>) e abre o Muse — ou a loja de apps para baixar, se você ainda não tiver. Depois é só <strong>colar na conversa</strong> e pedir conversando, por texto, áudio ou foto. Ele confirma itens, endereço e total com você antes de criar o pedido e te passa o Pix direto da loja.</p>
+      <div class="btn-row">
+        <button class="btn-primary muse-open" type="button" id="muse-open">Pedir pelo Muse</button>
+        <button class="btn-ghost" type="button" id="muse-copy">Só copiar a instrução</button>
+      </div>
+      <p class="fine" id="muse-status" role="status" aria-live="polite"></p>
     </div>
   </section>
 </main>

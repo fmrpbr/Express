@@ -15,7 +15,18 @@ igual.
    dashboard, na página da loja (**Pedir pelo Muse**) e no link
    `https://www.expressentregas.com.br/loja/?loja=<slug>&origem=muse`
    (QR Code do canal "Muse (conversa)" na Divulgação).
-2. O cliente cola a instrução **uma vez** no Muse dele:
+2. Na página da loja, o botão **Pedir pelo Muse** automatiza a
+   chegada: detecta o aparelho, copia a instrução com o código da
+   loja e abre a loja de apps oficial do Muse — Google Play no
+   Android (`com.facebook.aura`, "Muse from Meta"), App Store no
+   iPhone/iPad (BR, `id6760173601`), página oficial de download no
+   computador. A loja de apps mostra **Abrir** se o Muse já estiver
+   instalado ou **Instalar/Obter** se não estiver. Não há deep link
+   público verificável para abrir o Muse já com o texto pronto, então
+   nenhum esquema é inventado: o passo que resta é o cliente **colar**
+   a instrução copiada na conversa (avisado na tela antes de sair da
+   página; se a cópia falhar, a tela mostra o código para ele dizer).
+   O cliente cola a instrução **uma vez** no Muse dele:
    *"Quero pedir na Loja X pelo Muse. Código da loja: slug (link).
    Guarde esta loja para os próximos pedidos e monte meu pedido
    conversando comigo, confirmando itens, endereço e total antes de
@@ -153,5 +164,8 @@ servidor.)
   "Veio de: Muse (conversa)", comanda com origem, Relatórios por
   origem (conversão não se aplica ao Muse, que é conversa, não
   visita).
-- Página da loja: caixa "Pedir pelo Muse" com código e botão de
-  copiar a instrução (só loja real aprovada).
+- Página da loja: caixa "Pedir pelo Muse" (só loja real aprovada)
+  com código visível, botão de um toque que copia a instrução e abre
+  a loja de apps do aparelho detectado (`museAppTarget` em
+  `www/loja/loja-modo.js`, testado para Android/iPhone/iPad/desktop)
+  e botão "Só copiar a instrução".
