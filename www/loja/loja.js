@@ -4,9 +4,9 @@
  *   sem backend e sem Pix real. É o protótipo original, intacto.
  * - Loja real (?loja=<slug>, ou /loja/<slug> se o hosting entregar a página
  *   nesse caminho): catálogo/pedido/Pix via Function callable `shop`
- *   (contrato em docs/LOJA-PROPRIA-BACKEND.md, PR #23 — depende do deploy
- *   dele). Loja não encontrada, backend indisponível ou erro de rede voltam
- *   para a demonstração identificada, nunca para uma loja fingida.
+ *   (contrato em docs/LOJA-PROPRIA-BACKEND.md). Loja pendente/bloqueada ou
+ *   link inexistente têm tela própria; só backend indisponível/erro de
+ *   rede volta para a demonstração identificada, nunca loja fingida.
  * Preço/total exibidos são prévia; o valor que vale é o do servidor. */
 const money = (v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const $ = (s) => document.querySelector(s);
@@ -364,8 +364,20 @@ const DASH_SECTIONS = [
   ["visao", "Visão geral"], ["pedidos", "Pedidos"], ["loja", "Loja"],
   ["horarios", "Horários"], ["catalogo", "Catálogo"], ["pix", "Pix"],
   ["entrega", "Entrega"], ["cupons", "Cupons"], ["relatorios", "Relatórios"],
-  ["config", "Configurações"],
+  ["config", "Configurações"], ["aprovacoes", "Aprovações"],
 ];
+/* Aprovações só aparece para administrador (claim admin) logado; conta
+ * admin sem loja própria vê só essa seção. */
+function visibleDashSections() {
+  if (dash?.mode === "real" && dash.isAdmin) {
+    return dash.adminOnly
+      ? DASH_SECTIONS.filter(([id]) => id === "aprovacoes")
+      : DASH_SECTIONS;
+  }
+  return DASH_SECTIONS.filter(([id]) => id !== "aprovacoes");
+}
+const pendingApprovalsCount = () =>
+  (dash?.adminStores || []).filter((s) => s.approvalStatus !== "blocked").length;
 const STORE_CATEGORIES = ["Marmitas", "Lanches", "Açaí e sobremesas", "Pizza e massas",
   "Mercado", "Farmácia", "Pet shop", "Bebidas", "Outros"];
 let dash = null;
@@ -493,7 +505,8 @@ function demoDashState() {
     orderFilter: "todos", expandedOrders: new Set(["demo-ord-1043"]),
     productDraft: null, categoryDraft: null, couponDraft: null,
     importDraft: null, productSearch: "", pixTest: null, alert: null,
-    loadingUid: null,
+    loadingUid: null, isAdmin: false, adminOnly: false,
+    adminStores: null, adminError: null, adminLoading: false,
   };
 }
 
@@ -613,7 +626,9 @@ function renderDashHeader() {
   $("#dash-title").textContent = dash.store.name || "Sua loja, seu cliente, seu Pix.";
   $("#dash-subtitle").textContent = demo
     ? "Demonstração com dados de exemplo: navegue por todas as telas. Entre com a conta do painel para configurar a sua loja de verdade."
-    : "Configure a loja, acompanhe pedidos e vendas. A Express cuida da entrega; quem vende e recebe é você.";
+    : dash.adminOnly
+      ? "Conta de administrador da Express: aprove ou bloqueie as lojas próprias aguardando revisão."
+      : "Configure a loja, acompanhe pedidos e vendas. A Express cuida da entrega; quem vende e recebe é você.";
   const link = dashStoreLink();
   $("#dash-link-label").textContent = demo ? "Link da sua loja (exemplo)" : "Link da sua loja";
   $("#dash-link-text").textContent = link
@@ -676,13 +691,25 @@ function renderDashAlert() {
     return;
   }
   const notes = [];
-  if (dash.mode === "real" && !dash.hasStorefront) {
+  if (dash.mode === "real" && dash.adminOnly) {
+    notes.push(`<div class="dash-notice warn"><p><strong>Você entrou como administrador.</strong>
+      Esta conta não tem loja própria; use a aba Aprovações para revisar as lojas aguardando aprovação.</p></div>`);
+  } else if (dash.mode === "real" && !dash.hasStorefront) {
     notes.push(`<div class="dash-notice warn"><p><strong>Sua loja ainda não foi montada.</strong>
       Comece pela aba Loja (nome e endereço), depois Catálogo, Pix e Entrega. O link só recebe pedidos depois da aprovação da loja própria.</p></div>`);
+  } else if (dash.mode === "real" && dash.store.approvalStatus === "blocked") {
+    notes.push(`<div class="dash-notice error"><p><strong>Loja própria bloqueada.</strong>
+      O link não recebe pedidos. Fale com a Express para entender e resolver.</p></div>`);
   } else if (dash.mode === "real" && dash.store.approvalStatus &&
       dash.store.approvalStatus !== "approved") {
+    const missing = Modo.missingSetup({
+      productCount: dash.products.length,
+      pixConfigured: dash.pix.configured, hours: dash.store.hours,
+    });
     notes.push(`<div class="dash-notice warn"><p><strong>Loja própria aguardando aprovação.</strong>
-      Você já pode deixar tudo configurado; o link passa a receber pedidos quando a Express aprovar.</p></div>`);
+      ${missing.length
+        ? `Enquanto a Express não aprova, deixe pronto: ${esc(missing.join(", "))}. O link passa a receber pedidos quando a loja for aprovada e tudo estiver configurado.`
+        : "Catálogo, Pix e horários já estão configurados: falta só a aprovação da Express para o link receber pedidos."}</p></div>`);
   }
   if (dash.alert) notes.push(`<div class="dash-notice warn"><p>${esc(dash.alert)}</p></div>`);
   box.innerHTML = notes.join("");
@@ -693,10 +720,10 @@ function renderDashNav() {
   const blocked = dash.mode === "denied" || dash.mode === "error";
   nav.hidden = blocked;
   document.querySelector(".dash-wrap").hidden = blocked;
-  nav.innerHTML = DASH_SECTIONS.map(([id, label]) => `
+  nav.innerHTML = visibleDashSections().map(([id, label]) => `
     <button type="button" class="dash-tab ${dash.section === id ? "active" : ""}"
       data-action="section" data-section="${id}" aria-pressed="${dash.section === id}">
-      ${label}${id === "pedidos" && awaitingCount() ? `<span class="count">${awaitingCount()}</span>` : ""}
+      ${label}${id === "pedidos" && awaitingCount() ? `<span class="count">${awaitingCount()}</span>` : ""}${id === "aprovacoes" && pendingApprovalsCount() ? `<span class="count">${pendingApprovalsCount()}</span>` : ""}
     </button>`).join("");
 }
 
@@ -1455,18 +1482,61 @@ function renderConfig() {
     </div>`;
 }
 
+/* Fila de aprovação (só administrador): lojas pendentes/bloqueadas com
+ * identificação e prontidão; aprovar/bloquear chama approveStore. */
+function renderAprovacoes() {
+  const panel = dashPanel("aprovacoes");
+  if (!panel) return;
+  if (!(dash.mode === "real" && dash.isAdmin)) { panel.innerHTML = ""; return; }
+  const stores = dash.adminStores || [];
+  const row = (s) => {
+    const missing = Modo.missingSetup({
+      productCount: s.productCount, pixConfigured: s.pixConfigured,
+      hours: s.hoursConfigured ? { 1: true } : null,
+    });
+    const blocked = s.approvalStatus === "blocked";
+    return `<div class="merchant-item"><span class="grow">
+      <strong>${esc(s.name || "(sem nome)")}</strong>
+      <small>${esc([s.slug ? `/${s.slug}` : "", s.city, s.category].filter(Boolean).join(" · "))}${s.createdAt ? ` · criada em ${fmtDate(s.createdAt)}` : ""}</small>
+      <small>${s.productCount || 0} produto(s) · Pix ${s.pixConfigured ? "configurado" : "não configurado"} · horários ${s.hoursConfigured ? "configurados" : "não configurados"}${missing.length ? ` · falta: ${esc(missing.join(", "))}` : " · pronta para vender"}</small></span>
+      <span class="order-status ${blocked ? "bad" : "warn"}">${esc(Modo.approvalStatusLabel(s.approvalStatus))}</span>
+      <span class="btn-row">
+        <button class="btn-soft" type="button" data-action="admin-review"
+          data-id="${esc(s.storeUid)}" data-status="approved">Aprovar</button>
+        ${blocked
+          ? `<button class="btn-ghost" type="button" data-action="admin-review"
+              data-id="${esc(s.storeUid)}" data-status="pending">Voltar p/ pendente</button>`
+          : `<button class="btn-danger" type="button" data-action="admin-review"
+              data-id="${esc(s.storeUid)}" data-status="blocked">Bloquear</button>`}
+      </span></div>`;
+  };
+  panel.innerHTML = `
+    <h2 class="sec-title">Aprovação de lojas</h2>
+    <p class="sec-sub">Lojas próprias aguardando revisão da Express. Aprovar libera o link para receber pedidos (catálogo, Pix e horários são do lojista).</p>
+    <div class="panel"><div class="panel-head"><h2>Aguardando revisão</h2>
+      <button class="btn-ghost" type="button" data-action="admin-refresh">Atualizar</button></div>
+      ${dash.adminLoading ? `<p class="fine">Buscando lojas aguardando aprovação…</p>`
+        : dash.adminError ? `<div class="dash-notice error"><p>${esc(dash.adminError)}</p>
+            <div class="btn-row"><button class="btn-soft" type="button" data-action="admin-refresh">Tentar de novo</button></div></div>`
+        : stores.length ? stores.map(row).join("")
+        : `<p class="fine">Nenhuma loja aguardando aprovação agora.</p>`}
+    </div>`;
+}
+
 const DASH_RENDERERS = {
   visao: renderVisao, pedidos: renderPedidos, loja: renderLoja,
   horarios: renderHorarios, catalogo: renderCatalogo, pix: renderPix,
   entrega: renderEntrega, cupons: renderCupons, relatorios: renderRelatorios,
-  config: renderConfig,
+  config: renderConfig, aprovacoes: renderAprovacoes,
 };
 function renderSection(name) { DASH_RENDERERS[name]?.(); }
 function renderDashboard() {
+  const visible = visibleDashSections().map(([id]) => id);
+  if (!visible.includes(dash.section)) dash.section = visible[0] || "visao";
   renderDashHeader(); renderDashAuth(); renderDashAlert(); renderDashNav();
   DASH_SECTIONS.forEach(([name]) => {
-    dashPanel(name).hidden = name !== dash.section;
-    renderSection(name);
+    dashPanel(name).hidden = name !== dash.section || !visible.includes(name);
+    if (visible.includes(name)) renderSection(name);
   });
 }
 function setDashSection(name) {
@@ -1496,7 +1566,30 @@ async function shareStoreLink() {
   copyText(link, isDemoDash() ? "Link de exemplo copiado." : "Link da loja copiado.");
 }
 
+async function loadAdminStores() {
+  if (!(dash.mode === "real" && dash.isAdmin) || !callShop) return false;
+  dash.adminLoading = true; dash.adminError = null;
+  renderSection("aprovacoes");
+  try {
+    const result = await callShop("listStoreApprovals",
+      { approvalStatuses: ["pending", "blocked"] });
+    dash.adminStores = Array.isArray(result?.stores) ? result.stores : [];
+    return true;
+  } catch (error) {
+    console.warn("listStoreApprovals:", error?.code || error);
+    dash.adminStores = dash.adminStores || [];
+    dash.adminError = /permission-denied/.test(error?.code || "")
+      ? "Esta conta não tem permissão de administrador para aprovar lojas."
+      : (error?.message || "Não foi possível buscar as lojas aguardando aprovação agora.");
+    return false;
+  } finally {
+    dash.adminLoading = false;
+    renderDashNav(); renderSection("aprovacoes");
+  }
+}
+
 async function refreshRealData() {
+  if (dash.adminOnly) return loadAdminStores();
   const [ordersResult, statsResult] = await Promise.allSettled([
     callShop("listOrders", { limit: 50 }),
     callShop("dashboard", { days: dash.statsDays }),
@@ -1660,6 +1753,31 @@ const dashActions = {
   "sign-out": async () => { await signOutDash(); },
   "back-to-demo": () => resetDashToDemo(),
   "retry-real": () => { if (dash.user) loadRealDashboard(dash.user, true); },
+  "admin-refresh": async (btn) => {
+    btn.disabled = true;
+    const ok = await loadAdminStores();
+    toast(ok ? "Lista de aprovações atualizada." : "Não foi possível atualizar agora.");
+  },
+  "admin-review": async (btn) => {
+    const store = (dash.adminStores || []).find((s) => String(s.storeUid) === btn.dataset.id);
+    const status = btn.dataset.status;
+    const label = status === "approved" ? "Aprovar" : status === "blocked" ? "Bloquear" : "Voltar para pendente";
+    if (!window.confirm(`${label} a loja ${store?.name || ""}${store?.slug ? ` (/${store.slug})` : ""}?`)) return;
+    btn.disabled = true;
+    try {
+      await callShop("approveStore", { storeUid: btn.dataset.id, approvalStatus: status });
+      toast(status === "approved"
+        ? `Loja ${store?.name || ""} aprovada. O link já pode receber pedidos.`
+        : status === "blocked" ? `Loja ${store?.name || ""} bloqueada.`
+        : `Loja ${store?.name || ""} voltou para aguardando aprovação.`);
+      await loadAdminStores();
+      // Aprovou/bloqueou a própria loja: atualiza o aviso do dashboard.
+      if (dash.user?.uid === btn.dataset.id && !dash.adminOnly) {
+        await reloadMyStore().catch(() => {});
+        renderDashboard();
+      }
+    } catch (error) { dashError(error, "Não foi possível concluir a revisão agora."); btn.disabled = false; }
+  },
   "refresh-orders": async (btn) => {
     if (isDemoDash()) { demoToast("Pedidos atualizados."); renderSection("pedidos"); return; }
     btn.disabled = true;
@@ -2256,12 +2374,39 @@ async function loadRealDashboard(user, force = false) {
   dash.loadingUid = user.uid;
   dash.user = { uid: user.uid, email: user.email || "" };
   dash.mode = "loading"; dash.alert = null;
+  dash.isAdmin = false; dash.adminOnly = false;
   renderDashboard();
   try {
-    callShop = callShop || initFirebase()?.callShop;
+    const fb = initFirebase();
+    callShop = callShop || fb?.callShop;
     if (!callShop) throw Object.assign(new Error("Serviço indisponível neste endereço."),
       { code: "functions/unavailable" });
-    const data = await callShop("myStore", {});
+    // Claim admin decide se a aba Aprovações aparece. A decisão de
+    // aprovar continua no servidor (approveStore/listStoreApprovals
+    // exigem o claim); aqui é só visibilidade.
+    const authUser = typeof user.getIdTokenResult === "function"
+      ? user : fb?.auth?.currentUser;
+    const [tokenResult, storeResult] = await Promise.allSettled([
+      authUser && fb?.getIdTokenResult
+        ? fb.getIdTokenResult(authUser) : Promise.resolve(null),
+      callShop("myStore", {}),
+    ]);
+    dash.isAdmin = tokenResult.status === "fulfilled" &&
+      tokenResult.value?.claims?.admin === true;
+    if (storeResult.status !== "fulfilled") {
+      const error = storeResult.reason;
+      // Administrador sem loja própria (ou com erro ao carregar a loja)
+      // ainda precisa aprovar lojas: abre só a aba Aprovações.
+      if (dash.isAdmin) {
+        dash.mode = "real"; dash.adminOnly = true; dash.hasStorefront = false;
+        dash.section = "aprovacoes";
+        renderDashboard();
+        await loadAdminStores();
+        return;
+      }
+      throw error;
+    }
+    const data = storeResult.value;
     applyMyStore(data);
     dash.mode = "real";
     dash.hasStorefront = Boolean(data?.storefront);
@@ -2283,6 +2428,7 @@ async function loadRealDashboard(user, force = false) {
     }
     dash.expandedOrders = new Set(dash.orders.slice(0, 1).map((o) => o.id));
     renderDashboard();
+    if (dash.isAdmin) await loadAdminStores();
   } catch (error) {
     console.warn("myStore:", error?.code || error);
     const code = String(error?.code || "");
@@ -2401,6 +2547,7 @@ function initFirebase() {
     signInWithEmailAndPassword: fb.signInWithEmailAndPassword,
     signOut: fb.signOut,
     onAuthStateChanged: fb.onAuthStateChanged,
+    getIdTokenResult: fb.getIdTokenResult,
   };
   callShop = firebaseCtx.callShop;
   return firebaseCtx;
@@ -2418,6 +2565,7 @@ function applyRealStore(store) {
   activeCat = "Tudo";
   document.title = `${store.name} — peça pelo link da loja`;
   $("#demo-banner").hidden = true; // banner some só no modo loja real
+  $("#store-state").hidden = true;
   $("#view-switch").hidden = true;
   $("#view-lojista").hidden = true;
   $("#view-cliente").hidden = false;
@@ -2510,6 +2658,25 @@ async function loadDemoZones() {
   }
 }
 
+/* Loja pendente/bloqueada ou link inexistente: tela própria e clara,
+ * sem cair na demonstração como se a loja não existisse e sem fingir
+ * loja aberta. */
+function showStoreState(state, slug) {
+  mode = "demo"; realStore = null; storeOpen = false;
+  showNotice("");
+  $("#demo-banner").hidden = true;
+  $("#view-switch").hidden = true;
+  $("#view-cliente").hidden = true;
+  $("#view-lojista").hidden = true;
+  $("#cart-bar").hidden = true;
+  $("#store-state-title").textContent = state.title;
+  $("#store-state-message").textContent = state.message;
+  $("#store-state-slug").textContent = slug
+    ? `Endereço acessado: /loja/?loja=${slug}` : "";
+  $("#store-state").hidden = false;
+  document.title = `${state.title} — Express Entregas`;
+}
+
 async function loadRealStore(slug) {
   showNotice("Carregando a loja…");
   try {
@@ -2519,7 +2686,14 @@ async function loadRealStore(slug) {
     if (!store?.name) throw Object.assign(new Error("vazia"), { code: "functions/not-found" });
     applyRealStore(store);
   } catch (error) {
-    // Degradação segura: continua a demonstração identificada, com aviso.
+    const state = Modo.storefrontErrorState(error);
+    if (state.kind !== "unavailable") {
+      console.warn("Loja real:", state.kind, error?.code || error);
+      showStoreState(state, slug);
+      return;
+    }
+    // Erro de rede/serviço: degradação segura para a demonstração
+    // identificada, com aviso.
     console.warn("Loja real indisponível; mostrando demonstração.", error?.code || error);
     mode = "demo"; realStore = null;
     showNotice(Modo.fallbackNotice(error));
@@ -2620,9 +2794,15 @@ async function reportRealPaid() {
 }
 
 renderChips(); renderCatalog(); renderTimeline(); initDashboard();
-/* Com slug: tenta a loja real e degrada para a demonstração identificada
- * se não der. Sem slug: demonstração, mas regiões/taxas são buscadas do
- * servidor (deliveryZones) — nunca lista fixa no cliente. */
+/* Com slug: tenta a loja real (pendente/bloqueada/inexistente têm tela
+ * própria; erro de rede degrada para a demonstração identificada).
+ * Sem slug: demonstração, mas regiões/taxas são buscadas do servidor
+ * (deliveryZones) — nunca lista fixa no cliente. */
 const lojaSlug = Modo.slugFromUrl(location.search, location.pathname);
-if (lojaSlug) loadRealStore(lojaSlug); else loadDemoZones();
+const lojaParam = new URLSearchParams(location.search).get("loja");
+if (lojaSlug) loadRealStore(lojaSlug);
+else if (lojaParam) {
+  showStoreState(Modo.storefrontErrorState({ code: "functions/not-found" }),
+    lojaParam.slice(0, 60));
+} else loadDemoZones();
 

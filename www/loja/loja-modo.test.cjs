@@ -30,13 +30,59 @@ test("slug inválido/reservado não ativa loja real", () => {
   assert.equal(Modo.slugFromUrl("?loja=loja%20com%20espaco", "/loja/"), null);
 });
 
-test("falha do backend volta para demonstração identificada, nunca loja fingida", () => {
-  for (const code of ["functions/not-found", "functions/unimplemented",
+test("pendente/bloqueada/inexistente são estados próprios, não demonstração", () => {
+  const pending = Modo.storefrontErrorState({
+    code: "functions/failed-precondition",
+    message: "Esta loja foi criada e está aguardando aprovação da Express. Ainda não recebe pedidos.",
+    details: { storeStatus: "pending" },
+  });
+  assert.equal(pending.kind, "pending");
+  assert.match(pending.title, /aguardando aprovação/);
+  assert.match(pending.message, /foi criada e está aguardando aprovação/);
+  // Backend antigo sem details: a mensagem também distingue.
+  assert.equal(Modo.storefrontErrorState({
+    code: "functions/failed-precondition",
+    message: "Esta loja foi criada e está aguardando aprovação da Express. Ainda não recebe pedidos.",
+  }).kind, "pending");
+  const blocked = Modo.storefrontErrorState({
+    code: "functions/failed-precondition",
+    message: "Esta loja está bloqueada na Express e não recebe pedidos no momento.",
+    details: { storeStatus: "blocked" },
+  });
+  assert.equal(blocked.kind, "blocked");
+  const missing = Modo.storefrontErrorState({ code: "functions/not-found" });
+  assert.equal(missing.kind, "not-found");
+  assert.match(missing.title, /não encontrado/);
+  assert.equal(Modo.storefrontErrorState({ code: "functions/invalid-argument" }).kind,
+    "not-found");
+  // fallbackNotice não manda pendente/inexistente para a demonstração.
+  assert.doesNotMatch(Modo.fallbackNotice({
+    code: "functions/failed-precondition", details: { storeStatus: "pending" },
+  }), /demonstração/);
+  assert.doesNotMatch(Modo.fallbackNotice({ code: "functions/not-found" }),
+    /demonstração/);
+});
+
+test("erro de rede/serviço volta para demonstração identificada, nunca loja fingida", () => {
+  for (const code of ["functions/unimplemented",
     "functions/unavailable", "functions/internal", undefined]) {
-    const notice = Modo.fallbackNotice(code ? { code } : new Error("rede"));
-    assert.match(notice, /demonstração/);
+    const error = code ? { code } : new Error("rede");
+    assert.equal(Modo.storefrontErrorState(error).kind, "unavailable");
+    assert.match(Modo.fallbackNotice(error), /demonstração/);
   }
-  assert.match(Modo.fallbackNotice({ code: "functions/not-found" }), /Não encontramos/);
+});
+
+test("lojista pendente: o que falta configurar antes de vender", () => {
+  assert.deepEqual(Modo.missingSetup({}), [
+    "catálogo com produtos", "Pix de recebimento", "horários de funcionamento"]);
+  assert.deepEqual(Modo.missingSetup({
+    productCount: 3, pixConfigured: true, hours: { 1: { open: "10:00", close: "22:00" } },
+  }), []);
+  assert.deepEqual(Modo.missingSetup({ productCount: 1, pixConfigured: false, hours: null }),
+    ["Pix de recebimento", "horários de funcionamento"]);
+  assert.equal(Modo.approvalStatusLabel("pending"), "Aguardando aprovação");
+  assert.equal(Modo.approvalStatusLabel("blocked"), "Bloqueada");
+  assert.equal(Modo.approvalStatusLabel("approved"), "Aprovada");
 });
 
 test("rótulo de funcionamento reflete pausa/horário/Pix do servidor", () => {

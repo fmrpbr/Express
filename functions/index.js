@@ -58,7 +58,9 @@ exports.shop = onCall(async request => {
   try {
     return await shop(request.auth, request.data, { ip: request.rawRequest?.ip || "" });
   } catch (error) {
-    if (error instanceof ShopError) throw new HttpsError(error.code, error.message);
+    if (error instanceof ShopError) {
+      throw new HttpsError(error.code, error.message, error.details || undefined);
+    }
     console.error("Falha na loja própria", error.code || error.name);
     throw new HttpsError("internal", "Não foi possível concluir. Tente novamente.");
   }
