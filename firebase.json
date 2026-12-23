@@ -8,10 +8,7 @@
         "node_modules",
         ".git",
         "firebase-debug.log",
-        "firebase-debug.*.log",
-        ".env",
-        ".env.*",
-        "!.env.example"
+        "firebase-debug.*.log"
       ]
     },
     {
@@ -22,9 +19,7 @@
         "node_modules",
         ".git",
         "firebase-debug.log",
-        "firebase-debug.*.log",
-        ".env",
-        ".env.*"
+        "firebase-debug.*.log"
       ]
     }
   ],
