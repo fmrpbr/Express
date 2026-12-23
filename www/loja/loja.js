@@ -931,20 +931,33 @@ function imageFieldHtml({ name, label, value, cover, kind, productId }) {
     <label class="img-url">ou cole o endereço https
       <input name="${name}" type="url" inputmode="url" placeholder="https://…"
         value="${esc(shown)}" data-image-input="${name}"></label>
-    <small>Foto do celular é comprimida antes de enviar (logo/produto até 800px, capa até 1600px) e fica salva na loja.</small>
+    <small>${kind === "cover"
+      ? "A capa é recortada no centro em formato panorâmico (1600×640), igual à prévia. Use uma foto horizontal."
+      : kind === "logo"
+        ? "A logo é recortada no centro em formato quadrado (800×800), igual à prévia. Prefira imagem quadrada com o desenho no centro."
+        : "A foto é recortada no centro em formato quadrado (800×800), igual à prévia."}
+      A imagem é comprimida antes de enviar e fica salva na loja.</small>
   </div>`;
 }
 
 /* Compressão no cliente: redimensiona mantendo proporção e gera JPEG
  * leve para o upload caber no limite do servidor (512 KB). */
-async function compressImage(file, maxSide) {
+/* Recorte central fiel ao quadro final: logo/produto quadrados,
+ * capa panorâmica. Imagem vertical/horizontal nunca estica o cartão. */
+async function compressImage(file, kind) {
   const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" })
     .catch(() => createImageBitmap(file));
-  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const target = kind === "cover" ? { w: 1600, h: 640 } : { w: 800, h: 800 };
+  const ratio = target.w / target.h;
+  let sw = bitmap.width, sh = bitmap.height;
+  if (sw / sh > ratio) sw = Math.round(sh * ratio); else sh = Math.round(sw / ratio);
+  const sx = Math.round((bitmap.width - sw) / 2);
+  const sy = Math.round((bitmap.height - sh) / 2);
+  const scale = Math.min(1, target.w / sw, target.h / sh);
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  canvas.width = Math.max(1, Math.round(sw * scale));
+  canvas.height = Math.max(1, Math.round(sh * scale));
+  canvas.getContext("2d").drawImage(bitmap, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
   for (const quality of [0.82, 0.7, 0.55]) {
     const dataUrl = canvas.toDataURL("image/jpeg", quality);
     if (dataUrl.length <= 680000) return dataUrl;
@@ -980,7 +993,7 @@ async function handleImageUpload(input) {
   syncDraftsBeforeImageRender(kind);
   setStatus("Comprimindo…");
   try {
-    const dataUrl = await compressImage(file, kind === "cover" ? 1600 : 800);
+    const dataUrl = await compressImage(file, kind);
     if (isDemoDash()) {
       if (kind === "product") {
         if (dash.productDraft) dash.productDraft.photoUrl = dataUrl;
