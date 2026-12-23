@@ -71,6 +71,7 @@
       desc: String(p.description || ""),
       price: (Number(p.priceCents) || 0) / 100,
       available: p.available !== false,
+      featured: p.featured === true,
       photoUrl: /^https:\/\//.test(p.photoUrl || "") ? p.photoUrl : "",
       hue: 210,
       initials: String(p.name || "LO").slice(0, 2).toUpperCase(),
@@ -116,6 +117,7 @@
         reference: (form.referencia || "").trim(),
       },
       neighborhood: form.bairroNome.trim(),
+      ...((form.cupom || "").trim() ? { couponCode: form.cupom.trim().toUpperCase() } : {}),
       selectedZone: form.zona,
       notes: (form.observacao || "").trim(),
     };
@@ -161,9 +163,227 @@
     return parts.join(" · ");
   }
 
+  /* ---------- Dashboard do lojista (helpers puros) ---------- */
+
+  const isHttpsUrl = (value) => /^https:\/\/[^\s]+$/i.test(String(value || "").trim());
+
+  /* "22,90" / "22.90" / "1.234,56" / "R$ 10" -> centavos (inteiro) ou null. */
+  function parseMoneyToCents(value) {
+    let raw = String(value ?? "").trim().replace(/^R\$\s*/i, "").replace(/\s/g, "");
+    if (!raw) return null;
+    if (raw.includes(",")) raw = raw.replace(/\./g, "").replace(",", ".");
+    if (!/^\d+(\.\d{1,2})?$/.test(raw)) return null;
+    const cents = Math.round(parseFloat(raw) * 100);
+    return Number.isSafeInteger(cents) ? cents : null;
+  }
+  const centsToInput = (cents) =>
+    (Number(cents) || 0) === 0 ? "" : ((Number(cents) || 0) / 100).toFixed(2).replace(".", ",");
+
+  /* Link público da loja. Hoje o hosting entrega a página com ?loja=<slug>
+   * (sem rewrite /loja/**), então é essa a forma divulgada. */
+  function storeLink(slug, origin) {
+    const clean = normalizeSlug(slug);
+    if (!clean) return "";
+    const base = /^https?:\/\//.test(origin || "") ? String(origin).replace(/\/$/, "")
+      : "https://www.expressentregas.com.br";
+    return `${base}/loja/?loja=${clean}`;
+  }
+
+  function slugifyName(name) {
+    const slug = String(name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40)
+      .replace(/-+$/g, "");
+    return normalizeSlug(slug);
+  }
+
+  /* Horários: formulário (segunda..domingo) <-> objeto do servidor
+   * ({ "0".."6": {open, close} }, 0=domingo; dia ausente = fechada). */
+  const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+  const WEEK_LABELS = { 0: "Domingo", 1: "Segunda", 2: "Terça", 3: "Quarta",
+    4: "Quinta", 5: "Sexta", 6: "Sábado" };
+  function hoursToRows(hours) {
+    return WEEK_ORDER.map((day) => {
+      const range = hours?.[String(day)] || hours?.[day];
+      return { day, label: WEEK_LABELS[day], closed: !(range?.open && range?.close),
+        open: range?.open || "10:30", close: range?.close || "22:00" };
+    });
+  }
+  function rowsToHours(rows) {
+    const hours = {};
+    for (const row of rows || []) {
+      if (row.closed) continue;
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(row.open || "") ||
+          !/^([01]\d|2[0-3]):[0-5]\d$/.test(row.close || "") || row.open === row.close) {
+        return { error: `Confira o horário de ${WEEK_LABELS[row.day] || "um dia"}: abre e fecha precisam ser válidos e diferentes.` };
+      }
+      hours[String(row.day)] = { open: row.open, close: row.close };
+    }
+    if (!Object.keys(hours).length) {
+      return { error: "Deixe pelo menos um dia aberto. Para fechar por um período, use Pausar loja na aba Loja." };
+    }
+    return { hours };
+  }
+
+  /* Status do pedido da loja própria -> rótulo e ações do lojista.
+   * Ações são os nomes das actions do backend `shop`. */
+  function orderStatusMeta(order) {
+    const status = order?.status || "";
+    if (order?.delivery?.done || status === "delivered") {
+      return { label: "Entregue", tone: "ok", actions: [] };
+    }
+    switch (status) {
+      case "awaiting_payment":
+        return { label: "Aguardando Pix", tone: "warn", actions: ["confirmPix", "rejectOrder"] };
+      case "awaiting_confirmation":
+        return { label: "Cliente informou pagamento", tone: "warn", actions: ["confirmPix", "rejectOrder"] };
+      case "confirmed":
+        return { label: "Pix confirmado", tone: "ok", actions: ["markPreparing", "markReady", "rejectOrder"] };
+      case "preparing":
+        return { label: "Em preparo", tone: "info", actions: ["markReady", "rejectOrder"] };
+      case "ready":
+        return { label: "Pronto", tone: "info", actions: ["callCourier"] };
+      case "dispatched":
+        return { label: "Saiu para entrega", tone: "info", actions: [] };
+      case "rejected":
+        return { label: "Recusado", tone: "bad", actions: [] };
+      case "expired":
+        return { label: "Expirado sem Pix", tone: "bad", actions: [] };
+      default:
+        return { label: status || "Pedido", tone: "info", actions: [] };
+    }
+  }
+  const ORDER_ACTION_LABELS = {
+    confirmPix: "Confirmar Pix recebido",
+    rejectOrder: "Recusar pedido",
+    markPreparing: "Começar preparo",
+    markReady: "Pronto · chamar motoboy",
+    callCourier: "Chamar motoboy Express",
+  };
+  /* Filtro da lista de pedidos: grupos de status do servidor. */
+  const ORDER_FILTERS = [
+    { id: "todos", label: "Todos", statuses: null },
+    { id: "aguardando", label: "Aguardando Pix", statuses: ["awaiting_payment", "awaiting_confirmation"] },
+    { id: "confirmados", label: "Confirmados", statuses: ["confirmed"] },
+    { id: "preparo", label: "Em preparo", statuses: ["preparing", "ready"] },
+    { id: "entrega", label: "Em entrega", statuses: ["dispatched"] },
+    { id: "encerrados", label: "Entregues/recusados", statuses: ["rejected", "expired", "delivered"] },
+  ];
+  function orderMatchesFilter(order, filterId) {
+    const filter = ORDER_FILTERS.find((f) => f.id === filterId) || ORDER_FILTERS[0];
+    if (!filter.statuses) return true;
+    if (order?.delivery?.done) return filter.id === "encerrados";
+    return filter.statuses.includes(order?.status);
+  }
+
+  /* CSV colado/arquivo -> linhas de importCatalog. Aceita ; ou , como
+   * separador, cabeçalho opcional (nome/produto, categoria, preço/valor,
+   * descrição) e campos entre aspas. Preço vira centavos; linha inválida
+   * entra em errors com o número da linha, nunca é inventada. */
+  function splitCsvLine(line, delimiter) {
+    const cells = [];
+    let current = "", quoted = false;
+    for (let i = 0; i < line.length; i += 1) {
+      const ch = line[i];
+      if (quoted) {
+        if (ch === '"' && line[i + 1] === '"') { current += '"'; i += 1; }
+        else if (ch === '"') quoted = false;
+        else current += ch;
+      } else if (ch === '"') quoted = true;
+      else if (ch === delimiter) { cells.push(current.trim()); current = ""; }
+      else current += ch;
+    }
+    cells.push(current.trim());
+    return cells;
+  }
+  function parseCsvCatalog(text) {
+    const lines = String(text || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const rows = [], errors = [];
+    if (!lines.length) return { rows, errors: ["Nenhuma linha encontrada."] };
+    const delimiter = lines[0].includes(";") ? ";" : ",";
+    let columns = { name: 0, category: 1, price: 2, description: 3 };
+    let start = 0;
+    const head = splitCsvLine(lines[0], delimiter)
+      .map((c) => c.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
+    if (head.some((c) => /nome|produto|preco|valor|categoria/.test(c))) {
+      columns = {
+        name: head.findIndex((c) => /nome|produto/.test(c)),
+        category: head.findIndex((c) => /categoria/.test(c)),
+        price: head.findIndex((c) => /preco|valor/.test(c)),
+        description: head.findIndex((c) => /descricao|detalhe/.test(c)),
+      };
+      if (columns.name < 0) columns.name = 0;
+      if (columns.price < 0) columns.price = 2;
+      start = 1;
+    }
+    for (let i = start; i < lines.length; i += 1) {
+      const cells = splitCsvLine(lines[i], delimiter);
+      const name = (cells[columns.name] || "").trim();
+      const priceCents = parseMoneyToCents(cells[columns.price]);
+      if (!name || !(priceCents > 0)) {
+        errors.push(`Linha ${i + 1}: informe nome e preço válido (ex.: Marmita;Marmitas;22,90).`);
+        continue;
+      }
+      rows.push({
+        name: name.slice(0, 120),
+        category: (columns.category >= 0 ? cells[columns.category] || "" : "").trim().slice(0, 80) || "Outros",
+        priceCents,
+        description: (columns.description >= 0 ? cells[columns.description] || "" : "").trim().slice(0, 500),
+      });
+    }
+    return { rows, errors };
+  }
+
+  /* Cupom: rótulo e payload do saveCoupon a partir do formulário.
+   * value: percent = pontos percentuais (10 = 10%); fixed = centavos.
+   * Datas em ms (mesma convenção de createdAt/pauseUntil); vazio = null. */
+  function couponLabel(coupon, moneyFn) {
+    if (!coupon) return "";
+    return coupon.type === "fixed"
+      ? `${moneyFn((Number(coupon.value) || 0) / 100)} de desconto`
+      : `${Number(coupon.value) || 0}% de desconto`;
+  }
+  function buildCouponInput(form) {
+    const code = String(form.code || "").trim().toUpperCase().replace(/\s+/g, "");
+    if (!/^[A-Z0-9_-]{3,30}$/.test(code)) {
+      return { error: "Código do cupom: 3 a 30 letras, números, hífen ou underline, sem espaços." };
+    }
+    const type = form.type === "fixed" ? "fixed" : "percent";
+    const value = type === "fixed"
+      ? parseMoneyToCents(form.value)
+      : Math.round(Number(String(form.value || "").replace(",", ".")) || 0);
+    if (!(value > 0) || (type === "percent" && value > 100)) {
+      return { error: type === "percent"
+        ? "Desconto percentual entre 1% e 100%."
+        : "Informe o valor do desconto em reais." };
+    }
+    const minOrderCents = form.minOrder ? parseMoneyToCents(form.minOrder) : 0;
+    if (minOrderCents === null || minOrderCents < 0) return { error: "Pedido mínimo do cupom inválido." };
+    const toMs = (v) => {
+      if (!v) return null;
+      const ms = new Date(v).getTime();
+      return Number.isFinite(ms) ? ms : undefined;
+    };
+    const startsAt = toMs(form.startsAt), endsAt = toMs(form.endsAt);
+    if (startsAt === undefined || endsAt === undefined) return { error: "Confira as datas do cupom." };
+    if (startsAt && endsAt && endsAt <= startsAt) return { error: "O cupom termina antes de começar." };
+    const maxUses = form.maxUses === "" || form.maxUses == null
+      ? null : parseInt(form.maxUses, 10);
+    if (maxUses !== null && !(maxUses >= 1)) return { error: "Limite de usos: número a partir de 1, ou vazio para ilimitado." };
+    return { input: { ...(form.id ? { id: String(form.id) } : {}), code, type, value,
+      minOrderCents, startsAt, endsAt, maxUses, active: form.active !== false } };
+  }
+
+  /* Pausa temporária: minutos a partir de agora -> pauseUntil (ms). */
+  const pauseUntilFrom = (minutes, now = Date.now()) =>
+    now + Math.max(1, Number(minutes) || 0) * 60000;
+
   return {
     normalizeSlug, slugFromUrl, fallbackNotice, acceptingLabel,
     mapCatalog, buildCreateOrderInput, requestIdFor, statusStep,
     isTerminal, hoursSummary,
+    isHttpsUrl, parseMoneyToCents, centsToInput, storeLink, slugifyName,
+    hoursToRows, rowsToHours, WEEK_ORDER, WEEK_LABELS, orderStatusMeta, ORDER_ACTION_LABELS,
+    ORDER_FILTERS, orderMatchesFilter, parseCsvCatalog,
+    couponLabel, buildCouponInput, pauseUntilFrom,
   };
 });

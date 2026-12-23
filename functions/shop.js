@@ -358,6 +358,7 @@ function createShop(db, clock = Date.now, execute = null) {
         id: product.id, categoryId: product.categoryId, name: product.name,
         description: product.description || "", priceCents: product.priceCents,
         photoUrl: product.photoUrl || "", available: product.available !== false,
+        featured: product.featured === true,
         order: product.order || 0,
         optionGroups: optionGroupsView(product.optionGroups, onlyAvailable),
       }));
@@ -389,9 +390,12 @@ function createShop(db, clock = Date.now, execute = null) {
     ]);
     const areas = zonesView(areasOf(storefront, rates), rates, config, now);
     const open = openNow(storefront, now);
-    const paused = storefront.paused === true;
+    const paused = storefront.paused === true ||
+      (Number(storefront.pauseUntil) > now);
     return {
       slug, name: storefront.name, description: storefront.description || "",
+      category: storefront.category || "", coverUrl: storefront.coverUrl || "",
+      pickupAddress: storefront.pickupAddress || "", phone: storefront.phone || "",
       logoUrl: storefront.logoUrl || "", whatsapp: storefront.whatsapp || "",
       hours: storefront.hours || null, openNow: open, paused,
       prepMinutes: storefront.prepMinutes ?? null,
@@ -429,6 +433,7 @@ function createShop(db, clock = Date.now, execute = null) {
 
   async function publicOrderView(order) {
     return {
+      id: order.id,
       code: order.code, status: order.status, pixStatus: order.pixStatus,
       message: STATUS_MESSAGES[order.status] || "Pedido atualizado.",
       storeName: order.storeName, slug: order.slug,
@@ -439,6 +444,8 @@ function createShop(db, clock = Date.now, execute = null) {
         lineTotalCents: item.lineTotalCents,
       })),
       itemsTotalCents: order.itemsTotalCents,
+      discountCents: order.discountCents || 0,
+      couponCode: order.coupon?.code || null,
       deliveryFeeCents: order.deliveryFeeCents,
       totalCents: order.totalCents,
       neighborhood: order.neighborhood, zone: order.zone,
@@ -537,8 +544,9 @@ function createShop(db, clock = Date.now, execute = null) {
     };
     const neighborhood = text(input.neighborhood, 120, true);
     const notes = text(input.notes, 500);
+    const couponCode = text(input.couponCode, 40).toUpperCase();
     const fingerprint = sha256(JSON.stringify({
-      slug, requestedItems, customer, neighborhood,
+      slug, requestedItems, customer, neighborhood, couponCode,
       selectedZone: text(input.selectedZone, 120), notes,
     }));
     const orderId = `shop_${sha256(`${storeUid}:${requestId}`).slice(0, 32)}`;
@@ -554,7 +562,8 @@ function createShop(db, clock = Date.now, execute = null) {
       };
     }
 
-    fail(storefront.paused !== true, "A loja pausou os pedidos no momento.", "failed-precondition");
+    fail(storefront.paused !== true && !(Number(storefront.pauseUntil) > now),
+      "A loja pausou os pedidos no momento.", "failed-precondition");
     fail(openNow(storefront, now), "A loja está fechada neste horário.", "failed-precondition");
     const [catalog, pix] = await Promise.all([
       read(`catalogs/${storeUid}`), read(`storefrontPix/${storeUid}`),
@@ -588,6 +597,26 @@ function createShop(db, clock = Date.now, execute = null) {
     fail(itemsTotalCents >= (storefront.minOrderCents || 0),
       "O pedido está abaixo do valor mínimo da loja.", "failed-precondition");
 
+    // Cupom validado e precificado no servidor; desconto só sobre produtos.
+    let coupon = null, discountCents = 0;
+    if (couponCode) {
+      const coupons = await read(`shopCoupons/${storeUid}`);
+      const entry = Object.entries(coupons || {})
+        .find(([, c]) => c.code === couponCode);
+      fail(entry, "Cupom não encontrado. Confira o código.", "failed-precondition");
+      coupon = { id: entry[0], ...entry[1] };
+      fail(coupon.active !== false, "Este cupom não está ativo.", "failed-precondition");
+      fail(!coupon.startsAt || now >= coupon.startsAt,
+        "Este cupom ainda não começou a valer.", "failed-precondition");
+      fail(!coupon.endsAt || now <= coupon.endsAt,
+        "Este cupom já venceu.", "failed-precondition");
+      fail(itemsTotalCents >= (coupon.minOrderCents || 0),
+        "O pedido está abaixo do valor mínimo deste cupom.", "failed-precondition");
+      discountCents = coupon.type === "percent"
+        ? Math.floor(itemsTotalCents * coupon.value / 100)
+        : Math.min(coupon.value, itemsTotalCents);
+      fail(discountCents > 0, "Este cupom não gera desconto neste pedido.", "failed-precondition");
+    }
     const { rates, config } = await ratesFor(storefront.cityId || City.PILOT, now);
     const areas = areasOf(storefront, rates);
     let zone = text(input.selectedZone, 120);
@@ -598,7 +627,7 @@ function createShop(db, clock = Date.now, execute = null) {
     }
     fail(areas.includes(zone), "A loja não entrega neste bairro/região.", "failed-precondition");
     const feeCents = deliveryFeeCents(zone, neighborhood, rates, config, now);
-    const totalCents = itemsTotalCents + feeCents;
+    const totalCents = itemsTotalCents - discountCents + feeCents;
     fail(totalCents <= MAX_TOTAL_CENTS, "Valor do pedido acima do limite.", "invalid-argument");
 
     // Limite antifraude por telefone (e IP, quando a Function o informa).
@@ -639,7 +668,9 @@ function createShop(db, clock = Date.now, execute = null) {
     const order = {
       id: orderId, code, storeUid, slug, storeName: storefront.name,
       cityId: storefront.cityId || City.PILOT,
-      items, itemsTotalCents, deliveryFeeCents: feeCents, totalCents,
+      items, itemsTotalCents, discountCents,
+      coupon: coupon ? { id: coupon.id, code: coupon.code, discountCents } : null,
+      deliveryFeeCents: feeCents, totalCents,
       zone, neighborhood, customer, notes,
       status: "awaiting_payment", pixStatus: "pending",
       pix: { brCode, receiverName: pix.receiverName, txid, amountCents: totalCents },
@@ -654,6 +685,24 @@ function createShop(db, clock = Date.now, execute = null) {
     fail(saved, "Não foi possível registrar o pedido. Tente novamente.", "internal");
     fail(saved.fingerprint === fingerprint,
       "Identificador reutilizado com outros dados.", "already-exists");
+    if (coupon && created.committed) {
+      const claim = await transact(`shopCoupons/${storeUid}/${coupon.id}`, current => {
+        if (!current) return undefined;
+        if (current.maxUses && (current.usedCount || 0) >= current.maxUses) return undefined;
+        return { ...current, usedCount: (current.usedCount || 0) + 1, updatedAt: now };
+      });
+      if (!claim.committed) {
+        // Limite atingido entre a validação e a criação: cancela o pedido
+        // recém-criado sem cobrar nada (Pix ainda não foi pago).
+        await transact(`shopOrders/${orderId}`, current =>
+          current && current.status === "awaiting_payment"
+            ? { ...current, status: "rejected", pixStatus: "rejected",
+                rejectReason: "Cupom esgotado.", expiresAt: null, updatedAt: now }
+            : undefined);
+        throw new ShopError("failed-precondition",
+          "Este cupom atingiu o limite de usos. Faça o pedido sem o cupom.");
+      }
+    }
     const indexes = {
       [`shopOrderCodes/${saved.code}`]: orderId,
       [`shopPhoneOrders/${storeUid}/${sha256(customer.phone)}/${orderId}`]: now,
@@ -679,11 +728,19 @@ function createShop(db, clock = Date.now, execute = null) {
   }
 
   async function myStore(auth) {
-    const { uid } = await approvedStore(auth);
-    const [storefront, pix, catalog] = await Promise.all([
+    const { uid, profile } = await approvedStore(auth);
+    const now = clock();
+    const [storefront, pix, catalog, coupons] = await Promise.all([
       read(`storefronts/${uid}`), read(`storefrontPix/${uid}`), read(`catalogs/${uid}`),
+      read(`shopCoupons/${uid}`),
     ]);
+    const { rates, config } = await ratesFor(
+      storefront?.cityId || City.cityForProfile(profile), now);
     return {
+      coupons: Object.entries(coupons || {})
+        .map(([id, coupon]) => ({ id, ...coupon }))
+        .sort((a, b) => a.code.localeCompare(b.code)),
+      zones: zonesView(Object.keys(rates.zones || {}), rates, config, now),
       storefront: storefront ? { storeUid: uid, ...storefront } : null,
       pix: pix?.key
         ? { configured: true, keyMasked: maskPixKey(pix.key),
@@ -718,9 +775,32 @@ function createShop(db, clock = Date.now, execute = null) {
       current => (current === null || current === uid ? uid : undefined));
     fail(claim.value === uid, "Este endereço de loja já está em uso. Escolha outro.",
       "already-exists");
+    const phoneDigits = String(input.phone ?? existing?.phone ?? "").replace(/\D/g, "");
+    fail(!phoneDigits || /^[1-9]\d9?\d{8}$/.test(
+      phoneDigits.length > 11 && phoneDigits.startsWith("55")
+        ? phoneDigits.slice(2) : phoneDigits),
+      "Telefone da loja inválido.", "invalid-argument");
+    const pauseUntil = input.pauseUntil !== undefined ? input.pauseUntil
+      : (existing?.pauseUntil ?? null);
+    fail(pauseUntil === null || (Number.isSafeInteger(pauseUntil) &&
+      pauseUntil > 0 && pauseUntil < now + 7 * 86400000),
+      "Pausa temporária inválida.", "invalid-argument");
+    const settingsIn = input.settings ?? existing?.settings ?? {};
+    fail(settingsIn && typeof settingsIn === "object" && !Array.isArray(settingsIn),
+      "Configurações inválidas.", "invalid-argument");
     const storefront = {
       slug, name,
       description: text(input.description ?? existing?.description, 300),
+      category: text(input.category ?? existing?.category, 80),
+      coverUrl: httpsUrl(input.coverUrl ?? existing?.coverUrl, "Capa"),
+      pickupAddress: text(input.pickupAddress ?? existing?.pickupAddress, 240),
+      phone: phoneDigits,
+      pauseUntil,
+      settings: {
+        notifyNewOrder: settingsIn.notifyNewOrder !== false,
+        notifyPix: settingsIn.notifyPix !== false,
+        notifyDelivery: settingsIn.notifyDelivery !== false,
+      },
       logoUrl: httpsUrl(input.logoUrl ?? existing?.logoUrl, "Logo"),
       whatsapp: whatsappDigits,
       hours: input.hours !== undefined ? validHours(input.hours) : (existing?.hours || null),
@@ -844,6 +924,8 @@ function createShop(db, clock = Date.now, execute = null) {
       photoUrl: httpsUrl(input.photoUrl ?? existing?.photoUrl, "Foto do produto"),
       available: input.available !== undefined
         ? input.available === true : existing?.available !== false,
+      featured: input.featured !== undefined
+        ? input.featured === true : existing?.featured === true,
       order: input.order !== undefined ? intIn(input.order, 0, 9999, "Ordem")
         : (existing?.order || 0),
       optionGroups: input.optionGroups !== undefined
@@ -873,9 +955,17 @@ function createShop(db, clock = Date.now, execute = null) {
     return { uid, profile, order: await lazyExpire(order) };
   }
 
+  const OWNER_STATUS_LABELS = {
+    awaiting_payment: "Aguardando Pix", awaiting_confirmation: "Conferir Pix",
+    confirmed: "Pix confirmado", preparing: "Em preparo", ready: "Pronto",
+    dispatched: "Saiu para entrega", rejected: "Recusado", expired: "Expirado",
+  };
   async function ownerOrderView(order) {
     const { fingerprint, ...view } = order;
-    return { ...view, delivery: await deliveryView(order) };
+    const delivery = await deliveryView(order);
+    const delivered = delivery?.done === true;
+    return { ...view, delivery, delivered,
+      statusLabel: delivered ? "Entregue" : (OWNER_STATUS_LABELS[order.status] || order.status) };
   }
 
   async function listOrders(auth, input = {}) {
@@ -1019,6 +1109,181 @@ function createShop(db, clock = Date.now, execute = null) {
     return ownerOrderView(finalOrder);
   }
 
+  async function saveCoupon(auth, input = {}) {
+    const { uid } = await approvedStore(auth);
+    const coupons = await read(`shopCoupons/${uid}`);
+    const id = input.id ? key(input.id, "Cupom")
+      : `cup_${crypto.randomBytes(6).toString("hex")}`;
+    const existing = coupons?.[id];
+    fail(existing || Object.keys(coupons || {}).length < 100,
+      "Limite de cupons atingido.", "resource-exhausted");
+    const code = text(input.code ?? existing?.code, 40, true).toUpperCase();
+    fail(/^[A-Z0-9][A-Z0-9_-]{1,39}$/.test(code),
+      "Código do cupom inválido. Use letras, números, hífen ou sublinhado.", "invalid-argument");
+    fail(!Object.entries(coupons || {}).some(([otherId, c]) =>
+      otherId !== id && c.code === code),
+      "Já existe um cupom com este código.", "already-exists");
+    const type = input.type ?? existing?.type;
+    fail(["percent", "fixed"].includes(type), "Tipo de cupom inválido.", "invalid-argument");
+    const value = intIn(input.value ?? existing?.value, 1,
+      type === "percent" ? 90 : MAX_TOTAL_CENTS, "Valor do cupom");
+    const startsAt = input.startsAt !== undefined ? input.startsAt : (existing?.startsAt ?? null);
+    const endsAt = input.endsAt !== undefined ? input.endsAt : (existing?.endsAt ?? null);
+    for (const [label, at] of [["Início", startsAt], ["Validade", endsAt]]) {
+      fail(at === null || (Number.isSafeInteger(at) && at > 0),
+        `${label} do cupom inválido.`, "invalid-argument");
+    }
+    fail(!startsAt || !endsAt || endsAt > startsAt,
+      "A validade deve ser depois do início.", "invalid-argument");
+    const maxUses = input.maxUses !== undefined ? input.maxUses : (existing?.maxUses ?? null);
+    fail(maxUses === null || maxUses === 0 ||
+      (Number.isSafeInteger(maxUses) && maxUses >= 1 && maxUses <= 100000),
+      "Limite de usos inválido.", "invalid-argument");
+    const coupon = {
+      code, type, value,
+      minOrderCents: input.minOrderCents !== undefined
+        ? intIn(input.minOrderCents, 0, MAX_TOTAL_CENTS, "Pedido mínimo do cupom")
+        : (existing?.minOrderCents || 0),
+      startsAt, endsAt, maxUses: maxUses || null,
+      usedCount: existing?.usedCount || 0,
+      active: input.active !== undefined ? input.active === true : existing?.active !== false,
+      createdAt: existing?.createdAt || clock(), updatedAt: clock(),
+    };
+    await db.ref(`shopCoupons/${uid}/${id}`).set(coupon);
+    return { id, ...coupon };
+  }
+
+  async function deleteCoupon(auth, input = {}) {
+    const { uid } = await approvedStore(auth);
+    const id = key(input.id, "Cupom");
+    fail(await read(`shopCoupons/${uid}/${id}`), "Cupom não encontrado.", "not-found");
+    await db.ref(`shopCoupons/${uid}/${id}`).remove();
+    return { id, deleted: true };
+  }
+
+  async function pixTest(auth) {
+    const { uid } = await approvedStore(auth);
+    const pix = await read(`storefrontPix/${uid}`);
+    fail(pix?.key && pix.receiverName && pix.city,
+      "Configure a chave Pix antes de testar.", "failed-precondition");
+    let brCode;
+    try {
+      brCode = buildPixBrCode({ key: pix.key, receiverName: pix.receiverName,
+        city: pix.city, amountCents: 1, txid: "TESTELOJA" });
+    } catch {
+      throw new ShopError("failed-precondition",
+        "A configuração de Pix da loja está inválida. Confira chave, recebedor e cidade.");
+    }
+    return { brCode, amountCents: 1, receiverName: pix.receiverName };
+  }
+
+  // Confirmação da prévia de importação: valida tudo antes; duplicado ou
+  // preço inválido recusa a lista inteira, sem importar nada pela metade.
+  async function importCatalog(auth, input = {}) {
+    const { uid } = await approvedStore(auth);
+    fail(Array.isArray(input.rows) && input.rows.length >= 1 && input.rows.length <= 200,
+      "Informe de 1 a 200 itens para importar.", "invalid-argument");
+    const catalog = await read(`catalogs/${uid}`);
+    const existingNames = new Set(Object.values(catalog?.products || {})
+      .map(product => product.name.trim().toLowerCase()));
+    const seen = new Set();
+    const rows = input.rows.map(row => {
+      const name = text(row?.name, 120, true);
+      const normalized = name.toLowerCase();
+      fail(!seen.has(normalized) && !existingNames.has(normalized),
+        `Produto duplicado na importação: ${name}`, "already-exists");
+      seen.add(normalized);
+      return {
+        name,
+        category: text(row?.category, 80) || "Cardápio",
+        description: text(row?.description, 500),
+        priceCents: intIn(row?.priceCents, 1, MAX_TOTAL_CENTS, "Preço do item importado"),
+        photoUrl: httpsUrl(row?.photoUrl, "Foto do produto"),
+        optionGroups: validOptionGroups(row?.optionGroups),
+      };
+    });
+    fail(Object.keys(catalog?.products || {}).length + rows.length <= MAX_PRODUCTS,
+      "Limite de produtos atingido.", "resource-exhausted");
+    const categoryIds = new Map(Object.entries(catalog?.categories || {})
+      .map(([id, category]) => [category.name.trim().toLowerCase(), id]));
+    const updates = {};
+    let categoriesCreated = 0;
+    const now = clock();
+    for (const row of rows) {
+      let categoryId = categoryIds.get(row.category.toLowerCase());
+      if (!categoryId) {
+        categoryId = `cat_${crypto.randomBytes(6).toString("hex")}`;
+        categoryIds.set(row.category.toLowerCase(), categoryId);
+        updates[`catalogs/${uid}/categories/${categoryId}`] = {
+          name: row.category, order: categoryIds.size, active: true, updatedAt: now,
+        };
+        categoriesCreated += 1;
+      }
+      const productId = `prod_${crypto.randomBytes(6).toString("hex")}`;
+      updates[`catalogs/${uid}/products/${productId}`] = {
+        categoryId, name: row.name, description: row.description,
+        priceCents: row.priceCents, photoUrl: row.photoUrl, available: true,
+        featured: false, order: 0, optionGroups: row.optionGroups,
+        createdAt: now, updatedAt: now,
+      };
+    }
+    await db.ref().update(updates);
+    return { imported: rows.length, categoriesCreated };
+  }
+
+  async function dashboard(auth, input = {}) {
+    const { uid } = await approvedStore(auth);
+    const days = input.days !== undefined ? intIn(input.days, 1, 90, "Período") : 7;
+    const now = clock();
+    const snapshot = await db.ref("shopOrders")
+      .orderByChild("storeUid").equalTo(uid).once("value");
+    let orders = Object.values(snapshot.val() || {});
+    orders = await Promise.all(orders.map(order => lazyExpire(order)));
+    const dayKey = at => new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(new Date(at));
+    const todayKey = dayKey(now);
+    const periodStart = now - days * 86400000;
+    const paid = order => ["confirmed", "preparing", "ready", "dispatched"].includes(order.status);
+    const deliveredFlags = await Promise.all(orders.map(async order =>
+      order.deliveryOrderId
+        ? (await read(`orders/${order.deliveryOrderId}`))?.status === "done"
+        : false));
+    const withFlags = orders.map((order, i) => ({ order, delivered: deliveredFlags[i] }));
+    const today = withFlags.filter(({ order }) => dayKey(order.createdAt || 0) === todayKey);
+    const period = withFlags.filter(({ order }) => (order.createdAt || 0) >= periodStart);
+    const revenue = list => list.filter(({ order }) => paid(order))
+      .reduce((sum, { order }) => sum + (order.totalCents || 0), 0);
+    const paidPeriod = period.filter(({ order }) => paid(order));
+    const productTotals = new Map();
+    for (const { order } of paidPeriod) {
+      for (const item of order.items || []) {
+        const current = productTotals.get(item.name) || { name: item.name, qty: 0, revenueCents: 0 };
+        current.qty += item.qty || 0;
+        current.revenueCents += item.lineTotalCents || 0;
+        productTotals.set(item.name, current);
+      }
+    }
+    return {
+      today: {
+        orders: today.length,
+        awaitingPix: today.filter(({ order }) => AWAITING.includes(order.status)).length,
+        preparing: today.filter(({ order }) =>
+          ["confirmed", "preparing", "ready"].includes(order.status)).length,
+        delivered: today.filter(({ delivered }) => delivered).length,
+        revenueCents: revenue(today),
+      },
+      period: {
+        days, orders: period.length, revenueCents: revenue(period),
+        avgTicketCents: paidPeriod.length
+          ? Math.round(revenue(period) / paidPeriod.length) : 0,
+        topProducts: [...productTotals.values()]
+          .sort((a, b) => b.qty - a.qty || b.revenueCents - a.revenueCents).slice(0, 10),
+      },
+      generatedAt: now,
+    };
+  }
+
   // Expiração em lote (função agendada); a leitura também expira de forma
   // preguiçosa, então o agendador é só faxina/consistência.
   async function expireDue(limit = 100) {
@@ -1057,6 +1322,11 @@ function createShop(db, clock = Date.now, execute = null) {
       case "markPreparing": return markPreparing(auth, input);
       case "markReady": return markReady(auth, input);
       case "callCourier": return callCourier(auth, input);
+      case "saveCoupon": return saveCoupon(auth, input);
+      case "deleteCoupon": return deleteCoupon(auth, input);
+      case "pixTest": return pixTest(auth);
+      case "importCatalog": return importCatalog(auth, input);
+      case "dashboard": return dashboard(auth, input);
       default:
         throw new ShopError("invalid-argument", "Ação não suportada na loja própria.");
     }

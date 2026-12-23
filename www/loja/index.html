@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Loja própria Express — protótipo</title>
+<title>Loja própria Express — sua loja, seu cliente, seu Pix</title>
 <meta name="description" content="Protótipo da loja própria da Express Entregas: sua loja, seu cliente, seu Pix.">
 <link rel="stylesheet" href="./loja.css">
 </head>
@@ -91,6 +91,7 @@
       <label>Complemento (opcional)<input name="complemento" placeholder="Apto, bloco, casa…"></label>
       <label>Referência (opcional)<input name="referencia" placeholder="Perto de… / casa de muro…"></label>
       <label>Observação do pedido (opcional)<input name="observacao" placeholder="Ex.: sem cebola, ponto da carne…"></label>
+      <label>Cupom de desconto (opcional)<input name="cupom" placeholder="Ex.: BEMVINDO10" autocomplete="off" style="text-transform:uppercase"></label>
       <dl class="totals">
         <div><dt>Produtos</dt><dd id="tot-products">R$ 0,00</dd></div>
         <div><dt>Entrega</dt><dd id="tot-delivery">—</dd></div>
@@ -155,58 +156,41 @@
   <p class="fine" id="builder-hint" role="status"></p>
 </section>
 
-<!-- ============ LOJISTA ============ -->
+<!-- ============ LOJISTA (dashboard) ============ -->
 <main id="view-lojista" hidden>
   <section class="merchant-head">
     <div>
-      <p class="eyebrow">Minha loja · protótipo</p>
-      <h1>Sua loja, seu cliente, seu Pix.</h1>
-      <p>Monte o catálogo uma vez, divulgue seu link e receba direto na sua conta. A Express cuida da entrega.</p>
+      <p class="eyebrow" id="dash-eyebrow">Painel da loja · demonstração</p>
+      <h1 id="dash-title">Sua loja, seu cliente, seu Pix.</h1>
+      <p id="dash-subtitle">Configure a loja, acompanhe pedidos e vendas. A Express cuida da entrega; quem vende e recebe é você.</p>
     </div>
     <div class="store-link-card">
-      <span>Link da sua loja (exemplo)</span>
-      <strong>expressentregas.com.br/loja/sabor-da-lu</strong>
-      <button class="btn-ghost" type="button" id="copy-link">Copiar link</button>
+      <span id="dash-link-label">Link da sua loja (exemplo)</span>
+      <strong id="dash-link-text">expressentregas.com.br/loja/?loja=sabor-da-lu</strong>
+      <div class="order-actions">
+        <button class="btn-ghost" type="button" data-action="copy-link">Copiar link</button>
+        <button class="btn-ghost" type="button" data-action="share-link">Compartilhar</button>
+      </div>
     </div>
   </section>
 
-  <section class="merchant-grid">
-    <div class="panel">
-      <div class="panel-head"><h2>Pedidos recebidos</h2><span class="pill" id="orders-count"></span></div>
-      <div id="orders"></div>
-    </div>
+  <div id="dash-auth"></div>
+  <div id="dash-alert"></div>
 
-    <div class="panel">
-      <div class="panel-head"><h2>Catálogo</h2><button class="btn-ghost" id="add-product" type="button">+ Novo produto</button></div>
-      <div class="import-box">
-        <strong>Importar cardápio de outra plataforma</strong>
-        <p>Traga produtos e preços sem recadastrar tudo. A importação entra como rascunho para você conferir.</p>
-        <div class="import-actions">
-          <button class="btn-soft" type="button" data-import="planilha">Planilha de exemplo</button>
-          <button class="btn-soft" type="button" data-import="foto">Foto do cardápio</button>
-          <button class="btn-soft" type="button" data-import="link">Link da loja</button>
-        </div>
-        <div id="import-preview" aria-live="polite" hidden></div>
-      </div>
-      <div id="merchant-catalog"></div>
-      <div id="options-editor" hidden></div>
-    </div>
+  <nav class="dash-nav" id="dash-nav" aria-label="Seções do painel da loja"></nav>
 
-    <div class="panel">
-      <div class="panel-head"><h2>Funcionamento</h2></div>
-      <label class="toggle-row"><span><strong>Loja aberta</strong><small>Desligue para pausar pedidos na hora.</small></span>
-        <input type="checkbox" id="store-open" checked><span class="toggle" aria-hidden="true"></span></label>
-      <div class="hours">
-        <label>Abre<input type="time" value="10:30" data-hours></label>
-        <label>Fecha<input type="time" value="22:00" data-hours></label>
-        <label>Preparo estimado (min)<input type="number" value="35" min="5" max="120" data-hours></label>
-      </div>
-      <h3 class="sub">Recebimento Pix</h3>
-      <p class="fine">No produto, a chave Pix da loja fica guardada no servidor e só aparece dentro do código de pagamento de cada pedido. Aqui, nenhum dado real é pedido.</p>
-      <button class="btn-soft" type="button" id="pix-test">Testar Pix de R$ 0,01 (simulação)</button>
-      <p class="fine" id="pix-test-result" role="status"></p>
-    </div>
-  </section>
+  <div class="dash-wrap">
+    <section class="dash-section" data-panel="visao" aria-label="Visão geral"></section>
+    <section class="dash-section" data-panel="pedidos" aria-label="Pedidos" hidden></section>
+    <section class="dash-section" data-panel="loja" aria-label="Loja" hidden></section>
+    <section class="dash-section" data-panel="horarios" aria-label="Horários" hidden></section>
+    <section class="dash-section" data-panel="catalogo" aria-label="Catálogo" hidden></section>
+    <section class="dash-section" data-panel="pix" aria-label="Pix" hidden></section>
+    <section class="dash-section" data-panel="entrega" aria-label="Entrega" hidden></section>
+    <section class="dash-section" data-panel="cupons" aria-label="Cupons" hidden></section>
+    <section class="dash-section" data-panel="relatorios" aria-label="Relatórios" hidden></section>
+    <section class="dash-section" data-panel="config" aria-label="Configurações" hidden></section>
+  </div>
 </main>
 
 <footer class="footer">
