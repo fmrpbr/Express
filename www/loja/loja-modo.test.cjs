@@ -540,7 +540,7 @@ test("rastreio visível: link oficial, rótulos da corrida e botão do lojista",
   assert.match(ui, /showTracking\(order\)/);
   assert.match(ui, /Acompanhar entrega no rastreio/);
   // Cache velho não segura a página sem rastreio.
-  assert.match(html, /loja\.js\?v=20261223-avisos/);
+  assert.match(html, /loja\.js\?v=20261223-entregas/);
 });
 
 test("dashboard mostra consulta e último aviso visto pelo cliente", () => {
@@ -562,4 +562,31 @@ test("dashboard mostra consulta e último aviso visto pelo cliente", () => {
   const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
   assert.match(js, /Avisos ao cliente:/);
   assert.match(js, /customerNoticeLabel\(order, fmtDateTime\)/);
+});
+
+test("dashboard logado tem atalho Entregas Express — Pedir motoboy (nova aba)", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "loja.css"), "utf8");
+  // Contêiner dentro da visão do lojista, antes da navegação das abas;
+  // nada dele na página pública do cliente (antes de #view-lojista).
+  const lojista = html.indexOf('id="view-lojista"');
+  const box = html.indexOf('id="dash-express"');
+  assert.ok(lojista > -1 && box > lojista && box < html.indexOf('id="dash-nav"'));
+  assert.doesNotMatch(html.slice(0, lojista), /dash-express|Pedir motoboy/);
+  // Só lojista/administrador logado: demonstração/carregando/negado = vazio.
+  assert.match(js, /function renderDashExpressLink\(\) \{[\s\S]*?if \(dash\.mode !== "real"\) \{ box\.innerHTML = ""; return; \}/);
+  assert.match(js, /renderDashExpressLink\(\); renderDashNav\(\)/);
+  // Link oficial, nova aba sem perder o dashboard, rótulo e explicação.
+  assert.match(js, /href="https:\/\/www\.expressentregas\.com\.br\/" target="_blank" rel="noopener">Entregas Express — Pedir motoboy<\/a>/);
+  assert.match(js, /dados das entregas, o botão vermelho Pedir motoboy, as cotações e o histórico — mesma conta deste dashboard/);
+  // O link antigo de Configurações segue a mesma regra (só logado).
+  assert.doesNotMatch(js, /Abrir o painel Express/);
+  assert.match(css, /\.express-link-card\{/);
+  assert.match(css, /\.btn-express\{/);
+  // Cache velho não segura a página sem o atalho.
+  assert.match(html, /loja\.css\?v=20261223-entregas/);
+  assert.match(html, /loja\.js\?v=20261223-entregas/);
 });

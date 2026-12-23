@@ -705,6 +705,20 @@ function renderDashAuth() {
     <button class="btn-primary" type="button" data-action="open-login">Entrar na minha conta</button></div>`;
 }
 
+/* Atalho para o sistema de entregas Express (painel oficial): só para
+ * lojista/administrador logado — cliente e demonstração não veem.
+ * Mesma conta deste dashboard; abre em nova aba para não perder a loja. */
+function renderDashExpressLink() {
+  const box = $("#dash-express");
+  if (!box) return;
+  if (dash.mode !== "real") { box.innerHTML = ""; return; }
+  box.innerHTML = `<div class="express-link-card">
+    <div><strong>Suas entregas ficam no sistema Express</strong>
+    <p>Lá estão os dados das entregas, o botão vermelho Pedir motoboy, as cotações e o histórico — mesma conta deste dashboard.</p></div>
+    <a class="btn-express" href="https://www.expressentregas.com.br/" target="_blank" rel="noopener">Entregas Express — Pedir motoboy</a>
+  </div>`;
+}
+
 function renderDashAlert() {
   const box = $("#dash-alert");
   if (dash.mode === "denied") {
@@ -1689,7 +1703,9 @@ function renderConfig() {
           : `<p class="fine">Você está na demonstração. Entre com a conta do painel no topo desta tela para configurar a sua loja de verdade.</p>`}
         <h3 class="sub">Pedir pelo chat com a Muse</h3>
         <p class="fine">No painel da Express você vincula a sua loja ao chat: aí dá para pedir motoboy conversando, sem abrir o painel. Os pedidos da loja própria aparecem aqui e a entrega segue a mesma fila de motoboys.</p>
-        <div class="btn-row"><a class="btn-soft" href="../">Abrir o painel Express</a></div>
+        ${dash.mode === "real"
+          ? `<div class="btn-row"><a class="btn-soft" href="https://www.expressentregas.com.br/" target="_blank" rel="noopener">Entregas Express — Pedir motoboy</a></div>`
+          : ""}
         <h3 class="sub">Suporte</h3>
         <p class="fine">Dúvida sobre a loja, pedidos ou entregas? Fale com a Express.</p>
         <div class="btn-row"><a class="btn-soft" href="https://wa.me/5527997042327" target="_blank" rel="noopener">WhatsApp (27) 99704-2327</a></div>
@@ -1805,7 +1821,7 @@ function renderDashboard() {
   syncModeChrome();
   const visible = visibleDashSections().map(([id]) => id);
   if (!visible.includes(dash.section)) dash.section = visible[0] || "visao";
-  renderDashHeader(); renderDashAuth(); renderDashAlert(); renderDashNav();
+  renderDashHeader(); renderDashAuth(); renderDashAlert(); renderDashExpressLink(); renderDashNav();
   DASH_SECTIONS.forEach(([name]) => {
     dashPanel(name).hidden = name !== dash.section || !visible.includes(name);
     if (visible.includes(name)) renderSection(name);
