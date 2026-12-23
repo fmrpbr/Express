@@ -1,0 +1,131 @@
+# Loja própria — backend (MVP)
+
+Backend da loja própria da Express: catálogo do lojista, pedido do cliente
+pelo link da loja, Pix direto na conta do lojista com confirmação manual e
+chamada do motoboy pela mesma fila das corridas atuais. Desenho completo em
+`desenho-loja-propria-express.md` (workspace do projeto); este documento é o
+contrato técnico para a página pública e para a área "Minha loja" do painel.
+
+**Estado:** código em PR rascunho, sem deploy. Nada aqui está no ar.
+
+## Princípios
+
+- Cliente nunca escreve direto no RTDB: tudo passa pela Function `shop`.
+- Preço de item vem do catálogo no servidor; taxa de entrega vem das
+  tarifas vigentes no servidor (mesma fonte da cotação da `chatBridge`).
+  Qualquer preço vindo do navegador é ignorado.
+- A Express não toca no dinheiro da venda: o BR Code Pix é gerado no
+  servidor com a chave do lojista, valor exato (produtos + entrega) e
+  txid `EXP<código do pedido>`, sem dado pessoal.
+- Pedido só entra em preparo depois que o lojista confirma o Pix no banco
+  dele. Comprovante do cliente não é prova.
+- A corrida nasce pelo `orderCommand` (`saveOrder`) existente, com
+  `manualOrigin: "loja-propria"`: mesma oferta, aceite travando,
+  privacidade pré-aceite (endereço/telefone só após o aceite) e rastreio.
+
+## Modelo RTDB
+
+| Nó | Conteúdo | Leitura de cliente |
+|---|---|---|
+| `storefronts/{storeUid}` | slug, nome, descrição, logo, WhatsApp, horários (dia 0–6, `HH:MM`), pausa, tempo de preparo, pedido mínimo (centavos), áreas (zonas de tarifa), cidade, `approvalStatus` | só o dono aprovado/admin |
+| `storefrontPix/{storeUid}` | chave Pix, nome do recebedor, cidade, auditoria de alteração | nenhuma (nem o dono; só mascarado via Function) |
+| `shopSlugs/{slug}` | índice slug → storeUid | nenhuma |
+| `catalogs/{storeUid}/categories/{id}` | nome, ordem, ativa | só o dono aprovado/admin |
+| `catalogs/{storeUid}/products/{id}` | categoria, nome, descrição, `priceCents`, foto (https), disponibilidade, ordem | só o dono aprovado/admin |
+| `shopOrders/{id}` | itens com preço congelado, cliente, bairro/zona, taxa, total (centavos), estados, `requestId`, snapshot do Pix gerado, `deliveryOrderId` | só o dono aprovado/admin |
+| `shopOrderCodes/{code}` | índice código público → pedido | nenhuma |
+| `shopPhoneOrders/…`, `shopIpOrders/…` | índices de limite antifraude (hash) | nenhuma |
+
+Regras (`database.rules.json`): negação por padrão mantida, escrita só
+servidor em todos os nós novos. A leitura pública é só via Function.
+
+Sem áreas configuradas, a loja atende só `Sede e Bairros (Padrão)`.
+Sem horários configurados, a loja é considerada aberta (pausa manual
+controla); dia sem horário = fechada naquele dia. Horário com fechamento
+menor/igual à abertura é tratado como virada de madrugada.
+
+## Function `shop` (callable, ações)
+
+Públicas (sem login):
+
+- `getStorefront {slug}` — loja aprovada + catálogo disponível + taxa por
+  área, `openNow`, `paused`, `acceptingOrders`, `pixConfigured`.
+  Nunca devolve chave Pix nem dado pessoal. Loja pendente/bloqueada ou
+  slug inexistente: `not-found`.
+- `createOrder {slug, requestId, items:[{productId, qty, note}], customer:
+  {name, phone, street, number, complement, reference}, neighborhood,
+  selectedZone?, notes}` — valida loja aprovada/aberta/sem pausa, Pix
+  configurado, itens disponíveis, pedido mínimo, bairro/zona atendidos;
+  recalcula itens + taxa no servidor; idempotente por `requestId`
+  (retry devolve o mesmo pedido; mesmo `requestId` com outros dados:
+  `already-exists`). Devolve resumo + `pix {brCode, receiverName, txid,
+  amountCents}` + código público do pedido. Limites: 5 pedidos/hora por
+  telefone e loja, 20/hora por IP.
+- `orderStatus {code, phone}` — estado, itens, totais, bairro e estado da
+  corrida quando despachado. Sem endereço completo, telefone ou chave Pix.
+- `reportPaid {code, phone}` — botão "Já paguei": vai para
+  `awaiting_confirmation` e estende a expiração em 15 min.
+
+Do lojista (login + loja aprovada, só a própria loja):
+
+- `myStore` — loja + Pix mascarado + catálogo completo (com indisponíveis).
+- `saveStore {name, slug?, description, logoUrl, whatsapp, hours,
+  prepMinutes, minOrderCents, areas}` — cria/atualiza; slug reivindicado
+  por transação (reservados recusados); loja nova nasce `pending` e o
+  lojista não se aprova.
+- `approveStore {storeUid, approvalStatus}` — só administrador.
+- `savePix {key, receiverName, city}` — valida gerando um BR Code de
+  teste; grava com auditoria (`updatedAt`/`updatedBy`).
+- `setPaused {paused}` — pausa/retoma pedidos.
+- `saveCategory` / `deleteCategory` (recusa com produtos dentro),
+  `saveProduct` / `deleteProduct` — catálogo mínimo e seguro
+  (preço em centavos, foto só https, limites de 50 categorias/500 produtos).
+- `listOrders {status?, limit?}` — pedidos da própria loja, mais recentes
+  primeiro, com dados do cliente e estado da corrida.
+- `confirmPix {orderId}` — confirmação manual do Pix (quem/quando ficam
+  registrados). Idempotente.
+- `rejectOrder {orderId, reason}` — recusa antes do despacho.
+- `markPreparing {orderId}` — exige Pix confirmado.
+- `markReady {orderId, callCourier?, acceptFeeChange?}` — marca pronto e
+  chama o motoboy por padrão (`callCourier: false` adia a chamada).
+- `callCourier {orderId, acceptFeeChange?}` — chama o motoboy de pedido
+  confirmado/em preparo/pronto. `requestId` determinístico
+  (`shop-<pedido>`): chamar duas vezes não cria duas corridas. A corrida
+  nasce com `expectedFee` igual à taxa cobrada do cliente; se a tarifa
+  mudou desde o pedido, a chamada falha e o lojista pode repetir com
+  `acceptFeeChange: true` para despachar pela tarifa nova.
+
+Estados: `awaiting_payment → awaiting_confirmation → confirmed →
+preparing → ready → dispatched`; saídas `rejected` e `expired`.
+Pedido sem confirmação do Pix expira em 30 min (verificação preguiçosa na
+leitura + `expireShopOrders` agendada a cada 5 min), sem chamar motoboy.
+
+## BR Code Pix (`functions/pix-brcode.js`)
+
+Gerador puro do Pix copia-e-cola estático (EMV/BR Code, CRC16-CCITT
+0xFFFF/0x1021), com valor exato em centavos e txid alfanumérico de até
+25 caracteres. Reproduz exatamente o exemplo oficial do Manual de Padrões
+para Iniciação do Pix do BCB (teste em `functions/tests/pix-brcode.test.js`,
+só com chaves fictícias de exemplo). Nome do recebedor sem acentos e até
+25 caracteres; cidade em maiúsculas até 15. O QR Code é só a imagem desse
+texto, gerada na página.
+
+## O que falta para o piloto
+
+1. Página pública da loja (`/loja/<slug>`) consumindo `getStorefront`,
+   `createOrder`, `orderStatus`, `reportPaid` — trabalho paralelo em
+   `www/loja/`, preservando os rewrites `/webhook/ifood` e `/rastreio/rota`
+   em qualquer publicação.
+2. Área "Minha loja" no painel/app: montar loja/catálogo/Pix (com teste
+   de R$ 0,01), pausa, lista de pedidos com confirmar Pix/recusar/pronto.
+3. Aviso de pedido novo ao lojista (push/painel) respeitando o modo
+   silêncio existente — hoje o pedido aparece em `listOrders`, sem push.
+4. Upload de foto de produto/logo (bucket de mídia ou Storage com regras
+   restritas); hoje só URL https já hospedada.
+5. Deploy das Functions + regras (com os parâmetros locais `.env` do
+   projeto) e ativação da loja piloto aprovada pelo administrador.
+6. Termos/privacidade da loja própria revisados antes do primeiro pedido
+   com dinheiro real (quem vende é o lojista; LGPD do cliente final).
+7. Fora do MVP: confirmação automática de Pix via PSP/webhook, variações
+   de produto, cupons, marketplace/vitrine, cobrança da Express sobre a
+   venda e importação de cardápio (desenho à parte).

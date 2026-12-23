@@ -1,0 +1,913 @@
+"use strict";
+
+// Loja própria da Express (MVP backend): catálogo, pedido do cliente com
+// Pix direto ao lojista (confirmação manual) e chamada do motoboy pelo
+// mesmo orderCommand (execute) das corridas atuais.
+//
+// Modelo RTDB (escrita só servidor; leitura pública só via esta Function):
+//   storefronts/{storeUid}      loja (slug, nome, horários, pausa, áreas,
+//                               aprovação) — sem chave Pix
+//   storefrontPix/{storeUid}    chave Pix/nome/cidade — nó separado,
+//                               sem leitura de cliente (nem do dono)
+//   shopSlugs/{slug}            índice slug -> storeUid
+//   catalogs/{storeUid}/categories|products/{id}  preço em centavos
+//   shopOrders/{id}             pedido (itens com preço congelado, cliente,
+//                               bairro/zona, taxa, total, estados, requestId,
+//                               deliveryOrderId quando a corrida nasce)
+//   shopOrderCodes/{code}       índice código público -> pedido
+//   shopPhoneOrders|shopIpOrders  índices de limite antifraude
+//
+// Estados do pedido: awaiting_payment -> awaiting_confirmation ("já paguei")
+//   -> confirmed (Pix confirmado pelo lojista) -> preparing -> ready
+//   -> dispatched (corrida criada); rejected/expired são saídas.
+// Pedido não confirmado expira (30 min; "já paguei" estende +15 min) sem
+// chamar motoboy. A taxa de entrega sai das tarifas vigentes no servidor
+// (mesma fonte da cotação da chatBridge), nunca do navegador.
+
+const crypto = require("node:crypto");
+const Tariffs = require("./tariffs");
+const City = require("./city-access");
+const defaultRates = require("./default-rates.json");
+const { buildPixBrCode } = require("./pix-brcode");
+
+const PAYMENT_WINDOW_MS = 30 * 60 * 1000;
+const REPORTED_EXTENSION_MS = 15 * 60 * 1000;
+const MAX_ITEMS_LINES = 50;
+const MAX_QTY = 99;
+const MAX_TOTAL_CENTS = 1000000; // R$ 10.000,00 por pedido
+const MAX_PRODUCTS = 500;
+const MAX_CATEGORIES = 50;
+const PHONE_ORDERS_PER_HOUR = 5;
+const IP_ORDERS_PER_HOUR = 20;
+const AWAITING = ["awaiting_payment", "awaiting_confirmation"];
+const RESERVED_SLUGS = new Set([
+  "admin", "api", "cadastro", "download", "express", "expressentregas",
+  "loja", "login", "painel", "rastreio", "suporte", "webhook", "www",
+]);
+
+class ShopError extends Error {
+  constructor(code, message) { super(message); this.code = code; }
+}
+const fail = (condition, message, code = "failed-precondition") => {
+  if (!condition) throw new ShopError(code, message);
+};
+const key = (value, label) => {
+  fail(typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value),
+    `${label} inválido.`, "invalid-argument");
+  return value;
+};
+const text = (value, max, required = false) => {
+  if (value === undefined || value === null) value = "";
+  fail(typeof value === "string" && value.length <= max && (!required || value.trim()),
+    "Texto inválido.", "invalid-argument");
+  return value.trim();
+};
+const intIn = (value, min, max, label) => {
+  fail(Number.isSafeInteger(value) && value >= min && value <= max,
+    `${label} inválido.`, "invalid-argument");
+  return value;
+};
+const sha256 = value => crypto.createHash("sha256").update(value).digest("hex");
+
+function normalizePhone(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  const local = digits.length > 11 && digits.startsWith("55") ? digits.slice(2) : digits;
+  fail(/^[1-9]\d9?\d{8}$/.test(local), "Informe um telefone/WhatsApp válido com DDD.", "invalid-argument");
+  return local;
+}
+function slugify(value) {
+  return String(value || "").normalize("NFD").replace(/\p{M}/gu, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40)
+    .replace(/-+$/g, "");
+}
+function validSlug(value) {
+  const slug = text(value, 40, true).toLowerCase();
+  fail(/^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])?$/.test(slug) && !RESERVED_SLUGS.has(slug),
+    "Endereço da loja inválido ou reservado. Use letras, números e hífens.", "invalid-argument");
+  return slug;
+}
+function httpsUrl(value, label) {
+  const url = text(value, 500);
+  fail(!url || url.startsWith("https://"), `${label} deve ser um endereço https.`, "invalid-argument");
+  return url;
+}
+
+// Horários por dia da semana (0=domingo..6=sábado), fuso da operação.
+// Sem horários configurados a loja é considerada aberta (a pausa manual
+// controla); dia sem horário = fechada naquele dia. Fecha <= abre é
+// tratado como virada de madrugada.
+function saoPauloParts(now) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Sao_Paulo", weekday: "short",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date(now));
+  const get = type => parts.find(part => part.type === type).value;
+  const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(get("weekday"));
+  return { weekday, minutes: Number(get("hour")) * 60 + Number(get("minute")) };
+}
+function openNow(storefront, now) {
+  const hours = storefront?.hours;
+  if (!hours || !Object.keys(hours).length) return true;
+  const { weekday, minutes } = saoPauloParts(now);
+  const toMinutes = value => {
+    const [hour, minute] = String(value).split(":").map(Number);
+    return hour * 60 + minute;
+  };
+  const today = hours[String(weekday)] || hours[weekday];
+  if (today?.open && today?.close) {
+    const open = toMinutes(today.open), close = toMinutes(today.close);
+    if (close > open && minutes >= open && minutes < close) return true;
+    if (close <= open && minutes >= open) return true; // vira a madrugada
+  }
+  const yesterday = hours[String((weekday + 6) % 7)] || hours[(weekday + 6) % 7];
+  if (yesterday?.open && yesterday?.close) {
+    const open = toMinutes(yesterday.open), close = toMinutes(yesterday.close);
+    if (close <= open && minutes < close) return true;
+  }
+  return false;
+}
+function validHours(value) {
+  if (value === undefined || value === null) return null;
+  fail(typeof value === "object" && !Array.isArray(value), "Horários inválidos.", "invalid-argument");
+  const hours = {};
+  for (const [day, range] of Object.entries(value)) {
+    fail(/^[0-6]$/.test(day), "Dia da semana inválido nos horários.", "invalid-argument");
+    if (range === null) continue;
+    fail(range && /^([01]\d|2[0-3]):[0-5]\d$/.test(range.open || "") &&
+      /^([01]\d|2[0-3]):[0-5]\d$/.test(range.close || "") && range.open !== range.close,
+      "Horário de funcionamento inválido.", "invalid-argument");
+    hours[day] = { open: range.open, close: range.close };
+  }
+  return Object.keys(hours).length ? hours : null;
+}
+
+function createShop(db, clock = Date.now, execute = null) {
+  const read = async path => (await db.ref(path).once("value")).val();
+
+  // Transação com erro de domínio capturado: retornar undefined aborta no
+  // RTDB; relançamos o erro depois, sem depender de exceção dentro da
+  // função de atualização (que o SDK pode repetir com dados novos).
+  async function transact(path, update) {
+    let outcome, failure;
+    const result = await db.ref(path).transaction(current => {
+      outcome = undefined; failure = undefined;
+      try {
+        const next = update(current ? structuredClone(current) : null);
+        outcome = next;
+        return next === undefined ? undefined : next;
+      } catch (error) {
+        failure = error;
+        return undefined;
+      }
+    });
+    if (failure) throw failure;
+    return { committed: result.committed, value: result.snapshot?.val() ?? outcome ?? null };
+  }
+
+  async function approvedStore(auth) {
+    fail(auth?.uid, "Entre na sua conta.", "unauthenticated");
+    const uid = key(auth.uid, "Usuário");
+    const profile = await read(`profiles/stores/${uid}`);
+    fail(profile, "Perfil de loja não encontrado.", "permission-denied");
+    fail(!profile.accessStatus || profile.accessStatus === "approved",
+      "Acesso pendente, reprovado ou bloqueado. Aguarde a aprovação.", "permission-denied");
+    return { uid, profile };
+  }
+
+  async function ratesFor(cityId, now) {
+    const [config, cityTariffProposals] = await Promise.all([
+      read("config"), read("cityTariffProposals"),
+    ]);
+    const state = { config: config || {}, cityTariffProposals: cityTariffProposals || {} };
+    const rates = City.activeRates(state, cityId, now)
+      || Tariffs.resolve(state.config, now, defaultRates);
+    return { rates, config: state.config };
+  }
+
+  // Taxa da corrida pelas tarifas vigentes; mesma regra da chatBridge:
+  // bairro que pertence a outra zona exige a zona correspondente.
+  function deliveryFeeCents(zone, neighborhood, rates, config, now) {
+    const fields = { selectedZone: zone, clientNeighborhood: neighborhood, paymentMethod: "" };
+    const mismatched = Tariffs.mismatchedNeighborhoodZones(fields, rates, null);
+    fail(!mismatched.length,
+      `${Tariffs.neighborhoodTariffMessage(mismatched, false)} ${mismatched.join(" ou ")}`,
+      "invalid-argument");
+    let priced;
+    try {
+      priced = Tariffs.price(fields, rates, Tariffs.rain(config, now), now);
+    } catch (error) {
+      throw new ShopError("invalid-argument", error.message);
+    }
+    return Math.round(priced.fee * 100);
+  }
+
+  const areasOf = storefront =>
+    Array.isArray(storefront?.areas) && storefront.areas.length
+      ? storefront.areas : [Tariffs.SEDE];
+
+  function catalogView(catalog, onlyAvailable) {
+    const categories = Object.entries(catalog?.categories || {})
+      .map(([id, category]) => ({ id, ...category }))
+      .filter(category => !onlyAvailable || category.active !== false)
+      .sort((a, b) => (a.order || 0) - (b.order || 0) || a.name.localeCompare(b.name));
+    const activeCategoryIds = new Set(categories.map(category => category.id));
+    const products = Object.entries(catalog?.products || {})
+      .map(([id, product]) => ({ id, ...product }))
+      .filter(product => !onlyAvailable ||
+        (product.available !== false && activeCategoryIds.has(product.categoryId)))
+      .sort((a, b) => (a.order || 0) - (b.order || 0) || a.name.localeCompare(b.name))
+      .map(product => ({
+        id: product.id, categoryId: product.categoryId, name: product.name,
+        description: product.description || "", priceCents: product.priceCents,
+        photoUrl: product.photoUrl || "", available: product.available !== false,
+        order: product.order || 0,
+      }));
+    return {
+      categories: categories.map(category => ({
+        id: category.id, name: category.name,
+        order: category.order || 0, active: category.active !== false,
+      })),
+      products,
+    };
+  }
+
+  async function storefrontBySlug(slug) {
+    const storeUid = await read(`shopSlugs/${slug}`);
+    fail(typeof storeUid === "string" && storeUid, "Loja não encontrada.", "not-found");
+    const storefront = await read(`storefronts/${storeUid}`);
+    fail(storefront && storefront.approvalStatus === "approved",
+      "Loja não encontrada.", "not-found");
+    return { storeUid, storefront };
+  }
+
+  async function getStorefront(input = {}) {
+    const slug = validSlug(input.slug);
+    const { storeUid, storefront } = await storefrontBySlug(slug);
+    const now = clock();
+    const [catalog, pix, { rates, config }] = await Promise.all([
+      read(`catalogs/${storeUid}`), read(`storefrontPix/${storeUid}`),
+      ratesFor(storefront.cityId || City.PILOT, now),
+    ]);
+    const areas = [];
+    for (const zone of areasOf(storefront)) {
+      try {
+        areas.push({ zone, deliveryFeeCents: deliveryFeeCents(zone, "", rates, config, now) });
+      } catch { /* zona sem tarifa vigente não é ofertada */ }
+    }
+    const open = openNow(storefront, now);
+    const paused = storefront.paused === true;
+    return {
+      slug, name: storefront.name, description: storefront.description || "",
+      logoUrl: storefront.logoUrl || "", whatsapp: storefront.whatsapp || "",
+      hours: storefront.hours || null, openNow: open, paused,
+      prepMinutes: storefront.prepMinutes ?? null,
+      minOrderCents: storefront.minOrderCents || 0,
+      pixConfigured: Boolean(pix?.key),
+      acceptingOrders: open && !paused && Boolean(pix?.key) && areas.length > 0,
+      areas,
+      ...catalogView(catalog, true),
+    };
+  }
+
+  const STATUS_MESSAGES = {
+    awaiting_payment: "Pedido recebido. Pague o Pix para a loja confirmar.",
+    awaiting_confirmation: "Pagamento informado. Aguardando a loja confirmar o Pix.",
+    confirmed: "Pix confirmado pela loja. Pedido em preparo em breve.",
+    preparing: "A loja está preparando seu pedido.",
+    ready: "Pedido pronto, aguardando o motoboy.",
+    dispatched: "Pedido saiu para entrega com o motoboy.",
+    rejected: "A loja não pôde aceitar este pedido.",
+    expired: "Este pedido expirou sem confirmação do Pix.",
+  };
+
+  async function deliveryView(order) {
+    if (!order.deliveryOrderId) return null;
+    const delivery = await read(`orders/${order.deliveryOrderId}`);
+    if (!delivery) return { orderId: order.deliveryOrderId, status: null, orderCode: null };
+    return {
+      orderId: order.deliveryOrderId,
+      orderCode: delivery.orderCode || null,
+      status: delivery.status || null,
+      picked: delivery.picked === true,
+      done: delivery.status === "done",
+    };
+  }
+
+  async function publicOrderView(order) {
+    return {
+      code: order.code, status: order.status, pixStatus: order.pixStatus,
+      message: STATUS_MESSAGES[order.status] || "Pedido atualizado.",
+      storeName: order.storeName, slug: order.slug,
+      items: order.items.map(item => ({
+        name: item.name, qty: item.qty, priceCents: item.priceCents,
+        lineTotalCents: item.lineTotalCents,
+      })),
+      itemsTotalCents: order.itemsTotalCents,
+      deliveryFeeCents: order.deliveryFeeCents,
+      totalCents: order.totalCents,
+      neighborhood: order.neighborhood, zone: order.zone,
+      createdAt: order.createdAt, expiresAt: order.expiresAt || null,
+      delivery: await deliveryView(order),
+    };
+  }
+
+  async function lazyExpire(order) {
+    if (!order || !AWAITING.includes(order.status) ||
+      !order.expiresAt || order.expiresAt > clock()) return order;
+    const now = clock();
+    const { value } = await transact(`shopOrders/${order.id}`, current => {
+      if (!current || !AWAITING.includes(current.status) ||
+        !current.expiresAt || current.expiresAt > now) return undefined;
+      return {
+        ...current, status: "expired", pixStatus: "expired",
+        expiredAt: now, expiresAt: null, updatedAt: now,
+      };
+    });
+    return value || await read(`shopOrders/${order.id}`) || order;
+  }
+
+  async function orderByCode(code, phone) {
+    const normalizedCode = text(code, 16, true).toUpperCase().replace(/[^A-Z0-9]/g, "");
+    fail(normalizedCode.length >= 6, "Código do pedido inválido.", "invalid-argument");
+    const orderId = await read(`shopOrderCodes/${normalizedCode}`);
+    fail(typeof orderId === "string" && orderId, "Pedido não encontrado.", "not-found");
+    const order = await read(`shopOrders/${orderId}`);
+    fail(order && order.customer?.phone === normalizePhone(phone),
+      "Pedido não encontrado.", "not-found");
+    return lazyExpire(order);
+  }
+
+  async function orderStatus(input = {}) {
+    const order = await orderByCode(input.code, input.phone);
+    return publicOrderView(order);
+  }
+
+  async function reportPaid(input = {}) {
+    let order = await orderByCode(input.code, input.phone);
+    fail(order.status !== "expired",
+      "Este pedido expirou. Faça um novo pedido ou fale com a loja.", "failed-precondition");
+    fail(order.status !== "rejected", "Este pedido foi recusado pela loja.", "failed-precondition");
+    if (order.status === "awaiting_payment") {
+      const now = clock();
+      const { value } = await transact(`shopOrders/${order.id}`, current => {
+        if (!current || current.status !== "awaiting_payment") return undefined;
+        return {
+          ...current, status: "awaiting_confirmation", pixStatus: "reported",
+          pixReportedAt: now, updatedAt: now,
+          expiresAt: Math.max(current.expiresAt || 0, now + REPORTED_EXTENSION_MS),
+        };
+      });
+      order = value || await read(`shopOrders/${order.id}`) || order;
+    }
+    return publicOrderView(order);
+  }
+
+  async function recentOrderCount(path, now) {
+    const entries = await read(path);
+    return Object.values(entries || {}).filter(at => typeof at === "number" && at > now - 3600000).length;
+  }
+
+  async function createOrder(input = {}, context = {}) {
+    const slug = validSlug(input.slug);
+    const requestId = key(input.requestId, "Operação");
+    const { storeUid, storefront } = await storefrontBySlug(slug);
+    const now = clock();
+
+    // Itens e cliente normalizados antes da idempotência: a impressão
+    // digital decide se um requestId repetido é o mesmo pedido.
+    fail(Array.isArray(input.items) && input.items.length >= 1 &&
+      input.items.length <= MAX_ITEMS_LINES, "Informe os itens do pedido.", "invalid-argument");
+    const requestedItems = input.items.map(item => ({
+      productId: key(item?.productId, "Produto"),
+      qty: intIn(item?.qty, 1, MAX_QTY, "Quantidade"),
+      note: text(item?.note, 200),
+    }));
+    fail(new Set(requestedItems.map(item => item.productId)).size === requestedItems.length,
+      "Produto repetido no pedido. Some as quantidades.", "invalid-argument");
+    const customerInput = input.customer || {};
+    const customer = {
+      name: text(customerInput.name, 120, true),
+      phone: normalizePhone(customerInput.phone),
+      street: text(customerInput.street, 160, true),
+      number: text(customerInput.number, 40, true),
+      complement: text(customerInput.complement, 120),
+      reference: text(customerInput.reference, 160),
+    };
+    const neighborhood = text(input.neighborhood, 120, true);
+    const notes = text(input.notes, 500);
+    const fingerprint = sha256(JSON.stringify({
+      slug, requestedItems, customer, neighborhood,
+      selectedZone: text(input.selectedZone, 120), notes,
+    }));
+    const orderId = `shop_${sha256(`${storeUid}:${requestId}`).slice(0, 32)}`;
+    const existing = await read(`shopOrders/${orderId}`);
+    if (existing) {
+      fail(existing.fingerprint === fingerprint,
+        "Identificador reutilizado com outros dados.", "already-exists");
+      const order = await lazyExpire(existing);
+      return {
+        ...(await publicOrderView(order)),
+        pix: order.status === "expired" || order.status === "rejected" ? null : order.pix,
+        requestId, duplicated: true,
+      };
+    }
+
+    fail(storefront.paused !== true, "A loja pausou os pedidos no momento.", "failed-precondition");
+    fail(openNow(storefront, now), "A loja está fechada neste horário.", "failed-precondition");
+    const [catalog, pix] = await Promise.all([
+      read(`catalogs/${storeUid}`), read(`storefrontPix/${storeUid}`),
+    ]);
+    fail(pix?.key && pix.receiverName && pix.city,
+      "A loja ainda não configurou o Pix para receber pedidos.", "failed-precondition");
+
+    // Preço sempre do catálogo no servidor; qualquer preço vindo do
+    // navegador é ignorado.
+    const items = requestedItems.map(requested => {
+      const product = catalog?.products?.[requested.productId];
+      fail(product && product.available !== false,
+        "Um item do pedido não está disponível. Atualize a página da loja.", "failed-precondition");
+      const category = catalog?.categories?.[product.categoryId];
+      fail(!category || category.active !== false,
+        "Um item do pedido não está disponível. Atualize a página da loja.", "failed-precondition");
+      fail(Number.isSafeInteger(product.priceCents) && product.priceCents >= 1,
+        "Item sem preço válido na loja.", "failed-precondition");
+      return {
+        productId: requested.productId, name: product.name,
+        priceCents: product.priceCents, qty: requested.qty, note: requested.note,
+        lineTotalCents: product.priceCents * requested.qty,
+      };
+    });
+    const itemsTotalCents = items.reduce((sum, item) => sum + item.lineTotalCents, 0);
+    fail(itemsTotalCents >= (storefront.minOrderCents || 0),
+      "O pedido está abaixo do valor mínimo da loja.", "failed-precondition");
+
+    const { rates, config } = await ratesFor(storefront.cityId || City.PILOT, now);
+    const areas = areasOf(storefront);
+    let zone = text(input.selectedZone, 120);
+    if (!zone) {
+      const mismatched = Tariffs.mismatchedNeighborhoodZones(
+        { selectedZone: Tariffs.SEDE, clientNeighborhood: neighborhood }, rates, null);
+      zone = mismatched.length === 1 ? mismatched[0] : Tariffs.SEDE;
+    }
+    fail(areas.includes(zone), "A loja não entrega neste bairro/região.", "failed-precondition");
+    const feeCents = deliveryFeeCents(zone, neighborhood, rates, config, now);
+    const totalCents = itemsTotalCents + feeCents;
+    fail(totalCents <= MAX_TOTAL_CENTS, "Valor do pedido acima do limite.", "invalid-argument");
+
+    // Limite antifraude por telefone (e IP, quando a Function o informa).
+    fail(await recentOrderCount(`shopPhoneOrders/${storeUid}/${sha256(customer.phone)}`, now) <
+      PHONE_ORDERS_PER_HOUR,
+      "Muitos pedidos em pouco tempo. Aguarde um pouco ou fale com a loja.", "resource-exhausted");
+    const ip = typeof context.ip === "string" ? context.ip : "";
+    if (ip) {
+      fail(await recentOrderCount(`shopIpOrders/${sha256(ip)}`, now) < IP_ORDERS_PER_HOUR,
+        "Muitos pedidos em pouco tempo. Aguarde um pouco.", "resource-exhausted");
+    }
+
+    // Código público curto derivado do pedido; índice reivindicado por
+    // transação (colisão com outro pedido gera novo código com sal).
+    const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+    let code = null;
+    for (let attempt = 0; attempt < 5 && !code; attempt += 1) {
+      const digest = sha256(`${orderId}:${attempt}`);
+      const candidate = Array.from({ length: 8 },
+        (_, index) => alphabet[parseInt(digest.slice(index * 2, index * 2 + 2), 16) % alphabet.length]).join("");
+      const claim = await transact(`shopOrderCodes/${candidate}`,
+        current => (current === null || current === orderId ? orderId : undefined));
+      if (claim.value === orderId) code = candidate;
+    }
+    fail(code, "Não foi possível gerar o código do pedido. Tente novamente.", "internal");
+
+    const txid = `EXP${code}`;
+    let brCode;
+    try {
+      brCode = buildPixBrCode({
+        key: pix.key, receiverName: pix.receiverName, city: pix.city,
+        amountCents: totalCents, txid,
+      });
+    } catch (error) {
+      throw new ShopError("failed-precondition",
+        "A configuração de Pix da loja está inválida. Avise a loja.");
+    }
+    const order = {
+      id: orderId, code, storeUid, slug, storeName: storefront.name,
+      cityId: storefront.cityId || City.PILOT,
+      items, itemsTotalCents, deliveryFeeCents: feeCents, totalCents,
+      zone, neighborhood, customer, notes,
+      status: "awaiting_payment", pixStatus: "pending",
+      pix: { brCode, receiverName: pix.receiverName, txid, amountCents: totalCents },
+      requestId, fingerprint, deliveryOrderId: null,
+      createdAt: now, updatedAt: now, expiresAt: now + PAYMENT_WINDOW_MS,
+    };
+    // Idempotência: o id determinístico + transação fazem um retry com o
+    // mesmo requestId devolver o mesmo pedido, sem duplicar.
+    const created = await transact(`shopOrders/${orderId}`,
+      current => (current === null ? order : undefined));
+    const saved = created.value || await read(`shopOrders/${orderId}`);
+    fail(saved, "Não foi possível registrar o pedido. Tente novamente.", "internal");
+    fail(saved.fingerprint === fingerprint,
+      "Identificador reutilizado com outros dados.", "already-exists");
+    const indexes = {
+      [`shopOrderCodes/${saved.code}`]: orderId,
+      [`shopPhoneOrders/${storeUid}/${sha256(customer.phone)}/${orderId}`]: now,
+    };
+    if (ip) indexes[`shopIpOrders/${sha256(ip)}/${orderId}`] = now;
+    await db.ref().update(indexes);
+    const finalOrder = await lazyExpire(saved);
+    return {
+      ...(await publicOrderView(finalOrder)),
+      pix: finalOrder.pix, requestId, duplicated: !created.committed,
+    };
+  }
+
+  // --- Ações do lojista (autenticado, loja aprovada, só a própria loja) ---
+
+  function maskPixKey(pixKey) {
+    if (!pixKey) return "";
+    if (pixKey.includes("@")) {
+      const [user, domain] = pixKey.split("@");
+      return `${user.slice(0, 1)}***@${domain}`;
+    }
+    return `***${pixKey.slice(-4)}`;
+  }
+
+  async function myStore(auth) {
+    const { uid } = await approvedStore(auth);
+    const [storefront, pix, catalog] = await Promise.all([
+      read(`storefronts/${uid}`), read(`storefrontPix/${uid}`), read(`catalogs/${uid}`),
+    ]);
+    return {
+      storefront: storefront ? { storeUid: uid, ...storefront } : null,
+      pix: pix?.key
+        ? { configured: true, keyMasked: maskPixKey(pix.key),
+            receiverName: pix.receiverName, city: pix.city, updatedAt: pix.updatedAt || null }
+        : { configured: false },
+      ...catalogView(catalog, false),
+    };
+  }
+
+  async function saveStore(auth, input = {}) {
+    const { uid, profile } = await approvedStore(auth);
+    const now = clock();
+    const existing = await read(`storefronts/${uid}`);
+    const name = text(input.name ?? existing?.name, 80, true);
+    const slug = validSlug(input.slug ?? existing?.slug ?? slugify(name));
+    const { rates } = await ratesFor(existing?.cityId || City.cityForProfile(profile), now);
+    const areasInput = input.areas ?? existing?.areas ?? [Tariffs.SEDE];
+    fail(Array.isArray(areasInput) && areasInput.length >= 1 && areasInput.length <= 50,
+      "Escolha as regiões de entrega da loja.", "invalid-argument");
+    const areas = [...new Set(areasInput.map(area => text(area, 120, true)))];
+    for (const area of areas) {
+      fail(Object.hasOwn(rates.zones || {}, area),
+        `Região sem tarifa vigente: ${area}`, "invalid-argument");
+    }
+    const whatsappDigits = String(input.whatsapp ?? existing?.whatsapp ?? "").replace(/\D/g, "");
+    fail(!whatsappDigits || /^[1-9]\d9?\d{8}$/.test(
+      whatsappDigits.length > 11 && whatsappDigits.startsWith("55")
+        ? whatsappDigits.slice(2) : whatsappDigits),
+      "WhatsApp da loja inválido.", "invalid-argument");
+    // Reivindica o slug antes de gravar; troca de slug libera o antigo.
+    const claim = await transact(`shopSlugs/${slug}`,
+      current => (current === null || current === uid ? uid : undefined));
+    fail(claim.value === uid, "Este endereço de loja já está em uso. Escolha outro.",
+      "already-exists");
+    const storefront = {
+      slug, name,
+      description: text(input.description ?? existing?.description, 300),
+      logoUrl: httpsUrl(input.logoUrl ?? existing?.logoUrl, "Logo"),
+      whatsapp: whatsappDigits,
+      hours: input.hours !== undefined ? validHours(input.hours) : (existing?.hours || null),
+      paused: existing?.paused === true,
+      prepMinutes: input.prepMinutes !== undefined
+        ? intIn(input.prepMinutes, 0, 240, "Tempo de preparo")
+        : (existing?.prepMinutes ?? 30),
+      minOrderCents: input.minOrderCents !== undefined
+        ? intIn(input.minOrderCents, 0, MAX_TOTAL_CENTS, "Pedido mínimo")
+        : (existing?.minOrderCents || 0),
+      areas,
+      cityId: existing?.cityId || City.cityForProfile(profile),
+      city: existing?.city || text(profile.city, 120) || "Aracruz",
+      // Aprovação da loja própria é do administrador (approveStore);
+      // o lojista nunca se aprova salvando a loja.
+      approvalStatus: existing?.approvalStatus || "pending",
+      createdAt: existing?.createdAt || now, updatedAt: now,
+    };
+    await db.ref(`storefronts/${uid}`).set(storefront);
+    if (existing?.slug && existing.slug !== slug) {
+      await transact(`shopSlugs/${existing.slug}`,
+        current => (current === uid ? null : undefined));
+    }
+    return myStore(auth);
+  }
+
+  async function approveStore(auth, input = {}) {
+    fail(auth?.uid && auth.token?.admin === true,
+      "Acesso de administrador necessário.", "permission-denied");
+    const storeUid = key(input.storeUid, "Loja");
+    fail(["approved", "blocked", "pending"].includes(input.approvalStatus),
+      "Situação de aprovação inválida.", "invalid-argument");
+    const now = clock();
+    const { value } = await transact(`storefronts/${storeUid}`, current => {
+      fail(current, "Loja própria não encontrada.", "not-found");
+      return { ...current, approvalStatus: input.approvalStatus,
+        reviewedBy: auth.uid, reviewedAt: now, updatedAt: now };
+    });
+    return { storeUid, approvalStatus: value.approvalStatus };
+  }
+
+  async function savePix(auth, input = {}) {
+    const { uid } = await approvedStore(auth);
+    const pixKey = text(input.key, 77, true);
+    fail(!/\s/.test(pixKey) && /^[A-Za-z0-9@.+\-_]+$/.test(pixKey),
+      "Chave Pix inválida.", "invalid-argument");
+    const receiverName = text(input.receiverName, 80, true);
+    const city = text(input.city, 60, true);
+    try {
+      buildPixBrCode({ key: pixKey, receiverName, city, amountCents: 1, txid: "TESTE" });
+    } catch {
+      throw new ShopError("invalid-argument",
+        "Confira a chave, o nome do recebedor e a cidade do Pix.");
+    }
+    const now = clock();
+    await db.ref(`storefrontPix/${uid}`).set({
+      key: pixKey, receiverName, city, updatedAt: now, updatedBy: uid,
+    });
+    return { configured: true, keyMasked: maskPixKey(pixKey), receiverName, city, updatedAt: now };
+  }
+
+  async function setPaused(auth, input = {}) {
+    const { uid } = await approvedStore(auth);
+    fail(typeof input.paused === "boolean", "Informe se a loja está pausada.", "invalid-argument");
+    const now = clock();
+    const { value } = await transact(`storefronts/${uid}`, current => {
+      fail(current, "Monte sua loja antes de pausar os pedidos.", "not-found");
+      return { ...current, paused: input.paused,
+        pausedAt: input.paused ? now : null, updatedAt: now };
+    });
+    return { paused: value.paused === true };
+  }
+
+  async function saveCategory(auth, input = {}) {
+    const { uid } = await approvedStore(auth);
+    const catalog = await read(`catalogs/${uid}`);
+    const id = input.id ? key(input.id, "Categoria")
+      : `cat_${crypto.randomBytes(6).toString("hex")}`;
+    const existing = catalog?.categories?.[id];
+    fail(existing || Object.keys(catalog?.categories || {}).length < MAX_CATEGORIES,
+      "Limite de categorias atingido.", "resource-exhausted");
+    const category = {
+      name: text(input.name ?? existing?.name, 80, true),
+      order: input.order !== undefined ? intIn(input.order, 0, 9999, "Ordem")
+        : (existing?.order || 0),
+      active: input.active !== undefined ? input.active === true : existing?.active !== false,
+      updatedAt: clock(),
+    };
+    await db.ref(`catalogs/${uid}/categories/${id}`).set(category);
+    return { id, ...category };
+  }
+
+  async function deleteCategory(auth, input = {}) {
+    const { uid } = await approvedStore(auth);
+    const id = key(input.id, "Categoria");
+    const catalog = await read(`catalogs/${uid}`);
+    fail(catalog?.categories?.[id], "Categoria não encontrada.", "not-found");
+    fail(!Object.values(catalog?.products || {}).some(product => product.categoryId === id),
+      "Mova ou apague os produtos desta categoria antes.", "failed-precondition");
+    await db.ref(`catalogs/${uid}/categories/${id}`).remove();
+    return { id, deleted: true };
+  }
+
+  async function saveProduct(auth, input = {}) {
+    const { uid } = await approvedStore(auth);
+    const catalog = await read(`catalogs/${uid}`);
+    const id = input.id ? key(input.id, "Produto")
+      : `prod_${crypto.randomBytes(6).toString("hex")}`;
+    const existing = catalog?.products?.[id];
+    fail(existing || Object.keys(catalog?.products || {}).length < MAX_PRODUCTS,
+      "Limite de produtos atingido.", "resource-exhausted");
+    const categoryId = key(input.categoryId ?? existing?.categoryId, "Categoria");
+    fail(catalog?.categories?.[categoryId], "Categoria não encontrada.", "not-found");
+    const product = {
+      categoryId,
+      name: text(input.name ?? existing?.name, 120, true),
+      description: text(input.description ?? existing?.description, 500),
+      priceCents: input.priceCents !== undefined
+        ? intIn(input.priceCents, 1, MAX_TOTAL_CENTS, "Preço")
+        : existing?.priceCents,
+      photoUrl: httpsUrl(input.photoUrl ?? existing?.photoUrl, "Foto do produto"),
+      available: input.available !== undefined
+        ? input.available === true : existing?.available !== false,
+      order: input.order !== undefined ? intIn(input.order, 0, 9999, "Ordem")
+        : (existing?.order || 0),
+      createdAt: existing?.createdAt || clock(), updatedAt: clock(),
+    };
+    fail(Number.isSafeInteger(product.priceCents), "Preço inválido.", "invalid-argument");
+    await db.ref(`catalogs/${uid}/products/${id}`).set(product);
+    return { id, ...product };
+  }
+
+  async function deleteProduct(auth, input = {}) {
+    const { uid } = await approvedStore(auth);
+    const id = key(input.id, "Produto");
+    const product = await read(`catalogs/${uid}/products/${id}`);
+    fail(product, "Produto não encontrado.", "not-found");
+    await db.ref(`catalogs/${uid}/products/${id}`).remove();
+    return { id, deleted: true };
+  }
+
+  async function ownOrder(auth, orderIdInput) {
+    const { uid, profile } = await approvedStore(auth);
+    const orderId = key(orderIdInput, "Pedido");
+    const order = await read(`shopOrders/${orderId}`);
+    fail(order && order.storeUid === uid, "Pedido não encontrado.", "not-found");
+    return { uid, profile, order: await lazyExpire(order) };
+  }
+
+  async function ownerOrderView(order) {
+    const { fingerprint, ...view } = order;
+    return { ...view, delivery: await deliveryView(order) };
+  }
+
+  async function listOrders(auth, input = {}) {
+    const { uid } = await approvedStore(auth);
+    const limit = input.limit !== undefined ? intIn(input.limit, 1, 100, "Limite") : 50;
+    const snapshot = await db.ref("shopOrders")
+      .orderByChild("storeUid").equalTo(uid).once("value");
+    let orders = Object.values(snapshot.val() || {});
+    orders = await Promise.all(orders.map(order => lazyExpire(order)));
+    if (input.status) orders = orders.filter(order => order.status === input.status);
+    orders.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    return { orders: await Promise.all(orders.slice(0, limit).map(ownerOrderView)) };
+  }
+
+  // Transição de estado do lojista dono, com a regra conferida dentro da
+  // transação sobre o estado mais recente.
+  async function transition(auth, input, apply) {
+    const { uid, profile, order } = await ownOrder(auth, input.orderId);
+    const now = clock();
+    const { value } = await transact(`shopOrders/${order.id}`, current => {
+      fail(current && current.storeUid === uid, "Pedido não encontrado.", "not-found");
+      const next = apply(structuredClone(current), now, uid);
+      return next === undefined ? undefined : { ...next, updatedAt: now };
+    });
+    const saved = value || await read(`shopOrders/${order.id}`);
+    return { uid, profile, order: saved };
+  }
+
+  async function confirmPix(auth, input = {}) {
+    const { order } = await transition(auth, input, (current, now, uid) => {
+      if (["confirmed", "preparing", "ready", "dispatched"].includes(current.status)) return undefined;
+      fail(AWAITING.includes(current.status),
+        current.status === "expired"
+          ? "Este pedido expirou sem confirmação. Se o Pix caiu, fale com o cliente."
+          : "Este pedido não aguarda confirmação de Pix.");
+      return { ...current, status: "confirmed", pixStatus: "confirmed",
+        pixConfirmedAt: now, pixConfirmedBy: uid, expiresAt: null };
+    });
+    return ownerOrderView(order);
+  }
+
+  async function rejectOrder(auth, input = {}) {
+    const reason = text(input.reason, 300);
+    const { order } = await transition(auth, input, (current, now, uid) => {
+      if (current.status === "rejected") return undefined;
+      fail(current.status !== "dispatched",
+        "Pedido já saiu para entrega e não pode ser recusado aqui.");
+      fail(current.status !== "expired", "Este pedido já expirou.");
+      return { ...current, status: "rejected", pixStatus: "rejected",
+        rejectedAt: now, rejectedBy: uid, rejectReason: reason, expiresAt: null };
+    });
+    return ownerOrderView(order);
+  }
+
+  async function markPreparing(auth, input = {}) {
+    const { order } = await transition(auth, input, (current, now) => {
+      if (["preparing", "ready", "dispatched"].includes(current.status)) return undefined;
+      fail(current.status === "confirmed",
+        "Confirme o Pix antes de iniciar o preparo.");
+      return { ...current, status: "preparing", preparingAt: now };
+    });
+    return ownerOrderView(order);
+  }
+
+  // Chama o motoboy reaproveitando o orderCommand (execute/saveOrder):
+  // mesma fila, aceite travando, privacidade pré-aceite e rastreio.
+  // requestId determinístico: chamar duas vezes não cria duas corridas.
+  async function dispatch(auth, profile, order, input = {}) {
+    if (order.deliveryOrderId) return order;
+    fail(typeof execute === "function", "Chamada de motoboy indisponível.", "failed-precondition");
+    fail(["confirmed", "preparing", "ready"].includes(order.status),
+      "Confirme o Pix antes de chamar o motoboy.");
+    const itemsSummary = order.items
+      .map(item => `${item.qty}x ${item.name}${item.note ? ` (${item.note})` : ""}`)
+      .join("; ");
+    const today = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(new Date(clock()));
+    const orderInput = {
+      serviceType: "delivery",
+      serviceDate: today,
+      city: text(profile.city, 120) || "Aracruz",
+      client: order.customer.name,
+      phone: order.customer.phone,
+      clientStreet: order.customer.street,
+      clientNumber: order.customer.number,
+      clientReference: [order.customer.complement, order.customer.reference]
+        .filter(Boolean).join(" - "),
+      clientNeighborhood: order.neighborhood,
+      selectedZone: order.zone,
+      // A corrida é paga direto ao motoboy como combinado (não é cartão);
+      // vazio mantém a mesma taxa cobrada do cliente no pedido.
+      paymentMethod: "",
+      notes: `Loja própria ${order.code}: ${itemsSummary}${order.notes ? ` | ${order.notes}` : ""}`.slice(0, 500),
+      manualOrigin: "loja-propria",
+    };
+    // Garante que a corrida nasce pela taxa que o cliente pagou; se a
+    // tarifa mudou, o lojista decide chamar mesmo assim (acceptFeeChange).
+    if (input.acceptFeeChange !== true) {
+      orderInput.expectedFee = order.deliveryFeeCents / 100;
+    }
+    let result;
+    try {
+      result = await execute(auth, {
+        action: "saveOrder", requestId: `shop-${order.id}`, input: orderInput,
+      });
+    } catch (error) {
+      throw new ShopError(error.code || "internal",
+        error.message || "Não foi possível chamar o motoboy.");
+    }
+    fail(result?.orderId, "Não foi possível chamar o motoboy.", "internal");
+    const now = clock();
+    const { value } = await transact(`shopOrders/${order.id}`, current => {
+      if (!current || current.deliveryOrderId) return undefined;
+      return { ...current, status: "dispatched", deliveryOrderId: result.orderId,
+        dispatchedAt: now, expiresAt: null, updatedAt: now };
+    });
+    return value || await read(`shopOrders/${order.id}`) || order;
+  }
+
+  async function callCourier(auth, input = {}) {
+    const { profile, order } = await ownOrder(auth, input.orderId);
+    return ownerOrderView(await dispatch(auth, profile, order, input));
+  }
+
+  async function markReady(auth, input = {}) {
+    const { profile, order } = await transition(auth, input, (current, now) => {
+      if (["ready", "dispatched"].includes(current.status)) return undefined;
+      fail(["confirmed", "preparing"].includes(current.status),
+        "Confirme o Pix antes de marcar o pedido como pronto.");
+      return { ...current, status: "ready", readyAt: now };
+    });
+    // No "pronto" o motoboy é chamado por padrão; callCourier:false
+    // deixa a chamada para depois (ação callCourier).
+    const finalOrder = input.callCourier === false
+      ? order : await dispatch(auth, profile, order, input);
+    return ownerOrderView(finalOrder);
+  }
+
+  // Expiração em lote (função agendada); a leitura também expira de forma
+  // preguiçosa, então o agendador é só faxina/consistência.
+  async function expireDue(limit = 100) {
+    const now = clock();
+    const snapshot = await db.ref("shopOrders")
+      .orderByChild("expiresAt").endAt(now).limitToFirst(limit).once("value");
+    let expired = 0;
+    for (const order of Object.values(snapshot.val() || {})) {
+      const before = order.status;
+      const after = await lazyExpire(order);
+      if (before !== "expired" && after?.status === "expired") expired += 1;
+    }
+    return { expired };
+  }
+
+  const handler = async function shop(auth, data = {}, context = {}) {
+    const { action, input } = data || {};
+    switch (action) {
+      case "getStorefront": return getStorefront(input);
+      case "createOrder": return createOrder(input, context);
+      case "orderStatus": return orderStatus(input);
+      case "reportPaid": return reportPaid(input);
+      case "myStore": return myStore(auth);
+      case "saveStore": return saveStore(auth, input);
+      case "approveStore": return approveStore(auth, input);
+      case "savePix": return savePix(auth, input);
+      case "setPaused": return setPaused(auth, input);
+      case "saveCategory": return saveCategory(auth, input);
+      case "deleteCategory": return deleteCategory(auth, input);
+      case "saveProduct": return saveProduct(auth, input);
+      case "deleteProduct": return deleteProduct(auth, input);
+      case "listOrders": return listOrders(auth, input);
+      case "confirmPix": return confirmPix(auth, input);
+      case "rejectOrder": return rejectOrder(auth, input);
+      case "markPreparing": return markPreparing(auth, input);
+      case "markReady": return markReady(auth, input);
+      case "callCourier": return callCourier(auth, input);
+      default:
+        throw new ShopError("invalid-argument", "Ação não suportada na loja própria.");
+    }
+  };
+  handler.expireDue = expireDue;
+  return handler;
+}
+
+module.exports = { createShop, ShopError, openNow, slugify };

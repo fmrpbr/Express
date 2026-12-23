@@ -1,0 +1,415 @@
+"use strict";
+
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { createShop } = require("../shop");
+const Tariffs = require("../tariffs");
+
+// Banco falso no padrão dos testes da chatBridge, com transação,
+// atualização multipath na raiz e consultas orderByChild.
+function fakeDb(data) {
+  const parts = path => String(path || "").split("/").filter(Boolean);
+  const node = path => parts(path).reduce((acc, part) => acc?.[part], data) ?? null;
+  const ensure = path => parts(path).reduce((acc, part) => (acc[part] ??= {}), data);
+  const setAt = (path, value) => {
+    const list = parts(path);
+    if (!list.length) return;
+    const last = list.pop();
+    if (value === null || value === undefined) delete ensure(list.join("/"))[last];
+    else ensure(list.join("/"))[last] = structuredClone(value);
+  };
+  const query = (path, field, mode, value, limit) => ({
+    once: async () => {
+      let entries = Object.entries(node(path) || {})
+        .filter(([, item]) => mode === "equal"
+          ? item?.[field] === value
+          : typeof item?.[field] === "number" && item[field] <= value);
+      if (limit) entries = entries.slice(0, limit);
+      return { val: () => structuredClone(Object.fromEntries(entries)) };
+    },
+    limitToFirst: count => query(path, field, mode, value, count),
+  });
+  return {
+    data,
+    ref: path => ({
+      once: async () => ({ val: () => structuredClone(node(path)) }),
+      set: async value => setAt(path, value),
+      update: async values => {
+        if (!parts(path).length) {
+          for (const [child, value] of Object.entries(values)) setAt(child, value);
+        } else {
+          for (const [child, value] of Object.entries(values)) {
+            setAt(`${path}/${child}`, value);
+          }
+        }
+      },
+      remove: async () => setAt(path, null),
+      transaction: async update => {
+        const current = structuredClone(node(path));
+        const next = update(current);
+        if (next === undefined) {
+          return { committed: false, snapshot: { val: () => structuredClone(node(path)) } };
+        }
+        setAt(path, next);
+        return { committed: true, snapshot: { val: () => structuredClone(node(path)) } };
+      },
+      orderByChild: field => ({
+        equalTo: value => query(path, field, "equal", value),
+        endAt: value => query(path, field, "end", value),
+      }),
+    }),
+  };
+}
+
+const NOW = Date.parse("2026-12-23T15:00:00-03:00"); // quarta, 15h em Aracruz
+const PIX_KEY = "loja-exemplo@exemplo.invalid"; // chave fictícia de exemplo
+const allWeek = Object.fromEntries(
+  [0, 1, 2, 3, 4, 5, 6].map(day => [String(day), { open: "08:00", close: "22:00" }]));
+
+function seed() {
+  return {
+    profiles: { stores: {
+      loja1: { name: "Loja Exemplo", accessStatus: "approved", city: "Aracruz" },
+      loja2: { name: "Outra Loja", accessStatus: "approved", city: "Aracruz" },
+      pendente: { name: "Loja Pendente", accessStatus: "pending", city: "Aracruz" },
+    } },
+    config: {},
+    storefronts: {
+      loja1: {
+        slug: "loja-exemplo", name: "Loja Exemplo", description: "Lanches",
+        whatsapp: "27999990000", hours: allWeek, paused: false,
+        prepMinutes: 30, minOrderCents: 1000,
+        areas: [Tariffs.SEDE, "Coqueiral (Bairros)"],
+        cityId: "aracruz", city: "Aracruz", approvalStatus: "approved",
+        createdAt: NOW, updatedAt: NOW,
+      },
+      loja2: {
+        slug: "loja-pendente", name: "Loja Pendente", hours: allWeek,
+        paused: false, areas: [Tariffs.SEDE], cityId: "aracruz",
+        approvalStatus: "pending", createdAt: NOW, updatedAt: NOW,
+      },
+    },
+    storefrontPix: {
+      loja1: { key: PIX_KEY, receiverName: "Loja Exemplo LTDA", city: "Aracruz",
+        updatedAt: NOW, updatedBy: "loja1" },
+    },
+    shopSlugs: { "loja-exemplo": "loja1", "loja-pendente": "loja2" },
+    catalogs: { loja1: {
+      categories: {
+        cat1: { name: "Lanches", order: 1, active: true },
+        catOff: { name: "Fora de linha", order: 2, active: false },
+      },
+      products: {
+        prod1: { categoryId: "cat1", name: "X-Exemplo", description: "",
+          priceCents: 2500, photoUrl: "", available: true, order: 1 },
+        prod2: { categoryId: "cat1", name: "Acabou", description: "",
+          priceCents: 1000, photoUrl: "", available: false, order: 2 },
+        prod3: { categoryId: "catOff", name: "Oculto", description: "",
+          priceCents: 1000, photoUrl: "", available: true, order: 1 },
+      },
+    } },
+  };
+}
+
+const customer = {
+  name: "Maria Exemplo", phone: "(27) 99999-0001", street: "Rua das Flores",
+  number: "10", complement: "", reference: "Perto da praça",
+};
+const orderInput = (overrides = {}) => ({
+  slug: "loja-exemplo", requestId: "req-1",
+  items: [{ productId: "prod1", qty: 2 }],
+  customer, neighborhood: "Guanabara", notes: "",
+  ...overrides,
+});
+
+function setup(execute = null) {
+  const data = seed();
+  let now = NOW;
+  const shop = createShop(fakeDb(data), () => now, execute);
+  return { data, shop, setNow: value => { now = value; } };
+}
+
+test("public storefront exposes catalog and fees, never Pix or personal data", async () => {
+  const { shop } = setup();
+  const store = await shop(null, { action: "getStorefront", input: { slug: "loja-exemplo" } });
+  assert.equal(store.name, "Loja Exemplo");
+  assert.equal(store.acceptingOrders, true);
+  assert.deepEqual(store.products.map(product => product.id), ["prod1"]);
+  assert.deepEqual(store.categories.map(category => category.id), ["cat1"]);
+  assert.deepEqual(store.areas, [
+    { zone: Tariffs.SEDE, deliveryFeeCents: 700 },
+    { zone: "Coqueiral (Bairros)", deliveryFeeCents: 5000 },
+  ]);
+  assert.equal(store.pixConfigured, true);
+  assert.ok(!JSON.stringify(store).includes(PIX_KEY));
+});
+
+test("public storefront hides pending stores and unknown slugs", async () => {
+  const { shop } = setup();
+  await assert.rejects(
+    shop(null, { action: "getStorefront", input: { slug: "loja-pendente" } }),
+    /não encontrada/);
+  await assert.rejects(
+    shop(null, { action: "getStorefront", input: { slug: "nao-existe" } }),
+    /não encontrada/);
+  await assert.rejects(
+    shop(null, { action: "createOrder", input: orderInput({ slug: "loja-pendente" }) }),
+    /não encontrada/);
+});
+
+test("createOrder prices items and delivery on the server, ignoring browser prices", async () => {
+  const { data, shop } = setup();
+  const result = await shop(null, { action: "createOrder", input: orderInput({
+    items: [{ productId: "prod1", qty: 2, priceCents: 1, price: 0.01 }],
+    totalCents: 1, deliveryFeeCents: 0,
+  }) });
+  assert.equal(result.status, "awaiting_payment");
+  assert.equal(result.itemsTotalCents, 5000);
+  assert.equal(result.deliveryFeeCents, 700);
+  assert.equal(result.totalCents, 5700);
+  assert.equal(result.pix.amountCents, 5700);
+  assert.equal(result.pix.receiverName, "Loja Exemplo LTDA");
+  assert.equal(result.pix.txid, `EXP${result.code}`);
+  assert.match(result.pix.brCode, /540557\.00/);
+  assert.ok(result.pix.brCode.includes(PIX_KEY));
+  const stored = Object.values(data.shopOrders)[0];
+  assert.equal(stored.items[0].priceCents, 2500);
+  assert.equal(stored.customer.phone, "27999990001");
+  assert.equal(stored.requestId, "req-1");
+  assert.equal(stored.deliveryOrderId, null);
+  assert.equal(data.shopOrderCodes[result.code], stored.id);
+});
+
+test("createOrder resolves neighborhood zone and refuses unserved areas", async () => {
+  const { shop } = setup();
+  const coqueiral = await shop(null, { action: "createOrder", input: orderInput({
+    requestId: "req-coqueiral", neighborhood: "Coqueiral",
+  }) });
+  assert.equal(coqueiral.zone, "Coqueiral (Bairros)");
+  assert.equal(coqueiral.deliveryFeeCents, 5000);
+  await assert.rejects(shop(null, { action: "createOrder", input: orderInput({
+    requestId: "req-zona-errada", neighborhood: "Coqueiral", selectedZone: Tariffs.SEDE,
+  }) }), /região correspondente/);
+  await assert.rejects(shop(null, { action: "createOrder", input: orderInput({
+    requestId: "req-fora", neighborhood: "Santa Rosa", selectedZone: "Santa Rosa",
+  }) }), /não entrega neste bairro/);
+});
+
+test("createOrder is idempotent by requestId", async () => {
+  const { data, shop } = setup();
+  const first = await shop(null, { action: "createOrder", input: orderInput() });
+  const retry = await shop(null, { action: "createOrder", input: orderInput() });
+  assert.equal(retry.code, first.code);
+  assert.equal(retry.duplicated, true);
+  assert.equal(Object.keys(data.shopOrders).length, 1);
+  await assert.rejects(shop(null, { action: "createOrder", input: orderInput({
+    items: [{ productId: "prod1", qty: 1 }],
+  }) }), /reutilizado com outros dados/);
+});
+
+test("paused, closed, below-minimum and unavailable orders are refused", async () => {
+  const paused = setup();
+  paused.data.storefronts.loja1.paused = true;
+  await assert.rejects(
+    paused.shop(null, { action: "createOrder", input: orderInput() }), /pausou os pedidos/);
+  const store = await paused.shop(null,
+    { action: "getStorefront", input: { slug: "loja-exemplo" } });
+  assert.equal(store.paused, true);
+  assert.equal(store.acceptingOrders, false);
+
+  const closed = setup();
+  closed.data.storefronts.loja1.hours = { "3": { open: "08:00", close: "12:00" } };
+  await assert.rejects(
+    closed.shop(null, { action: "createOrder", input: orderInput() }), /fechada neste horário/);
+
+  const { shop } = setup();
+  await assert.rejects(shop(null, { action: "createOrder", input: orderInput({
+    requestId: "req-indisponivel", items: [{ productId: "prod2", qty: 1 }],
+  }) }), /não está disponível/);
+  const minimum = setup();
+  minimum.data.storefronts.loja1.minOrderCents = 6000;
+  await assert.rejects(
+    minimum.shop(null, { action: "createOrder", input: orderInput() }),
+    /abaixo do valor mínimo/);
+});
+
+test("public status needs code + phone and hides the full address", async () => {
+  const { shop } = setup();
+  const created = await shop(null, { action: "createOrder", input: orderInput() });
+  const status = await shop(null, { action: "orderStatus",
+    input: { code: created.code, phone: "27999990001" } });
+  assert.equal(status.status, "awaiting_payment");
+  assert.equal(status.neighborhood, "Guanabara");
+  const serialized = JSON.stringify(status);
+  assert.ok(!serialized.includes("Rua das Flores"));
+  assert.ok(!serialized.includes("27999990001"));
+  assert.ok(!serialized.includes(PIX_KEY));
+  await assert.rejects(shop(null, { action: "orderStatus",
+    input: { code: created.code, phone: "27988880001" } }), /não encontrado/);
+});
+
+test("reportPaid then confirmPix only by the owning approved store", async () => {
+  const { data, shop } = setup();
+  const created = await shop(null, { action: "createOrder", input: orderInput() });
+  const reported = await shop(null, { action: "reportPaid",
+    input: { code: created.code, phone: customer.phone } });
+  assert.equal(reported.status, "awaiting_confirmation");
+  assert.equal(reported.pixStatus, "reported");
+  const orderId = Object.keys(data.shopOrders)[0];
+  await assert.rejects(shop({ uid: "loja2" },
+    { action: "confirmPix", input: { orderId } }), /não encontrado/);
+  await assert.rejects(shop({ uid: "pendente" },
+    { action: "confirmPix", input: { orderId } }), /Acesso pendente/);
+  await assert.rejects(shop(null,
+    { action: "confirmPix", input: { orderId } }), /Entre na sua conta/);
+  const confirmed = await shop({ uid: "loja1" },
+    { action: "confirmPix", input: { orderId } });
+  assert.equal(confirmed.status, "confirmed");
+  assert.equal(confirmed.pixStatus, "confirmed");
+  assert.equal(confirmed.pixConfirmedBy, "loja1");
+  assert.equal(confirmed.expiresAt, null);
+  const again = await shop({ uid: "loja1" },
+    { action: "confirmPix", input: { orderId } });
+  assert.equal(again.status, "confirmed");
+});
+
+test("unpaid orders expire lazily and via expireDue, without dispatch", async () => {
+  const { data, shop, setNow } = setup();
+  const created = await shop(null, { action: "createOrder", input: orderInput() });
+  setNow(NOW + 31 * 60 * 1000);
+  const status = await shop(null, { action: "orderStatus",
+    input: { code: created.code, phone: customer.phone } });
+  assert.equal(status.status, "expired");
+  const orderId = Object.keys(data.shopOrders)[0];
+  await assert.rejects(shop({ uid: "loja1" },
+    { action: "confirmPix", input: { orderId } }), /expirou/);
+  await assert.rejects(shop(null, { action: "reportPaid",
+    input: { code: created.code, phone: customer.phone } }), /expirou/);
+
+  const second = setup();
+  await second.shop(null, { action: "createOrder", input: orderInput() });
+  second.setNow(NOW + 31 * 60 * 1000);
+  assert.deepEqual(await second.shop.expireDue(), { expired: 1 });
+  assert.deepEqual(await second.shop.expireDue(), { expired: 0 });
+});
+
+test("markReady calls the courier through execute with loja-propria origin", async () => {
+  const calls = [];
+  const execute = async (auth, command) => {
+    calls.push({ auth, command });
+    return { ok: true, orderId: "corrida1" };
+  };
+  const { data, shop } = setup(execute);
+  data.orders = { corrida1: { orderCode: "EXP-CORRIDA1", status: "open" } };
+  const created = await shop(null, { action: "createOrder", input: orderInput() });
+  const orderId = Object.keys(data.shopOrders)[0];
+  await shop({ uid: "loja1" }, { action: "confirmPix", input: { orderId } });
+  await shop({ uid: "loja1" }, { action: "markPreparing", input: { orderId } });
+  const ready = await shop({ uid: "loja1" }, { action: "markReady", input: { orderId } });
+  assert.equal(ready.status, "dispatched");
+  assert.equal(ready.deliveryOrderId, "corrida1");
+  assert.equal(ready.delivery.orderCode, "EXP-CORRIDA1");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].auth.uid, "loja1");
+  assert.equal(calls[0].command.action, "saveOrder");
+  assert.equal(calls[0].command.requestId, `shop-${orderId}`);
+  assert.equal(calls[0].command.input.manualOrigin, "loja-propria");
+  assert.equal(calls[0].command.input.expectedFee, 7);
+  assert.equal(calls[0].command.input.selectedZone, Tariffs.SEDE);
+  assert.equal(calls[0].command.input.clientNeighborhood, "Guanabara");
+  assert.match(calls[0].command.input.notes, new RegExp(`Loja própria ${created.code}`));
+  const again = await shop({ uid: "loja1" }, { action: "callCourier", input: { orderId } });
+  assert.equal(again.deliveryOrderId, "corrida1");
+  assert.equal(calls.length, 1);
+  const status = await shop(null, { action: "orderStatus",
+    input: { code: created.code, phone: customer.phone } });
+  assert.equal(status.status, "dispatched");
+  assert.equal(status.delivery.status, "open");
+});
+
+test("fee change blocks dispatch until the store accepts it", async () => {
+  let attempts = 0;
+  const execute = async (auth, command) => {
+    attempts += 1;
+    if (command.input.expectedFee !== undefined) {
+      const error = new Error("O valor da corrida mudou.");
+      error.code = "failed-precondition";
+      throw error;
+    }
+    return { ok: true, orderId: "corrida2" };
+  };
+  const { data, shop } = setup(execute);
+  await shop(null, { action: "createOrder", input: orderInput() });
+  const orderId = Object.keys(data.shopOrders)[0];
+  await shop({ uid: "loja1" }, { action: "confirmPix", input: { orderId } });
+  await assert.rejects(shop({ uid: "loja1" },
+    { action: "markReady", input: { orderId } }), /valor da corrida mudou/);
+  assert.equal(data.shopOrders[orderId].status, "ready");
+  const dispatched = await shop({ uid: "loja1" }, { action: "callCourier",
+    input: { orderId, acceptFeeChange: true } });
+  assert.equal(dispatched.status, "dispatched");
+  assert.equal(attempts, 2);
+});
+
+test("store setup flow: pending until admin approval, Pix stays masked", async () => {
+  const { data, shop } = setup();
+  const auth = { uid: "loja2" };
+  const saved = await shop(auth, { action: "saveStore", input: {
+    name: "Outra Loja", slug: "outra-loja", areas: [Tariffs.SEDE],
+    approvalStatus: "approved", // lojista não se aprova
+  } });
+  assert.equal(saved.storefront.approvalStatus, "pending");
+  await assert.rejects(shop(null,
+    { action: "getStorefront", input: { slug: "outra-loja" } }), /não encontrada/);
+  await assert.rejects(shop(auth, { action: "approveStore",
+    input: { storeUid: "loja2", approvalStatus: "approved" } }), /administrador/);
+  await assert.rejects(shop(auth, { action: "saveStore", input: {
+    name: "Outra Loja", slug: "loja-exemplo", areas: [Tariffs.SEDE],
+  } }), /já está em uso/);
+
+  const pix = await shop(auth, { action: "savePix", input: {
+    key: "outra-loja@exemplo.invalid", receiverName: "Outra Loja LTDA", city: "Aracruz",
+  } });
+  assert.equal(pix.keyMasked, "o***@exemplo.invalid");
+  const category = await shop(auth, { action: "saveCategory",
+    input: { name: "Geral", order: 1 } });
+  const product = await shop(auth, { action: "saveProduct", input: {
+    categoryId: category.id, name: "Item", priceCents: 1500,
+  } });
+  assert.equal(product.priceCents, 1500);
+  await shop({ uid: "admin1", token: { admin: true } }, { action: "approveStore",
+    input: { storeUid: "loja2", approvalStatus: "approved" } });
+  const store = await shop(null, { action: "getStorefront", input: { slug: "outra-loja" } });
+  assert.equal(store.acceptingOrders, true);
+  assert.equal(store.products[0].name, "Item");
+  const mine = await shop(auth, { action: "myStore", input: {} });
+  assert.ok(!JSON.stringify(mine).includes("outra-loja@exemplo.invalid"));
+  assert.equal(data.shopSlugs["loja-pendente"], undefined);
+  await shop(auth, { action: "setPaused", input: { paused: true } });
+  assert.equal(data.storefronts.loja2.paused, true);
+});
+
+test("reject, list own orders, rate limit and unknown action", async () => {
+  const { data, shop } = setup();
+  await shop(null, { action: "createOrder", input: orderInput() });
+  const orderId = Object.keys(data.shopOrders)[0];
+  const rejected = await shop({ uid: "loja1" }, { action: "rejectOrder",
+    input: { orderId, reason: "Sem estoque" } });
+  assert.equal(rejected.status, "rejected");
+  assert.equal(rejected.rejectReason, "Sem estoque");
+  const mine = await shop({ uid: "loja1" }, { action: "listOrders", input: {} });
+  assert.equal(mine.orders.length, 1);
+  assert.equal(mine.orders[0].customer.street, "Rua das Flores");
+  const other = await shop({ uid: "loja2" }, { action: "listOrders", input: {} });
+  assert.equal(other.orders.length, 0);
+
+  const limited = setup();
+  const crypto = require("node:crypto");
+  const phoneHash = crypto.createHash("sha256").update("27999990001").digest("hex");
+  limited.data.shopPhoneOrders = { loja1: { [phoneHash]:
+    Object.fromEntries([1, 2, 3, 4, 5].map(index => [`old${index}`, NOW - 60000])) } };
+  await assert.rejects(
+    limited.shop(null, { action: "createOrder", input: orderInput() }),
+    /Muitos pedidos/);
+  await assert.rejects(shop(null, { action: "nada", input: {} }), /não suportada/);
+});

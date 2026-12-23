@@ -785,7 +785,7 @@ function applyCommand(original, auth, command, context) {
       if (pickup.neighborhood) order.storeNeighborhood = pickup.neighborhood;
       else delete order.storeNeighborhood;
       if (!quote && input.manualOrigin !== undefined) {
-        fail(['', 'ifood', 'anota'].includes(input.manualOrigin), "Origem do pedido inválida.", "invalid-argument");
+        fail(['', 'ifood', 'anota', 'loja-propria'].includes(input.manualOrigin), "Origem do pedido inválida.", "invalid-argument");
         if (input.manualOrigin) order.manualOrigin = input.manualOrigin;
         else delete order.manualOrigin;
       }
