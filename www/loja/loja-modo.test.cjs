@@ -316,3 +316,30 @@ test("abrir dashboard/aprovações com pendente não dispara toast de erro", () 
   // Revisão usa a mensagem coerente com a fila atualizada.
   assert.match(js, /adminReviewErrorMessage\(error, stillListed\)/);
 });
+
+test("loja real aprovada incompleta: checklist com abas, sem virar protótipo", () => {
+  const missing = Modo.setupMissing({
+    productCount: 0, pixConfigured: false, hours: null, areas: [{ zone: "Sede" }],
+  });
+  assert.deepEqual(missing.map((i) => i.id), ["produtos", "pix", "horarios"]);
+  assert.deepEqual(missing.map((i) => i.section), ["catalogo", "pix", "horarios"]);
+  assert.deepEqual(Modo.setupMissing({
+    productCount: 2, pixConfigured: true,
+    hours: { 1: { open: "09:00", close: "18:00" } }, areas: [{ zone: "Sede" }],
+  }), []);
+});
+
+test("cliente de loja real incompleta vê aviso claro, sem exemplo", () => {
+  const notice = Modo.customerSetupNotice({
+    name: "RePhone", acceptingOrders: false, products: [],
+    pixConfigured: false, hours: null, areas: [{ zone: "Sede" }],
+  });
+  assert.match(notice, /RePhone ainda está terminando a configuração/);
+  assert.match(notice, /ainda não recebe pedidos/);
+  assert.doesNotMatch(notice, /exemplo|protótipo|demonstração/i);
+  assert.equal(Modo.customerSetupNotice({
+    name: "Loja pronta", acceptingOrders: true, products: [{}],
+    pixConfigured: true, hours: { 1: { open: "09:00", close: "18:00" } },
+    areas: [{ zone: "Sede" }],
+  }), "");
+});
