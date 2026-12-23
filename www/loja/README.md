@@ -52,3 +52,14 @@ formato/tamanho, armazenamento não habilitado) aparece na tela com a
 mensagem real. Trocar/remover apaga o objeto anterior. Firestore
 não guarda os arquivos: ele é banco de documentos; arquivo é Storage.
 Na demonstração o upload é local e identificado, sem rede.
+
+## Pedir pelo Muse (cliente conversando)
+
+Na loja real, a caixa **Pedir pelo Muse** mostra o código da loja
+(slug) e copia a instrução para o cliente colar uma vez no Muse dele.
+No dashboard, a aba **Divulgação** tem o canal "Muse (conversa)" no
+QR/links e o painel com a instrução copiável; pedidos vindos da
+conversa aparecem identificados ("Veio de: Muse (conversa)"), com
+alerta sonoro/comanda/agendamento iguais. Contrato e fluxo:
+`docs/PEDIDO-PELO-MUSE.md` (ações `museStore`/`quoteCart` e
+`createOrder channel:"muse"` com confirmação explícita).

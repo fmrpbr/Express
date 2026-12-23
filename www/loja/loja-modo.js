@@ -253,6 +253,26 @@
       ? `${link}&origem=${encodeURIComponent(origin)}` : link;
   }
 
+  /* Pedir pelo Muse: o vínculo cliente-loja é o código (slug) ou o
+   * link com origem=muse, colado uma vez na conversa do cliente com o
+   * Muse dele. Sem conta nova e sem senha da loja; o pedido cai no
+   * mesmo dashboard, identificado pela origem "muse". */
+  function museInstruction(slug, storeName, originBase) {
+    const clean = normalizeSlug(slug);
+    if (!clean) return "";
+    const link = originLink(clean, "muse", originBase);
+    return `Quero pedir na ${storeName || "loja"} pelo Muse. ` +
+      `Código da loja: ${clean} (${link}). Guarde esta loja para os ` +
+      "próximos pedidos e monte meu pedido conversando comigo, " +
+      "confirmando itens, endereço e total antes de criar.";
+  }
+  const ORIGIN_LABELS = {
+    muse: "Muse (conversa)", instagram: "Instagram", whatsapp: "WhatsApp",
+    balcao: "Balcão / QR na loja", google: "Google", panfleto: "Panfleto",
+    direto: "Direto",
+  };
+  const originLabel = (origin) => ORIGIN_LABELS[origin] || origin || "Direto";
+
   function hoursSummary(hours) {
     if (!hours || !Object.keys(hours).length) return "";
     const days = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
@@ -586,6 +606,7 @@
     mapCatalog, buildCreateOrderInput, requestIdFor, statusStep,
     isTerminal, hoursSummary,
     isHttpsUrl, parseMoneyToCents, centsToInput, storeLink, originFromUrl, originLink, slugifyName,
+    museInstruction, originLabel,
     hoursToRows, rowsToHours, WEEK_ORDER, WEEK_LABELS, orderStatusMeta, ORDER_ACTION_LABELS,
     ORDER_FILTERS, orderMatchesFilter, parseCsvCatalog,
     couponLabel, buildCouponInput, pauseUntilFrom, imageUploadErrorMessage,

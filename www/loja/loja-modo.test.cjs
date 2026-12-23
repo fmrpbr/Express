@@ -429,3 +429,23 @@ test("quatro funções: origem, agendamento no payload e filtro de agendados", (
   assert.match(html, /data-panel="divulgacao"/);
   assert.match(html, /name="quando" value="agendar"/);
 });
+
+test("pedir pelo Muse: instrução com código/link e rótulo de origem", () => {
+  const instruction = Modo.museInstruction(
+    "rephone", "RePhone", "https://www.expressentregas.com.br");
+  assert.match(instruction, /Código da loja: rephone/);
+  assert.match(instruction, /loja=rephone&origem=muse/);
+  assert.match(instruction, /confirmando itens, endereço e total antes de criar/);
+  assert.equal(Modo.museInstruction("slug inválido!", "Loja"), "");
+  assert.equal(Modo.originLabel("muse"), "Muse (conversa)");
+  assert.equal(Modo.originLabel("instagram"), "Instagram");
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(js, /Pedir pelo Muse/);
+  assert.match(js, /promo-copy-muse/);
+  assert.match(js, /\["muse", "Muse \(conversa\)"\]/);
+  assert.match(html, /id="muse-box"/);
+  assert.match(html, /Copiar instrução para o meu Muse/);
+});

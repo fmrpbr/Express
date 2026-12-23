@@ -157,3 +157,29 @@ preço (base + adicionais) — preço do navegador nunca é aceito. O pedido
 grava as escolhas congeladas e a chamada do motoboy resume a montagem
 nas observações da corrida. O mesmo produto pode entrar em linhas
 diferentes com montagens diferentes.
+
+## Pedido do cliente pelo Muse — 2026-12-23
+
+Cliente com o Muse instalado pede conversando: vínculo pelo código da
+loja (slug) ou link com `origem=muse`, colado uma vez na conversa.
+Contrato e fluxo completos em `docs/PEDIDO-PELO-MUSE.md`. Resumo:
+
+- `museStore {code|slug|link}` = `getStorefront` + bloco `muse`
+  (código, link, instrução pronta). Sem token: ações públicas como no
+  link; status por código+telefone.
+- `quoteCart` cota a sacola (opções de montagem, cupom, taxa da zona
+  vigente) sem criar pedido; precificação compartilhada com
+  `createOrder` (`priceCart`), avisos estruturados para loja
+  fechada/pausada/sem Pix/abaixo do mínimo/sem bairro.
+- `createOrder {channel:"muse", confirmed:true}`: sem confirmação
+  explícita o servidor recusa (`details.needsConfirmation`) e nada é
+  criado; origem forçada `muse`, campo `channel` gravado no pedido.
+- Respostas públicas trazem `summaryMessage`, `pixMessage` e
+  `statusMessage` prontas para a conversa, sem rua/número/telefone.
+- Dashboard identifica "Veio de: Muse (conversa)", comanda com
+  origem, Divulgação com canal Muse (QR/link/instrução) e Relatórios
+  por origem sem conversão para o Muse. Alerta sonoro, agendamento e
+  chamada do motoboy são os mesmos do link.
+- Limites: sem diretório Muse Network (cliente chega pelo
+  código/link da loja) e sem push no Muse do cliente (acompanhamento
+  consultado na conversa).
