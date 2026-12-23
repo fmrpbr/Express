@@ -49,7 +49,13 @@ igual.
    confirma o Pix é o lojista no dashboard, como no link.
 6. Acompanhamento na conversa: o cliente pergunta "como está meu
    pedido?" e o Muse consulta `orderStatus` (código + telefone) e
-   responde com a mensagem pronta. Pedido agendado pode ser remarcado
+   responde com a mensagem pronta. Quando a corrida já existe, a
+   resposta traz `delivery {orderCode, status, picked, trackingUrl}` e
+   a `statusMessage` inclui o link de rastreio clicável
+   (`https://www.expressentregas.com.br/rastreio/#track=…`, validade
+   existente de 24h) — o cliente acompanha sem pedir ao lojista. O
+   rastreio público não mostra endereço/telefone e só identifica o
+   motoboy depois do aceite; nada é enviado automaticamente. Pedido agendado pode ser remarcado
    ou cancelado na conversa (`rescheduleOrder`/`cancelScheduled`,
    mesmas regras do link; Pix já confirmado = a loja devolve direto).
 
@@ -73,7 +79,7 @@ Resposta: `{"result": {…}}`. Erro:
 | `museStore` (ou `getStorefront`) | `{code}` ou `{slug}` ou `{link}` (link inteiro com `?loja=`) | Loja aprovada, catálogo disponível com grupos de montagem, áreas/taxas do servidor, `acceptingOrders`, e `muse {code, origin, link, instruction, note}`. Nunca chave Pix nem dado pessoal. Pendente/bloqueada: `failed-precondition` + `details.storeStatus`, sem vazar catálogo. |
 | `quoteCart` | `{code, items:[{productId, qty, note?, options:[{groupId, optionId}]}], neighborhood?, selectedZone?, couponCode?, scheduledFor?}` | Sacola precificada no servidor (produto + adicionais + cupom + taxa da zona vigente), `canOrder`, `warnings[]`, `summaryMessage` e `confirmationMessage` prontas. **Não cria pedido.** Sem bairro: só produtos, taxa/total `null` e aviso pedindo o bairro (taxa nunca é inventada). Loja fechada/pausada/sem Pix/abaixo do mínimo viram avisos; item/opção/cupom/zona inválidos são erro, igual ao `createOrder`. |
 | `createOrder` | `{code, requestId, channel:"muse", confirmed:true, items, customer:{name, phone, street, number, complement?, reference?}, neighborhood, selectedZone?, couponCode?, scheduledFor?, notes?}` | Sem `confirmed:true`: recusa com `details.needsConfirmation` e nada é criado. Origem forçada `muse`. Preço/taxa recalculados no servidor; idempotente por `requestId` (retry com os mesmos dados devolve o mesmo pedido; `requestId` novo para pedido novo). Devolve código, totais, `pix {brCode, receiverName, txid, amountCents}` e mensagens prontas `summaryMessage`/`pixMessage`/`statusMessage` (sem rua/número/telefone). |
-| `orderStatus` | `{code, phone}` | Estado, itens, totais, agendamento, estado da corrida e `statusMessage`/`pixMessage` prontas. Telefone errado = "não encontrado". |
+| `orderStatus` | `{code, phone}` | Estado, itens, totais, agendamento, estado da corrida (`delivery.trackingUrl` quando há corrida ativa) e `statusMessage`/`pixMessage` prontas, com o link de rastreio na `statusMessage`. Telefone errado = "não encontrado". |
 | `reportPaid` | `{code, phone}` | "Já paguei": aguarda o lojista conferir o Pix. |
 | `rescheduleOrder` / `cancelScheduled` | `{code, phone, scheduledFor?}` | Só pedidos agendados, nas regras existentes. |
 

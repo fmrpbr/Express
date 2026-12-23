@@ -495,7 +495,7 @@ function demoDashState() {
       ],
       itemsTotalCents: 3680, deliveryFeeCents: 700, discountCents: 0, totalCents: 4380,
       origin: "instagram", scheduledFor: now + 3 * 3600000,
-      delivery: { orderCode: "EXP-EXEMPLO", status: "picked", picked: true, done: false } },
+      delivery: { orderCode: "EXP-EXEMPLO", status: "run", picked: true, done: false } },
   ];
   return {
     mode: "demo", user: null, authAvailable: false, section: "visao",
@@ -524,6 +524,7 @@ function demoDashState() {
     ],
     zones: [], orders: demoOrders, stats: demoStats(7), statsDays: 7,
     orderFilter: "todos", orderSearch: "", orderLimit: 50, expandedOrders: new Set(["demo-ord-1043"]),
+    trackingByOrder: {}, openTracking: new Set(),
     productDraft: null, categoryDraft: null, couponDraft: null,
     importDraft: null, productSearch: "", pixTest: null, alert: null,
     loadingUid: null, isAdmin: false, adminOnly: false,
@@ -853,6 +854,35 @@ function orderItemOptionsText(item) {
   }).join(" · ");
 }
 
+/* Painel do rastreio no cartão do pedido: link, copiar e WhatsApp com
+ * a mensagem pronta do servidor. Nada é enviado automaticamente — o
+ * lojista abre o WhatsApp e confirma o envio lá. Na demonstração o
+ * painel é identificado como exemplo, sem link nem WhatsApp falsos. */
+function trackingPanelHtml(order) {
+  if (!Modo.canSendTracking(order) || !dash.openTracking?.has(String(order.id))) return "";
+  if (isDemoDash()) {
+    return `<div class="order-tracking"><p><strong>Rastreio (exemplo)</strong></p>
+      <p class="fine">Na loja real, aqui aparecem o link de rastreio da corrida
+      ${esc(order.delivery.orderCode || "")} para copiar e o botão de WhatsApp com a
+      mensagem pronta para o cliente. Nada é enviado automaticamente.</p></div>`;
+  }
+  const info = dash.trackingByOrder?.[String(order.id)];
+  if (!info) return `<div class="order-tracking"><p class="fine">Gerando o link de rastreio…</p></div>`;
+  const url = Modo.trackingUrlOf({ trackingUrl: info.trackingUrl });
+  if (!url) return `<div class="order-tracking"><p class="fine">Não foi possível gerar o link agora. Toque em Enviar rastreio ao cliente para tentar de novo.</p></div>`;
+  return `<div class="order-tracking">
+    <p><strong>Rastreio da corrida ${esc(info.deliveryOrderCode || order.delivery.orderCode || "")}</strong>
+      ${info.trackingExpiresAt ? `<span class="fine">válido até ${fmtDateTime(info.trackingExpiresAt)}</span>` : ""}</p>
+    <p class="promo-link">${esc(url)}</p>
+    <div class="btn-row">
+      <button type="button" class="btn-soft" data-action="order-tracking-copy" data-id="${esc(order.id)}">Copiar link</button>
+      ${info.whatsappUrl ? `<a class="btn-soft" href="${esc(info.whatsappUrl)}" target="_blank" rel="noopener">Abrir WhatsApp com mensagem pronta</a>` : ""}
+      <a class="btn-ghost" href="${esc(url)}" target="_blank" rel="noopener">Abrir rastreio</a>
+    </div>
+    <p class="fine">Nada é enviado automaticamente: confira a mensagem no WhatsApp e toque em enviar. O cliente também vê este link no acompanhamento do pedido.</p>
+  </div>`;
+}
+
 function orderCardHtml(order) {
   const meta = Modo.orderStatusMeta(order);
   const expanded = dash.expandedOrders.has(order.id);
@@ -871,8 +901,12 @@ function orderCardHtml(order) {
     <p>${(order.items || []).map((i) => `${i.qty}× ${esc(i.name)}`).join(", ")}</p>
     <p>Total no Pix: <strong>${centsMoney(order.totalCents)}</strong>
       <span class="fine">(produtos ${centsMoney(itemsTotal)} + entrega ${centsMoney(order.deliveryFeeCents)}${order.discountCents ? ` − cupom ${centsMoney(order.discountCents)}` : ""})</span></p>
-    ${order.delivery ? `<p class="fine">Entrega Express: ${esc(order.delivery.orderCode || "")} ${order.delivery.done ? "· entregue" : order.delivery.picked ? "· motoboy coletou" : "· aguardando coleta"}</p>` : ""}
+    ${order.delivery ? `<p class="fine">Corrida Express: <strong>${esc(order.delivery.orderCode || "—")}</strong> · ${esc(Modo.deliveryStatusLabel(order.delivery))}</p>` : ""}
+    ${trackingPanelHtml(order)}
     <div class="order-actions">
+      ${Modo.canSendTracking(order) ? `<button type="button" class="btn-soft"
+          data-action="order-tracking" data-id="${esc(order.id)}"
+          aria-expanded="${Boolean(dash.openTracking?.has(String(order.id)))}">Enviar rastreio ao cliente</button>` : ""}
       ${meta.actions.map((action) => `
         <button type="button" class="${action === "rejectOrder" ? "btn-danger" : "btn-soft"}"
           data-action="order-action" data-order-action="${action}" data-id="${esc(order.id)}">
@@ -1987,7 +2021,7 @@ async function handleOrderAction(action, orderId, btn) {
     order.status = DEMO_ORDER_NEXT[action] || order.status;
     if (action === "rejectOrder") order.rejectReason = reason;
     if (action === "markReady" || action === "callCourier") {
-      order.delivery = { orderCode: "EXP-EXEMPLO", status: "waiting", picked: false, done: false };
+      order.delivery = { orderCode: "EXP-EXEMPLO", status: "open", picked: false, done: false };
       demoToast("Motoboy chamado: oferta enviada aos motoboys online.");
     } else {
       demoToast(`Pedido ${order.code}: ${Modo.orderStatusMeta(order).label}.`);
@@ -2216,6 +2250,32 @@ const dashActions = {
   "order-print": (btn) => {
     const order = dash.orders.find((o) => String(o.id) === String(btn.dataset.id));
     if (order) printOrder(order, window.confirm("Imprimir em impressora térmica 80mm? Cancelar imprime em A4.") ? "80mm" : "a4");
+  },
+  "order-tracking": async (btn) => {
+    const id = String(btn.dataset.id);
+    dash.openTracking = dash.openTracking || new Set();
+    dash.trackingByOrder = dash.trackingByOrder || {};
+    if (dash.openTracking.has(id) && dash.trackingByOrder[id]) {
+      dash.openTracking.delete(id);
+      renderSection("pedidos");
+      return;
+    }
+    dash.openTracking.add(id);
+    renderSection("pedidos");
+    if (isDemoDash() || dash.trackingByOrder[id]) return;
+    btn.disabled = true;
+    try {
+      dash.trackingByOrder[id] = await callShop("trackingMessage", { orderId: id });
+    } catch (error) {
+      dashError(error, "Não foi possível gerar o link de rastreio.");
+    } finally {
+      renderSection("pedidos");
+    }
+  },
+  "order-tracking-copy": (btn) => {
+    const info = dash.trackingByOrder?.[String(btn.dataset.id)];
+    const url = Modo.trackingUrlOf({ trackingUrl: info?.trackingUrl });
+    if (url) copyText(url, "Link de rastreio copiado.");
   },
   "promo-copy": () => copyText(
     Modo.originLink(dash.store.slug, dash.promoOrigin || "instagram", location.origin),
@@ -3522,6 +3582,21 @@ function showRealTrack(order) {
   const msg = $("#track-message");
   msg.textContent = order.message || "";
   msg.hidden = !order.message;
+  // Rastreio da corrida direto na tela do cliente (sem pedir ao lojista):
+  // código da corrida + link clicável quando a corrida já existe.
+  const deliveryBox = $("#track-delivery");
+  if (deliveryBox) {
+    const url = Modo.trackingUrlOf(order);
+    deliveryBox.hidden = !order.delivery;
+    if (order.delivery) {
+      $("#track-delivery-text").textContent =
+        `Corrida ${order.delivery.orderCode || ""} · ${Modo.deliveryStatusLabel(order.delivery)}`;
+      const link = $("#track-delivery-link");
+      link.hidden = !url;
+      if (url) link.href = url;
+      $("#track-delivery-note").hidden = Boolean(url);
+    }
+  }
   renderTimeline();
   const scheduleBox = $("#track-schedule");
   if (order.scheduledFor && !Modo.isTerminal(order)) {

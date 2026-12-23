@@ -36,7 +36,12 @@ pelo Muse dele (ver `docs/PEDIDO-PELO-MUSE.md`).
    (`reportPaid`); quem confirma o Pix é a loja, como no link.
 7. Acompanhamento por código+telefone (`orderStatus`); pedido
    agendado pode ser remarcado ou cancelado no chat, nas mesmas
-   regras do link (`rescheduleOrder`/`cancelScheduled`).
+   regras do link (`rescheduleOrder`/`cancelScheduled`). Quando a
+   corrida já existe, o chat mostra o código da corrida e o botão
+   clicável **Acompanhar entrega no rastreio**
+   (`delivery.trackingUrl`, validade existente de 24h), sem o cliente
+   precisar pedir ao lojista; o rastreio público não mostra
+   endereço/telefone e só identifica o motoboy depois do aceite.
 
 ## Loja incompleta, pausada ou fechada
 
@@ -76,7 +81,7 @@ Mesma Function callable `shop`, sem ação nova:
 | `getStorefront` | Loja aprovada, catálogo com grupos de montagem, áreas/taxas do servidor, `acceptingOrders` e bloco `chat {channel, origin, label}`. |
 | `quoteCart` | Cotação da sacola (opções, cupom, taxa vigente, agendamento) sem criar pedido; avisos estruturados quando não dá para fechar. |
 | `createOrder` | `channel:"loja-chat"`, `confirmed:true` obrigatório (sem isso o servidor recusa com `needsConfirmation`), origem forçada, preço/taxa recalculados no servidor, idempotente por `requestId`. |
-| `reportPaid` / `orderStatus` | "Já paguei" e acompanhamento por código+telefone. |
+| `reportPaid` / `orderStatus` | "Já paguei" e acompanhamento por código+telefone, com link de rastreio clicável quando há corrida. |
 | `rescheduleOrder` / `cancelScheduled` | Remarcar/cancelar agendamento nas regras existentes. |
 
 ## Onde está implementado

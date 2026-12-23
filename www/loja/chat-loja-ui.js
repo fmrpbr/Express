@@ -572,6 +572,28 @@
     inputEl.placeholder = "Escreva aqui… ex.: já paguei";
   }
 
+  /* Link de rastreio clicável na conversa quando já há corrida: o
+   * cliente acompanha sem precisar pedir ao lojista. Só URL oficial
+   * validada (Modo.trackingUrlOf); nada é enviado automaticamente. */
+  function showTracking(order) {
+    const url = Modo.trackingUrlOf(order);
+    if (!url) return;
+    const card = document.createElement("div");
+    card.className = "chat-card";
+    const text = document.createElement("p");
+    text.textContent = `Corrida ${order.delivery?.orderCode || ""} · ` +
+      `${Modo.deliveryStatusLabel(order.delivery)}. Toque para acompanhar a entrega:`;
+    const link = document.createElement("a");
+    link.className = "chat-chip primary chat-tracking-link";
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = "Acompanhar entrega no rastreio";
+    card.append(text, link);
+    messagesEl.appendChild(card);
+    scrollDown();
+  }
+
   /* ---------- Acompanhamento / remarcar / cancelar ---------- */
   function rememberOrder() {
     try {
@@ -603,6 +625,7 @@
       setBusy(false);
       S.step = "menu";
       bot(order.statusMessage || order.message || `Pedido ${order.code}: ${order.status}`);
+      showTracking(order);
       const awaiting = ["awaiting_payment", "awaiting_confirmation"].includes(order.status);
       if (awaiting && order.pix?.brCode && order.status === "awaiting_payment") {
         showPix(order);

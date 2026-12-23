@@ -36,6 +36,15 @@
 // conversa. Não há diretório Muse Network nem aviso automático: o
 // acompanhamento é consultado na conversa por código+telefone.
 //
+// Rastreio visível: com a corrida criada (open/run), o cliente vê o link
+// de rastreio no acompanhamento (código+telefone: link, chat da loja e
+// Muse) e o lojista tem a ação trackingMessage no dashboard (copiar link
+// e abrir o WhatsApp com a mensagem pronta; nada é enviado sozinho). O
+// link é o mesmo do painel/chatBridge (token de 24h gerado pelo
+// orderCommand "tracking", reaproveitado enquanto válido); a página
+// pública de rastreio não mostra endereço/telefone e só identifica o
+// motoboy depois do aceite (domain.js/publicTracking).
+//
 // Chat da loja (assistente dentro da página pública ?loja=<slug>): o
 // mesmo contrato, com channel:"loja-chat" — também exige confirmed:true
 // e força origin:"loja-chat", para o dashboard/comanda/relatórios
@@ -539,7 +548,12 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         ? ` Agendado para ${dateTimeSP(order.scheduledFor)}.` : "") +
       (delivery?.done ? " Entrega concluída."
         : delivery?.picked ? " O motoboy já coletou e está a caminho."
-        : delivery ? " Aguardando o motoboy coletar na loja." : "");
+        : delivery?.status === "run" ? " O motoboy aceitou e está a caminho da loja."
+        : delivery ? " Corrida criada, aguardando um motoboy aceitar." : "") +
+      // Link clicável na conversa (Muse/chat) e na tela: o cliente não
+      // precisa pedir o rastreio ao lojista. Sem endereço/telefone.
+      (delivery?.trackingUrl
+        ? `\nAcompanhe a entrega pelo rastreio: ${delivery.trackingUrl}` : "");
     return { summaryMessage, pixMessage, statusMessage };
   }
 
@@ -590,21 +604,70 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     expired: "Este pedido expirou sem confirmação do Pix.",
   };
 
-  async function deliveryView(order) {
+  const TRACKING_BASE_URL = "https://www.expressentregas.com.br/rastreio/";
+  const trackingUrlOf = delivery =>
+    delivery && /^[a-f0-9]{64}$/.test(delivery.trackingToken || "") &&
+      delivery.trackingExpiresAt > clock()
+      ? `${TRACKING_BASE_URL}#track=${delivery.trackingToken}` : null;
+
+  // Garante o link de rastreio da corrida ativa reaproveitando o mesmo
+  // orderCommand "tracking" do painel/chatBridge (token válido por 24h,
+  // reaproveitado enquanto não expira). Só gera quando falta/expirou e a
+  // corrida está open/run; falha de geração não derruba o acompanhamento
+  // (devolve null e quem chamou decide). Nada é enviado a ninguém aqui:
+  // o link só aparece para o cliente que provou código+telefone e para
+  // o lojista dono. Antes do aceite, a página pública não identifica o
+  // motoboy nem mostra localização (domain.js).
+  async function ensureTrackingUrl(order, delivery) {
+    const existing = trackingUrlOf(delivery);
+    if (existing) return existing;
+    if (!["open", "run"].includes(delivery?.status) ||
+        typeof execute !== "function") return null;
+    try {
+      const result = await execute({ uid: order.storeUid }, {
+        action: "tracking", orderId: order.deliveryOrderId,
+        requestId: `shop-tracking-${crypto.randomBytes(8).toString("hex")}`,
+        input: {},
+      });
+      return /^[a-f0-9]{64}$/.test(result?.token || "")
+        ? `${TRACKING_BASE_URL}#track=${result.token}` : null;
+    } catch { return null; }
+  }
+
+  // ensureTrackingLink só nas leituras pontuais (cliente por
+  // código+telefone e botão do lojista); a listagem do dashboard é só
+  // leitura, para não gerar link de dezenas de pedidos de uma vez — lá o
+  // trackingUrl vem apenas se o link já existir.
+  async function deliveryView(order, { ensureTrackingLink = false } = {}) {
     if (!order.deliveryOrderId) return null;
     const delivery = await read(`orders/${order.deliveryOrderId}`);
-    if (!delivery) return { orderId: order.deliveryOrderId, status: null, orderCode: null };
+    if (!delivery) {
+      return { orderId: order.deliveryOrderId, status: null, orderCode: null,
+        picked: false, done: false, trackingUrl: null, trackingExpiresAt: null };
+    }
+    let trackingUrl = trackingUrlOf(delivery);
+    let trackingExpiresAt = trackingUrl ? (delivery.trackingExpiresAt || null) : null;
+    if (!trackingUrl && ensureTrackingLink) {
+      trackingUrl = await ensureTrackingUrl(order, delivery);
+      if (trackingUrl) {
+        // Relê para devolver a validade real do link recém-gerado.
+        const fresh = await read(`orders/${order.deliveryOrderId}`);
+        trackingExpiresAt = fresh?.trackingExpiresAt || null;
+      }
+    }
     return {
       orderId: order.deliveryOrderId,
       orderCode: delivery.orderCode || null,
       status: delivery.status || null,
       picked: delivery.picked === true,
       done: delivery.status === "done",
+      trackingUrl,
+      trackingExpiresAt,
     };
   }
 
   async function publicOrderView(order) {
-    const delivery = await deliveryView(order);
+    const delivery = await deliveryView(order, { ensureTrackingLink: true });
     const messages = orderMessages({ ...order, delivery });
     return {
       id: order.id,
@@ -1662,6 +1725,42 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return ownerOrderView(await dispatch(auth, profile, order, input));
   }
 
+  // Botão "Enviar rastreio ao cliente" do dashboard: devolve código da
+  // corrida, link de rastreio, mensagem pronta e URL do WhatsApp do
+  // cliente (mesma lógica da trackingMessage da chatBridge). Nada é
+  // enviado automaticamente: o lojista copia o link ou abre o WhatsApp
+  // e confirma o envio lá. A mensagem não leva endereço nem telefone.
+  async function trackingMessage(auth, input = {}) {
+    const { order } = await ownOrder(auth, input.orderId);
+    fail(order.deliveryOrderId,
+      "Este pedido ainda não tem corrida. Chame o motoboy antes de enviar o rastreio.");
+    const delivery = await read(`orders/${order.deliveryOrderId}`);
+    fail(delivery, "Corrida não encontrada.", "not-found");
+    fail(["open", "run"].includes(delivery.status),
+      "Esta corrida não está mais ativa para rastreio.");
+    const trackingUrl = await ensureTrackingUrl(order, delivery);
+    fail(trackingUrl, "Não foi possível gerar o link de rastreio agora. Tente de novo.");
+    const fresh = delivery.trackingExpiresAt > clock() ? delivery
+      : await read(`orders/${order.deliveryOrderId}`);
+    const deliveryOrderCode = delivery.orderCode || order.deliveryOrderId;
+    const message = `Olá! Acompanhe a entrega do pedido ${order.code} da ` +
+      `${order.storeName || "nossa loja"} (corrida ${deliveryOrderCode}). ` +
+      "Veja a etapa atual e a previsão de chegada quando estiver " +
+      `disponível.\n${trackingUrl}`;
+    const phone = String(order.customer?.phone || "").replace(/\D/g, "");
+    const recipient = /^[1-9]\d9\d{8}$/.test(phone) ? "55" + phone
+      : /^55[1-9]\d9\d{8}$/.test(phone) ? phone : "";
+    return {
+      orderId: order.id, code: order.code,
+      deliveryOrderId: order.deliveryOrderId, deliveryOrderCode,
+      deliveryStatus: delivery.status, picked: delivery.picked === true,
+      trackingUrl, message,
+      whatsappUrl: "https://wa.me/" + recipient +
+        "?text=" + encodeURIComponent(message),
+      trackingExpiresAt: fresh?.trackingExpiresAt || null,
+    };
+  }
+
   async function markReady(auth, input = {}) {
     const { profile, order } = await transition(auth, input, (current, now) => {
       if (["ready", "dispatched"].includes(current.status)) return undefined;
@@ -1990,6 +2089,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "markPreparing": return markPreparing(auth, input);
       case "markReady": return markReady(auth, input);
       case "callCourier": return callCourier(auth, input);
+      case "trackingMessage": return trackingMessage(auth, input);
       case "saveCoupon": return saveCoupon(auth, input);
       case "deleteCoupon": return deleteCoupon(auth, input);
       case "pixTest": return pixTest(auth);

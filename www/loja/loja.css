@@ -453,3 +453,14 @@ body.shop-login-open{overflow:hidden}
   .chat-fab img{width:58px;height:58px}
 }
 @media(prefers-reduced-motion:reduce){.chat-fab{filter:none}}
+
+/* Rastreio visível: painel no cartão do pedido e caixa do cliente */
+.order-tracking{border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0;background:var(--paper)}
+.order-tracking p{margin:6px 0}
+.order-tracking .btn-row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.order-tracking a.btn-soft,.order-tracking a.btn-ghost{display:inline-flex;align-items:center;text-decoration:none}
+.track-delivery{border:1px solid var(--line);border-radius:14px;padding:14px;margin:14px 0;display:grid;gap:10px}
+.track-delivery p{margin:0}
+.track-delivery a{text-align:center;text-decoration:none}
+.chat-tracking-link{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.chat-card p{margin:0}
