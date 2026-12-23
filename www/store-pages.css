@@ -130,3 +130,8 @@
 .store-map-dialog header h2, .store-map-dialog p { margin: 0; }
 .store-map-dialog iframe { width: 100%; height: clamp(210px, 50vh, 400px); border: 0; border-radius: 10px; }
 .store-tracking-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+
+.chat-link-panel .chat-link-code { display: grid; gap: 4px; justify-items: center; padding: 18px 12px; margin-block: 12px; border: 1px dashed var(--store-border); border-radius: 12px; background: var(--store-soft); text-align: center; }
+.chat-link-panel .chat-link-code strong { font-size: clamp(30px, 9vw, 44px); letter-spacing: 2px; color: var(--store-teal); }
+.chat-link-panel .chat-link-code span { color: var(--store-muted); font-weight: 650; }
+.chat-link-panel .store-page-actions { display: flex; flex-wrap: wrap; gap: 10px; }
