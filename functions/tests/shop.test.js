@@ -144,17 +144,105 @@ test("public storefront exposes catalog and fees, never Pix or personal data", a
   assert.ok(!JSON.stringify(store).includes(PIX_KEY));
 });
 
-test("public storefront hides pending stores and unknown slugs", async () => {
-  const { shop } = setup();
+test("pending, blocked and unknown slugs are distinct public answers", async () => {
+  const { data, shop } = setup();
+  data.storefronts.loja2.whatsapp = "27999990000";
+  data.storefrontPix.loja2 = { key: "pendente@exemplo.invalid",
+    receiverName: "Loja Pendente", city: "Aracruz" };
+  const failsWith = async (promise, code, storeStatus, pattern) => {
+    await assert.rejects(promise, error => {
+      assert.equal(error.code, code);
+      assert.equal(error.details?.storeStatus, storeStatus);
+      assert.match(error.message, pattern);
+      // Nada da loja não aprovada vaza: nem Pix, nem telefone, nem catálogo.
+      assert.ok(!error.message.includes("pendente@exemplo.invalid"));
+      assert.ok(!error.message.includes("27999990000"));
+      return true;
+    });
+  };
+  for (const action of [
+    { action: "getStorefront", input: { slug: "loja-pendente" } },
+    { action: "deliveryZones", input: { slug: "loja-pendente" } },
+    { action: "createOrder", input: orderInput({ slug: "loja-pendente" }) },
+  ]) {
+    await failsWith(shop(null, action), "failed-precondition", "pending",
+      /foi criada e está aguardando aprovação da Express/);
+  }
+  data.storefronts.loja2.approvalStatus = "blocked";
+  for (const action of [
+    { action: "getStorefront", input: { slug: "loja-pendente" } },
+    { action: "deliveryZones", input: { slug: "loja-pendente" } },
+    { action: "createOrder", input: orderInput({ slug: "loja-pendente" }) },
+  ]) {
+    await failsWith(shop(null, action), "failed-precondition", "blocked",
+      /está bloqueada na Express/);
+  }
+  for (const action of [
+    { action: "getStorefront", input: { slug: "nao-existe" } },
+    { action: "deliveryZones", input: { slug: "nao-existe" } },
+    { action: "createOrder", input: orderInput({ slug: "nao-existe" }) },
+  ]) {
+    await assert.rejects(shop(null, action), error => {
+      assert.equal(error.code, "not-found");
+      assert.match(error.message, /não encontrada/);
+      return true;
+    });
+  }
+  // Aprovada continua abrindo normalmente.
+  const store = await shop(null,
+    { action: "getStorefront", input: { slug: "loja-exemplo" } });
+  assert.equal(store.acceptingOrders, true);
+});
+
+test("listStoreApprovals is admin-only and never leaks Pix or contact", async () => {
+  const { data, shop } = setup();
+  data.storefronts.loja2.city = "Aracruz";
+  data.storefronts.loja2.whatsapp = "27999990000";
+  data.storefrontPix.loja2 = { key: "pendente@exemplo.invalid",
+    receiverName: "Loja Pendente", city: "Aracruz" };
+  data.catalogs.loja2 = { categories: {}, products: {
+    p1: { categoryId: "c1", name: "Item", priceCents: 1000 },
+  } };
+  data.storefronts.bloqueada = {
+    slug: "loja-bloqueada", name: "Loja Bloqueada", city: "Aracruz",
+    approvalStatus: "blocked", createdAt: NOW - 1000, updatedAt: NOW,
+  };
+  await assert.rejects(shop(null, { action: "listStoreApprovals", input: {} }),
+    /administrador/);
   await assert.rejects(
-    shop(null, { action: "getStorefront", input: { slug: "loja-pendente" } }),
-    /não encontrada/);
+    shop({ uid: "loja1" }, { action: "listStoreApprovals", input: {} }),
+    /administrador/);
   await assert.rejects(
-    shop(null, { action: "getStorefront", input: { slug: "nao-existe" } }),
-    /não encontrada/);
-  await assert.rejects(
-    shop(null, { action: "createOrder", input: orderInput({ slug: "loja-pendente" }) }),
-    /não encontrada/);
+    shop({ uid: "loja1", token: { admin: false } },
+      { action: "approveStore",
+        input: { storeUid: "loja2", approvalStatus: "approved" } }),
+    /administrador/);
+  const admin = { uid: "admin1", token: { admin: true } };
+  const { stores } = await shop(admin, { action: "listStoreApprovals", input: {} });
+  // Pendente primeiro, bloqueada depois; aprovada fora da fila.
+  assert.deepEqual(stores.map(s => s.slug), ["loja-pendente", "loja-bloqueada"]);
+  const pending = stores[0];
+  assert.equal(pending.name, "Loja Pendente");
+  assert.equal(pending.city, "Aracruz");
+  assert.equal(pending.approvalStatus, "pending");
+  assert.equal(pending.createdAt, NOW);
+  assert.equal(pending.productCount, 1);
+  assert.equal(pending.pixConfigured, true);
+  assert.equal(pending.hoursConfigured, true);
+  const serialized = JSON.stringify(stores);
+  assert.ok(!serialized.includes("pendente@exemplo.invalid"));
+  assert.ok(!serialized.includes("27999990000"));
+  // Aprovar pela fila abre o link; bloquear fecha com estado próprio.
+  await shop(admin, { action: "approveStore",
+    input: { storeUid: pending.storeUid, approvalStatus: "approved" } });
+  const opened = await shop(null,
+    { action: "getStorefront", input: { slug: "loja-pendente" } });
+  assert.equal(opened.name, "Loja Pendente");
+  await shop(admin, { action: "approveStore",
+    input: { storeUid: pending.storeUid, approvalStatus: "blocked" } });
+  await assert.rejects(shop(null,
+    { action: "getStorefront", input: { slug: "loja-pendente" } }),
+    /bloqueada/);
 });
 
 test("createOrder prices items and delivery on the server, ignoring browser prices", async () => {
@@ -394,7 +482,8 @@ test("store setup flow: pending until admin approval, Pix stays masked", async (
   } });
   assert.equal(saved.storefront.approvalStatus, "pending");
   await assert.rejects(shop(null,
-    { action: "getStorefront", input: { slug: "outra-loja" } }), /não encontrada/);
+    { action: "getStorefront", input: { slug: "outra-loja" } }),
+    /aguardando aprovação da Express/);
   await assert.rejects(shop(auth, { action: "approveStore",
     input: { storeUid: "loja2", approvalStatus: "approved" } }), /administrador/);
   await assert.rejects(shop(auth, { action: "saveStore", input: {

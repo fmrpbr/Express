@@ -50,8 +50,15 @@ Públicas (sem login):
 
 - `getStorefront {slug}` — loja aprovada + catálogo disponível + taxa por
   área, `openNow`, `paused`, `acceptingOrders`, `pixConfigured`.
-  Nunca devolve chave Pix nem dado pessoal. Loja pendente/bloqueada ou
-  slug inexistente: `not-found`.
+  Nunca devolve chave Pix nem dado pessoal. Slug inexistente:
+  `not-found`. Loja criada aguardando aprovação: `failed-precondition`
+  com `details.storeStatus: "pending"` ("Esta loja foi criada e está
+  aguardando aprovação da Express. Ainda não recebe pedidos."); loja
+  bloqueada: idem com `storeStatus: "blocked"`. Sem vazar catálogo/Pix/
+  dados da loja não aprovada. O mesmo vale para `deliveryZones {slug}` e
+  `createOrder` com slug pendente/bloqueado. A página mostra tela
+  própria para pendente/bloqueada/inexistente; só erro de rede/serviço
+  degrada para a demonstração identificada.
 - `createOrder {slug, requestId, items:[{productId, qty, note}], customer:
   {name, phone, street, number, complement, reference}, neighborhood,
   selectedZone?, notes}` — valida loja aprovada/aberta/sem pausa, Pix
@@ -73,7 +80,14 @@ Do lojista (login + loja aprovada, só a própria loja):
   prepMinutes, minOrderCents, areas}` — cria/atualiza; slug reivindicado
   por transação (reservados recusados); loja nova nasce `pending` e o
   lojista não se aprova.
-- `approveStore {storeUid, approvalStatus}` — só administrador.
+- `listStoreApprovals {approvalStatuses?}` — só administrador (claim
+  `admin`); fila de revisão (pendentes + bloqueadas por padrão) com
+  nome/slug/cidade/data e prontidão (contagem de produtos, Pix/horários
+  configurados como sim/não), sem chave Pix/telefone/endereço. É a aba
+  **Aprovações** do dashboard da loja, visível só para admin logado
+  (conta admin sem loja própria vê só essa aba).
+- `approveStore {storeUid, approvalStatus}` — só administrador;
+  aprovar/bloquear/voltar para pendente pela aba Aprovações.
 - `savePix {key, receiverName, city}` — valida gerando um BR Code de
   teste; grava com auditoria (`updatedAt`/`updatedBy`).
 - `setPaused {paused}` — pausa/retoma pedidos.

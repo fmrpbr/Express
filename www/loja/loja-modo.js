@@ -37,18 +37,57 @@
     return null;
   }
 
-  /* O que fazer quando getStorefront falha: nunca fingir loja real.
-   * Volta para a demonstração identificada, com aviso do motivo. */
-  function fallbackNotice(error) {
-    const code = String(error?.code || "");
-    if (code === "functions/not-found" || code === "functions/invalid-argument") {
-      return "Não encontramos uma loja ativa neste endereço. Você está vendo a demonstração da loja própria — nada aqui é uma loja real.";
+  /* Estado público do link da loja quando getStorefront falha.
+   * Pendente/bloqueada/inexistente são telas próprias (nunca a
+   * demonstração fingindo que a loja não existe); só erro de rede/
+   * serviço degrada para a demonstração identificada. O backend manda
+   * details.storeStatus; a mensagem é reserva para backend antigo. */
+  function storefrontErrorState(error) {
+    const code = String(error?.code || "").replace(/^functions\//, "");
+    const status = String(error?.details?.storeStatus || "");
+    const message = String(error?.message || "");
+    if (status === "pending" || /aguardando aprovação da Express/.test(message)) {
+      return { kind: "pending", title: "Loja criada, aguardando aprovação",
+        message: "Esta loja foi criada e está aguardando aprovação da Express. Ainda não recebe pedidos — volte depois da aprovação ou fale com a loja." };
     }
+    if (status === "blocked" || /loja está bloqueada/.test(message)) {
+      return { kind: "blocked", title: "Loja indisponível",
+        message: "Esta loja está bloqueada na Express e não recebe pedidos no momento." };
+    }
+    if (code === "not-found" || code === "invalid-argument") {
+      return { kind: "not-found", title: "Link de loja não encontrado",
+        message: "Não encontramos uma loja neste endereço. Confira se o link está completo e correto, ou peça o link certo para a loja." };
+    }
+    return { kind: "unavailable", title: "Loja indisponível agora",
+      message: "Não foi possível carregar a loja real agora." };
+  }
+
+  /* Aviso da degradação para a demonstração (só erro de rede/serviço;
+   * pendente/bloqueada/inexistente têm tela própria, ver acima). */
+  function fallbackNotice(error) {
+    const state = storefrontErrorState(error);
+    if (state.kind !== "unavailable") return state.message;
+    const code = String(error?.code || "");
     if (code === "functions/unimplemented" || code === "functions/unavailable" ||
         code === "functions/deadline-exceeded" || code === "functions/internal") {
       return "A loja real ainda não está disponível neste endereço (serviço não publicado ou fora do ar). Você está vendo a demonstração — nenhum pedido real é feito aqui.";
     }
     return "Não foi possível carregar a loja real agora. Você está vendo a demonstração — nenhum pedido real é feito aqui.";
+  }
+
+  /* O que falta configurar antes de vender (aviso do lojista pendente). */
+  function missingSetup({ productCount = 0, pixConfigured = false, hours = null } = {}) {
+    const missing = [];
+    if (!productCount) missing.push("catálogo com produtos");
+    if (!pixConfigured) missing.push("Pix de recebimento");
+    if (!hours || !Object.keys(hours).length) missing.push("horários de funcionamento");
+    return missing;
+  }
+
+  function approvalStatusLabel(status) {
+    if (status === "approved") return "Aprovada";
+    if (status === "blocked") return "Bloqueada";
+    return "Aguardando aprovação";
   }
 
   function acceptingLabel(store) {
@@ -407,7 +446,8 @@
     now + Math.max(1, Number(minutes) || 0) * 60000;
 
   return {
-    normalizeSlug, slugFromUrl, fallbackNotice, acceptingLabel,
+    normalizeSlug, slugFromUrl, fallbackNotice, storefrontErrorState,
+    missingSetup, approvalStatusLabel, acceptingLabel,
     mapCatalog, buildCreateOrderInput, requestIdFor, statusStep,
     isTerminal, hoursSummary,
     isHttpsUrl, parseMoneyToCents, centsToInput, storeLink, slugifyName,

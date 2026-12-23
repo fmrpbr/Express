@@ -22,6 +22,19 @@
 </header>
 <div class="real-notice" id="real-notice" role="status" hidden></div>
 
+<!-- Loja pendente/bloqueada ou link inexistente: tela própria, sem cair
+     na demonstração como se a loja não existisse. -->
+<section class="store-state" id="store-state" role="status" hidden>
+  <p class="eyebrow">Loja própria Express</p>
+  <h1 id="store-state-title">Loja indisponível</h1>
+  <p id="store-state-message"></p>
+  <p class="fine" id="store-state-slug"></p>
+  <div class="btn-row">
+    <a class="btn-soft" href="./">Entrar no painel da loja</a>
+    <a class="btn-ghost" href="https://wa.me/5527997042327" target="_blank" rel="noopener">Suporte no WhatsApp (27) 99704-2327</a>
+  </div>
+</section>
+
 <!-- ============ CLIENTE ============ -->
 <main id="view-cliente">
   <section class="store-hero">
@@ -190,6 +203,7 @@
     <section class="dash-section" data-panel="cupons" aria-label="Cupons" hidden></section>
     <section class="dash-section" data-panel="relatorios" aria-label="Relatórios" hidden></section>
     <section class="dash-section" data-panel="config" aria-label="Configurações" hidden></section>
+    <section class="dash-section" data-panel="aprovacoes" aria-label="Aprovação de lojas" hidden></section>
   </div>
 </main>
 

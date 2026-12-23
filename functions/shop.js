@@ -50,7 +50,11 @@ const RESERVED_SLUGS = new Set([
 ]);
 
 class ShopError extends Error {
-  constructor(code, message) { super(message); this.code = code; }
+  // details: dado seguro e legível por máquina para a página distinguir
+  // estados (ex.: { storeStatus: "pending" }) sem depender do texto.
+  constructor(code, message, details = null) {
+    super(message); this.code = code; this.details = details;
+  }
 }
 const fail = (condition, message, code = "failed-precondition") => {
   if (!condition) throw new ShopError(code, message);
@@ -373,12 +377,26 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     };
   }
 
+  // Slug público: inexistente, pendente e bloqueada são respostas
+  // diferentes (o lojista que acabou de criar a loja precisa saber que
+  // ela existe e aguarda aprovação, não que "não existe"). Pendente/
+  // bloqueada não vazam catálogo, Pix nem dado algum da loja: só o
+  // estado, em código próprio (failed-precondition + details.storeStatus).
   async function storefrontBySlug(slug) {
     const storeUid = await read(`shopSlugs/${slug}`);
     fail(typeof storeUid === "string" && storeUid, "Loja não encontrada.", "not-found");
     const storefront = await read(`storefronts/${storeUid}`);
-    fail(storefront && storefront.approvalStatus === "approved",
-      "Loja não encontrada.", "not-found");
+    fail(storefront, "Loja não encontrada.", "not-found");
+    if (storefront.approvalStatus === "blocked") {
+      throw new ShopError("failed-precondition",
+        "Esta loja está bloqueada na Express e não recebe pedidos no momento.",
+        { storeStatus: "blocked" });
+    }
+    if (storefront.approvalStatus !== "approved") {
+      throw new ShopError("failed-precondition",
+        "Esta loja foi criada e está aguardando aprovação da Express. Ainda não recebe pedidos.",
+        { storeStatus: "pending" });
+    }
     return { storeUid, storefront };
   }
 
@@ -831,9 +849,55 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return myStore(auth);
   }
 
-  async function approveStore(auth, input = {}) {
+  function requireAdmin(auth) {
     fail(auth?.uid && auth.token?.admin === true,
       "Acesso de administrador necessário.", "permission-denied");
+  }
+
+  // Fila de aprovação para o administrador decidir na tela (antes só
+  // existia approveStore sem nenhuma tela chamando). Só admin; devolve
+  // identificação e prontidão (catálogo/Pix/horários configurados como
+  // sim/não e contagem), nunca chave Pix, telefone ou endereço.
+  async function listStoreApprovals(auth, input = {}) {
+    requireAdmin(auth);
+    const wanted = Array.isArray(input.approvalStatuses) && input.approvalStatuses.length
+      ? input.approvalStatuses : ["pending", "blocked"];
+    for (const status of wanted) {
+      fail(["pending", "blocked", "approved"].includes(status),
+        "Situação de aprovação inválida.", "invalid-argument");
+    }
+    const storefronts = await read("storefronts") || {};
+    const entries = Object.entries(storefronts)
+      .filter(([, storefront]) => storefront &&
+        wanted.includes(storefront.approvalStatus || "pending"))
+      .sort((a, b) =>
+        ((a[1].approvalStatus === "blocked") - (b[1].approvalStatus === "blocked")) ||
+        (a[1].createdAt || 0) - (b[1].createdAt || 0))
+      .slice(0, 100);
+    const stores = await Promise.all(entries.map(async ([storeUid, storefront]) => {
+      const [catalog, pix] = await Promise.all([
+        read(`catalogs/${storeUid}`), read(`storefrontPix/${storeUid}`),
+      ]);
+      return {
+        storeUid,
+        name: storefront.name || "",
+        slug: storefront.slug || "",
+        city: storefront.city || "",
+        category: storefront.category || "",
+        approvalStatus: storefront.approvalStatus || "pending",
+        createdAt: storefront.createdAt || null,
+        updatedAt: storefront.updatedAt || null,
+        productCount: Object.keys(catalog?.products || {}).length,
+        pixConfigured: Boolean(pix?.key),
+        hoursConfigured: Boolean(storefront.hours &&
+          Object.keys(storefront.hours).length),
+      };
+    }));
+    return { stores };
+  }
+
+  async function approveStore(auth, input = {}) {
+    requireAdmin(auth);
     const storeUid = key(input.storeUid, "Loja");
     fail(["approved", "blocked", "pending"].includes(input.approvalStatus),
       "Situação de aprovação inválida.", "invalid-argument");
@@ -1380,6 +1444,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "myStore": return myStore(auth);
       case "saveStore": return saveStore(auth, input);
       case "approveStore": return approveStore(auth, input);
+      case "listStoreApprovals": return listStoreApprovals(auth, input);
       case "savePix": return savePix(auth, input);
       case "setPaused": return setPaused(auth, input);
       case "saveCategory": return saveCategory(auth, input);
