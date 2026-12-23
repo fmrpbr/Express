@@ -540,5 +540,26 @@ test("rastreio visível: link oficial, rótulos da corrida e botão do lojista",
   assert.match(ui, /showTracking\(order\)/);
   assert.match(ui, /Acompanhar entrega no rastreio/);
   // Cache velho não segura a página sem rastreio.
-  assert.match(html, /loja\.js\?v=20261223-rastreio/);
+  assert.match(html, /loja\.js\?v=20261223-avisos/);
+});
+
+test("dashboard mostra consulta e último aviso visto pelo cliente", () => {
+  const fmt = () => "23/12 20:40";
+  assert.equal(Modo.customerNoticeLabel({}, fmt), "");
+  assert.match(Modo.customerNoticeLabel(
+    { customerNotice: { lastCheckedAt: null } }, fmt),
+    /ainda não consultou/);
+  assert.equal(Modo.customerNoticeLabel({ customerNotice: {
+    lastCheckedAt: 1, lastChannel: "loja-chat",
+    lastSeenLabel: "Motoboy coletou" } }, fmt),
+    "cliente consultou os avisos às 23/12 20:40 pelo chat da loja" +
+    " · último aviso visto: Motoboy coletou");
+  assert.match(Modo.customerNoticeLabel({ customerNotice: {
+    lastCheckedAt: 1, lastChannel: "muse", lastSeenLabel: null } }, fmt),
+    /pelo Muse$/);
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  assert.match(js, /Avisos ao cliente:/);
+  assert.match(js, /customerNoticeLabel\(order, fmtDateTime\)/);
 });

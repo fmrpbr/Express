@@ -271,6 +271,28 @@
       ["open", "run"].includes(order.delivery.status) && !order.delivery.done;
   }
 
+  /* Avisos ao cliente no dashboard: última consulta registrada pelo
+   * servidor e último aviso que o cliente confirmou ter visto
+   * (chat da loja, Muse ou link). Sem consulta, diz isso — nunca
+   * afirma que avisou quem não verificou. Nada é enviado daqui. */
+  const NOTICE_CHANNEL_LABELS = {
+    "loja-chat": "chat da loja", muse: "Muse", link: "link da loja",
+  };
+  function customerNoticeLabel(order, formatTime) {
+    const notice = order?.customerNotice;
+    if (!notice) return "";
+    const fmt = typeof formatTime === "function"
+      ? formatTime : (ms) => new Date(ms).toLocaleString("pt-BR");
+    if (!notice.lastCheckedAt) {
+      return "cliente ainda não consultou os avisos de status";
+    }
+    const channel = NOTICE_CHANNEL_LABELS[notice.lastChannel] || "acompanhamento";
+    const seen = notice.lastSeenLabel
+      ? ` · último aviso visto: ${notice.lastSeenLabel}` : "";
+    return `cliente consultou os avisos às ${fmt(notice.lastCheckedAt)} ` +
+      `pelo ${channel}${seen}`;
+  }
+
   /* Origem de divulgação do link (?origem=instagram): slug curto ou
    * "direto". Nunca dado pessoal; o servidor valida de novo. */
   function originFromUrl(search) {
@@ -663,7 +685,7 @@
     missingSetup, setupChecklist, setupMissing, customerSetupNotice,
     approvalStatusLabel, acceptingLabel,
     mapCatalog, buildCreateOrderInput, requestIdFor, statusStep,
-    isTerminal, trackingUrlOf, deliveryStatusLabel, canSendTracking, hoursSummary,
+    isTerminal, trackingUrlOf, deliveryStatusLabel, canSendTracking, customerNoticeLabel, hoursSummary,
     isHttpsUrl, parseMoneyToCents, centsToInput, storeLink, originFromUrl, originLink, slugifyName,
     museInstruction, originLabel, museAppTarget, MUSE_APP_TARGETS,
     hoursToRows, rowsToHours, WEEK_ORDER, WEEK_LABELS, orderStatusMeta, ORDER_ACTION_LABELS,

@@ -327,8 +327,48 @@
     };
   }
 
+  /* Avisos de status com o chat aberto: verificação periódica no
+   * servidor (orderUpdates com marco since), sem push inventado.
+   * Evento já mostrado nunca repete, mesmo se a resposta voltar. */
+  const NOTICE_POLL_MS = 20000;
+  const NOTICE_RETRY_MS = 60000;
+  function newNoticeEvents(events, seenIds) {
+    const seen = new Set(seenIds || []);
+    const out = [];
+    for (const event of events || []) {
+      if (!event?.id || !event?.type || seen.has(event.id)) continue;
+      seen.add(event.id);
+      out.push(event);
+    }
+    return out;
+  }
+  function shouldPollNotices({ open, order, terminal } = {}) {
+    return Boolean(open && order?.code && order?.phone && !terminal);
+  }
+  function buildUpdatesInput(order, since, ackEventIds) {
+    return {
+      code: order?.code, phone: order?.phone, channel: CHANNEL,
+      ...(since ? { since } : {}),
+      ...(Array.isArray(ackEventIds) && ackEventIds.length
+        ? { ackEventIds: ackEventIds.slice(-30) } : {}),
+    };
+  }
+  /* Notificação do navegador (só com permissão do cliente): título da
+   * loja e texto do aviso sem o link de rastreio comprido. */
+  function noticeNotification(event, storeName) {
+    const body = String(event?.message || "")
+      .replace(/\nAcompanhe a entrega pelo rastreio:.*$/s, "").trim();
+    return {
+      title: `${storeName || "Loja"} · ${event?.label || "Atualização do pedido"}`,
+      body: body || "Seu pedido foi atualizado.",
+      tag: `express-loja-${event?.id || "pedido"}`,
+    };
+  }
+
   return {
     CHANNEL, ORIGIN, ORIGIN_LABEL,
+    NOTICE_POLL_MS, NOTICE_RETRY_MS, newNoticeEvents, shouldPollNotices,
+    buildUpdatesInput, noticeNotification,
     normalize, tokens, money, isYes, isNo, isSkip, parseIntent,
     parseQtyAndQuery, matchProducts, matchOption,
     groupRule, validGroupSelection, toggleOption,

@@ -79,7 +79,8 @@ Resposta: `{"result": {…}}`. Erro:
 | `museStore` (ou `getStorefront`) | `{code}` ou `{slug}` ou `{link}` (link inteiro com `?loja=`) | Loja aprovada, catálogo disponível com grupos de montagem, áreas/taxas do servidor, `acceptingOrders`, e `muse {code, origin, link, instruction, note}`. Nunca chave Pix nem dado pessoal. Pendente/bloqueada: `failed-precondition` + `details.storeStatus`, sem vazar catálogo. |
 | `quoteCart` | `{code, items:[{productId, qty, note?, options:[{groupId, optionId}]}], neighborhood?, selectedZone?, couponCode?, scheduledFor?}` | Sacola precificada no servidor (produto + adicionais + cupom + taxa da zona vigente), `canOrder`, `warnings[]`, `summaryMessage` e `confirmationMessage` prontas. **Não cria pedido.** Sem bairro: só produtos, taxa/total `null` e aviso pedindo o bairro (taxa nunca é inventada). Loja fechada/pausada/sem Pix/abaixo do mínimo viram avisos; item/opção/cupom/zona inválidos são erro, igual ao `createOrder`. |
 | `createOrder` | `{code, requestId, channel:"muse", confirmed:true, items, customer:{name, phone, street, number, complement?, reference?}, neighborhood, selectedZone?, couponCode?, scheduledFor?, notes?}` | Sem `confirmed:true`: recusa com `details.needsConfirmation` e nada é criado. Origem forçada `muse`. Preço/taxa recalculados no servidor; idempotente por `requestId` (retry com os mesmos dados devolve o mesmo pedido; `requestId` novo para pedido novo). Devolve código, totais, `pix {brCode, receiverName, txid, amountCents}` e mensagens prontas `summaryMessage`/`pixMessage`/`statusMessage` (sem rua/número/telefone). |
-| `orderStatus` | `{code, phone}` | Estado, itens, totais, agendamento, estado da corrida (`delivery.trackingUrl` quando há corrida ativa) e `statusMessage`/`pixMessage` prontas, com o link de rastreio na `statusMessage`. Telefone errado = "não encontrado". |
+| `orderStatus` | `{code, phone, channel?:"muse", since?, ackEventIds?}` | Estado, itens, totais, agendamento, estado da corrida (`delivery.trackingUrl` quando há corrida ativa), `statusMessage`/`pixMessage` prontas e bloco `updates {events, nextSince, terminal, polling, latest}`. Telefone errado = "não encontrado". |
+| `orderUpdates` | `{code, phone, channel:"muse", since?, ackEventIds?}` | Só eventos novos desde `since` (cursor opaco de `nextSince`; ms numérico também aceito): `order_received`, `payment_reported`, `pix_confirmed`, `preparing`, `ready`, `courier_called`, `courier_accepted`, `picked_up`, `courier_arrived` (só chegada registrada ao destino), `delivered`, `rejected`/`expired`/`cancelled`. Cada evento: `id`, `type`, `at`, `label`, `message` pronta em português e `trackingUrl` quando há corrida ativa; motoboy só pelo primeiro nome e só depois do aceite; sem endereço/telefone. Devolve `nextSince`, `terminal`, `polling {intervalSeconds:20, active}`, `pushAutomatic:false` e registra consulta/avisos vistos (`ackEventIds`) para o dashboard do lojista. |
 | `reportPaid` | `{code, phone}` | "Já paguei": aguarda o lojista conferir o Pix. |
 | `rescheduleOrder` / `cancelScheduled` | `{code, phone, scheduledFor?}` | Só pedidos agendados, nas regras existentes. |
 
@@ -93,8 +94,12 @@ Regras que o Muse do cliente deve seguir:
   taxa, total, agendamento) e esperar o "sim" antes de `createOrder`.
 - Guardar nome/telefone/endereço do cliente só com o consentimento
   dele, no Muse dele; o backend não cria conta do cliente.
-- Depois de criar, guardar código do pedido + telefone para o
-  acompanhamento; não reencaminhar o Pix copia-e-cola para terceiros.
+- Depois de criar, guardar código do pedido + telefone e o marco
+  `updates.nextSince` para os avisos; ao verificar novidades, mostrar
+  só os eventos novos, confirmar os vistos com `ackEventIds` e parar
+  quando `polling.active` for `false`. Não prometer aviso automático
+  com a conversa fechada (não há push deste backend) e não
+  reencaminhar o Pix copia-e-cola para terceiros.
 - Limites antifraude iguais aos do link (pedidos/hora por telefone e
   IP); pedido sem Pix confirmado expira sem chamar motoboy.
 
@@ -147,9 +152,12 @@ servidor.)
 - Não há diretório de lojas no Muse Network nem descoberta
   automática: o cliente chega à loja pelo código/link que a loja
   divulga. Sem o código, o Muse não adivinha a loja.
-- Não há aviso automático (push) no Muse do cliente quando o status
-  muda: o acompanhamento é consultado na conversa quando ele
-  perguntar. Quem recebe alerta sonoro é o lojista, no dashboard.
+- Não há push automático no Muse do cliente quando o status muda:
+  os avisos são por verificação (`orderUpdates` com `since`) quando
+  o cliente perguntar ou o Muse verificar numa conversa ativa; com
+  a conversa fechada, nada acorda o cliente por este backend. No chat
+  da loja (página aberta) a verificação é automática a cada 20 s.
+  Quem recebe alerta sonoro é o lojista, no dashboard.
 - O Pix continua manual: o cliente paga direto para a loja e o
   lojista confirma no banco dele antes do preparo/motoboy.
 - Foto/áudio são rascunho: item, opção ou endereço que não estiver
@@ -164,7 +172,9 @@ servidor.)
   (precificação compartilhada com `createOrder` em `priceCart`),
   `createOrder channel:"muse"` com confirmação obrigatória e origem
   forçada, mensagens prontas nas respostas públicas, `muse` no
-  `getStorefront`. Testes: `functions/tests/shop-muse.test.js`.
+  `getStorefront`, eventos de status `orderUpdates`/`updates`.
+  Testes: `functions/tests/shop-muse.test.js` e
+  `functions/tests/shop-notices.test.js`.
 - Dashboard: aba Divulgação (canal Muse no QR/links, painel "Pedir
   pelo Muse" com instrução copiável), pedido identificado por
   "Veio de: Muse (conversa)", comanda com origem, Relatórios por
