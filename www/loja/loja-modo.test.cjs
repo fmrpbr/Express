@@ -494,3 +494,51 @@ test("chat visível na loja real aprovada, mesmo incompleta", () => {
   assert.match(html, /chat-loja-ui\.js\?v=/);
   assert.match(html, /loja\.js\?v=/);
 });
+
+test("rastreio visível: link oficial, rótulos da corrida e botão do lojista", () => {
+  const url = "https://www.expressentregas.com.br/rastreio/#track=" + "a".repeat(64);
+  assert.equal(Modo.trackingUrlOf({ delivery: { trackingUrl: url } }), url);
+  assert.equal(Modo.trackingUrlOf({ trackingUrl: url }), url);
+  // URL fora do formato oficial nunca vira link clicável.
+  assert.equal(Modo.trackingUrlOf({ delivery: { trackingUrl: "https://exemplo.com/#track=" + "a".repeat(64) } }), "");
+  assert.equal(Modo.trackingUrlOf({ delivery: { trackingUrl: "javascript:alert(1)" } }), "");
+  assert.equal(Modo.trackingUrlOf({ delivery: { trackingUrl: url + "extra" } }), "");
+  assert.equal(Modo.trackingUrlOf(null), "");
+  assert.equal(Modo.trackingUrlOf({ delivery: null }), "");
+
+  assert.equal(Modo.deliveryStatusLabel(null), "");
+  assert.match(Modo.deliveryStatusLabel({ status: "open" }), /aguardando um motoboy aceitar/);
+  assert.match(Modo.deliveryStatusLabel({ status: "run", picked: false }), /aceitou, a caminho da loja/);
+  assert.match(Modo.deliveryStatusLabel({ status: "run", picked: true }), /coletou, a caminho do cliente/);
+  assert.equal(Modo.deliveryStatusLabel({ status: "done", done: true }), "entregue");
+  assert.match(Modo.deliveryStatusLabel({ status: "cancelled" }), /cancelada/);
+
+  assert.equal(Modo.canSendTracking({ delivery: { status: "open" } }), true);
+  assert.equal(Modo.canSendTracking({ delivery: { status: "run", picked: true } }), true);
+  assert.equal(Modo.canSendTracking({ delivery: { status: "done", done: true } }), false);
+  assert.equal(Modo.canSendTracking({ delivery: { status: "cancelled" } }), false);
+  assert.equal(Modo.canSendTracking({ delivery: null }), false);
+  assert.equal(Modo.canSendTracking(null), false);
+
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  const ui = fs.readFileSync(path.join(__dirname, "chat-loja-ui.js"), "utf8");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  // Dashboard: código da corrida + botão + copiar/WhatsApp, sem envio automático.
+  assert.match(js, /Corrida Express:/);
+  assert.match(js, /Enviar rastreio ao cliente/);
+  assert.match(js, /callShop\("trackingMessage"/);
+  assert.match(js, /Copiar link/);
+  assert.match(js, /Abrir WhatsApp com mensagem pronta/);
+  assert.match(js, /Nada é enviado automaticamente/);
+  // Cliente pelo link: caixa de rastreio clicável na tela de acompanhamento.
+  assert.match(html, /id="track-delivery"/);
+  assert.match(html, /Acompanhar entrega no rastreio/);
+  assert.match(js, /Modo\.trackingUrlOf\(order\)/);
+  // Chat da loja: link clicável na conversa.
+  assert.match(ui, /showTracking\(order\)/);
+  assert.match(ui, /Acompanhar entrega no rastreio/);
+  // Cache velho não segura a página sem rastreio.
+  assert.match(html, /loja\.js\?v=20261223-rastreio/);
+});

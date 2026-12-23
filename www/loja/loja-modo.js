@@ -239,6 +239,38 @@
       ["rejected", "expired", "cancelled"].includes(order.status));
   }
 
+  /* Rastreio visível: link só é aceito no formato oficial da Express
+   * (token de 64 hex no fragmento); qualquer outra URL vinda de dado
+   * inesperado é descartada em vez de virar link clicável. */
+  function trackingUrlOf(order) {
+    const url = order?.delivery?.trackingUrl || order?.trackingUrl || "";
+    return /^https:\/\/www\.expressentregas\.com\.br\/rastreio\/#track=[a-f0-9]{64}$/
+      .test(url) ? url : "";
+  }
+
+  /* Situação da corrida em texto curto para lojista e cliente. Antes do
+   * aceite (open) não há motoboy identificado; run sem coleta é o
+   * motoboy a caminho da loja. */
+  function deliveryStatusLabel(delivery) {
+    if (!delivery) return "";
+    if (delivery.done || delivery.status === "done") return "entregue";
+    switch (delivery.status) {
+      case "open": return "corrida criada, aguardando um motoboy aceitar";
+      case "run": return delivery.picked
+        ? "motoboy coletou, a caminho do cliente"
+        : "motoboy aceitou, a caminho da loja";
+      case "cancelled": case "route_cancelled": return "corrida cancelada";
+      default: return "corrida criada";
+    }
+  }
+
+  /* Botão "Enviar rastreio ao cliente": só com corrida ativa (criada ou
+   * aceita). Entregue/cancelada não tem rastreio ativo para enviar. */
+  function canSendTracking(order) {
+    return Boolean(order?.delivery) &&
+      ["open", "run"].includes(order.delivery.status) && !order.delivery.done;
+  }
+
   /* Origem de divulgação do link (?origem=instagram): slug curto ou
    * "direto". Nunca dado pessoal; o servidor valida de novo. */
   function originFromUrl(search) {
@@ -631,7 +663,7 @@
     missingSetup, setupChecklist, setupMissing, customerSetupNotice,
     approvalStatusLabel, acceptingLabel,
     mapCatalog, buildCreateOrderInput, requestIdFor, statusStep,
-    isTerminal, hoursSummary,
+    isTerminal, trackingUrlOf, deliveryStatusLabel, canSendTracking, hoursSummary,
     isHttpsUrl, parseMoneyToCents, centsToInput, storeLink, originFromUrl, originLink, slugifyName,
     museInstruction, originLabel, museAppTarget, MUSE_APP_TARGETS,
     hoursToRows, rowsToHours, WEEK_ORDER, WEEK_LABELS, orderStatusMeta, ORDER_ACTION_LABELS,

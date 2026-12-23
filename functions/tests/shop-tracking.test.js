@@ -1,0 +1,265 @@
+"use strict";
+
+// Rastreio visível da loja própria: cliente (link/chat/Muse, por
+// código+telefone) e lojista (dashboard) veem o link da corrida sem
+// envio automático e sem vazar endereço/telefone.
+
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { createShop } = require("../shop");
+const Tariffs = require("../tariffs");
+
+function fakeDb(data) {
+  const parts = path => String(path || "").split("/").filter(Boolean);
+  const node = path => parts(path).reduce((acc, part) => acc?.[part], data) ?? null;
+  const ensure = path => parts(path).reduce((acc, part) => (acc[part] ??= {}), data);
+  const setAt = (path, value) => {
+    const list = parts(path);
+    if (!list.length) return;
+    const last = list.pop();
+    if (value === null || value === undefined) delete ensure(list.join("/"))[last];
+    else ensure(list.join("/"))[last] = structuredClone(value);
+  };
+  const query = (path, field, value) => ({
+    once: async () => {
+      const entries = Object.entries(node(path) || {})
+        .filter(([, item]) => item?.[field] === value);
+      return { val: () => structuredClone(Object.fromEntries(entries)) };
+    },
+  });
+  return {
+    data,
+    ref: path => ({
+      once: async () => ({ val: () => structuredClone(node(path)) }),
+      set: async value => setAt(path, value),
+      update: async values => {
+        for (const [child, value] of Object.entries(values)) {
+          setAt(parts(path).length ? `${path}/${child}` : child, value);
+        }
+      },
+      remove: async () => setAt(path, null),
+      transaction: async update => {
+        const actual = structuredClone(node(path));
+        let next = update(null);
+        if (next === undefined) {
+          return { committed: false, snapshot: { val: () => structuredClone(node(path)) } };
+        }
+        if (actual !== null) {
+          next = update(actual);
+          if (next === undefined) {
+            return { committed: false, snapshot: { val: () => structuredClone(node(path)) } };
+          }
+        }
+        setAt(path, next);
+        return { committed: true, snapshot: { val: () => structuredClone(node(path)) } };
+      },
+      orderByChild: field => ({ equalTo: value => query(path, field, value) }),
+    }),
+  };
+}
+
+const NOW = Date.parse("2026-12-23T15:00:00-03:00");
+const allWeek = Object.fromEntries(
+  [0, 1, 2, 3, 4, 5, 6].map(day => [String(day), { open: "08:00", close: "22:00" }]));
+const customer = {
+  name: "Maria Exemplo", phone: "(27) 99999-0001", street: "Rua das Flores",
+  number: "10", complement: "", reference: "Perto da praça",
+};
+
+function setup({ trackingFails = false } = {}) {
+  const data = {
+    profiles: { stores: {
+      loja1: { name: "Loja Exemplo", accessStatus: "approved", city: "Aracruz" },
+      loja2: { name: "Outra Loja", accessStatus: "approved", city: "Aracruz" },
+    } },
+    config: {},
+    storefronts: { loja1: {
+      slug: "loja-exemplo", name: "Loja Exemplo", whatsapp: "27999990000",
+      hours: allWeek, paused: false, prepMinutes: 30, minOrderCents: 0,
+      areas: [Tariffs.SEDE], cityId: "aracruz", city: "Aracruz",
+      approvalStatus: "approved", createdAt: NOW, updatedAt: NOW,
+    } },
+    storefrontPix: { loja1: {
+      key: "loja-exemplo@exemplo.invalid", receiverName: "Loja Exemplo LTDA",
+      city: "Aracruz", updatedAt: NOW, updatedBy: "loja1",
+    } },
+    shopSlugs: { "loja-exemplo": "loja1" },
+    catalogs: { loja1: {
+      categories: { cat1: { name: "Lanches", order: 1, active: true } },
+      products: { prod1: { categoryId: "cat1", name: "X-Exemplo",
+        description: "", priceCents: 2500, photoUrl: "", available: true, order: 1 } },
+    } },
+    orders: {},
+  };
+  let now = NOW;
+  let tokenSeq = 0;
+  const calls = [];
+  // Mesmo contrato do orderCommand real: saveOrder cria a corrida open;
+  // tracking gera/reaproveita token de 24h só para corrida open/run.
+  const execute = async (auth, command) => {
+    calls.push({ auth, command });
+    if (command.action === "saveOrder") {
+      data.orders.corrida1 = { orderCode: "EXP-CORRIDA1", status: "open",
+        storeId: auth.uid, picked: false };
+      return { ok: true, orderId: "corrida1" };
+    }
+    if (command.action === "tracking") {
+      if (trackingFails) {
+        const error = new Error("indisponível"); error.code = "unavailable";
+        throw error;
+      }
+      const order = data.orders[command.orderId];
+      assert.equal(auth.uid, order.storeId);
+      assert.ok(["open", "run"].includes(order.status));
+      if (!order.trackingToken || order.trackingExpiresAt <= now) {
+        tokenSeq += 1;
+        order.trackingToken = String(tokenSeq).padStart(64, "a");
+        order.trackingExpiresAt = now + 86400000;
+      }
+      return { ok: true, orderId: command.orderId,
+        token: order.trackingToken, storeDisplayName: "Loja Exemplo" };
+    }
+    throw new Error(`ação inesperada ${command.action}`);
+  };
+  const shop = createShop(fakeDb(data), () => now, execute);
+  return { data, shop, calls, setNow: value => { now = value; },
+    trackingCalls: () => calls.filter(c => c.command.action === "tracking").length };
+}
+
+async function dispatchedOrder(shop, data) {
+  const created = await shop(null, { action: "createOrder", input: {
+    slug: "loja-exemplo", requestId: "req-rastreio-1",
+    items: [{ productId: "prod1", qty: 1 }],
+    customer, neighborhood: "Guanabara", notes: "",
+  } });
+  const orderId = Object.keys(data.shopOrders)[0];
+  await shop({ uid: "loja1" }, { action: "confirmPix", input: { orderId } });
+  return { created, orderId };
+}
+
+test("cliente vê link de rastreio no acompanhamento sem pedir ao lojista", async () => {
+  const { data, shop, trackingCalls } = setup();
+  const { created, orderId } = await dispatchedOrder(shop, data);
+
+  // Antes da corrida: sem link e sem gerar nada.
+  const before = await shop(null, { action: "orderStatus",
+    input: { code: created.code, phone: customer.phone } });
+  assert.equal(before.delivery, null);
+  assert.doesNotMatch(before.statusMessage, /rastreio/);
+  await assert.rejects(
+    shop({ uid: "loja1" }, { action: "trackingMessage", input: { orderId } }),
+    /ainda não tem corrida/);
+
+  await shop({ uid: "loja1" }, { action: "markReady", input: { orderId } });
+
+  // Listagem do dashboard é só leitura: código visível, nenhum link
+  // gerado para a lista inteira.
+  const listed = await shop({ uid: "loja1" }, { action: "listOrders", input: {} });
+  assert.equal(listed.orders[0].delivery.orderCode, "EXP-CORRIDA1");
+  assert.equal(listed.orders[0].delivery.status, "open");
+  assert.equal(listed.orders[0].delivery.trackingUrl, null);
+  assert.equal(trackingCalls(), 0);
+
+  // Cliente por código+telefone: link gerado e clicável na mensagem,
+  // sem rua/número/telefone na resposta pública.
+  const status = await shop(null, { action: "orderStatus",
+    input: { code: created.code, phone: customer.phone } });
+  assert.match(status.delivery.trackingUrl,
+    /^https:\/\/www\.expressentregas\.com\.br\/rastreio\/#track=[a-f0-9]{64}$/);
+  assert.match(status.statusMessage, /Acompanhe a entrega pelo rastreio: https:\/\//);
+  assert.ok(status.statusMessage.includes(status.delivery.trackingUrl));
+  const publicJson = JSON.stringify(status);
+  assert.ok(!publicJson.includes("Rua das Flores"));
+  assert.ok(!publicJson.includes("99999"));
+  assert.equal(trackingCalls(), 1);
+
+  // Segunda consulta reaproveita o mesmo link, sem gerar outro.
+  const again = await shop(null, { action: "orderStatus",
+    input: { code: created.code, phone: customer.phone } });
+  assert.equal(again.delivery.trackingUrl, status.delivery.trackingUrl);
+  assert.equal(trackingCalls(), 1);
+
+  // Telefone errado continua "não encontrado" e não gera link novo.
+  await assert.rejects(shop(null, { action: "orderStatus",
+    input: { code: created.code, phone: "(27) 98888-0002" } }), /não encontrado/);
+});
+
+test("lojista obtém mensagem pronta e WhatsApp, sem envio automático", async () => {
+  const { data, shop } = setup();
+  const { created, orderId } = await dispatchedOrder(shop, data);
+  await shop({ uid: "loja1" }, { action: "markReady", input: { orderId } });
+  data.orders.corrida1.status = "run"; // motoboy aceitou
+
+  const info = await shop({ uid: "loja1" },
+    { action: "trackingMessage", input: { orderId } });
+  assert.equal(info.deliveryOrderCode, "EXP-CORRIDA1");
+  assert.equal(info.deliveryStatus, "run");
+  assert.match(info.trackingUrl, /\/rastreio\/#track=[a-f0-9]{64}$/);
+  assert.ok(info.message.includes(created.code));
+  assert.ok(info.message.includes("EXP-CORRIDA1"));
+  assert.ok(info.message.includes(info.trackingUrl));
+  // Mensagem pronta sem endereço/telefone do cliente.
+  assert.ok(!info.message.includes("Rua das Flores"));
+  assert.ok(!info.message.includes("99999"));
+  assert.ok(info.whatsappUrl.startsWith("https://wa.me/5527999990001?text="));
+  assert.equal(decodeURIComponent(info.whatsappUrl.split("?text=")[1]), info.message);
+  assert.ok(info.trackingExpiresAt > NOW);
+
+  // Outra loja e visitante não acessam o rastreio do pedido alheio.
+  await assert.rejects(
+    shop({ uid: "loja2" }, { action: "trackingMessage", input: { orderId } }),
+    /não encontrado/);
+  await assert.rejects(
+    shop(null, { action: "trackingMessage", input: { orderId } }),
+    /Entre na sua conta/);
+});
+
+test("link expirado regenera na corrida ativa e some na encerrada", async () => {
+  const { data, shop, setNow, trackingCalls } = setup();
+  const { created, orderId } = await dispatchedOrder(shop, data);
+  await shop({ uid: "loja1" }, { action: "markReady", input: { orderId } });
+  const first = await shop(null, { action: "orderStatus",
+    input: { code: created.code, phone: customer.phone } });
+
+  // 25h depois, corrida ainda ativa: link novo, validade renovada.
+  data.orders.corrida1.status = "run";
+  data.orders.corrida1.picked = true;
+  setNow(NOW + 25 * 3600000);
+  const renewed = await shop(null, { action: "orderStatus",
+    input: { code: created.code, phone: customer.phone } });
+  assert.notEqual(renewed.delivery.trackingUrl, first.delivery.trackingUrl);
+  assert.match(renewed.statusMessage, /motoboy já coletou/);
+  assert.equal(trackingCalls(), 2);
+
+  // Entregue com link válido: cliente ainda vê o link final, mas o
+  // lojista não envia rastreio de corrida encerrada.
+  data.orders.corrida1.status = "done";
+  const done = await shop(null, { action: "orderStatus",
+    input: { code: created.code, phone: customer.phone } });
+  assert.equal(done.delivery.done, true);
+  assert.equal(done.delivery.trackingUrl, renewed.delivery.trackingUrl);
+  await assert.rejects(
+    shop({ uid: "loja1" }, { action: "trackingMessage", input: { orderId } }),
+    /não está mais ativa/);
+
+  // Entregue e link expirado: nenhum link inventado/regenerado.
+  setNow(NOW + 60 * 3600000);
+  const expired = await shop(null, { action: "orderStatus",
+    input: { code: created.code, phone: customer.phone } });
+  assert.equal(expired.delivery.trackingUrl, null);
+  assert.doesNotMatch(expired.statusMessage, /#track=/);
+  assert.equal(trackingCalls(), 2);
+});
+
+test("falha ao gerar link não derruba o acompanhamento do cliente", async () => {
+  const { data, shop } = setup({ trackingFails: true });
+  const { created, orderId } = await dispatchedOrder(shop, data);
+  await shop({ uid: "loja1" }, { action: "markReady", input: { orderId } });
+  const status = await shop(null, { action: "orderStatus",
+    input: { code: created.code, phone: customer.phone } });
+  assert.equal(status.status, "dispatched");
+  assert.equal(status.delivery.trackingUrl, null);
+  await assert.rejects(
+    shop({ uid: "loja1" }, { action: "trackingMessage", input: { orderId } }),
+    /Não foi possível gerar o link de rastreio/);
+});
