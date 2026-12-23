@@ -37,6 +37,9 @@ const MAX_QTY = 99;
 const MAX_TOTAL_CENTS = 1000000; // R$ 10.000,00 por pedido
 const MAX_PRODUCTS = 500;
 const MAX_CATEGORIES = 50;
+const MAX_OPTION_GROUPS = 10;
+const MAX_OPTIONS_PER_GROUP = 50;
+const MAX_GROUP_CHOICES = 20;
 const PHONE_ORDERS_PER_HOUR = 5;
 const IP_ORDERS_PER_HOUR = 20;
 const AWAITING = ["awaiting_payment", "awaiting_confirmation"];
@@ -141,6 +144,103 @@ function validHours(value) {
   return Object.keys(hours).length ? hours : null;
 }
 
+
+// Grupos de opções de montagem (ex.: açaí: tamanho escolha 1 obrigatório,
+// cobertura/frutas/complementos até N, grátis ou com adicional). Ficam no
+// produto do catálogo: optionGroups[{id,name,min,max,options[{id,name,
+// priceCents,available}]}]. Preço adicional pode ser zero.
+function validOptionGroups(value) {
+  if (value === undefined || value === null) return [];
+  fail(Array.isArray(value) && value.length <= MAX_OPTION_GROUPS,
+    "Grupos de opções inválidos.", "invalid-argument");
+  const groupIds = new Set();
+  return value.map(group => {
+    const id = key(group?.id, "Grupo de opções");
+    fail(!groupIds.has(id), "Grupo de opções repetido.", "invalid-argument");
+    groupIds.add(id);
+    const min = intIn(group.min ?? 0, 0, MAX_GROUP_CHOICES, "Mínimo do grupo");
+    const max = intIn(group.max ?? 1, 1, MAX_GROUP_CHOICES, "Máximo do grupo");
+    fail(max >= min, "O máximo do grupo deve ser maior ou igual ao mínimo.", "invalid-argument");
+    fail(Array.isArray(group.options) && group.options.length >= 1 &&
+      group.options.length <= MAX_OPTIONS_PER_GROUP,
+      "Informe as opções do grupo.", "invalid-argument");
+    const optionIds = new Set();
+    const options = group.options.map(option => {
+      const optionId = key(option?.id, "Opção");
+      fail(!optionIds.has(optionId), "Opção repetida no grupo.", "invalid-argument");
+      optionIds.add(optionId);
+      return {
+        id: optionId,
+        name: text(option.name, 80, true),
+        priceCents: intIn(option.priceCents ?? 0, 0, MAX_TOTAL_CENTS, "Preço adicional"),
+        available: option.available !== false,
+      };
+    });
+    fail(options.filter(option => option.available).length >= min,
+      "O grupo precisa de opções disponíveis suficientes para o mínimo.", "invalid-argument");
+    return { id, name: text(group.name, 80, true), min, max, options };
+  });
+}
+
+function optionGroupsView(groups, onlyAvailable) {
+  return (Array.isArray(groups) ? groups : []).map(group => ({
+    id: group.id, name: group.name, min: group.min || 0, max: group.max || 1,
+    options: (group.options || [])
+      .filter(option => !onlyAvailable || option.available !== false)
+      .map(option => ({
+        id: option.id, name: option.name,
+        priceCents: option.priceCents || 0, available: option.available !== false,
+      })),
+  }));
+}
+
+// Valida as escolhas de um item contra os grupos do produto e devolve o
+// detalhe congelado + adicional por unidade. Qualquer preço vindo do
+// navegador é ignorado: adicional sai do catálogo no servidor.
+function priceItemOptions(product, requestedOptions) {
+  const groups = Array.isArray(product.optionGroups) ? product.optionGroups : [];
+  fail(Array.isArray(requestedOptions) && requestedOptions.length <= 100,
+    "Opções do item inválidas.", "invalid-argument");
+  const chosen = [];
+  const seen = new Set();
+  const countByGroup = new Map();
+  for (const selection of requestedOptions) {
+    const groupId = key(selection?.groupId, "Grupo de opções");
+    const optionId = key(selection?.optionId, "Opção");
+    const group = groups.find(candidate => candidate.id === groupId);
+    fail(group, "Uma opção escolhida não existe mais. Atualize a página da loja.", "failed-precondition");
+    const option = (group.options || []).find(candidate => candidate.id === optionId);
+    fail(option, "Uma opção escolhida não existe mais. Atualize a página da loja.", "failed-precondition");
+    fail(option.available !== false,
+      `A opção "${option.name}" acabou. Escolha outra.`, "failed-precondition");
+    const unique = `${groupId}:${optionId}`;
+    fail(!seen.has(unique), "Opção repetida no mesmo item.", "invalid-argument");
+    seen.add(unique);
+    countByGroup.set(groupId, (countByGroup.get(groupId) || 0) + 1);
+    chosen.push({
+      groupId, groupName: group.name, optionId, name: option.name,
+      priceCents: option.priceCents || 0,
+    });
+  }
+  for (const group of groups) {
+    const count = countByGroup.get(group.id) || 0;
+    fail(count >= (group.min || 0),
+      group.min === 1
+        ? `Escolha uma opção em "${group.name}".`
+        : `Escolha pelo menos ${group.min} opções em "${group.name}".`,
+      "invalid-argument");
+    fail(count <= (group.max || 1),
+      group.max === 1
+        ? `Escolha só uma opção em "${group.name}".`
+        : `Escolha no máximo ${group.max} opções em "${group.name}".`,
+      "invalid-argument");
+  }
+  return {
+    options: chosen,
+    optionsTotalCents: chosen.reduce((sum, option) => sum + option.priceCents, 0),
+  };
+}
+
 function createShop(db, clock = Date.now, execute = null) {
   const read = async path => (await db.ref(path).once("value")).val();
 
@@ -221,6 +321,7 @@ function createShop(db, clock = Date.now, execute = null) {
         description: product.description || "", priceCents: product.priceCents,
         photoUrl: product.photoUrl || "", available: product.available !== false,
         order: product.order || 0,
+        optionGroups: optionGroupsView(product.optionGroups, onlyAvailable),
       }));
     return {
       categories: categories.map(category => ({
@@ -300,6 +401,8 @@ function createShop(db, clock = Date.now, execute = null) {
       storeName: order.storeName, slug: order.slug,
       items: order.items.map(item => ({
         name: item.name, qty: item.qty, priceCents: item.priceCents,
+        basePriceCents: item.basePriceCents ?? item.priceCents,
+        options: item.options || [], note: item.note || "",
         lineTotalCents: item.lineTotalCents,
       })),
       itemsTotalCents: order.itemsTotalCents,
@@ -381,9 +484,15 @@ function createShop(db, clock = Date.now, execute = null) {
       productId: key(item?.productId, "Produto"),
       qty: intIn(item?.qty, 1, MAX_QTY, "Quantidade"),
       note: text(item?.note, 200),
+      // Escolhas de montagem; ordenadas para a impressão digital não
+      // depender da ordem em que o cliente tocou nas opções.
+      options: (Array.isArray(item?.options) ? item.options : [])
+        .map(selection => ({
+          groupId: key(selection?.groupId, "Grupo de opções"),
+          optionId: key(selection?.optionId, "Opção"),
+        }))
+        .sort((a, b) => `${a.groupId}:${a.optionId}`.localeCompare(`${b.groupId}:${b.optionId}`)),
     }));
-    fail(new Set(requestedItems.map(item => item.productId)).size === requestedItems.length,
-      "Produto repetido no pedido. Some as quantidades.", "invalid-argument");
     const customerInput = input.customer || {};
     const customer = {
       name: text(customerInput.name, 120, true),
@@ -431,10 +540,15 @@ function createShop(db, clock = Date.now, execute = null) {
         "Um item do pedido não está disponível. Atualize a página da loja.", "failed-precondition");
       fail(Number.isSafeInteger(product.priceCents) && product.priceCents >= 1,
         "Item sem preço válido na loja.", "failed-precondition");
+      const { options, optionsTotalCents } =
+        priceItemOptions(product, requested.options);
+      const unitPriceCents = product.priceCents + optionsTotalCents;
+      fail(unitPriceCents <= MAX_TOTAL_CENTS, "Valor do item acima do limite.", "invalid-argument");
       return {
         productId: requested.productId, name: product.name,
-        priceCents: product.priceCents, qty: requested.qty, note: requested.note,
-        lineTotalCents: product.priceCents * requested.qty,
+        basePriceCents: product.priceCents, options, optionsTotalCents,
+        priceCents: unitPriceCents, qty: requested.qty, note: requested.note,
+        lineTotalCents: unitPriceCents * requested.qty,
       };
     });
     const itemsTotalCents = items.reduce((sum, item) => sum + item.lineTotalCents, 0);
@@ -699,6 +813,9 @@ function createShop(db, clock = Date.now, execute = null) {
         ? input.available === true : existing?.available !== false,
       order: input.order !== undefined ? intIn(input.order, 0, 9999, "Ordem")
         : (existing?.order || 0),
+      optionGroups: input.optionGroups !== undefined
+        ? validOptionGroups(input.optionGroups)
+        : (existing?.optionGroups || []),
       createdAt: existing?.createdAt || clock(), updatedAt: clock(),
     };
     fail(Number.isSafeInteger(product.priceCents), "Preço inválido.", "invalid-argument");
@@ -799,7 +916,11 @@ function createShop(db, clock = Date.now, execute = null) {
     fail(["confirmed", "preparing", "ready"].includes(order.status),
       "Confirme o Pix antes de chamar o motoboy.");
     const itemsSummary = order.items
-      .map(item => `${item.qty}x ${item.name}${item.note ? ` (${item.note})` : ""}`)
+      .map(item => {
+        const choices = (item.options || []).map(option => option.name).join(", ");
+        return `${item.qty}x ${item.name}${choices ? ` [${choices}]` : ""}` +
+          `${item.note ? ` (${item.note})` : ""}`;
+      })
       .join("; ");
     const today = new Intl.DateTimeFormat("en-CA", {
       timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",

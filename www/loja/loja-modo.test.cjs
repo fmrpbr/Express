@@ -99,3 +99,23 @@ test("horários do servidor viram resumo legível", () => {
   assert.equal(Modo.hoursSummary(null), "");
   assert.equal(Modo.hoursSummary({ 1: { open: "10:30", close: "22:00" } }), "seg 10:30–22:00");
 });
+
+test("mapCatalog e createOrder carregam opções de montagem", () => {
+  const Modo = require("./loja-modo.js");
+  const products = Modo.mapCatalog({
+    categories: [{ id: "c1", name: "Açaí" }],
+    products: [{ id: "acai", categoryId: "c1", name: "Açaí", priceCents: 1800,
+      optionGroups: [{ id: "tamanho", name: "Tamanho", min: 1, max: 1,
+        options: [{ id: "500ml", name: "500 ml", priceCents: 500 }] }] }],
+  });
+  assert.equal(products[0].optionGroups[0].options[0].price, 5);
+  const input = Modo.buildCreateOrderInput({
+    slug: "loja", requestId: "r1",
+    cart: [{ productId: "acai", qty: 1, note: "sem açúcar",
+      options: [{ groupId: "tamanho", optionId: "500ml" }] }],
+    form: { nome: "Maria", telefone: "27999990001", rua: "Rua A", numero: "10",
+      bairroNome: "Guanabara", zona: "Sede e Bairros (Padrão)" },
+  });
+  assert.deepEqual(input.items, [{ productId: "acai", qty: 1, note: "sem açúcar",
+    options: [{ groupId: "tamanho", optionId: "500ml" }] }]);
+});

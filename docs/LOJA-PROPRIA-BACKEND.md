@@ -129,3 +129,17 @@ texto, gerada na página.
 7. Fora do MVP: confirmação automática de Pix via PSP/webhook, variações
    de produto, cupons, marketplace/vitrine, cobrança da Express sobre a
    venda e importação de cardápio (desenho à parte).
+
+## Opções de montagem (modificadores) — 2026-12-23
+
+Produto pode ter `optionGroups`: grupos como Tamanho (min 1, max 1,
+obrigatório), Cobertura/Frutas/Complementos (min 0, max N), cada opção
+com `priceCents` adicional (zero = grátis) e disponibilidade. O lojista
+grava pelo `saveProduct` (validado no servidor: limites, ids únicos,
+opções disponíveis suficientes para o mínimo). No `createOrder`, cada
+item envia `options: [{groupId, optionId}]`; o servidor valida grupo
+obrigatório, limite máximo, opção existente/disponível e recalcula o
+preço (base + adicionais) — preço do navegador nunca é aceito. O pedido
+grava as escolhas congeladas e a chamada do motoboy resume a montagem
+nas observações da corrida. O mesmo produto pode entrar em linhas
+diferentes com montagens diferentes.
