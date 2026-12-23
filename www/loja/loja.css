@@ -113,7 +113,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .merchant-item{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
 .merchant-item .product-thumb{width:54px;min-height:54px;font-size:.95rem;border-radius:12px}
 .merchant-item .grow{display:flex;flex-direction:column}.merchant-item small{color:var(--muted)}
-.toggle-row{display:flex;justify-content:space-between;align-items:center;gap:16px;cursor:pointer;padding:8px 0}
+.toggle-row{position:relative;display:flex;justify-content:space-between;align-items:center;gap:16px;cursor:pointer;padding:8px 0}
 .toggle-row small{display:block;color:var(--muted)}
 .toggle-row input{position:absolute;opacity:0}
 .toggle{width:56px;height:32px;border-radius:999px;background:#cfd6d2;position:relative;flex:0 0 auto;transition:.2s}
@@ -136,3 +136,6 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
   .sheet{border-radius:22px 22px 0 0}
 }
 @media(min-width:900px){.sheet{bottom:24px;border-radius:24px}}
+
+.qty button:disabled{opacity:.45;cursor:not-allowed}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.toggle,.toggle::after{transition:none}}

@@ -2,6 +2,8 @@
 /* Protótipo da loja própria Express — dados simulados, sem backend e sem Pix real. */
 const money = (v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const norm = (v) => String(v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 let products = [
   { id: 1, cat: "Marmitas", name: "Marmita executiva", desc: "Arroz, feijão, frango grelhado, legumes e salada. Serve 1 pessoa.", price: 22.9, available: true, hue: 8, initials: "ME" },
@@ -35,31 +37,32 @@ function categories() { return ["Tudo", ...new Set(products.map((p) => p.cat))];
 
 function renderChips() {
   $("#chips").innerHTML = categories().map((c) =>
-    `<button type="button" role="tab" class="chip ${c === activeCat ? "active" : ""}" data-cat="${c}" aria-selected="${c === activeCat}">${c}</button>`).join("");
+    `<button type="button" class="chip ${c === activeCat ? "active" : ""}" data-cat="${esc(c)}" aria-pressed="${c === activeCat}">${esc(c)}</button>`).join("");
   document.querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => { activeCat = b.dataset.cat; renderChips(); renderCatalog(); }));
 }
 
 function qtyControl(p) {
   const q = cart.get(p.id) || 0;
-  if (!p.available) return `<button class="add-btn" disabled>Indisponível</button>`;
-  if (!storeOpen) return `<button class="add-btn" disabled>Loja pausada</button>`;
+  if (q === 0 && !p.available) return `<button class="add-btn" disabled>Indisponível</button>`;
+  if (q === 0 && !storeOpen) return `<button class="add-btn" disabled>Loja pausada</button>`;
   if (q === 0) return `<button class="add-btn" data-add="${p.id}">Adicionar</button>`;
-  return `<span class="qty"><button data-dec="${p.id}" aria-label="Diminuir ${p.name}">−</button><strong>${q}</strong><button data-add="${p.id}" aria-label="Aumentar ${p.name}">+</button></span>`;
+  const canAdd = p.available && storeOpen;
+  return `<span class="qty"><button data-dec="${p.id}" aria-label="Diminuir ${esc(p.name)}">−</button><strong>${q}</strong><button data-add="${p.id}" aria-label="Aumentar ${esc(p.name)}" ${canAdd ? "" : "disabled"}>+</button></span>`;
 }
 
 function renderCatalog() {
-  const term = $("#search").value.trim().toLowerCase();
+  const term = norm($("#search").value.trim());
   const visible = products.filter((p) =>
     (activeCat === "Tudo" || p.cat === activeCat) &&
-    (!term || (p.name + " " + p.desc).toLowerCase().includes(term)));
+    (!term || norm(p.name + " " + p.desc).includes(term)));
   const groups = [...new Set(visible.map((p) => p.cat))];
   $("#catalog").innerHTML = groups.map((cat) => `
-    <h2 class="cat-title">${cat}</h2>
+    <h2 class="cat-title">${esc(cat)}</h2>
     <div class="product-grid">${visible.filter((p) => p.cat === cat).map((p) => `
       <article class="product ${p.available ? "" : "unavailable"}">
-        <div class="product-info"><h3>${p.name}</h3><p>${p.desc}</p>
+        <div class="product-info"><h3>${esc(p.name)}</h3><p>${esc(p.desc)}</p>
           <span class="product-price">${money(p.price)}</span>${qtyControl(p)}</div>
-        <div class="product-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${p.initials}</div>
+        <div class="product-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${esc(p.initials)}</div>
       </article>`).join("")}</div>`).join("");
   $("#catalog-empty").hidden = visible.length > 0;
   document.querySelectorAll("[data-add]").forEach((b) => b.addEventListener("click", () => changeQty(+b.dataset.add, 1)));
@@ -92,7 +95,7 @@ function renderCartBar() {
 function renderCart() {
   const items = [...cart.entries()].map(([id, q]) => ({ p: products.find((x) => x.id === id), q })).filter((x) => x.p);
   $("#cart-items").innerHTML = items.length
-    ? items.map(({ p, q }) => `<li><span>${q}× ${p.name}</span><strong>${money(q * p.price)}</strong></li>`).join("")
+    ? items.map(({ p, q }) => `<li><span>${q}× ${esc(p.name)}</span><strong>${money(q * p.price)}</strong></li>`).join("")
     : "<li>Sua sacola está vazia.</li>";
   const t = cartTotals();
   $("#tot-products").textContent = money(t.subtotal);
@@ -105,6 +108,7 @@ function openSheet(step) {
   ["cart", "pix", "track"].forEach((s) => { $("#step-" + s).hidden = s !== step; });
   $("#sheet-title").textContent = step === "cart" ? "Sua sacola" : step === "pix" ? "Pagar com Pix" : "Acompanhar pedido";
   if (step === "cart") renderCart();
+  $("#sheet-close").focus();
 }
 function closeSheet() { $("#sheet-backdrop").hidden = true; $("#checkout").hidden = true; }
 
@@ -133,8 +137,8 @@ function renderOrders() {
   $("#orders-count").textContent = `${orders.filter((o) => o.stage < 5).length} em andamento`;
   $("#orders").innerHTML = orders.map((o, i) => `
     <article class="order-card">
-      <header><strong>${o.code}</strong><span class="order-status ${o.stage >= 1 ? "ok" : ""}">${stages[o.stage]}</span></header>
-      <p>${o.client}</p><p>${o.items}</p>
+      <header><strong>${esc(o.code)}</strong><span class="order-status ${o.stage >= 1 ? "ok" : ""}">${stages[o.stage]}</span></header>
+      <p>${esc(o.client)}</p><p>${esc(o.items)}</p>
       <p>Total no Pix: <strong>${money(o.total)}</strong> (produtos + entrega)</p>
       <div class="order-actions">
         <button class="btn-soft" data-order="${i}" ${o.stage >= 5 ? "disabled" : ""}>${stageAction[o.stage]}</button>
@@ -157,10 +161,10 @@ function renderOrders() {
 function renderMerchantCatalog() {
   $("#merchant-catalog").innerHTML = products.map((p) => `
     <div class="merchant-item">
-      <div class="product-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${p.initials}</div>
-      <span class="grow"><strong>${p.name}</strong><small>${p.cat} · ${money(p.price)}</small></span>
-      <label class="toggle-row" aria-label="Disponibilidade de ${p.name}">
-        <input type="checkbox" data-avail="${p.id}" ${p.available ? "checked" : ""}><span class="toggle" aria-hidden="true"></span>
+      <div class="product-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${esc(p.initials)}</div>
+      <span class="grow"><strong>${esc(p.name)}</strong><small>${esc(p.cat)} · ${money(p.price)}</small></span>
+      <label class="toggle-row">
+        <input type="checkbox" data-avail="${p.id}" aria-label="Disponibilidade de ${esc(p.name)}" ${p.available ? "checked" : ""}><span class="toggle" aria-hidden="true"></span>
       </label>
     </div>`).join("");
   document.querySelectorAll("[data-avail]").forEach((c) => c.addEventListener("change", () => {
@@ -183,17 +187,23 @@ function showImport(kind) {
   $("#import-preview").innerHTML = `
     <p class="fine">Prévia da importação por ${label}. Confira nomes e preços — nada entra sem a sua confirmação.</p>
     <table class="import-table"><thead><tr><th>Produto</th><th>Categoria</th><th>Preço (R$)</th></tr></thead>
-    <tbody>${rows.map((r) => `<tr><td><input value="${r[0]}" aria-label="Nome do produto"></td><td><input value="${r[1]}" aria-label="Categoria"></td><td class="price"><input value="${r[2]}" inputmode="decimal" aria-label="Preço"></td></tr>`).join("")}</tbody></table>
+    <tbody>${rows.map((r) => `<tr><td><input value="${esc(r[0])}" aria-label="Nome do produto"></td><td><input value="${esc(r[1])}" aria-label="Categoria"></td><td class="price"><input value="${esc(r[2])}" inputmode="decimal" aria-label="Preço"></td></tr>`).join("")}</tbody></table>
     <div class="order-actions">
       <button class="btn-primary" id="import-confirm" type="button" style="width:auto;padding:13px 22px">Confirmar importação</button>
       <button class="btn-ghost" id="import-cancel" type="button">Cancelar</button>
     </div>`;
   $("#import-cancel").addEventListener("click", () => { $("#import-preview").hidden = true; });
   $("#import-confirm").addEventListener("click", () => {
-    document.querySelectorAll("#import-preview tbody tr").forEach((tr) => {
+    const rows = [...document.querySelectorAll("#import-preview tbody tr")].map((tr) => {
       const [name, cat, price] = [...tr.querySelectorAll("input")].map((i) => i.value.trim());
-      const value = parseFloat(price.replace(",", "."));
-      if (name && value > 0) products.push({ id: nextId++, cat: cat || "Outros", name, desc: "Item importado — edite a descrição.", price: value, available: true, hue: 210, initials: name.slice(0, 2).toUpperCase() });
+      const value = parseFloat(price.includes(",") ? price.replace(/\./g, "").replace(",", ".") : price);
+      return { name, cat, value };
+    });
+    const seen = new Set(products.map((p) => norm(p.name)));
+    const problems = rows.filter((r) => !r.name || !(r.value > 0) || seen.has(norm(r.name)) || (seen.add(norm(r.name)), false));
+    if (problems.length) { toast("Confira a prévia: há item sem nome, preço inválido ou produto duplicado. Nada foi importado."); return; }
+    rows.forEach(({ name, cat, value }) => {
+      products.push({ id: nextId++, cat: cat || "Outros", name, desc: "Item importado — edite a descrição.", price: value, available: true, hue: 210, initials: name.slice(0, 2).toUpperCase() });
     });
     $("#import-preview").hidden = true;
     renderChips(); renderCatalog(); renderMerchantCatalog();
@@ -218,9 +228,11 @@ $("#search").addEventListener("input", renderCatalog);
 $("#cart-bar").addEventListener("click", () => openSheet("cart"));
 $("#sheet-close").addEventListener("click", closeSheet);
 $("#sheet-backdrop").addEventListener("click", closeSheet);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#checkout").hidden) closeSheet(); });
 $("#bairro").addEventListener("change", renderCart);
 $("#delivery-form").addEventListener("submit", (e) => {
   e.preventDefault();
+  if (!storeOpen) { toast("A loja está pausada e não está recebendo pedidos agora."); return; }
   if (cartTotals().count === 0) { toast("Adicione pelo menos um item."); return; }
   $("#pix-amount").textContent = money(cartTotals().total);
   openSheet("pix");
@@ -234,7 +246,11 @@ $("#paid-btn").addEventListener("click", () => {
   toast("A loja foi avisada para conferir o Pix (simulação).");
 });
 $("#track-advance").addEventListener("click", () => { trackStep = Math.min(4, trackStep + 1); renderTimeline(); });
-$("#copy-link").addEventListener("click", () => toast("Link de exemplo copiado (simulação)."));
+$("#copy-link").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText("https://expressentregas.com.br/loja/sabor-da-lu"); toast("Link de exemplo copiado."); }
+  catch { toast("Link de exemplo: expressentregas.com.br/loja/sabor-da-lu"); }
+});
+document.querySelectorAll("[data-hours]").forEach((i) => i.addEventListener("change", () => toast("Horário atualizado no rascunho (simulação).")));
 $("#add-product").addEventListener("click", () => {
   products.push({ id: nextId++, cat: "Novidades", name: "Novo produto (edite)", desc: "Descreva o item para o cliente.", price: 10, available: true, hue: 265, initials: "NP" });
   renderChips(); renderCatalog(); renderMerchantCatalog();

@@ -45,7 +45,7 @@
       <span class="sr-only">Buscar no cardápio</span>
       <input id="search" type="search" placeholder="Buscar no cardápio…" autocomplete="off">
     </label>
-    <div class="chips" id="chips" role="tablist" aria-label="Categorias"></div>
+    <div class="chips" id="chips" role="group" aria-label="Categorias"></div>
     <div id="catalog"></div>
     <p class="empty" id="catalog-empty" hidden>Nenhum item encontrado. Tente outra busca.</p>
   </section>
@@ -66,7 +66,7 @@
 </button>
 
 <div class="sheet-backdrop" id="sheet-backdrop" hidden></div>
-<section class="sheet" id="checkout" aria-label="Sacola e finalização" hidden>
+<section class="sheet" id="checkout" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
   <div class="sheet-head">
     <h2 id="sheet-title">Sua sacola</h2>
     <button class="icon-btn" id="sheet-close" type="button" aria-label="Fechar">×</button>
@@ -77,7 +77,7 @@
     <form id="delivery-form" class="form">
       <h3>Entrega</h3>
       <label>Seu nome<input name="nome" required autocomplete="name" placeholder="Nome e sobrenome"></label>
-      <label>WhatsApp<input name="telefone" required inputmode="tel" autocomplete="tel" placeholder="(27) 99999-0000"></label>
+      <label>WhatsApp<input name="telefone" required inputmode="tel" autocomplete="tel" pattern="[0-9()\- ]{10,16}" title="Informe o WhatsApp com DDD" placeholder="(27) 99999-0000"></label>
       <div class="form-row">
         <label class="grow">Rua<input name="rua" required placeholder="Rua / avenida"></label>
         <label class="small">Número<input name="numero" required placeholder="123"></label>
@@ -88,11 +88,18 @@
           <option value="7">Guanabara — R$ 7,00</option>
           <option value="7">Jequitibá — R$ 7,00</option>
           <option value="10">Bairro de Fátima — R$ 10,00</option>
+          <option value="10">Shopping Oriundi — R$ 10,00</option>
           <option value="15">Santa Joana — R$ 15,00</option>
+          <option value="18">Barra do Riacho — R$ 18,00</option>
           <option value="25">Coqueiral — R$ 25,00</option>
+          <option value="60">Santa Rosa — R$ 60,00</option>
+          <option value="70">Vila do Riacho — R$ 70,00</option>
         </select>
       </label>
+      <p class="fine">Não achou seu bairro? Fale com a loja antes de pedir. Neste exemplo, a entrega cobre só os bairros listados, em Aracruz.</p>
+      <label>Complemento (opcional)<input name="complemento" placeholder="Apto, bloco, casa…"></label>
       <label>Referência (opcional)<input name="referencia" placeholder="Perto de… / casa de muro…"></label>
+      <label>Observação do pedido (opcional)<input name="observacao" placeholder="Ex.: sem cebola, ponto da carne…"></label>
       <dl class="totals">
         <div><dt>Produtos</dt><dd id="tot-products">R$ 0,00</dd></div>
         <div><dt>Entrega</dt><dd id="tot-delivery">R$ 7,00</dd></div>
@@ -157,7 +164,7 @@
           <button class="btn-soft" type="button" data-import="foto">Foto do cardápio</button>
           <button class="btn-soft" type="button" data-import="link">Link da loja</button>
         </div>
-        <div id="import-preview" hidden></div>
+        <div id="import-preview" aria-live="polite" hidden></div>
       </div>
       <div id="merchant-catalog"></div>
     </div>
@@ -167,9 +174,9 @@
       <label class="toggle-row"><span><strong>Loja aberta</strong><small>Desligue para pausar pedidos na hora.</small></span>
         <input type="checkbox" id="store-open" checked><span class="toggle" aria-hidden="true"></span></label>
       <div class="hours">
-        <label>Abre<input type="time" value="10:30"></label>
-        <label>Fecha<input type="time" value="22:00"></label>
-        <label>Preparo estimado (min)<input type="number" value="35" min="5" max="120"></label>
+        <label>Abre<input type="time" value="10:30" data-hours></label>
+        <label>Fecha<input type="time" value="22:00" data-hours></label>
+        <label>Preparo estimado (min)<input type="number" value="35" min="5" max="120" data-hours></label>
       </div>
       <h3 class="sub">Recebimento Pix</h3>
       <p class="fine">No produto, a chave Pix da loja fica guardada no servidor e só aparece dentro do código de pagamento de cada pedido. Aqui, nenhum dado real é pedido.</p>
