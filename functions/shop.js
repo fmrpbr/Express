@@ -29,6 +29,7 @@ const Tariffs = require("./tariffs");
 const City = require("./city-access");
 const defaultRates = require("./default-rates.json");
 const { buildPixBrCode } = require("./pix-brcode");
+const { createShopImages } = require("./shop-images");
 
 const PAYMENT_WINDOW_MS = 30 * 60 * 1000;
 const REPORTED_EXTENSION_MS = 15 * 60 * 1000;
@@ -241,7 +242,8 @@ function priceItemOptions(product, requestedOptions) {
   };
 }
 
-function createShop(db, clock = Date.now, execute = null) {
+function createShop(db, clock = Date.now, execute = null, openBucket = null) {
+  const images = createShopImages(openBucket, ShopError);
   const read = async path => (await db.ref(path).once("value")).val();
 
   // Transação com erro de domínio capturado: retornar undefined aborta no
@@ -802,6 +804,8 @@ function createShop(db, clock = Date.now, execute = null) {
         notifyDelivery: settingsIn.notifyDelivery !== false,
       },
       logoUrl: httpsUrl(input.logoUrl ?? existing?.logoUrl, "Logo"),
+      logoPath: existing?.logoPath || null,
+      coverPath: existing?.coverPath || null,
       whatsapp: whatsappDigits,
       hours: input.hours !== undefined ? validHours(input.hours) : (existing?.hours || null),
       paused: existing?.paused === true,
@@ -922,6 +926,7 @@ function createShop(db, clock = Date.now, execute = null) {
         ? intIn(input.priceCents, 1, MAX_TOTAL_CENTS, "Preço")
         : existing?.priceCents,
       photoUrl: httpsUrl(input.photoUrl ?? existing?.photoUrl, "Foto do produto"),
+      photoPath: existing?.photoPath || null,
       available: input.available !== undefined
         ? input.available === true : existing?.available !== false,
       featured: input.featured !== undefined
@@ -1231,6 +1236,71 @@ function createShop(db, clock = Date.now, execute = null) {
     return { imported: rows.length, categoriesCreated };
   }
 
+
+  // Upload de imagem da loja (logo/capa/produto): arquivo no Cloud
+  // Storage, URL+caminho no RTDB. Só o dono autenticado; trocar apaga a
+  // imagem anterior se for nossa. Produto novo precisa ser salvo antes.
+  async function uploadImage(auth, input = {}) {
+    const { uid } = await approvedStore(auth);
+    const kind = text(input.kind, 20, true);
+    let productId = null, previousPath = null;
+    if (kind === "product") {
+      productId = key(input.productId, "Produto");
+      const product = await read(`catalogs/${uid}/products/${productId}`);
+      fail(product, "Salve o produto antes de enviar a foto.", "not-found");
+      previousPath = product.photoPath || null;
+    } else {
+      fail(["logo", "cover"].includes(kind), "Tipo de imagem inválido.", "invalid-argument");
+      const storefront = await read(`storefronts/${uid}`);
+      fail(storefront, "Monte sua loja antes de enviar imagens.", "not-found");
+      previousPath = kind === "logo" ? storefront.logoPath : storefront.coverPath;
+    }
+    const uploaded = await images.upload({ storeUid: uid, kind, productId, data: input.data });
+    const now = clock();
+    try {
+      if (kind === "product") {
+        await db.ref(`catalogs/${uid}/products/${productId}`).update(
+          { photoUrl: uploaded.url, photoPath: uploaded.path, updatedAt: now });
+      } else {
+        await db.ref(`storefronts/${uid}`).update(kind === "logo"
+          ? { logoUrl: uploaded.url, logoPath: uploaded.path, updatedAt: now }
+          : { coverUrl: uploaded.url, coverPath: uploaded.path, updatedAt: now });
+      }
+    } catch (error) {
+      await images.discard(uid, uploaded.path).catch(() => {});
+      throw error;
+    }
+    if (previousPath && previousPath !== uploaded.path) {
+      await images.discard(uid, previousPath).catch(() => {});
+    }
+    return { kind, productId, url: uploaded.url, path: uploaded.path, bytes: uploaded.bytes };
+  }
+
+  async function removeImage(auth, input = {}) {
+    const { uid } = await approvedStore(auth);
+    const kind = text(input.kind, 20, true);
+    const now = clock();
+    let previousPath = null;
+    if (kind === "product") {
+      const productId = key(input.productId, "Produto");
+      const product = await read(`catalogs/${uid}/products/${productId}`);
+      fail(product, "Produto não encontrado.", "not-found");
+      previousPath = product.photoPath || null;
+      await db.ref(`catalogs/${uid}/products/${productId}`).update(
+        { photoUrl: "", photoPath: null, updatedAt: now });
+    } else {
+      fail(["logo", "cover"].includes(kind), "Tipo de imagem inválido.", "invalid-argument");
+      const storefront = await read(`storefronts/${uid}`);
+      fail(storefront, "Loja própria não encontrada.", "not-found");
+      previousPath = kind === "logo" ? storefront.logoPath : storefront.coverPath;
+      await db.ref(`storefronts/${uid}`).update(kind === "logo"
+        ? { logoUrl: "", logoPath: null, updatedAt: now }
+        : { coverUrl: "", coverPath: null, updatedAt: now });
+    }
+    if (previousPath) await images.discard(uid, previousPath).catch(() => {});
+    return { kind, removed: true };
+  }
+
   async function dashboard(auth, input = {}) {
     const { uid } = await approvedStore(auth);
     const days = input.days !== undefined ? intIn(input.days, 1, 90, "Período") : 7;
@@ -1327,6 +1397,8 @@ function createShop(db, clock = Date.now, execute = null) {
       case "pixTest": return pixTest(auth);
       case "importCatalog": return importCatalog(auth, input);
       case "dashboard": return dashboard(auth, input);
+      case "uploadImage": return uploadImage(auth, input);
+      case "removeImage": return removeImage(auth, input);
       default:
         throw new ShopError("invalid-argument", "Ação não suportada na loja própria.");
     }

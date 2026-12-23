@@ -48,7 +48,7 @@ exports.chatBridge = onCall(async request => {
 });
 // Loja própria (MVP): leitura pública e pedido do cliente sem login;
 // ações do lojista exigem loja aprovada dentro do próprio handler.
-const shop = createShop(db, Date.now, execute);
+const shop = createShop(db, Date.now, execute, () => openPrivateMediaBucket());
 exports.shop = onCall(async request => {
   try {
     return await shop(request.auth, request.data, { ip: request.rawRequest?.ip || "" });

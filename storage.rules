@@ -1,0 +1,18 @@
+rules_version = '2';
+
+// Imagens da loja própria: leitura pública só da pasta shop-images
+// (logo/capa/fotos que o cliente vê), sem listagem. Escrita de cliente
+// negada em tudo: o upload passa pela Function `shop`, que confere o
+// lojista autenticado dono da loja, tipo e tamanho antes de gravar com
+// o Admin SDK. O restante do bucket (fotos privadas) não é público.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /shop-images/{storeUid}/{fileName} {
+      allow get: if true;
+      allow list, create, update, delete: if false;
+    }
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

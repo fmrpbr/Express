@@ -34,3 +34,15 @@ Depende do deploy do backend (PR #23, `docs/LOJA-PROPRIA-BACKEND.md`) e de
 uma loja aprovada com Pix configurado para funcionar com loja real.
 
 Testes da lógica de modo: `node --test www/loja/loja-modo.test.cjs`.
+
+## Upload de imagens (logo, capa, foto de produto)
+
+No dashboard, botão **Enviar imagem**: a foto é comprimida no aparelho
+(logo/produto até 800px, capa até 1600px, JPEG) e enviada à Function
+`shop` (`uploadImage`), que confere lojista dono, tipo por magic bytes
+(JPG/PNG/WebP) e limite de 512 KB, grava o arquivo no Cloud Storage
+(bucket de mídia existente, pasta `shop-images/{storeUid}/`, leitura
+pública só dessa pasta — ver `storage.rules`) e salva URL+caminho no
+Realtime Database. Trocar/remover apaga o objeto anterior. Firestore
+não guarda os arquivos: ele é banco de documentos; arquivo é Storage.
+Na demonstração o upload é local e identificado, sem rede.

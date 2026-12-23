@@ -314,3 +314,9 @@ button,input,select,textarea{font:inherit}
   .login-form label{flex:1}
   .stat-card strong{font-size:1.3rem}
 }
+
+.img-field{display:grid;gap:8px;font-weight:700}
+.img-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.img-upload{display:inline-flex;align-items:center;cursor:pointer}
+.img-status{font-size:.85rem;color:var(--muted,#667)}
+.img-url{display:grid;gap:6px;font-weight:600}
