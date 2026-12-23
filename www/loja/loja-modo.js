@@ -523,8 +523,43 @@
   const pauseUntilFrom = (minutes, now = Date.now()) =>
     now + Math.max(1, Number(minutes) || 0) * 60000;
 
+  /* Login igual ao painel Express: mesma conta, sem seletor de perfil.
+   * Erros do Firebase Auth viram português simples, sem vazar se o
+   * e-mail existe (recuperação responde igual para conta ou não). */
+  function authErrorMessage(error) {
+    const code = String(error?.code || "").replace(/^auth\//, "");
+    if (["invalid-credential", "wrong-password", "user-not-found",
+      "invalid-login-credentials"].includes(code)) {
+      return "E-mail ou senha incorretos. Use a mesma conta do painel Express.";
+    }
+    if (code === "invalid-email") return "Confira o e-mail informado.";
+    if (code === "user-disabled") {
+      return "Esta conta está desativada. Fale com o suporte da Express.";
+    }
+    if (code === "too-many-requests") {
+      return "Muitas tentativas. Aguarde alguns minutos e tente de novo, ou recupere a senha.";
+    }
+    if (code === "network-request-failed") {
+      return "Sem conexão agora. Confira a internet e tente de novo.";
+    }
+    if (code === "operation-not-allowed") {
+      return "O login por e-mail e senha não está disponível agora. Fale com o suporte.";
+    }
+    return "Não foi possível entrar agora. Confira a conexão e tente de novo.";
+  }
+  const passwordRecoveryMessage = () =>
+    "Se essa conta estiver cadastrada, você receberá um e-mail com o link para definir uma nova senha. Confira também o spam.";
+  /* Porta de entrada sem slug: sessão real vai ao painel; sem sessão,
+   * primeiro a tela de login (demonstração é escolha explícita). Com
+   * slug público nunca há login. */
+  function loginGate({ slug = null, user = null, demoChosen = false } = {}) {
+    if (slug) return "public";
+    if (user) return "dashboard";
+    return demoChosen ? "demo" : "login";
+  }
+
   return {
-    normalizeSlug, slugFromUrl, fallbackNotice, storefrontErrorState,
+    normalizeSlug, authErrorMessage, passwordRecoveryMessage, loginGate, slugFromUrl, fallbackNotice, storefrontErrorState,
     missingSetup, setupChecklist, setupMissing, customerSetupNotice,
     approvalStatusLabel, acceptingLabel,
     mapCatalog, buildCreateOrderInput, requestIdFor, statusStep,

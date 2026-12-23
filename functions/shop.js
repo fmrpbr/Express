@@ -396,7 +396,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const storeUid = await read(`shopSlugs/${slug}`);
     fail(typeof storeUid === "string" && storeUid, "Loja não encontrada.", "not-found");
     const storefront = await read(`storefronts/${storeUid}`);
-    fail(storefront, "Loja não encontrada.", "not-found");
+    fail(storefront && storefront.slug === slug,
+      "Loja não encontrada.", "not-found");
     if (storefront.approvalStatus === "blocked") {
       throw new ShopError("failed-precondition",
         "Esta loja está bloqueada na Express e não recebe pedidos no momento.",
@@ -480,6 +481,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       totalCents: order.totalCents,
       neighborhood: order.neighborhood, zone: order.zone,
       createdAt: order.createdAt, expiresAt: order.expiresAt || null,
+      // Cliente que fechou a página recupera o copia-e-cola com
+      // código+telefone enquanto o pedido aguarda pagamento.
+      pix: AWAITING.includes(order.status) ? order.pix : null,
       delivery: await deliveryView(order),
     };
   }
@@ -784,6 +788,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const { uid, profile } = await approvedStore(auth);
     const now = clock();
     const existing = await read(`storefronts/${uid}`);
+    // Valida TUDO antes de reivindicar o slug: erro de formulário não
+    // deixa endereço órfão reservado.
     const name = text(input.name ?? existing?.name, 80, true);
     const slug = validSlug(input.slug ?? existing?.slug ?? slugify(name));
     const { rates } = await ratesFor(existing?.cityId || City.cityForProfile(profile), now);
@@ -795,30 +801,25 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       fail(Object.hasOwn(rates.zones || {}, area),
         `Região sem tarifa vigente: ${area}`, "invalid-argument");
     }
-    const whatsappDigits = String(input.whatsapp ?? existing?.whatsapp ?? "").replace(/\D/g, "");
-    fail(!whatsappDigits || /^[1-9]\d9?\d{8}$/.test(
-      whatsappDigits.length > 11 && whatsappDigits.startsWith("55")
-        ? whatsappDigits.slice(2) : whatsappDigits),
-      "WhatsApp da loja inválido.", "invalid-argument");
-    // Reivindica o slug antes de gravar; troca de slug libera o antigo.
-    const claim = await transact(`shopSlugs/${slug}`,
-      current => (current === null || current === uid ? uid : undefined));
-    fail(claim.value === uid, "Este endereço de loja já está em uso. Escolha outro.",
-      "already-exists");
-    const phoneDigits = String(input.phone ?? existing?.phone ?? "").replace(/\D/g, "");
-    fail(!phoneDigits || /^[1-9]\d9?\d{8}$/.test(
-      phoneDigits.length > 11 && phoneDigits.startsWith("55")
-        ? phoneDigits.slice(2) : phoneDigits),
-      "Telefone da loja inválido.", "invalid-argument");
+    const validPhone = (value, label) => {
+      const digits = String(value ?? "").replace(/\D/g, "");
+      const local = digits.length > 11 && digits.startsWith("55")
+        ? digits.slice(2) : digits;
+      fail(!local || /^[1-9]\d9?\d{8}$/.test(local),
+        `${label} da loja inválido.`, "invalid-argument");
+      return local;
+    };
+    const whatsappDigits = validPhone(input.whatsapp ?? existing?.whatsapp, "WhatsApp");
+    const phoneDigits = validPhone(input.phone ?? existing?.phone, "Telefone");
     const pauseUntil = input.pauseUntil !== undefined ? input.pauseUntil
       : (existing?.pauseUntil ?? null);
     fail(pauseUntil === null || (Number.isSafeInteger(pauseUntil) &&
       pauseUntil > 0 && pauseUntil < now + 7 * 86400000),
       "Pausa temporária inválida.", "invalid-argument");
-    const settingsIn = input.settings ?? existing?.settings ?? {};
+    const settingsIn = input.settings ?? {};
     fail(settingsIn && typeof settingsIn === "object" && !Array.isArray(settingsIn),
       "Configurações inválidas.", "invalid-argument");
-    const storefront = {
+    const editable = {
       slug, name,
       description: text(input.description ?? existing?.description, 300),
       category: text(input.category ?? existing?.category, 80),
@@ -826,17 +827,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       pickupAddress: text(input.pickupAddress ?? existing?.pickupAddress, 240),
       phone: phoneDigits,
       pauseUntil,
-      settings: {
-        notifyNewOrder: settingsIn.notifyNewOrder !== false,
-        notifyPix: settingsIn.notifyPix !== false,
-        notifyDelivery: settingsIn.notifyDelivery !== false,
-      },
       logoUrl: httpsUrl(input.logoUrl ?? existing?.logoUrl, "Logo"),
-      logoPath: existing?.logoPath || null,
-      coverPath: existing?.coverPath || null,
       whatsapp: whatsappDigits,
       hours: input.hours !== undefined ? validHours(input.hours) : (existing?.hours || null),
-      paused: existing?.paused === true,
       prepMinutes: input.prepMinutes !== undefined
         ? intIn(input.prepMinutes, 0, 240, "Tempo de preparo")
         : (existing?.prepMinutes ?? 30),
@@ -844,17 +837,61 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         ? intIn(input.minOrderCents, 0, MAX_TOTAL_CENTS, "Pedido mínimo")
         : (existing?.minOrderCents || 0),
       areas,
-      cityId: existing?.cityId || City.cityForProfile(profile),
-      city: existing?.city || text(profile.city, 120) || "Aracruz",
-      // Aprovação da loja própria é do administrador (approveStore);
-      // o lojista nunca se aprova salvando a loja.
-      approvalStatus: existing?.approvalStatus || "pending",
-      createdAt: existing?.createdAt || now, updatedAt: now,
     };
-    await db.ref(`storefronts/${uid}`).set(storefront);
-    if (existing?.slug && existing.slug !== slug) {
-      await transact(`shopSlugs/${existing.slug}`,
-        current => (current === uid ? null : undefined));
+    const claim = await transact(`shopSlugs/${slug}`,
+      current => (current === null || current === uid ? uid : undefined));
+    fail(claim.value === uid, "Este endereço de loja já está em uso. Escolha outro.",
+      "already-exists");
+    try {
+      // Transação sobre o valor atual: aprovação/bloqueio/pausa do admin
+      // e logo/capa recém-enviados nunca são desfeitos por um formulário
+      // aberto antes (campo igual ao snapshot antigo = não foi editado,
+      // mantém o valor atual do servidor).
+      const { value } = await transact(`storefronts/${uid}`, current => {
+        const base = current || {};
+        const merged = { ...base, ...editable };
+        for (const field of Object.keys(editable)) {
+          if (current && JSON.stringify(editable[field]) ===
+              JSON.stringify(existing?.[field] ?? null) &&
+              JSON.stringify(current[field] ?? null) !==
+              JSON.stringify(editable[field])) {
+            merged[field] = current[field] ?? null;
+          }
+        }
+        merged.settings = {
+          notifyNewOrder: settingsIn.notifyNewOrder !== undefined
+            ? settingsIn.notifyNewOrder !== false
+            : base.settings?.notifyNewOrder !== false,
+          notifyPix: settingsIn.notifyPix !== undefined
+            ? settingsIn.notifyPix !== false
+            : base.settings?.notifyPix !== false,
+          notifyDelivery: settingsIn.notifyDelivery !== undefined
+            ? settingsIn.notifyDelivery !== false
+            : base.settings?.notifyDelivery !== false,
+        };
+        merged.logoPath = base.logoPath || null;
+        merged.coverPath = base.coverPath || null;
+        merged.paused = base.paused === true;
+        merged.cityId = base.cityId || City.cityForProfile(profile);
+        merged.city = base.city || text(profile.city, 120) || "Aracruz";
+        // Aprovação é do administrador; lojista nunca se aprova salvando.
+        merged.approvalStatus = base.approvalStatus || "pending";
+        merged.createdAt = base.createdAt || now;
+        merged.updatedAt = now;
+        return merged;
+      });
+      fail(value, "Não foi possível salvar a loja. Tente novamente.", "internal");
+      if (existing?.slug && existing.slug !== slug) {
+        await transact(`shopSlugs/${existing.slug}`,
+          current => (current === uid ? null : undefined));
+      }
+    } catch (error) {
+      // Não deixa slug novo órfão se a gravação falhar.
+      if (existing?.slug !== slug) {
+        await transact(`shopSlugs/${slug}`,
+          current => (current === uid ? null : undefined)).catch(() => {});
+      }
+      throw error;
     }
     return myStore(auth);
   }
@@ -866,8 +903,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
 
   // Fila de aprovação para o administrador decidir na tela (antes só
   // existia approveStore sem nenhuma tela chamando). Só admin; devolve
-  // identificação e prontidão (catálogo/Pix/horários configurados como
-  // sim/não e contagem), nunca chave Pix, telefone ou endereço.
+  // identificação, prontidão e contato para o admin gerenciar; chave
+  // Pix só mascarada, nunca completa.
   async function listStoreApprovals(auth, input = {}) {
     requireAdmin(auth);
     const wanted = Array.isArray(input.approvalStatuses) && input.approvalStatuses.length
@@ -898,6 +935,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         createdAt: storefront.createdAt || null,
         updatedAt: storefront.updatedAt || null,
         productCount: Object.keys(catalog?.products || {}).length,
+        paused: storefront.paused === true ||
+          Number(storefront.pauseUntil) > clock(),
+        whatsapp: storefront.whatsapp || "",
+        pickupAddress: storefront.pickupAddress || "",
+        pixReceiverName: pix?.receiverName || "",
+        pixKeyMasked: pix?.key ? maskPixKey(pix.key) : "",
+        areasCount: Array.isArray(storefront.areas) ? storefront.areas.length : 0,
         pixConfigured: Boolean(pix?.key),
         hoursConfigured: Boolean(storefront.hours &&
           Object.keys(storefront.hours).length),
@@ -921,13 +965,70 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return { storeUid, approvalStatus: value.approvalStatus };
   }
 
+  // Gestão do administrador: pausar/reabrir qualquer loja sem mexer na
+  // aprovação (ex.: problema operacional). Só claim admin.
+  async function adminSetStorePaused(auth, input = {}) {
+    requireAdmin(auth);
+    const storeUid = key(input.storeUid, "Loja");
+    fail(typeof input.paused === "boolean",
+      "Informe se a loja está pausada.", "invalid-argument");
+    const now = clock();
+    const { value } = await transact(`storefronts/${storeUid}`, current => {
+      fail(current, "Loja própria não encontrada.", "not-found");
+      return { ...current, paused: input.paused,
+        pauseUntil: input.paused ? (current.pauseUntil || null) : null,
+        pausedAt: input.paused ? now : null,
+        pausedBy: input.paused ? auth.uid : null, updatedAt: now };
+    });
+    fail(value, "Loja própria não encontrada.", "not-found");
+    return { storeUid, paused: value.paused === true };
+  }
+
+  function validPixKey(raw) {
+    const value = text(raw, 77, true);
+    const digits = value.replace(/\D/g, "");
+    const checksum = (nums, weights) => {
+      const sum = weights.reduce((acc, w, i) => acc + nums[i] * w, 0);
+      const rest = (sum * 10) % 11;
+      return rest === 10 ? 0 : rest;
+    };
+    // E-mail
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value)) return value.toLowerCase();
+    // Chave aleatória (EVP/UUID)
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
+      return value.toLowerCase();
+    }
+    // Telefone: +55 DDD número
+    if (/^\+?55\d{10,11}$/.test(value.replace(/[()\- ]/g, "")) &&
+        /^[1-9]\d9?\d{8}$/.test(digits.slice(2))) return `+${digits}`;
+    // CPF com dígito verificador
+    if (/^\d{11}$/.test(digits) && !/^(\d)\1{10}$/.test(digits)) {
+      const nums = digits.split("").map(Number);
+      if (checksum(nums, [10,9,8,7,6,5,4,3,2]) === nums[9] &&
+          checksum(nums, [11,10,9,8,7,6,5,4,3,2]) === nums[10]) return digits;
+    }
+    // CNPJ com dígito verificador
+    if (/^\d{14}$/.test(digits) && !/^(\d)\1{13}$/.test(digits)) {
+      const nums = digits.split("").map(Number);
+      const digit = (slice, start) => {
+        let weight = start, sum = 0;
+        for (const n of slice) { sum += n * weight; weight = weight === 2 ? 9 : weight - 1; }
+        const rest = sum % 11;
+        return rest < 2 ? 0 : 11 - rest;
+      };
+      if (digit(nums.slice(0, 12), 5) === nums[12] &&
+          digit(nums.slice(0, 13), 6) === nums[13]) return digits;
+    }
+    fail(false,
+      "Chave Pix inválida. Confira se é e-mail, telefone com +55, CPF, CNPJ ou chave aleatória.",
+      "invalid-argument");
+  }
+
   async function savePix(auth, input = {}) {
     const { uid } = await approvedStore(auth);
-    const pixKey = text(input.key, 77, true);
-    fail(!/\s/.test(pixKey) && /^[A-Za-z0-9@.+\-_]+$/.test(pixKey),
-      "Chave Pix inválida.", "invalid-argument");
-    const receiverName = text(input.receiverName, 80, true);
-    const city = text(input.city, 60, true);
+    const pixKey = validPixKey(input.key);
+    const receiverName = text(input.receiverName, 25, true);
+    const city = text(input.city, 15, true);
     try {
       buildPixBrCode({ key: pixKey, receiverName, city, amountCents: 1, txid: "TESTE" });
     } catch {
@@ -935,8 +1036,15 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         "Confira a chave, o nome do recebedor e a cidade do Pix.");
     }
     const now = clock();
+    const previous = await read(`storefrontPix/${uid}`);
     await db.ref(`storefrontPix/${uid}`).set({
       key: pixKey, receiverName, city, updatedAt: now, updatedBy: uid,
+      // Trilha da troca (mascarada) para suporte/auditoria.
+      ...(previous?.key && previous.key !== pixKey ? {
+        previousKeyMasked: maskPixKey(previous.key),
+        previousReceiverName: previous.receiverName || "",
+        changedAt: now,
+      } : {}),
     });
     return { configured: true, keyMasked: maskPixKey(pixKey), receiverName, city, updatedAt: now };
   }
@@ -1042,7 +1150,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     dispatched: "Saiu para entrega", rejected: "Recusado", expired: "Expirado",
   };
   async function ownerOrderView(order) {
-    const { fingerprint, ...view } = order;
+    const { fingerprint, pix, ...view } = order;
+    view.pix = pix ? { receiverName: pix.receiverName, txid: pix.txid,
+      amountCents: pix.amountCents } : null;
     const delivery = await deliveryView(order);
     const delivered = delivery?.done === true;
     return { ...view, delivery, delivered,
@@ -1458,6 +1568,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "saveStore": return saveStore(auth, input);
       case "approveStore": return approveStore(auth, input);
       case "listStoreApprovals": return listStoreApprovals(auth, input);
+      case "adminSetStorePaused": return adminSetStorePaused(auth, input);
       case "savePix": return savePix(auth, input);
       case "setPaused": return setPaused(auth, input);
       case "saveCategory": return saveCategory(auth, input);

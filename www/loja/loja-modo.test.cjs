@@ -304,7 +304,7 @@ test("abrir dashboard/aprovações com pendente não dispara toast de erro", () 
     js.indexOf(next));
   // Carregamentos são silenciosos: erro vira aviso na tela, não toast.
   for (const [name, next] of [
-    ["loadAdminStores", "async function refreshRealData"],
+    ["loadAdminStores", "function notifyNewOrders"],
     ["refreshRealData", "const DEMO_ORDER_NEXT"],
     ["loadRealDashboard", "function initDashboard"],
   ]) {
@@ -342,4 +342,38 @@ test("cliente de loja real incompleta vê aviso claro, sem exemplo", () => {
     pixConfigured: true, hours: { 1: { open: "09:00", close: "18:00" } },
     areas: [{ zone: "Sede" }],
   }), "");
+});
+
+test("login igual ao Express: porta de entrada sem seletor de perfil", () => {
+  assert.equal(Modo.loginGate({ slug: "rephone", user: null }), "public");
+  assert.equal(Modo.loginGate({ user: { uid: "u1" } }), "dashboard");
+  assert.equal(Modo.loginGate({ user: null }), "login");
+  assert.equal(Modo.loginGate({ user: null, demoChosen: true }), "demo");
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  // Mesma identidade do painel e nenhum seletor lojista/motoboy/admin.
+  assert.match(html, /href="\.\.\/login\.css"/);
+  assert.match(html, /id="login-screen" class="login-screen shop-login"/);
+  assert.match(html, /Lojista e administrador entram pela mesma tela/);
+  assert.doesNotMatch(html, /data-login-role|btn-login-store|btn-login-courier/);
+  assert.match(html, /id="shop-toggle-password"[^>]*aria-label="Mostrar senha"/);
+  assert.match(html, /Esqueceu sua senha\?/);
+  assert.match(html, /Ver a demonstração/);
+  assert.match(js, /sendPasswordResetEmail/);
+  assert.match(js, /browserLocalPersistence/);
+  assert.match(js, /showShopLogin\(\)/);
+});
+
+test("erros de login em português simples, sem vazar existência da conta", () => {
+  assert.match(Modo.authErrorMessage({ code: "auth/invalid-credential" }),
+    /E-mail ou senha incorretos/);
+  assert.equal(Modo.authErrorMessage({ code: "auth/user-not-found" }),
+    Modo.authErrorMessage({ code: "auth/wrong-password" }));
+  assert.match(Modo.authErrorMessage({ code: "auth/too-many-requests" }),
+    /Muitas tentativas/);
+  assert.match(Modo.authErrorMessage({ code: "auth/network-request-failed" }),
+    /Sem conexão/);
+  assert.match(Modo.passwordRecoveryMessage(), /Se essa conta estiver cadastrada/);
 });

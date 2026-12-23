@@ -5,10 +5,97 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Loja própria Express — sua loja, seu cliente, seu Pix</title>
 <meta name="description" content="Loja própria da Express Entregas: sua loja, seu cliente, seu Pix.">
+<link rel="stylesheet" href="../login.css">
 <link rel="stylesheet" href="./loja.css">
 </head>
 <body>
 <div class="demo-banner" id="demo-banner" role="note">Demonstração — loja, produtos, Pix e pedidos são exemplos. Entre como lojista ou abra o link de uma loja para ver a loja real.</div>
+
+
+<!-- Login igual ao painel Express Entregas (mesma conta Firebase Auth,
+     mesma identidade de www/login.css). Sem seletor de perfil: lojista
+     e administrador entram pela mesma tela e o sistema identifica a
+     conta. Sem slug e sem sessão, esta é a primeira tela; a demonstração
+     é uma escolha explícita. Link público de loja (?loja=) nunca pede
+     login. -->
+<div id="login-screen" class="login-screen shop-login" hidden>
+  <div class="login-layout">
+    <aside class="login-visual" aria-label="Express Entregas">
+      <h1 class="login-wordmark">Express <span>Entregas</span></h1>
+      <p>Sua loja.<span>Seu cliente. Seu Pix.</span></p>
+    </aside>
+    <div class="login-card">
+      <div class="login-panel">
+        <div class="login-heading" id="shop-login-heading">
+          <img class="login-mark" src="../login-logo-cinza.png" width="47" height="47" alt="">
+          <div>
+            <h2>Entre na sua conta</h2>
+            <p>Use o e-mail da sua conta Express. Lojista e administrador entram pela mesma tela.</p>
+          </div>
+        </div>
+        <form id="shop-login-form" class="login-form" novalidate>
+          <div class="field full">
+            <label for="shop-login-email"><span class="login-mail-icon" aria-hidden="true"></span>E-mail</label>
+            <input type="email" id="shop-login-email" name="email" required autocomplete="username" placeholder="seuemail@exemplo.com">
+          </div>
+          <div class="field full">
+            <div class="login-field-head">
+              <label for="shop-login-password"><span class="login-lock-icon" aria-hidden="true"></span>Senha</label>
+              <button type="button" class="login-link password-link" id="shop-open-recovery">Esqueceu sua senha?</button>
+            </div>
+            <div class="pwd-box">
+              <input type="password" id="shop-login-password" name="password" required autocomplete="current-password" placeholder="Digite sua senha">
+              <button type="button" class="pwd-toggle" id="shop-toggle-password" aria-label="Mostrar senha" aria-pressed="false"><span aria-hidden="true"></span></button>
+            </div>
+          </div>
+          <button type="submit" class="btn primary full" id="shop-login-submit">Entrar</button>
+        </form>
+        <div id="shop-login-feedback" class="shop-auth-feedback" role="status" aria-live="polite"></div>
+
+        <section id="shop-recovery-panel" hidden>
+          <h2 id="shop-recovery-title">Recuperar senha</h2>
+          <p>Informe seu e-mail para receber um link seguro e escolher uma nova senha.</p>
+          <form id="shop-recovery-form" class="login-form" novalidate>
+            <div class="field full">
+              <label for="shop-recovery-email">E-mail da conta</label>
+              <input type="email" id="shop-recovery-email" name="email" required autocomplete="email" placeholder="seuemail@exemplo.com">
+            </div>
+            <button type="submit" class="btn primary full" id="shop-recovery-submit">Enviar link de recuperação</button>
+          </form>
+          <div id="shop-recovery-feedback" class="shop-auth-feedback" role="status" aria-live="polite"></div>
+          <p class="shop-auth-fine">A senha será definida no link enviado pelo Firebase. Este processo não cria uma conta nem concede acesso de administrador.</p>
+          <button type="button" class="btn secondary full" id="shop-recovery-back">Voltar para entrar</button>
+        </section>
+
+        <div class="password-actions">
+          <div class="login-account">
+            <span>Ainda não tem conta?</span>
+            <a class="login-link" href="../cadastro/">Criar conta</a>
+          </div>
+          <div class="login-account">
+            <span>Quer só conhecer?</span>
+            <button type="button" class="login-link" id="shop-open-demo">Ver a demonstração</button>
+          </div>
+        </div>
+        <nav class="login-shortcuts" aria-label="Atalhos do Express">
+          <a href="../cadastro/"><span class="login-tile-icon login-page-icon" aria-hidden="true"></span>Conhecer a plataforma</a>
+          <a href="../download/"><span class="login-tile-icon login-download-icon" aria-hidden="true">↓</span>Baixar aplicativo</a>
+          <a href="https://wa.me/5527997042327" target="_blank" rel="noopener"><span class="login-tile-icon login-headset-icon" aria-hidden="true"></span>Ajuda e Suporte</a>
+        </nav>
+      </div>
+      <nav class="login-links" aria-label="Mais informações">
+        <a href="../termos/" target="_blank" rel="noopener">Termos de Utilização</a>
+        <a href="../privacidade/" target="_blank" rel="noopener">Política de Privacidade</a>
+      </nav>
+      <div class="login-install">
+        <small class="login-version">
+          <span>Loja própria Express</span>
+          <strong class="login-company">Dimension Solutions LTDA · CNPJ 67.731.179/0001-28</strong>
+        </small>
+      </div>
+    </div>
+  </div>
+</div>
 
 <header class="topbar">
   <a class="brand" href="#" aria-label="Express Entregas">
@@ -177,7 +264,7 @@
       <h1 id="dash-title">Sua loja, seu cliente, seu Pix.</h1>
       <p id="dash-subtitle">Configure a loja, acompanhe pedidos e vendas. A Express cuida da entrega; quem vende e recebe é você.</p>
     </div>
-    <div class="store-link-card">
+    <div class="store-link-card" id="dash-link-card">
       <span id="dash-link-label">Link da sua loja (exemplo)</span>
       <strong id="dash-link-text">expressentregas.com.br/loja/?loja=sabor-da-lu</strong>
       <div class="order-actions">
