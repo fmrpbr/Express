@@ -377,3 +377,23 @@ test("erros de login em português simples, sem vazar existência da conta", () 
     /Sem conexão/);
   assert.match(Modo.passwordRecoveryMessage(), /Se essa conta estiver cadastrada/);
 });
+
+test("logo/capa: quadro fixo contido e recorte central no upload", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const css = fs.readFileSync(path.join(__dirname, "loja.css"), "utf8");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  // Logo quadrada fixa, contida: imagem vertical não estica nem sobrepõe.
+  assert.match(css, /\.store-logo\{[^}]*width:88px;height:88px;aspect-ratio:1\/1;flex:0 0 88px;overflow:hidden;position:relative/);
+  assert.match(css, /\.store-logo img\{position:absolute;inset:0;[^}]*object-fit:cover;object-position:center/);
+  // Capa com altura fixa e cover/center no próprio CSS.
+  assert.match(css, /\.hero-cover\{height:190px;[^}]*background-size:cover;background-position:center;[^}]*overflow:hidden/);
+  // Prévia fiel: logo quadrada, capa panorâmica.
+  assert.match(css, /\.img-preview img\{width:76px;height:76px;aspect-ratio:1\/1/);
+  assert.match(css, /\.img-preview img\.cover\{width:150px;height:60px;aspect-ratio:5\/2\}/);
+  // Upload recorta no centro: logo/produto 800×800, capa 1600×640.
+  assert.match(js, /kind === "cover" \? \{ w: 1600, h: 640 \} : \{ w: 800, h: 800 \}/);
+  assert.match(js, /drawImage\(bitmap, sx, sy, sw, sh, 0, 0, canvas\.width, canvas\.height\)/);
+  assert.match(js, /recortada no centro em formato quadrado/);
+  assert.match(js, /recortada no centro em formato panorâmico/);
+});
