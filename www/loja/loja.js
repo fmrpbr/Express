@@ -52,7 +52,6 @@ let products = [
   { id: 6, cat: "Bebidas", name: "Água mineral 500 ml", desc: "Com ou sem gás.", price: 4.0, available: false, hue: 200, initials: "AG" },
   { id: 7, cat: "Sobremesas", name: "Pudim de leite", desc: "Fatia generosa com calda de caramelo.", price: 9.9, available: true, hue: 32, initials: "PU" },
 ];
-let nextId = 100;
 let cart = []; // linhas { lineId, productId, qty, options:[{groupId,optionId}], note }
 let nextLineId = 1;
 let mode = "demo"; // "demo" | "real" — só vira "real" após getStorefront OK
@@ -63,14 +62,6 @@ let trackTimer = null;
 let activeCat = "Tudo";
 let storeOpen = true;
 
-let orders = [
-  { code: "EXP-LOJA-1043", client: "Juliana · Centro", items: "1× Açaí montável [500 ml, Nutella, Banana, Morango, Granola]", total: 38.0, status: "Aguardando Pix", stage: 0 },
-  { code: "EXP-LOJA-1042", client: "Mariana · Guanabara", items: "1× Marmita executiva, 1× Suco natural", total: 39.8, status: "Aguardando Pix", stage: 0 },
-  { code: "EXP-LOJA-1041", client: "Carlos · Centro", items: "2× Tapioca de queijo e presunto", total: 39.0, status: "Em preparo", stage: 2 },
-  { code: "EXP-LOJA-1040", client: "Ana · Jequitibá", items: "1× Marmita fit, 1× Pudim de leite", total: 43.8, status: "Saiu para entrega", stage: 3 },
-];
-const stages = ["Aguardando Pix", "Pix confirmado", "Em preparo", "Pronto · chamar motoboy", "Saiu para entrega", "Entregue"];
-const stageAction = ["Confirmar Pix recebido", "Começar preparo", "Marcar pronto", "Chamar motoboy Express", "Confirmar entrega", "Concluído"];
 
 function toast(msg) {
   const t = $("#toast"); t.textContent = msg; t.hidden = false;
@@ -127,9 +118,9 @@ function renderCatalog() {
   const groups = [...new Set(visible.map((p) => p.cat))];
   $("#catalog").innerHTML = groups.map((cat) => `
     <h2 class="cat-title">${esc(cat)}</h2>
-    <div class="product-grid">${visible.filter((p) => p.cat === cat).map((p) => `
+    <div class="product-grid">${[...visible.filter((p) => p.cat === cat)].sort((a, b) => (b.featured === true) - (a.featured === true)).map((p) => `
       <article class="product ${p.available ? "" : "unavailable"}">
-        <div class="product-info"><h3>${esc(p.name)}</h3><p>${esc(p.desc)}</p>
+        <div class="product-info"><h3>${esc(p.name)}${p.featured ? ' <span class="badge-featured">destaque</span>' : ""}</h3><p>${esc(p.desc)}</p>
           <span class="product-price">${hasOptions(p) ? `a partir de ${money(p.price)}` : money(p.price)}</span>${qtyControl(p)}</div>
         <div class="product-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="" loading="lazy">` : esc(p.initials)}</div>
       </article>`).join("")}</div>`).join("");
@@ -363,195 +354,1854 @@ function renderTimeline() {
   }
 }
 
-/* ---------- Lojista ---------- */
-function renderOrders() {
-  $("#orders-count").textContent = `${orders.filter((o) => o.stage < 5).length} em andamento`;
-  $("#orders").innerHTML = orders.map((o, i) => `
-    <article class="order-card">
-      <header><strong>${esc(o.code)}</strong><span class="order-status ${o.stage >= 1 ? "ok" : ""}">${stages[o.stage]}</span></header>
-      <p>${esc(o.client)}</p><p>${esc(o.items)}</p>
-      <p>Total no Pix: <strong>${money(o.total)}</strong> (produtos + entrega)</p>
-      <div class="order-actions">
-        <button class="btn-soft" data-order="${i}" ${o.stage >= 5 ? "disabled" : ""}>${stageAction[o.stage]}</button>
-        ${o.stage === 0 ? `<button class="btn-ghost" data-refuse="${i}">Recusar</button>` : ""}
-      </div>
-    </article>`).join("") || "<p class='fine'>Nenhum pedido no momento.</p>";
-  document.querySelectorAll("[data-order]").forEach((b) => b.addEventListener("click", () => {
-    const o = orders[+b.dataset.order];
-    o.stage = Math.min(5, o.stage + 1);
-    toast(o.stage === 4 ? "Motoboy chamado: oferta enviada aos motoboys online (simulação)." : `Pedido ${o.code}: ${stages[o.stage]}.`);
-    renderOrders();
-  }));
-  document.querySelectorAll("[data-refuse]").forEach((b) => b.addEventListener("click", () => {
-    const [o] = orders.splice(+b.dataset.refuse, 1);
-    toast(`Pedido ${o.code} recusado. No produto, o cliente recebe o motivo no WhatsApp.`);
-    renderOrders();
-  }));
-}
+/* ---------- Dashboard do lojista ----------
+ * Sem login: demonstração identificada, todas as telas navegáveis e ações
+ * simuladas com toast. Com login de lojista (mesma conta/sessão do painel,
+ * Firebase Auth): dados reais pela Function callable `shop` e salvar de
+ * verdade. Erro de permissão/loja não aprovada mostra aviso claro e não
+ * mistura dados de exemplo com os da conta. Taxas sempre do servidor. */
+const DASH_SECTIONS = [
+  ["visao", "Visão geral"], ["pedidos", "Pedidos"], ["loja", "Loja"],
+  ["horarios", "Horários"], ["catalogo", "Catálogo"], ["pix", "Pix"],
+  ["entrega", "Entrega"], ["cupons", "Cupons"], ["relatorios", "Relatórios"],
+  ["config", "Configurações"],
+];
+const STORE_CATEGORIES = ["Marmitas", "Lanches", "Açaí e sobremesas", "Pizza e massas",
+  "Mercado", "Farmácia", "Pet shop", "Bebidas", "Outros"];
+let dash = null;
 
-function renderMerchantCatalog() {
-  $("#merchant-catalog").innerHTML = products.map((p) => `
-    <div class="merchant-item">
-      <div class="product-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${esc(p.initials)}</div>
-      <span class="grow"><strong>${esc(p.name)}</strong><small>${esc(p.cat)} · ${hasOptions(p) ? `a partir de ${money(p.price)} · ${p.optionGroups.length} grupos de opções` : money(p.price)}</small></span>
-      <button class="btn-ghost options-btn" type="button" data-options="${p.id}">Opções</button>
-      <label class="toggle-row">
-        <input type="checkbox" data-avail="${p.id}" aria-label="Disponibilidade de ${esc(p.name)}" ${p.available ? "checked" : ""}><span class="toggle" aria-hidden="true"></span>
-      </label>
-    </div>`).join("");
-  document.querySelectorAll("[data-options]").forEach((b) => b.addEventListener("click", () => openOptionsEditor(b.dataset.options)));
-  document.querySelectorAll("[data-avail]").forEach((c) => c.addEventListener("change", () => {
-    const p = products.find((x) => String(x.id) === c.dataset.avail);
-    p.available = c.checked;
-    toast(`${p.name} ${p.available ? "voltou ao cardápio" : "foi pausado no cardápio"}.`);
-    renderCatalog();
-  }));
-}
-
-
-/* Editor de grupos de opções do lojista: tamanho/cobertura/frutas/
- * complementos, regra mínimo/máximo e adicional por opção. Salvar
- * reflete na hora na visão do cliente; no produto, grava pelo backend
- * (saveProduct com optionGroups, validado no servidor). */
-let optionsDraft = null; // { productId, groups }
 const slugId = (name, fallback) => norm(name).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || fallback;
-function openOptionsEditor(productId) {
-  const p = productById(productId);
-  if (!p) return;
-  optionsDraft = {
-    productId: String(p.id),
-    groups: structuredClone(p.optionGroups || []),
-  };
-  renderOptionsEditor();
-  $("#options-editor").scrollIntoView({ behavior: "smooth", block: "nearest" });
+const centsMoney = (cents) => money((Number(cents) || 0) / 100);
+const isDemoDash = () => dash.mode === "demo";
+const demoToast = (msg) => toast(`${msg} (demonstração)`);
+function fmtDateTime(ms) {
+  if (!ms) return "";
+  return new Date(ms).toLocaleString("pt-BR",
+    { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
-function renderOptionsEditor() {
-  const box = $("#options-editor");
-  if (!optionsDraft) { box.hidden = true; box.innerHTML = ""; return; }
-  const p = productById(optionsDraft.productId);
-  box.hidden = false;
-  box.className = "options-editor";
-  box.innerHTML = `
-    <h3>Opções de montagem — ${esc(p.name)}</h3>
-    <p class="fine">Grupos que o cliente escolhe ao tocar no produto. Ex.: Tamanho (escolha 1, obrigatório), Cobertura (até 2), Frutas (até 3). Adicional pode ser R$ 0,00 (grátis).</p>
-    ${optionsDraft.groups.map((g, gi) => `
+function fmtDate(ms) {
+  if (!ms) return "";
+  return new Date(ms).toLocaleDateString("pt-BR");
+}
+function toLocalInput(ms) {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+const dashPanel = (name) => document.querySelector(`[data-panel="${name}"]`);
+
+function demoStats(days) {
+  const topProducts = [
+    { name: "Açaí montável", qty: days === 30 ? 141 : 34, revenueCents: days === 30 ? 423000 : 102000 },
+    { name: "Marmita executiva", qty: days === 30 ? 118 : 27, revenueCents: days === 30 ? 270220 : 61830 },
+    { name: "Suco natural 500 ml", qty: days === 30 ? 86 : 19, revenueCents: days === 30 ? 86000 : 19000 },
+    { name: "Tapioca de queijo e presunto", qty: days === 30 ? 64 : 15, revenueCents: days === 30 ? 102400 : 24000 },
+  ];
+  return {
+    today: { orders: 12, awaitingPix: 2, preparing: 3, delivered: 7, revenueCents: 48650 },
+    period: days === 30
+      ? { days: 30, orders: 264, revenueCents: 1120840, avgTicketCents: 4245, topProducts }
+      : { days: 7, orders: 68, revenueCents: 289430, avgTicketCents: 4256, topProducts },
+  };
+}
+
+function demoDashState() {
+  const categories = [...new Set(products.map((p) => p.cat))].map((name, i) => ({
+    id: `demo-cat-${slugId(name, `cat${i}`)}`, name, order: i, active: true,
+  }));
+  const catId = (name) => categories.find((c) => c.name === name)?.id || categories[0]?.id;
+  const dashProducts = products.map((p, i) => ({
+    id: `demo-prod-${p.id}`, categoryId: catId(p.cat), name: p.name,
+    description: p.desc || "", priceCents: Math.round(p.price * 100),
+    photoUrl: p.photoUrl || "", available: p.available !== false,
+    order: i, featured: p.id === 8,
+    optionGroups: (p.optionGroups || []).map((g) => ({
+      id: g.id, name: g.name, min: g.min || 0, max: g.max || 1,
+      options: g.options.map((o) => ({
+        id: o.id, name: o.name, priceCents: Math.round((o.price || 0) * 100),
+        available: o.available !== false,
+      })),
+    })),
+  }));
+  const now = Date.now();
+  const demoOrders = [
+    { id: "demo-ord-1043", code: "EXP-LOJA-1043", status: "awaiting_confirmation",
+      createdAt: now - 8 * 60000, neighborhood: "Centro", zone: "Sede e Bairros (Padrão)",
+      customer: { name: "Juliana (exemplo)", phone: "27999990001", street: "Rua Exemplo", number: "123", complement: "", reference: "Casa de muro azul" },
+      notes: "Sem açúcar, por favor.",
+      items: [{ name: "Açaí montável", qty: 1, note: "capricha na granola", lineTotalCents: 3000,
+        options: [
+          { groupName: "Tamanho", name: "500 ml", priceCents: 500 },
+          { groupName: "Cobertura", name: "Nutella", priceCents: 400 },
+          { groupName: "Frutas", name: "Banana", priceCents: 0 },
+          { groupName: "Frutas", name: "Morango", priceCents: 300 },
+          { groupName: "Complementos", name: "Granola", priceCents: 0 },
+        ] }],
+      itemsTotalCents: 3000, deliveryFeeCents: 700, discountCents: 0, totalCents: 3700, delivery: null },
+    { id: "demo-ord-1042", code: "EXP-LOJA-1042", status: "awaiting_payment",
+      createdAt: now - 21 * 60000, neighborhood: "Guanabara", zone: "Sede e Bairros (Padrão)",
+      customer: { name: "Mariana (exemplo)", phone: "27999990002", street: "Av. Exemplo", number: "45", complement: "Apto 2", reference: "" },
+      notes: "",
+      items: [
+        { name: "Marmita executiva", qty: 1, options: [], lineTotalCents: 2290 },
+        { name: "Suco natural 500 ml", qty: 1, options: [], lineTotalCents: 1000 },
+      ],
+      itemsTotalCents: 3290, deliveryFeeCents: 700, discountCents: 0, totalCents: 3990, delivery: null },
+    { id: "demo-ord-1041", code: "EXP-LOJA-1041", status: "preparing",
+      createdAt: now - 38 * 60000, neighborhood: "Centro", zone: "Sede e Bairros (Padrão)",
+      customer: { name: "Carlos (exemplo)", phone: "27999990003", street: "Rua Exemplo", number: "900", complement: "", reference: "" },
+      notes: "",
+      items: [{ name: "Tapioca de queijo e presunto", qty: 2, options: [], lineTotalCents: 3200 }],
+      itemsTotalCents: 3200, deliveryFeeCents: 700, discountCents: 0, totalCents: 3900, delivery: null },
+    { id: "demo-ord-1040", code: "EXP-LOJA-1040", status: "dispatched",
+      createdAt: now - 64 * 60000, neighborhood: "Jequitibá", zone: "Sede e Bairros (Padrão)",
+      customer: { name: "Ana (exemplo)", phone: "27999990004", street: "Rua Exemplo", number: "12", complement: "", reference: "" },
+      notes: "",
+      items: [
+        { name: "Marmita fit", qty: 1, options: [], lineTotalCents: 2690 },
+        { name: "Pudim de leite", qty: 1, options: [], lineTotalCents: 990 },
+      ],
+      itemsTotalCents: 3680, deliveryFeeCents: 700, discountCents: 0, totalCents: 4380,
+      delivery: { orderCode: "EXP-EXEMPLO", status: "picked", picked: true, done: false } },
+  ];
+  return {
+    mode: "demo", user: null, authAvailable: false, section: "visao",
+    store: {
+      name: "Sabor da Lú", slug: "sabor-da-lu",
+      description: "Marmitas, lanches e açaí montável. Loja de exemplo da demonstração.",
+      category: "Marmitas", logoUrl: "", coverUrl: "",
+      whatsapp: "27999990000", phone: "27999990000",
+      pickupAddress: "Rua Exemplo, 123 — Centro, Aracruz (exemplo)",
+      hours: { 1: { open: "10:30", close: "22:00" }, 2: { open: "10:30", close: "22:00" },
+        3: { open: "10:30", close: "22:00" }, 4: { open: "10:30", close: "22:00" },
+        5: { open: "10:30", close: "22:00" }, 6: { open: "10:30", close: "22:00" } },
+      prepMinutes: 35, minOrderCents: 1500, areas: [], paused: false, pauseUntil: null,
+      approvalStatus: "approved",
+      settings: { notifyNewOrder: true, notifyPix: true, notifyDelivery: true },
+    },
+    pix: { configured: true, keyMasked: "***0000 (exemplo)",
+      receiverName: "Sabor da Lú (exemplo)", city: "Aracruz" },
+    categories, products: dashProducts,
+    coupons: [
+      { id: "demo-cup-1", code: "BEMVINDO10", type: "percent", value: 10,
+        minOrderCents: 3000, startsAt: null, endsAt: null, maxUses: null, active: true },
+      { id: "demo-cup-2", code: "ENTREGA5", type: "fixed", value: 500,
+        minOrderCents: 0, startsAt: null, endsAt: null, maxUses: 50, active: false },
+    ],
+    zones: [], orders: demoOrders, stats: demoStats(7), statsDays: 7,
+    orderFilter: "todos", expandedOrders: new Set(["demo-ord-1043"]),
+    productDraft: null, categoryDraft: null, couponDraft: null,
+    importDraft: null, productSearch: "", pixTest: null, alert: null,
+    loadingUid: null,
+  };
+}
+
+/* Estado da loja a partir do myStore do servidor (campos novos podem não
+ * vir enquanto o backend não é publicado: tudo tem padrão seguro). */
+function applyMyStore(data) {
+  const sf = data?.storefront || null;
+  dash.store = {
+    name: sf?.name || "", slug: sf?.slug || "",
+    description: sf?.description || "", category: sf?.category || "",
+    logoUrl: sf?.logoUrl || "", coverUrl: sf?.coverUrl || "",
+    whatsapp: sf?.whatsapp || "", phone: sf?.phone || "",
+    pickupAddress: sf?.pickupAddress || "",
+    hours: sf?.hours || null,
+    prepMinutes: sf?.prepMinutes ?? 30,
+    minOrderCents: sf?.minOrderCents || 0,
+    areas: Array.isArray(sf?.areas) ? sf.areas : [],
+    paused: sf?.paused === true,
+    pauseUntil: sf?.pauseUntil || null,
+    approvalStatus: sf?.approvalStatus || null,
+    settings: { notifyNewOrder: true, notifyPix: true, notifyDelivery: true,
+      ...(sf?.settings || {}) },
+  };
+  dash.pix = data?.pix?.configured
+    ? { configured: true, keyMasked: data.pix.keyMasked || "***",
+        receiverName: data.pix.receiverName || "", city: data.pix.city || "" }
+    : { configured: false, keyMasked: "", receiverName: "", city: "" };
+  dash.categories = Array.isArray(data?.categories) ? data.categories : [];
+  dash.products = (Array.isArray(data?.products) ? data.products : [])
+    .map((p) => ({ ...p, featured: p.featured === true,
+      optionGroups: Array.isArray(p.optionGroups) ? p.optionGroups : [] }));
+  if (Array.isArray(data?.coupons)) dash.coupons = data.coupons;
+  if (Array.isArray(data?.zones) && data.zones.length) dash.zones = data.zones;
+  dash.hasStorefront = Boolean(sf);
+}
+
+/* Payload completo do saveStore a partir do estado + alterações, para
+ * nenhuma aba apagar o que outra configurou. Áreas/slug só vão quando
+ * existem (o servidor mantém o atual ou gera do nome). */
+function buildStorePayload(overrides = {}) {
+  const s = { ...dash.store, ...overrides };
+  const payload = {
+    name: s.name, description: s.description || "", category: s.category || "",
+    logoUrl: s.logoUrl || "", coverUrl: s.coverUrl || "",
+    whatsapp: String(s.whatsapp || "").replace(/\D/g, ""),
+    phone: String(s.phone || "").replace(/\D/g, ""),
+    pickupAddress: s.pickupAddress || "",
+    hours: s.hours || null,
+    prepMinutes: Number(s.prepMinutes) || 0,
+    minOrderCents: Number(s.minOrderCents) || 0,
+    pauseUntil: s.pauseUntil || null,
+    settings: { ...dash.store.settings, ...(overrides.settings || {}) },
+  };
+  if (s.slug) payload.slug = s.slug;
+  if (Array.isArray(s.areas) && s.areas.length) payload.areas = [...s.areas];
+  return payload;
+}
+
+async function dashSaveStore(overrides, successMsg) {
+  if (isDemoDash()) {
+    const { settings, ...rest } = overrides;
+    Object.assign(dash.store, rest);
+    if (settings) dash.store.settings = { ...dash.store.settings, ...settings };
+    syncDemoCustomer();
+    demoToast(successMsg);
+    return;
+  }
+  if (!dash.store.name && !overrides.name) {
+    toast("Monte a loja primeiro na aba Loja (nome e endereço).");
+    setDashSection("loja");
+    throw Object.assign(new Error("Loja ainda não montada."), { silent: true });
+  }
+  const result = await callShop("saveStore", buildStorePayload(overrides));
+  if (result?.storefront !== undefined || result?.categories) applyMyStore(result);
+  else Object.assign(dash.store, overrides);
+  toast(successMsg);
+}
+
+function dashError(error, fallback) {
+  if (error?.silent) return;
+  console.warn("Dashboard:", error?.code || error);
+  toast(error?.message || fallback || "Não foi possível concluir agora. Tente de novo.");
+}
+
+function storeStatusInfo() {
+  const s = dash.store;
+  if (s.paused) return { label: "Loja pausada", tone: "bad", open: false };
+  if (s.pauseUntil && s.pauseUntil > Date.now()) {
+    return { label: `Pausada até ${new Date(s.pauseUntil).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`,
+      tone: "warn", open: false };
+  }
+  if (s.hours && Object.keys(s.hours).length) {
+    const now = new Date();
+    const toMin = (v) => { const [h, m] = String(v).split(":").map(Number); return h * 60 + m; };
+    const minutes = now.getHours() * 60 + now.getMinutes();
+    const today = s.hours[String(now.getDay())];
+    const yesterday = s.hours[String((now.getDay() + 6) % 7)];
+    const openToday = today && ((toMin(today.close) > toMin(today.open) &&
+      minutes >= toMin(today.open) && minutes < toMin(today.close)) ||
+      (toMin(today.close) <= toMin(today.open) && minutes >= toMin(today.open)));
+    const openYesterday = yesterday && toMin(yesterday.close) <= toMin(yesterday.open) &&
+      minutes < toMin(yesterday.close);
+    if (!openToday && !openYesterday) return { label: "Fechada pelo horário", tone: "warn", open: false };
+  }
+  return { label: "Aberta para pedidos", tone: "ok", open: true };
+}
+
+const dashStoreLink = () => Modo.storeLink(dash.store.slug, location.origin);
+const awaitingCount = () => dash.orders.filter((o) =>
+  ["awaiting_payment", "awaiting_confirmation"].includes(o.status)).length;
+
+function renderDashHeader() {
+  const demo = isDemoDash();
+  $("#dash-eyebrow").textContent = demo
+    ? "Painel da loja · demonstração"
+    : dash.mode === "real" ? "Painel da loja" : "Painel da loja";
+  $("#dash-title").textContent = dash.store.name || "Sua loja, seu cliente, seu Pix.";
+  $("#dash-subtitle").textContent = demo
+    ? "Demonstração com dados de exemplo: navegue por todas as telas. Entre com a conta do painel para configurar a sua loja de verdade."
+    : "Configure a loja, acompanhe pedidos e vendas. A Express cuida da entrega; quem vende e recebe é você.";
+  const link = dashStoreLink();
+  $("#dash-link-label").textContent = demo ? "Link da sua loja (exemplo)" : "Link da sua loja";
+  $("#dash-link-text").textContent = link
+    ? link.replace(/^https?:\/\//, "") : "Defina o endereço da loja na aba Loja";
+}
+
+function renderDashAuth() {
+  const box = $("#dash-auth");
+  if (dash.mode === "real") {
+    box.innerHTML = `<div class="auth-card">
+      <div><strong>Conta conectada</strong>
+      <p>${esc(dash.user?.email || "")} · alterações salvam de verdade no servidor.</p></div>
+      <button class="btn-ghost" type="button" data-action="sign-out">Sair</button></div>`;
+    return;
+  }
+  if (dash.mode === "loading") {
+    box.innerHTML = `<div class="auth-card"><div><strong>Carregando sua loja…</strong>
+      <p>Buscando loja, pedidos e vendas no servidor.</p></div></div>`;
+    return;
+  }
+  if (dash.mode === "denied" || dash.mode === "error") { box.innerHTML = ""; return; }
+  if (!dash.authAvailable) {
+    box.innerHTML = `<div class="auth-card"><div><strong>Você está na demonstração</strong>
+      <p>O login não está disponível neste endereço agora. As telas abaixo são de exemplo e nada é salvo.</p></div></div>`;
+    return;
+  }
+  box.innerHTML = `<div class="auth-card">
+    <div><strong>Já é lojista Express?</strong>
+    <p>Entre com o mesmo e-mail e senha do painel para ver e configurar a sua loja. A senha vai direto para o Firebase Auth.</p></div>
+    <form class="login-form" data-form="login">
+      <label>E-mail<input name="email" type="email" required autocomplete="username" placeholder="voce@loja.com.br"></label>
+      <label>Senha<input name="password" type="password" required autocomplete="current-password" placeholder="Sua senha do painel"></label>
+      <button class="btn-primary" type="submit">Entrar</button>
+    </form></div>`;
+}
+
+function renderDashAlert() {
+  const box = $("#dash-alert");
+  if (dash.mode === "denied") {
+    box.innerHTML = `<div class="dash-notice error" role="alert">
+      <p><strong>Esta conta não tem uma loja aprovada na Express.</strong></p>
+      <p>${esc(dash.alert || "O acesso ao painel da loja própria é só para lojistas aprovados. Se você já fez o cadastro, aguarde a aprovação ou fale com o suporte.")}</p>
+      <p>Nenhum dado da sua conta é mostrado aqui, e os exemplos da demonstração não são da sua loja.</p>
+      <div class="btn-row">
+        <a class="btn-soft" href="https://wa.me/5527997042327" target="_blank" rel="noopener">Suporte no WhatsApp (27) 99704-2327</a>
+        <button class="btn-ghost" type="button" data-action="sign-out">Sair desta conta</button>
+        <button class="btn-ghost" type="button" data-action="back-to-demo">Ver a demonstração</button>
+      </div></div>`;
+    return;
+  }
+  if (dash.mode === "error") {
+    box.innerHTML = `<div class="dash-notice error" role="alert">
+      <p><strong>Não foi possível carregar a sua loja agora.</strong></p>
+      <p>${esc(dash.alert || "Confira a conexão e tente de novo. Nada foi alterado.")}</p>
+      <div class="btn-row">
+        <button class="btn-soft" type="button" data-action="retry-real">Tentar de novo</button>
+        <button class="btn-ghost" type="button" data-action="sign-out">Sair</button>
+        <button class="btn-ghost" type="button" data-action="back-to-demo">Ver a demonstração</button>
+      </div></div>`;
+    return;
+  }
+  const notes = [];
+  if (dash.mode === "real" && !dash.hasStorefront) {
+    notes.push(`<div class="dash-notice warn"><p><strong>Sua loja ainda não foi montada.</strong>
+      Comece pela aba Loja (nome e endereço), depois Catálogo, Pix e Entrega. O link só recebe pedidos depois da aprovação da loja própria.</p></div>`);
+  } else if (dash.mode === "real" && dash.store.approvalStatus &&
+      dash.store.approvalStatus !== "approved") {
+    notes.push(`<div class="dash-notice warn"><p><strong>Loja própria aguardando aprovação.</strong>
+      Você já pode deixar tudo configurado; o link passa a receber pedidos quando a Express aprovar.</p></div>`);
+  }
+  if (dash.alert) notes.push(`<div class="dash-notice warn"><p>${esc(dash.alert)}</p></div>`);
+  box.innerHTML = notes.join("");
+}
+
+function renderDashNav() {
+  const nav = $("#dash-nav");
+  const blocked = dash.mode === "denied" || dash.mode === "error";
+  nav.hidden = blocked;
+  document.querySelector(".dash-wrap").hidden = blocked;
+  nav.innerHTML = DASH_SECTIONS.map(([id, label]) => `
+    <button type="button" class="dash-tab ${dash.section === id ? "active" : ""}"
+      data-action="section" data-section="${id}" aria-pressed="${dash.section === id}">
+      ${label}${id === "pedidos" && awaitingCount() ? `<span class="count">${awaitingCount()}</span>` : ""}
+    </button>`).join("");
+}
+
+function topProductsHtml(topProducts) {
+  if (!topProducts?.length) return `<p class="fine">Ainda sem vendas no período.</p>`;
+  const max = Math.max(...topProducts.map((p) => p.qty || 0), 1);
+  return `<ul class="top-list">${topProducts.map((p) => `
+    <li><div class="top-row"><span><strong>${esc(p.name)}</strong>
+      <small>${p.qty} vendido(s)</small></span><strong>${centsMoney(p.revenueCents)}</strong></div>
+      <div class="bar" aria-hidden="true"><i style="width:${Math.round(((p.qty || 0) / max) * 100)}%"></i></div></li>`).join("")}</ul>`;
+}
+
+function renderVisao() {
+  const stats = dash.stats;
+  const status = storeStatusInfo();
+  const awaiting = dash.orders.filter((o) =>
+    ["awaiting_payment", "awaiting_confirmation"].includes(o.status));
+  const checklist = [
+    { done: Boolean(dash.store.name && dash.store.slug), title: "Nome e endereço da loja",
+      hint: dash.store.slug ? dashStoreLink().replace(/^https?:\/\//, "") : "Defina como o cliente encontra você", section: "loja" },
+    { done: dash.products.length > 0, title: "Catálogo com produtos",
+      hint: `${dash.products.length} produto(s) cadastrado(s)`, section: "catalogo" },
+    { done: dash.pix.configured, title: "Pix de recebimento",
+      hint: dash.pix.configured ? `Chave ${dash.pix.keyMasked}` : "Sem Pix a loja não recebe pedidos", section: "pix" },
+    { done: dash.store.areas.length > 0, title: "Áreas de entrega",
+      hint: dash.store.areas.length ? dash.store.areas.join(" · ") : "Escolha as regiões atendidas", section: "entrega" },
+    { done: Boolean(dash.store.hours && Object.keys(dash.store.hours).length),
+      title: "Horários de funcionamento",
+      hint: Modo.hoursSummary(dash.store.hours) || "Defina quando a loja abre", section: "horarios" },
+  ];
+  dashPanel("visao").innerHTML = `
+    <h2 class="sec-title">Visão geral ${isDemoDash() ? "(exemplo)" : ""}</h2>
+    <p class="sec-sub"><span class="order-status ${status.tone}">${esc(status.label)}</span>
+      ${dash.store.prepMinutes ? ` · preparo estimado de ${dash.store.prepMinutes} min` : ""}</p>
+    ${stats ? `<div class="dash-grid">
+      <div class="stat-card highlight"><span>Faturamento hoje</span><strong>${centsMoney(stats.today.revenueCents)}</strong><small>Pix direto na sua conta</small></div>
+      <div class="stat-card"><span>Pedidos hoje</span><strong>${stats.today.orders}</strong></div>
+      <div class="stat-card"><span>Aguardando Pix</span><strong>${stats.today.awaitingPix}</strong><small>precisam da sua conferência</small></div>
+      <div class="stat-card"><span>Em preparo</span><strong>${stats.today.preparing}</strong></div>
+      <div class="stat-card"><span>Entregues hoje</span><strong>${stats.today.delivered}</strong></div>
+    </div>` : `<div class="dash-notice warn"><p>Os números de hoje estão indisponíveis agora. Pedidos e configurações continuam nas outras abas.</p></div>`}
+    <div class="dash-cols">
+      <div class="panel"><div class="panel-head"><h2>Precisam de você</h2>
+        <button class="btn-ghost" type="button" data-action="section" data-section="pedidos">Ver pedidos</button></div>
+        ${awaiting.length ? awaiting.map((o) => `
+          <div class="merchant-item"><span class="grow"><strong>${esc(o.code)}</strong>
+            <small>${esc(o.customer?.name || "Cliente")} · ${centsMoney(o.totalCents)} · ${fmtDateTime(o.createdAt)}</small></span>
+            <span class="order-status warn">${esc(Modo.orderStatusMeta(o).label)}</span></div>`).join("")
+          : `<p class="fine">Nenhum pedido aguardando confirmação de Pix agora.</p>`}
+      </div>
+      <div class="panel"><div class="panel-head"><h2>Configuração da loja</h2></div>
+        <ul class="check-list">${checklist.map((item) => `
+          <li class="${item.done ? "done" : ""}"><span class="check-mark" aria-hidden="true">${item.done ? "✓" : "!"}</span>
+            <span class="grow"><strong>${item.title}</strong><small>${esc(item.hint)}</small></span>
+            <button class="btn-ghost" type="button" data-action="section" data-section="${item.section}">${item.done ? "Editar" : "Configurar"}</button></li>`).join("")}
+        </ul></div>
+      ${stats ? `<div class="panel"><div class="panel-head"><h2>Últimos ${stats.period.days} dias</h2>
+        <button class="btn-ghost" type="button" data-action="section" data-section="relatorios">Relatórios</button></div>
+        <div class="dash-grid">
+          <div class="stat-card"><span>Pedidos</span><strong>${stats.period.orders}</strong></div>
+          <div class="stat-card"><span>Faturamento</span><strong>${centsMoney(stats.period.revenueCents)}</strong></div>
+          <div class="stat-card"><span>Ticket médio</span><strong>${centsMoney(stats.period.avgTicketCents)}</strong></div>
+        </div>
+        <h3 class="sub">Mais pedidos</h3>${topProductsHtml(stats.period.topProducts)}</div>` : ""}
+    </div>`;
+}
+
+function orderItemOptionsText(item) {
+  return (item.options || []).map((o) => {
+    if (typeof o === "string") return o;
+    const price = o.priceCents ? ` (+${centsMoney(o.priceCents)})` : "";
+    return `${o.groupName ? `${o.groupName}: ` : ""}${o.name}${price}`;
+  }).join(" · ");
+}
+
+function orderCardHtml(order) {
+  const meta = Modo.orderStatusMeta(order);
+  const expanded = dash.expandedOrders.has(order.id);
+  const customer = order.customer || {};
+  const itemsTotal = order.itemsTotalCents ??
+    ((order.totalCents || 0) - (order.deliveryFeeCents || 0) + (order.discountCents || 0));
+  const phoneDigits = String(customer.phone || "").replace(/\D/g, "");
+  return `<article class="order-card">
+    <header><strong>${esc(order.code || order.id)}</strong>
+      <span class="order-status ${meta.tone}">${esc(meta.label)}</span></header>
+    <p class="order-meta"><span>${fmtDateTime(order.createdAt)}</span>
+      <span>${esc(customer.name || "Cliente")}</span>
+      <span>${esc([order.neighborhood, order.zone].filter(Boolean).join(" · "))}</span></p>
+    <p>${(order.items || []).map((i) => `${i.qty}× ${esc(i.name)}`).join(", ")}</p>
+    <p>Total no Pix: <strong>${centsMoney(order.totalCents)}</strong>
+      <span class="fine">(produtos ${centsMoney(itemsTotal)} + entrega ${centsMoney(order.deliveryFeeCents)}${order.discountCents ? ` − cupom ${centsMoney(order.discountCents)}` : ""})</span></p>
+    ${order.delivery ? `<p class="fine">Entrega Express: ${esc(order.delivery.orderCode || "")} ${order.delivery.done ? "· entregue" : order.delivery.picked ? "· motoboy coletou" : "· aguardando coleta"}</p>` : ""}
+    <div class="order-actions">
+      ${meta.actions.map((action) => `
+        <button type="button" class="${action === "rejectOrder" ? "btn-danger" : "btn-soft"}"
+          data-action="order-action" data-order-action="${action}" data-id="${esc(order.id)}">
+          ${Modo.ORDER_ACTION_LABELS[action]}</button>`).join("")}
+      <button type="button" class="btn-ghost" data-action="order-toggle" data-id="${esc(order.id)}"
+        aria-expanded="${expanded}">${expanded ? "Ocultar detalhes" : "Detalhes"}</button>
+    </div>
+    ${expanded ? `<div class="order-detail">
+      <ul class="order-items">${(order.items || []).map((item) => `
+        <li><div class="top-row"><span><strong>${item.qty}× ${esc(item.name)}</strong></span>
+          <strong>${centsMoney(item.lineTotalCents)}</strong></div>
+          ${orderItemOptionsText(item) ? `<p class="choices">${esc(orderItemOptionsText(item))}</p>` : ""}
+          ${item.note ? `<p class="choices">Obs.: ${esc(item.note)}</p>` : ""}</li>`).join("")}</ul>
+      <p><strong>Cliente:</strong> ${esc(customer.name || "—")}
+        ${phoneDigits ? ` · <a href="https://wa.me/55${esc(phoneDigits)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}</p>
+      <p><strong>Entrega:</strong> ${esc([customer.street, customer.number].filter(Boolean).join(", ") || "—")}
+        ${customer.complement ? ` · ${esc(customer.complement)}` : ""}
+        ${order.neighborhood ? ` · ${esc(order.neighborhood)}` : ""}
+        ${customer.reference ? `<br><span class="fine">Referência: ${esc(customer.reference)}</span>` : ""}</p>
+      ${order.notes ? `<p><strong>Observação:</strong> ${esc(order.notes)}</p>` : ""}
+      ${order.rejectReason ? `<p><strong>Motivo da recusa:</strong> ${esc(order.rejectReason)}</p>` : ""}
+      <dl class="totals">
+        <div><dt>Produtos</dt><dd>${centsMoney(itemsTotal)}</dd></div>
+        <div><dt>Entrega</dt><dd>${centsMoney(order.deliveryFeeCents)}</dd></div>
+        ${order.discountCents ? `<div><dt>Desconto (cupom)</dt><dd>− ${centsMoney(order.discountCents)}</dd></div>` : ""}
+        <div class="grand"><dt>Total no Pix</dt><dd>${centsMoney(order.totalCents)}</dd></div>
+      </dl></div>` : ""}
+  </article>`;
+}
+
+function renderPedidos() {
+  const visible = dash.orders.filter((o) => Modo.orderMatchesFilter(o, dash.orderFilter));
+  dashPanel("pedidos").innerHTML = `
+    <h2 class="sec-title">Pedidos ${isDemoDash() ? "(exemplo)" : ""}</h2>
+    <p class="sec-sub">Confira o Pix na sua conta antes de confirmar. Ao marcar pronto, o motoboy Express é chamado.</p>
+    <div class="filter-chips" role="group" aria-label="Filtrar pedidos por situação">
+      ${Modo.ORDER_FILTERS.map((f) => `<button type="button"
+        class="chip ${dash.orderFilter === f.id ? "active" : ""}"
+        data-action="order-filter" data-filter="${f.id}" aria-pressed="${dash.orderFilter === f.id}">${f.label}</button>`).join("")}
+      <button type="button" class="chip" data-action="refresh-orders">Atualizar</button>
+    </div>
+    ${visible.length ? visible.map(orderCardHtml).join("")
+      : `<div class="empty-state"><strong>Nenhum pedido aqui</strong>
+         Quando um cliente pedir pelo seu link, o pedido aparece nesta lista.</div>`}`;
+}
+
+function imageFieldHtml({ name, label, value, cover }) {
+  const valid = Modo.isHttpsUrl(value);
+  return `<label>${label}
+    <span class="img-preview">
+      ${valid ? `<img class="${cover ? "cover" : ""}" src="${esc(value)}" alt="Prévia de ${esc(label)}" data-preview-for="${name}">`
+        : `<span class="placeholder" data-preview-for="${name}">sem imagem</span>`}
+      <input class="grow" name="${name}" type="url" inputmode="url" placeholder="https://…"
+        value="${esc(value || "")}" data-image-input="${name}">
+    </span>
+    <small>Endereço https da imagem. Enviar a foto direto do celular é a próxima etapa; por enquanto cole o link de uma imagem já publicada.</small>
+  </label>`;
+}
+
+function renderLoja() {
+  const s = dash.store;
+  const status = storeStatusInfo();
+  const link = dashStoreLink();
+  dashPanel("loja").innerHTML = `
+    <h2 class="sec-title">Loja ${isDemoDash() ? "(exemplo)" : ""}</h2>
+    <p class="sec-sub">Como o cliente vê a sua loja e se ela está recebendo pedidos.</p>
+    <div class="dash-cols">
+      <div class="panel"><div class="panel-head"><h2>Recebimento de pedidos</h2>
+        <span class="order-status ${status.tone}">${esc(status.label)}</span></div>
+        <label class="toggle-row"><span><strong>Loja aberta</strong>
+          <small>Desligue para pausar os pedidos na hora, fora do horário também.</small></span>
+          <input type="checkbox" data-change="store-open" ${s.paused ? "" : "checked"}>
+          <span class="toggle" aria-hidden="true"></span></label>
+        <form class="dash-form" data-form="pause-temp">
+          <label>Pausa temporária
+            <span class="copy-row">
+              <select name="minutes" aria-label="Duração da pausa">
+                <option value="30">30 minutos</option>
+                <option value="60" selected>1 hora</option>
+                <option value="120">2 horas</option>
+                <option value="240">4 horas</option>
+              </select>
+              <button class="btn-soft" type="submit">Pausar por esse tempo</button>
+            </span>
+            <small>A loja reabre sozinha quando o tempo acabar.</small></label>
+        </form>
+        ${(s.paused || (s.pauseUntil && s.pauseUntil > Date.now()))
+          ? `<div class="btn-row"><button class="btn-primary" type="button" data-action="resume-store">Reabrir agora</button></div>` : ""}
+        <h3 class="sub">Link da loja</h3>
+        <p class="fine">Divulgue no Instagram, no WhatsApp e na embalagem. É por ele que o cliente pede e paga Pix direto para você.</p>
+        <div class="copy-row"><input readonly value="${esc(link || "Defina o endereço abaixo")}" aria-label="Link da loja">
+          <button class="btn-ghost" type="button" data-action="copy-link">Copiar</button>
+          <button class="btn-ghost" type="button" data-action="share-link">Compartilhar</button></div>
+      </div>
+      <div class="panel"><div class="panel-head"><h2>Dados da loja</h2></div>
+        <form class="dash-form" data-form="store">
+          <label>Nome da loja<input name="name" required maxlength="80" value="${esc(s.name)}" placeholder="Ex.: Sabor da Lú"></label>
+          <label>Endereço da loja (link)
+            <span class="slug-row"><span>…/loja/?loja=</span>
+            <input name="slug" value="${esc(s.slug)}" placeholder="sabor-da-lu" autocomplete="off"></span>
+            <small>Letras minúsculas, números e hífens. Trocar o endereço muda o link divulgado.</small></label>
+          <label>Categoria
+            <input name="category" list="store-categories" value="${esc(s.category)}" placeholder="Ex.: Marmitas">
+            <datalist id="store-categories">${STORE_CATEGORIES.map((c) => `<option value="${esc(c)}">`).join("")}</datalist></label>
+          <label>Descrição<textarea name="description" maxlength="300" placeholder="O que você vende, para quem, o diferencial…">${esc(s.description)}</textarea></label>
+          ${imageFieldHtml({ name: "logoUrl", label: "Logo", value: s.logoUrl })}
+          ${imageFieldHtml({ name: "coverUrl", label: "Foto de capa", value: s.coverUrl, cover: true })}
+          <label>Endereço de coleta (onde o motoboy retira)
+            <input name="pickupAddress" value="${esc(s.pickupAddress)}" placeholder="Rua, número — bairro, Aracruz"></label>
+          <div class="form-grid">
+            <label>WhatsApp da loja<input name="whatsapp" inputmode="tel" value="${esc(s.whatsapp)}" placeholder="(27) 99999-0000"></label>
+            <label>Telefone<input name="phone" inputmode="tel" value="${esc(s.phone)}" placeholder="(27) 99999-0000"></label>
+          </div>
+          <div class="btn-row"><button class="btn-primary" type="submit">Salvar loja</button></div>
+        </form></div>
+    </div>`;
+}
+
+function renderHorarios() {
+  const rows = Modo.hoursToRows(dash.store.hours);
+  dashPanel("horarios").innerHTML = `
+    <h2 class="sec-title">Horários ${isDemoDash() ? "(exemplo)" : ""}</h2>
+    <p class="sec-sub">Fora do horário o cliente vê a loja fechada e não consegue pedir. Fecha menor que abre vira a madrugada (ex.: 18:00–02:00).</p>
+    <div class="panel">
+      <form class="dash-form" data-form="hours">
+        ${rows.map((row) => `
+        <div class="hours-row" data-day="${row.day}">
+          <span class="day">${row.label}</span>
+          <label>Abre<input type="time" name="open-${row.day}" value="${row.open}" ${row.closed ? "disabled" : ""}></label>
+          <label>Fecha<input type="time" name="close-${row.day}" value="${row.close}" ${row.closed ? "disabled" : ""}></label>
+          <label class="toggle-row closed-toggle"><span>Fechado</span>
+            <input type="checkbox" data-change="hours-closed" data-day="${row.day}" ${row.closed ? "checked" : ""}>
+            <span class="toggle" aria-hidden="true"></span></label>
+        </div>`).join("")}
+        <label>Preparo estimado (minutos)
+          <input name="prepMinutes" type="number" min="0" max="240" value="${dash.store.prepMinutes ?? 30}">
+          <small>Tempo médio entre confirmar o Pix e o pedido ficar pronto. Aparece para o cliente.</small></label>
+        <div class="btn-row"><button class="btn-primary" type="submit">Salvar horários</button></div>
+      </form>
+    </div>`;
+}
+
+function categoryName(id) {
+  return dash.categories.find((c) => String(c.id) === String(id))?.name || "Sem categoria";
+}
+function productThumbHtml(p) {
+  if (Modo.isHttpsUrl(p.photoUrl)) {
+    return `<img class="thumb-img" src="${esc(p.photoUrl)}" alt="" loading="lazy">`;
+  }
+  const hue = [...String(p.name || "")].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 360;
+  return `<div class="product-thumb" style="background:linear-gradient(140deg,hsl(${hue} 72% 46%),hsl(${hue + 28} 78% 58%))" aria-hidden="true">${esc(String(p.name || "LO").slice(0, 2).toUpperCase())}</div>`;
+}
+
+function catalogListHtml() {
+  const term = norm(dash.productSearch.trim());
+  const visible = dash.products.filter((p) =>
+    !term || norm(`${p.name} ${p.description || ""} ${categoryName(p.categoryId)}`).includes(term));
+  if (!dash.products.length) {
+    return `<div class="empty-state"><strong>Nenhum produto ainda</strong>
+      Cadastre o primeiro produto ou importe o cardápio de outra plataforma.</div>`;
+  }
+  if (!visible.length) return `<p class="fine">Nenhum produto encontrado para “${esc(dash.productSearch)}”.</p>`;
+  const groups = dash.categories
+    .map((cat) => ({ cat, items: visible.filter((p) => String(p.categoryId) === String(cat.id)) }))
+    .filter((g) => g.items.length);
+  const orphans = visible.filter((p) => !dash.categories.some((c) => String(c.id) === String(p.categoryId)));
+  if (orphans.length) groups.push({ cat: { id: "", name: "Sem categoria" }, items: orphans });
+  return groups.map(({ cat, items }) => `
+    <div class="cat-block"><div class="cat-head"><h3>${esc(cat.name)}</h3>
+      <span class="pill">${items.length} produto(s)</span></div>
+    ${items.map((p) => `
+      <div class="merchant-item">
+        ${productThumbHtml(p)}
+        <span class="grow"><strong>${esc(p.name)}</strong>
+          ${p.featured ? `<span class="badge-featured">destaque</span>` : ""}
+          <small>${(p.optionGroups?.length) ? `a partir de ${centsMoney(p.priceCents)} · ${p.optionGroups.length} grupo(s) de opções` : centsMoney(p.priceCents)}${p.available === false ? " · pausado" : ""}</small></span>
+        <button class="star-btn ${p.featured ? "on" : ""}" type="button" data-action="product-star"
+          data-id="${esc(p.id)}" aria-label="${p.featured ? "Tirar destaque de" : "Destacar"} ${esc(p.name)}"
+          aria-pressed="${Boolean(p.featured)}">★</button>
+        <button class="btn-ghost" type="button" data-action="product-edit" data-id="${esc(p.id)}">Editar</button>
+        <label class="toggle-row"><input type="checkbox" data-change="product-available" data-id="${esc(p.id)}"
+          aria-label="Disponibilidade de ${esc(p.name)}" ${p.available === false ? "" : "checked"}>
+          <span class="toggle" aria-hidden="true"></span></label>
+      </div>`).join("")}
+    </div>`).join("");
+}
+
+/* Editor de grupos de opções (montagem tipo açaí), dentro do formulário
+ * do produto: tamanho/cobertura/frutas/complementos, mínimo/máximo e
+ * adicional por opção. Salva junto com o produto (optionGroups). */
+function optionsEditorHtml(groups) {
+  return `<div class="options-editor" id="options-editor">
+    <h3>Opções de montagem</h3>
+    <p class="fine">Grupos que o cliente escolhe ao tocar no produto. Ex.: Tamanho (escolha 1, obrigatório), Cobertura (até 2), Frutas (até 3). Adicional pode ser R$ 0,00 (grátis). Sem grupos, o produto é vendido direto.</p>
+    ${groups.map((g, gi) => `
     <div class="editor-group">
       <div class="editor-row">
         <input class="grow" data-g-name="${gi}" value="${esc(g.name)}" aria-label="Nome do grupo" placeholder="Nome do grupo">
         <label>Mín. <input class="small" type="number" min="0" max="20" data-g-min="${gi}" value="${g.min || 0}"></label>
         <label>Máx. <input class="small" type="number" min="1" max="20" data-g-max="${gi}" value="${g.max || 1}"></label>
-        <button type="button" class="link-btn" data-g-remove="${gi}">Remover grupo</button>
+        <button type="button" class="link-btn" data-action="group-remove" data-gi="${gi}">Remover grupo</button>
       </div>
       ${g.options.map((o, oi) => `
       <div class="editor-row">
         <input class="grow" data-o-name="${gi}:${oi}" value="${esc(o.name)}" aria-label="Nome da opção" placeholder="Opção">
-        <label>+ R$ <input class="small" inputmode="decimal" data-o-price="${gi}:${oi}" value="${String(o.price || 0).replace(".", ",")}"></label>
+        <label>+ R$ <input class="small" inputmode="decimal" data-o-price="${gi}:${oi}" value="${Modo.centsToInput(o.priceCents) || "0,00"}"></label>
         <label><input type="checkbox" data-o-avail="${gi}:${oi}" ${o.available === false ? "" : "checked"}> disponível</label>
-        <button type="button" class="link-btn" data-o-remove="${gi}:${oi}">Remover</button>
+        <button type="button" class="link-btn" data-action="option-remove" data-gi="${gi}" data-oi="${oi}">Remover</button>
       </div>`).join("")}
-      <button type="button" class="btn-ghost" data-o-add="${gi}">+ Opção</button>
+      <button type="button" class="btn-ghost" data-action="option-add" data-gi="${gi}">+ Opção</button>
     </div>`).join("")}
-    <div class="order-actions">
-      <button type="button" class="btn-soft" id="editor-add-group">+ Grupo de opções</button>
-      <button type="button" class="btn-primary" id="editor-save" style="width:auto;padding:12px 20px">Salvar opções</button>
-      <button type="button" class="btn-ghost" id="editor-cancel">Cancelar</button>
-    </div>`;
-  const sync = () => {
-    optionsDraft.groups.forEach((g, gi) => {
-      g.name = box.querySelector(`[data-g-name="${gi}"]`).value.trim();
-      g.min = Math.max(0, Math.min(20, parseInt(box.querySelector(`[data-g-min="${gi}"]`).value, 10) || 0));
-      g.max = Math.max(1, Math.min(20, parseInt(box.querySelector(`[data-g-max="${gi}"]`).value, 10) || 1));
-      g.options.forEach((o, oi) => {
-        o.name = box.querySelector(`[data-o-name="${gi}:${oi}"]`).value.trim();
-        const raw = box.querySelector(`[data-o-price="${gi}:${oi}"]`).value.trim();
-        o.price = parseFloat(raw.includes(",") ? raw.replace(/\./g, "").replace(",", ".") : raw) || 0;
-        o.available = box.querySelector(`[data-o-avail="${gi}:${oi}"]`).checked;
-      });
+    <button type="button" class="btn-soft" data-action="group-add">+ Grupo de opções</button>
+  </div>`;
+}
+
+function syncOptionsDraftFromDom() {
+  const draft = dash.productDraft;
+  const box = $("#options-editor");
+  if (!draft || !box) return;
+  draft.optionGroups.forEach((g, gi) => {
+    g.name = box.querySelector(`[data-g-name="${gi}"]`)?.value.trim() || g.name;
+    g.min = Math.max(0, Math.min(20, parseInt(box.querySelector(`[data-g-min="${gi}"]`)?.value, 10) || 0));
+    g.max = Math.max(1, Math.min(20, parseInt(box.querySelector(`[data-g-max="${gi}"]`)?.value, 10) || 1));
+    g.options.forEach((o, oi) => {
+      o.name = box.querySelector(`[data-o-name="${gi}:${oi}"]`)?.value.trim() || o.name;
+      o.priceCents = Modo.parseMoneyToCents(box.querySelector(`[data-o-price="${gi}:${oi}"]`)?.value) || 0;
+      o.available = box.querySelector(`[data-o-avail="${gi}:${oi}"]`)?.checked !== false;
     });
-  };
-  box.querySelector("#editor-add-group").addEventListener("click", () => {
-    sync();
-    optionsDraft.groups.push({ id: `grupo-${Date.now().toString(36)}`, name: "Novo grupo", min: 0, max: 1,
-      options: [{ id: `opcao-${Date.now().toString(36)}`, name: "Nova opção", price: 0, available: true }] });
-    renderOptionsEditor();
-  });
-  box.querySelectorAll("[data-g-remove]").forEach((b) => b.addEventListener("click", () => {
-    sync(); optionsDraft.groups.splice(+b.dataset.gRemove, 1); renderOptionsEditor();
-  }));
-  box.querySelectorAll("[data-o-add]").forEach((b) => b.addEventListener("click", () => {
-    sync();
-    optionsDraft.groups[+b.dataset.oAdd].options.push(
-      { id: `opcao-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, name: "Nova opção", price: 0, available: true });
-    renderOptionsEditor();
-  }));
-  box.querySelectorAll("[data-o-remove]").forEach((b) => b.addEventListener("click", () => {
-    sync();
-    const [gi, oi] = b.dataset.oRemove.split(":").map(Number);
-    optionsDraft.groups[gi].options.splice(oi, 1); renderOptionsEditor();
-  }));
-  box.querySelector("#editor-cancel").addEventListener("click", () => { optionsDraft = null; renderOptionsEditor(); });
-  box.querySelector("#editor-save").addEventListener("click", () => {
-    sync();
-    const problems = [];
-    const groupIds = new Set();
-    optionsDraft.groups.forEach((g) => {
-      if (!g.name) problems.push("grupo sem nome");
-      if (g.max < g.min) problems.push(`"${g.name}": máximo menor que o mínimo`);
-      if (!g.options.length) problems.push(`"${g.name}" sem opções`);
-      if (g.options.some((o) => !o.name || !(o.price >= 0))) problems.push(`"${g.name}" com opção sem nome ou preço inválido`);
-      g.id = slugId(g.name, g.id);
-      if (groupIds.has(g.id)) g.id = `${g.id}-${Math.random().toString(36).slice(2, 6)}`;
-      groupIds.add(g.id);
-      const optionIds = new Set();
-      g.options.forEach((o) => {
-        o.id = slugId(o.name, o.id);
-        if (optionIds.has(o.id)) o.id = `${o.id}-${Math.random().toString(36).slice(2, 6)}`;
-        optionIds.add(o.id);
-      });
-    });
-    if (problems.length) { toast(`Confira as opções: ${problems[0]}. Nada foi salvo.`); return; }
-    p.optionGroups = structuredClone(optionsDraft.groups);
-    optionsDraft = null; renderOptionsEditor();
-    renderCatalog(); renderMerchantCatalog();
-    toast(`Opções de ${p.name} salvas no rascunho. O cliente já vê a montagem nova.`);
   });
 }
 
-const importSamples = {
-  planilha: [["Açaí montável 300 ml", "Açaí", "18,00", "opcoes"], ["Suco detox 500 ml", "Bebidas", "12,00"], ["Escondidinho de frango", "Marmitas", "24,90"]],
-  foto: [["Marmita de domingo", "Marmitas", "27,90"], ["Vitamina de banana", "Bebidas", "11,00"]],
-  link: [["Combo casal", "Combos", "49,90"], ["Salada caesar", "Lanches", "19,90"]],
+function syncProductDraftFromDom() {
+  const draft = dash.productDraft;
+  const form = document.querySelector('[data-form="product"]');
+  if (!draft || !form) return;
+  const data = new FormData(form);
+  draft.name = String(data.get("name") || "");
+  draft.categoryId = String(data.get("categoryId") || draft.categoryId);
+  draft.priceInput = String(data.get("price") || "");
+  draft.description = String(data.get("description") || "");
+  draft.photoUrl = String(data.get("photoUrl") || "");
+  draft.available = data.get("available") === "on";
+  draft.featured = data.get("featured") === "on";
+  draft.order = Math.max(0, parseInt(data.get("order"), 10) || 0);
+  syncOptionsDraftFromDom();
+}
+
+function validateOptionGroups(groups) {
+  const groupIds = new Set();
+  for (const g of groups) {
+    if (!g.name) return "Há um grupo de opções sem nome.";
+    if (g.max < g.min) return `“${g.name}”: o máximo é menor que o mínimo.`;
+    if (!g.options.length) return `“${g.name}” está sem opções.`;
+    if (g.options.some((o) => !o.name)) return `“${g.name}” tem opção sem nome.`;
+    g.id = slugId(g.name, g.id || "grupo");
+    if (groupIds.has(g.id)) g.id = `${g.id}-${Math.random().toString(36).slice(2, 6)}`;
+    groupIds.add(g.id);
+    const optionIds = new Set();
+    for (const o of g.options) {
+      o.id = slugId(o.name, o.id || "opcao");
+      if (optionIds.has(o.id)) o.id = `${o.id}-${Math.random().toString(36).slice(2, 6)}`;
+      optionIds.add(o.id);
+    }
+  }
+  return null;
+}
+
+function productFormHtml() {
+  const d = dash.productDraft;
+  if (!d) return "";
+  return `<div class="panel" id="product-editor">
+    <div class="panel-head"><h2>${d.id ? "Editar produto" : "Novo produto"}</h2></div>
+    <form class="dash-form" data-form="product">
+      <label>Nome<input name="name" required maxlength="120" value="${esc(d.name)}" placeholder="Ex.: Açaí montável"></label>
+      <div class="form-grid">
+        <label>Categoria<select name="categoryId" required>
+          ${dash.categories.map((c) => `<option value="${esc(c.id)}" ${String(c.id) === String(d.categoryId) ? "selected" : ""}>${esc(c.name)}</option>`).join("")}
+        </select></label>
+        <label>Preço (R$)<input name="price" required inputmode="decimal" value="${esc(d.priceInput)}" placeholder="22,90">
+          <small>${d.optionGroups.length ? "Preço base; adicionais das opções somam na montagem." : "Preço que o cliente paga pelo item."}</small></label>
+        <label>Ordem no cardápio<input name="order" type="number" min="0" max="9999" value="${d.order || 0}">
+          <small>Menor aparece primeiro.</small></label>
+      </div>
+      <label>Descrição<textarea name="description" maxlength="500" placeholder="Ingredientes, tamanho, serve quantas pessoas…">${esc(d.description)}</textarea></label>
+      ${imageFieldHtml({ name: "photoUrl", label: "Foto do produto", value: d.photoUrl })}
+      <div class="form-grid">
+        <label class="toggle-row"><span><strong>Disponível</strong><small>Desligue quando acabar.</small></span>
+          <input type="checkbox" name="available" ${d.available ? "checked" : ""}><span class="toggle" aria-hidden="true"></span></label>
+        <label class="toggle-row"><span><strong>Destaque</strong><small>Aparece em evidência na loja.</small></span>
+          <input type="checkbox" name="featured" ${d.featured ? "checked" : ""}><span class="toggle" aria-hidden="true"></span></label>
+      </div>
+      ${optionsEditorHtml(d.optionGroups)}
+      <div class="btn-row">
+        <button class="btn-primary" type="submit">Salvar produto</button>
+        <button class="btn-ghost" type="button" data-action="product-cancel">Cancelar</button>
+        ${d.id ? `<button class="btn-danger" type="button" data-action="product-delete" data-id="${esc(d.id)}">Excluir produto</button>` : ""}
+      </div>
+    </form></div>`;
+}
+
+function categoryFormHtml() {
+  const d = dash.categoryDraft;
+  if (!d) return "";
+  return `<form class="dash-form" data-form="category">
+    <div class="form-grid">
+      <label>Nome da categoria<input name="name" required maxlength="80" value="${esc(d.name)}" placeholder="Ex.: Marmitas"></label>
+      <label>Ordem<input name="order" type="number" min="0" max="9999" value="${d.order || 0}"></label>
+      <label class="toggle-row"><span><strong>Ativa</strong><small>Categoria inativa some da loja.</small></span>
+        <input type="checkbox" name="active" ${d.active ? "checked" : ""}><span class="toggle" aria-hidden="true"></span></label>
+    </div>
+    <div class="btn-row"><button class="btn-primary" type="submit">Salvar categoria</button>
+      <button class="btn-ghost" type="button" data-action="category-cancel">Cancelar</button></div>
+  </form>`;
+}
+
+const importSamplesDash = {
+  foto: [
+    { name: "Açaí montável", category: "Açaí", priceCents: 1800, description: "Monte tamanho, cobertura, frutas e complementos.", optionGroups: null },
+    { name: "Marmita de domingo", category: "Marmitas", priceCents: 2790, description: "", optionGroups: null },
+    { name: "Vitamina de banana", category: "Bebidas", priceCents: 1100, description: "", optionGroups: null },
+  ],
+  link: [
+    { name: "Combo casal", category: "Combos", priceCents: 4990, description: "", optionGroups: null },
+    { name: "Salada caesar", category: "Lanches", priceCents: 1990, description: "", optionGroups: null },
+  ],
 };
-function showImport(kind) {
-  const rows = importSamples[kind];
-  const label = { planilha: "planilha de exemplo", foto: "foto do cardápio (leitura simulada)", link: "link da loja (leitura simulada)" }[kind];
-  $("#import-preview").hidden = false;
-  $("#import-preview").innerHTML = `
-    <p class="fine">Prévia da importação por ${label}. Confira nomes e preços — nada entra sem a sua confirmação.</p>
-    <table class="import-table"><thead><tr><th>Produto</th><th>Categoria</th><th>Preço (R$)</th></tr></thead>
-    <tbody>${rows.map((r) => `<tr><td><input value="${esc(r[0])}" aria-label="Nome do produto">${r[3] === "opcoes" ? ' <small>com opções de montagem (tamanho, cobertura, frutas, complementos)</small>' : ""}</td><td><input value="${esc(r[1])}" aria-label="Categoria"></td><td class="price"><input value="${esc(r[2])}" inputmode="decimal" aria-label="Preço"></td></tr>`).join("")}</tbody></table>
-    <div class="order-actions">
-      <button class="btn-primary" id="import-confirm" type="button" style="width:auto;padding:13px 22px">Confirmar importação</button>
-      <button class="btn-ghost" id="import-cancel" type="button">Cancelar</button>
+
+function importHtml() {
+  const draft = dash.importDraft;
+  return `<div class="import-box">
+    <strong>Importar cardápio</strong>
+    <p>Traga produtos e preços sem recadastrar tudo. A importação entra como rascunho revisável: nada é salvo sem a sua confirmação.</p>
+    <form class="dash-form" data-form="import-csv">
+      <label>Planilha CSV (colar ou arquivo)
+        <textarea name="csv" placeholder="nome;categoria;preço;descrição&#10;Marmita executiva;Marmitas;22,90;Serve 1 pessoa"></textarea>
+        <small>Uma linha por produto, separada por ponto e vírgula ou vírgula. Cabeçalho é opcional.</small></label>
+      <div class="btn-row">
+        <button class="btn-soft" type="submit">Ler planilha colada</button>
+        <label class="btn-ghost" style="display:inline-flex;align-items:center;cursor:pointer">
+          Arquivo .csv<input type="file" accept=".csv,.txt,text/csv,text/plain" data-change="import-file" hidden></label>
+        <button class="btn-ghost" type="button" data-action="import-sample" data-kind="foto">Foto do cardápio (simulado)</button>
+        <button class="btn-ghost" type="button" data-action="import-sample" data-kind="link">Link da loja (simulado)</button>
+      </div>
+    </form>
+    ${draft ? `<div id="import-preview">
+      <p class="fine">${esc(draft.label)} Confira nomes, categorias e preços antes de confirmar.</p>
+      ${draft.errors?.length ? `<div class="dash-notice warn">${draft.errors.map((e) => `<p>${esc(e)}</p>`).join("")}</div>` : ""}
+      ${draft.rows.length ? `<table class="import-table"><thead><tr><th>Produto</th><th>Categoria</th><th>Preço (R$)</th><th></th></tr></thead>
+      <tbody>${draft.rows.map((r, i) => `<tr>
+        <td><input value="${esc(r.name)}" data-import-name="${i}" aria-label="Nome do produto">
+          ${r.optionGroups ? `<small>com opções de montagem (tamanho, cobertura, frutas, complementos)</small>` : ""}</td>
+        <td><input value="${esc(r.category)}" data-import-cat="${i}" aria-label="Categoria"></td>
+        <td class="price"><input value="${Modo.centsToInput(r.priceCents)}" inputmode="decimal" data-import-price="${i}" aria-label="Preço"></td>
+        <td><button type="button" class="link-btn" data-action="import-remove" data-i="${i}">Remover</button></td>
+      </tr>`).join("")}</tbody></table>
+      <div class="btn-row">
+        <button class="btn-primary" type="button" data-action="import-confirm">Confirmar importação (${draft.rows.length})</button>
+        <button class="btn-ghost" type="button" data-action="import-cancel">Cancelar</button>
+      </div>` : `<div class="btn-row"><button class="btn-ghost" type="button" data-action="import-cancel">Fechar</button></div>`}
+    </div>` : ""}
+  </div>`;
+}
+
+function renderCatalogo() {
+  dashPanel("catalogo").innerHTML = `
+    <h2 class="sec-title">Catálogo ${isDemoDash() ? "(exemplo)" : ""}</h2>
+    <p class="sec-sub">Categorias, produtos, preços, fotos e opções de montagem que o cliente vê no seu link.</p>
+    <div class="panel">
+      <div class="panel-head"><h2>Categorias</h2>
+        <button class="btn-ghost" type="button" data-action="category-new">+ Nova categoria</button></div>
+      ${categoryFormHtml()}
+      ${dash.categories.length ? dash.categories.map((c) => `
+        <div class="merchant-item"><span class="grow"><strong>${esc(c.name)}</strong>
+          <small>${dash.products.filter((p) => String(p.categoryId) === String(c.id)).length} produto(s)${c.active === false ? " · inativa" : ""}</small></span>
+          <button class="btn-ghost" type="button" data-action="category-edit" data-id="${esc(c.id)}">Editar</button>
+          <button class="btn-danger" type="button" data-action="category-delete" data-id="${esc(c.id)}">Excluir</button>
+        </div>`).join("") : `<p class="fine">Nenhuma categoria ainda. Crie a primeira para cadastrar produtos.</p>`}
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>Produtos</h2>
+        <button class="btn-ghost" type="button" data-action="product-new">+ Novo produto</button></div>
+      ${importHtml()}
+      <label class="search-box"><span class="sr-only">Buscar produto</span>
+        <input type="search" placeholder="Buscar no catálogo…" value="${esc(dash.productSearch)}" data-input="product-search"></label>
+      <div id="catalog-list">${catalogListHtml()}</div>
+    </div>
+    ${productFormHtml()}`;
+}
+
+function renderPix() {
+  const pix = dash.pix;
+  dashPanel("pix").innerHTML = `
+    <h2 class="sec-title">Pix de recebimento ${isDemoDash() ? "(exemplo)" : ""}</h2>
+    <p class="sec-sub">O cliente paga direto na sua conta. A Express não recebe nem segura o valor; você confirma o recebimento no seu banco antes de preparar.</p>
+    <div class="dash-cols">
+      <div class="panel"><div class="panel-head"><h2>Chave cadastrada</h2>
+        <span class="order-status ${pix.configured ? "ok" : "warn"}">${pix.configured ? "Configurado" : "Não configurado"}</span></div>
+        ${pix.configured ? `<p>Chave: <strong>${esc(pix.keyMasked)}</strong></p>
+          <p>Recebedor: <strong>${esc(pix.receiverName)}</strong> · ${esc(pix.city)}</p>
+          <p class="fine">Por segurança a chave completa nunca é exibida aqui; ela só aparece dentro do código Pix de cada pedido.</p>`
+          : `<p class="fine">Sem Pix configurado a loja não recebe pedidos pelo link.</p>`}
+        <h3 class="sub">Testar recebimento</h3>
+        <p class="fine">Gere um Pix de R$ 0,01 para a sua própria chave e pague com outra conta para conferir se cai na conta certa.</p>
+        <div class="btn-row"><button class="btn-soft" type="button" data-action="pix-test">Gerar teste de R$ 0,01</button></div>
+        ${dash.pixTest ? `<p class="pix-value">Valor: <strong>${centsMoney(dash.pixTest.amountCents)}</strong>
+            · recebedor <strong>${esc(dash.pixTest.receiverName || pix.receiverName)}</strong></p>
+          <label class="pix-copy"><span>Pix copia-e-cola do teste${isDemoDash() ? " (exemplo)" : ""}</span>
+            <span class="pix-copy-row"><input id="pix-test-code" readonly value="${esc(dash.pixTest.brCode)}">
+            <button class="btn-ghost" type="button" data-action="copy-pix-test">Copiar</button></span></label>` : ""}
+      </div>
+      <div class="panel"><div class="panel-head"><h2>${pix.configured ? "Trocar chave Pix" : "Cadastrar chave Pix"}</h2></div>
+        <form class="dash-form" data-form="pix">
+          <label>Chave Pix<input name="key" required autocomplete="off" placeholder="CPF, CNPJ, e-mail, telefone ou chave aleatória">
+            <small>${pix.configured ? "Para trocar recebedor ou cidade, informe a chave novamente." : "Use a chave da conta que deve receber as vendas."}</small></label>
+          <label>Nome do recebedor<input name="receiverName" required maxlength="80" value="${esc(pix.receiverName.replace(" (exemplo)", ""))}" placeholder="Como aparece no banco"></label>
+          <label>Cidade<input name="city" required maxlength="60" value="${esc(pix.city || "Aracruz")}"></label>
+          <div class="btn-row"><button class="btn-primary" type="submit">Salvar Pix</button></div>
+        </form></div>
     </div>`;
-  $("#import-cancel").addEventListener("click", () => { $("#import-preview").hidden = true; });
-  $("#import-confirm").addEventListener("click", () => {
-    const rows = [...document.querySelectorAll("#import-preview tbody tr")].map((tr) => {
-      const [name, cat, price] = [...tr.querySelectorAll("input")].map((i) => i.value.trim());
-      const value = parseFloat(price.includes(",") ? price.replace(/\./g, "").replace(",", ".") : price);
-      return { name, cat, value };
+}
+
+function renderEntrega() {
+  const s = dash.store;
+  dashPanel("entrega").innerHTML = `
+    <h2 class="sec-title">Entrega ${isDemoDash() ? "(exemplo)" : ""}</h2>
+    <p class="sec-sub">Escolha as regiões que a loja atende. As taxas são as vigentes da Express em Aracruz, buscadas do servidor — o cliente paga a taxa junto no Pix e o motoboy é chamado ao marcar o pedido pronto.</p>
+    <div class="panel">
+      <form class="dash-form" data-form="delivery">
+        ${dash.zones.length ? `<div class="zone-list">${dash.zones.map((z) => `
+          <label class="zone-row"><input type="checkbox" name="zone" value="${esc(z.zone)}"
+            ${s.areas.includes(z.zone) ? "checked" : ""}>
+            <span class="grow"><strong>${esc(z.zone)}</strong>
+            <small>${s.areas.includes(z.zone) ? "Região atendida" : "Não atendida"}</small></span>
+            <span class="zone-fee">${centsMoney(z.deliveryFeeCents)}</span></label>`).join("")}</div>`
+          : `<div class="dash-notice warn"><p><strong>Regiões e taxas indisponíveis agora.</strong>
+             Não foi possível buscar a tabela vigente no servidor, e nenhuma taxa é inventada aqui.</p>
+             <div class="btn-row"><button class="btn-soft" type="button" data-action="reload-zones">Buscar de novo</button></div></div>`}
+        <label>Pedido mínimo (produtos, R$)
+          <input name="minOrder" inputmode="decimal" value="${Modo.centsToInput(s.minOrderCents)}" placeholder="0,00">
+          <small>Vazio ou zero = sem pedido mínimo. A taxa de entrega não entra nessa conta.</small></label>
+        <div class="btn-row"><button class="btn-primary" type="submit" ${dash.zones.length ? "" : "disabled"}>Salvar entrega</button></div>
+      </form>
+    </div>`;
+}
+
+function couponCardHtml(coupon) {
+  const validity = [
+    coupon.startsAt ? `de ${fmtDate(coupon.startsAt)}` : "",
+    coupon.endsAt ? `até ${fmtDate(coupon.endsAt)}` : "",
+  ].filter(Boolean).join(" ");
+  return `<article class="coupon-card">
+    <header><span class="coupon-code">${esc(coupon.code)}</span>
+      <span class="order-status ${coupon.active ? "ok" : "bad"}">${coupon.active ? "Ativo" : "Inativo"}</span></header>
+    <p><strong>${esc(Modo.couponLabel(coupon, money))}</strong>
+      ${coupon.minOrderCents ? ` · pedido mínimo de ${centsMoney(coupon.minOrderCents)}` : " · sem pedido mínimo"}</p>
+    <p>${validity ? `Validade: ${validity} · ` : "Sem data de validade · "}
+      ${coupon.maxUses ? `limite de ${coupon.maxUses} uso(s)${coupon.usedCount != null ? ` (${coupon.usedCount} usado(s))` : ""}` : "usos ilimitados"}</p>
+    <div class="order-actions">
+      <button class="btn-ghost" type="button" data-action="coupon-edit" data-id="${esc(coupon.id)}">Editar</button>
+      <label class="toggle-row"><span>${coupon.active ? "Ativo" : "Inativo"}</span>
+        <input type="checkbox" data-change="coupon-active" data-id="${esc(coupon.id)}" ${coupon.active ? "checked" : ""}>
+        <span class="toggle" aria-hidden="true"></span></label>
+      <button class="btn-danger" type="button" data-action="coupon-delete" data-id="${esc(coupon.id)}">Excluir</button>
+    </div></article>`;
+}
+
+function couponFormHtml() {
+  const d = dash.couponDraft;
+  if (!d) return "";
+  return `<div class="panel" id="coupon-editor">
+    <div class="panel-head"><h2>${d.id ? "Editar cupom" : "Novo cupom"}</h2></div>
+    <form class="dash-form" data-form="coupon">
+      <div class="form-grid">
+        <label>Código<input name="code" required maxlength="30" value="${esc(d.code)}" placeholder="BEMVINDO10" autocomplete="off">
+          <small>O cliente digita esse código no pedido.</small></label>
+        <label>Tipo de desconto<select name="type">
+          <option value="percent" ${d.type === "percent" ? "selected" : ""}>Percentual (%)</option>
+          <option value="fixed" ${d.type === "fixed" ? "selected" : ""}>Valor fixo (R$)</option>
+        </select></label>
+        <label>Desconto<input name="value" required inputmode="decimal" value="${esc(d.valueInput)}" placeholder="10">
+          <small>Percentual: só o número (10 = 10%). Fixo: valor em reais.</small></label>
+        <label>Pedido mínimo (R$)<input name="minOrder" inputmode="decimal" value="${esc(d.minOrderInput)}" placeholder="30,00"></label>
+        <label>Começa em<input name="startsAt" type="datetime-local" value="${esc(d.startsAtInput)}"></label>
+        <label>Termina em<input name="endsAt" type="datetime-local" value="${esc(d.endsAtInput)}"></label>
+        <label>Limite de usos<input name="maxUses" type="number" min="1" value="${esc(d.maxUsesInput)}" placeholder="Vazio = ilimitado"></label>
+        <label class="toggle-row"><span><strong>Ativo</strong><small>Desligue para pausar o cupom.</small></span>
+          <input type="checkbox" name="active" ${d.active ? "checked" : ""}><span class="toggle" aria-hidden="true"></span></label>
+      </div>
+      <div class="btn-row"><button class="btn-primary" type="submit">Salvar cupom</button>
+        <button class="btn-ghost" type="button" data-action="coupon-cancel">Cancelar</button></div>
+    </form></div>`;
+}
+
+function renderCupons() {
+  dashPanel("cupons").innerHTML = `
+    <h2 class="sec-title">Cupons ${isDemoDash() ? "(exemplo)" : ""}</h2>
+    <p class="sec-sub">Desconto para atrair cliente pelo seu link. O desconto sai da loja e aparece separado no pedido.</p>
+    <div class="btn-row" style="margin:12px 0">
+      <button class="btn-soft" type="button" data-action="coupon-new">+ Novo cupom</button></div>
+    ${dash.coupons.length ? dash.coupons.map(couponCardHtml).join("")
+      : `<div class="empty-state"><strong>Nenhum cupom ainda</strong>Crie um cupom de boas-vindas para divulgar o link da loja.</div>`}
+    ${couponFormHtml()}`;
+}
+
+function renderRelatorios() {
+  const stats = dash.stats;
+  dashPanel("relatorios").innerHTML = `
+    <h2 class="sec-title">Relatórios ${isDemoDash() ? "(exemplo)" : ""}</h2>
+    <p class="sec-sub">Vendas da loja pelo link próprio, com Pix direto na sua conta.</p>
+    <div class="period-toggle" role="group" aria-label="Período do relatório" style="margin:12px 0">
+      ${[7, 30].map((days) => `<button type="button" class="${dash.statsDays === days ? "active" : ""}"
+        data-action="report-days" data-days="${days}" aria-pressed="${dash.statsDays === days}">Últimos ${days} dias</button>`).join("")}
+    </div>
+    ${stats ? `<div class="dash-grid">
+        <div class="stat-card highlight"><span>Faturamento no período</span><strong>${centsMoney(stats.period.revenueCents)}</strong></div>
+        <div class="stat-card"><span>Pedidos</span><strong>${stats.period.orders}</strong></div>
+        <div class="stat-card"><span>Ticket médio</span><strong>${centsMoney(stats.period.avgTicketCents)}</strong></div>
+        <div class="stat-card"><span>Hoje</span><strong>${stats.today.orders} pedido(s)</strong><small>${centsMoney(stats.today.revenueCents)} · ${stats.today.delivered} entregue(s)</small></div>
+      </div>
+      <div class="panel"><div class="panel-head"><h2>Mais pedidos no período</h2></div>
+        ${topProductsHtml(stats.period.topProducts)}</div>`
+      : `<div class="dash-notice warn"><p>Relatórios indisponíveis agora. Tente de novo em instantes.</p>
+         <div class="btn-row"><button class="btn-soft" type="button" data-action="refresh-orders">Atualizar</button></div></div>`}`;
+}
+
+function renderConfig() {
+  const settings = dash.store.settings;
+  const notifyRow = (key, title, hint) => `
+    <label class="toggle-row"><span><strong>${title}</strong><small>${hint}</small></span>
+      <input type="checkbox" name="${key}" ${settings[key] ? "checked" : ""}>
+      <span class="toggle" aria-hidden="true"></span></label>`;
+  dashPanel("config").innerHTML = `
+    <h2 class="sec-title">Configurações ${isDemoDash() ? "(exemplo)" : ""}</h2>
+    <p class="sec-sub">Avisos, conta e ajuda.</p>
+    <div class="dash-cols">
+      <div class="panel"><div class="panel-head"><h2>Notificações</h2></div>
+        <form class="dash-form" data-form="settings">
+          ${notifyRow("notifyNewOrder", "Novo pedido", "Avisar quando um cliente pedir pelo link.")}
+          ${notifyRow("notifyPix", "Cliente informou pagamento", "Avisar para conferir o Pix na conta.")}
+          ${notifyRow("notifyDelivery", "Entrega concluída", "Avisar quando o motoboy entregar.")}
+          <div class="btn-row"><button class="btn-primary" type="submit">Salvar notificações</button></div>
+        </form></div>
+      <div class="panel"><div class="panel-head"><h2>Conta</h2></div>
+        ${dash.mode === "real"
+          ? `<p>Conectado como <strong>${esc(dash.user?.email || "")}</strong>, a mesma conta do painel Express.</p>
+             <div class="btn-row"><button class="btn-ghost" type="button" data-action="sign-out">Sair da conta</button></div>`
+          : `<p class="fine">Você está na demonstração. Entre com a conta do painel no topo desta tela para configurar a sua loja de verdade.</p>`}
+        <h3 class="sub">Pedir pelo chat com a Muse</h3>
+        <p class="fine">No painel da Express você vincula a sua loja ao chat: aí dá para pedir motoboy conversando, sem abrir o painel. Os pedidos da loja própria aparecem aqui e a entrega segue a mesma fila de motoboys.</p>
+        <div class="btn-row"><a class="btn-soft" href="../">Abrir o painel Express</a></div>
+        <h3 class="sub">Suporte</h3>
+        <p class="fine">Dúvida sobre a loja, pedidos ou entregas? Fale com a Express.</p>
+        <div class="btn-row"><a class="btn-soft" href="https://wa.me/5527997042327" target="_blank" rel="noopener">WhatsApp (27) 99704-2327</a></div>
+      </div>
+    </div>`;
+}
+
+const DASH_RENDERERS = {
+  visao: renderVisao, pedidos: renderPedidos, loja: renderLoja,
+  horarios: renderHorarios, catalogo: renderCatalogo, pix: renderPix,
+  entrega: renderEntrega, cupons: renderCupons, relatorios: renderRelatorios,
+  config: renderConfig,
+};
+function renderSection(name) { DASH_RENDERERS[name]?.(); }
+function renderDashboard() {
+  renderDashHeader(); renderDashAuth(); renderDashAlert(); renderDashNav();
+  DASH_SECTIONS.forEach(([name]) => {
+    dashPanel(name).hidden = name !== dash.section;
+    renderSection(name);
+  });
+}
+function setDashSection(name) {
+  dash.section = name;
+  renderDashNav();
+  DASH_SECTIONS.forEach(([section]) => { dashPanel(section).hidden = section !== name; });
+  renderSection(name);
+  const nav = $("#dash-nav");
+  window.scrollTo({ top: Math.max(0, nav.getBoundingClientRect().top + window.scrollY - 150) });
+}
+
+/* ---------- Ações do dashboard (delegação) ---------- */
+async function copyText(text, okMsg) {
+  try { await navigator.clipboard.writeText(text); toast(okMsg); }
+  catch { toast(text); }
+}
+async function shareStoreLink() {
+  const link = dashStoreLink();
+  if (!link) { toast("Defina o endereço da loja na aba Loja antes de compartilhar."); return; }
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: dash.store.name || "Minha loja",
+        text: `Peça pelo link da ${dash.store.name || "loja"} e pague Pix direto para a loja:`, url: link });
+      return;
+    } catch { /* usuário cancelou ou sem suporte: cai para copiar */ }
+  }
+  copyText(link, isDemoDash() ? "Link de exemplo copiado." : "Link da loja copiado.");
+}
+
+async function refreshRealData() {
+  const [ordersResult, statsResult] = await Promise.allSettled([
+    callShop("listOrders", { limit: 50 }),
+    callShop("dashboard", { days: dash.statsDays }),
+  ]);
+  if (ordersResult.status === "fulfilled") dash.orders = ordersResult.value?.orders || [];
+  if (statsResult.status === "fulfilled") dash.stats = statsResult.value;
+  renderDashNav(); renderSection("visao"); renderSection("pedidos"); renderSection("relatorios");
+  return ordersResult.status === "fulfilled";
+}
+
+const DEMO_ORDER_NEXT = {
+  confirmPix: "confirmed", markPreparing: "preparing",
+  markReady: "dispatched", callCourier: "dispatched", rejectOrder: "rejected",
+};
+async function handleOrderAction(action, orderId, btn) {
+  const order = dash.orders.find((o) => String(o.id) === String(orderId));
+  if (!order) return;
+  let reason = "";
+  if (action === "rejectOrder") {
+    reason = window.prompt("Motivo da recusa (o cliente recebe esse aviso):", "Não conseguimos atender agora.");
+    if (reason === null) return;
+  }
+  if (isDemoDash()) {
+    order.status = DEMO_ORDER_NEXT[action] || order.status;
+    if (action === "rejectOrder") order.rejectReason = reason;
+    if (action === "markReady" || action === "callCourier") {
+      order.delivery = { orderCode: "EXP-EXEMPLO", status: "waiting", picked: false, done: false };
+      demoToast("Motoboy chamado: oferta enviada aos motoboys online.");
+    } else {
+      demoToast(`Pedido ${order.code}: ${Modo.orderStatusMeta(order).label}.`);
+    }
+    renderDashNav(); renderSection("pedidos"); renderSection("visao");
+    return;
+  }
+  btn.disabled = true;
+  try {
+    const updated = await callShop(action,
+      { orderId, ...(action === "rejectOrder" ? { reason } : {}) });
+    if (updated?.id) {
+      dash.orders = dash.orders.map((o) => (String(o.id) === String(updated.id) ? updated : o));
+    }
+    toast(action === "markReady" || action === "callCourier"
+      ? "Motoboy chamado pela Express." : `Pedido ${order.code} atualizado.`);
+    renderDashNav(); renderSection("pedidos"); renderSection("visao");
+    refreshRealData();
+  } catch (error) {
+    dashError(error, "Não foi possível atualizar o pedido.");
+    btn.disabled = false;
+  }
+}
+
+function openProductDraft(product) {
+  dash.productDraft = product ? {
+    id: product.id, categoryId: product.categoryId, name: product.name,
+    description: product.description || "",
+    priceInput: Modo.centsToInput(product.priceCents),
+    photoUrl: product.photoUrl || "", available: product.available !== false,
+    featured: product.featured === true, order: product.order || 0,
+    optionGroups: structuredClone(product.optionGroups || []),
+  } : {
+    id: null, categoryId: dash.categories[0]?.id || "", name: "", description: "",
+    priceInput: "", photoUrl: "", available: true, featured: false,
+    order: dash.products.length, optionGroups: [],
+  };
+  renderSection("catalogo");
+  $("#product-editor")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function saveProductFromForm(form) {
+  syncOptionsDraftFromDom();
+  const data = new FormData(form);
+  const name = String(data.get("name") || "").trim();
+  const categoryId = String(data.get("categoryId") || "");
+  const priceCents = Modo.parseMoneyToCents(data.get("price"));
+  const photoUrl = String(data.get("photoUrl") || "").trim();
+  if (!name) { toast("Informe o nome do produto."); return; }
+  if (!categoryId) { toast("Crie uma categoria antes de salvar o produto."); return; }
+  if (!(priceCents > 0)) { toast("Informe um preço válido, ex.: 22,90."); return; }
+  if (photoUrl && !Modo.isHttpsUrl(photoUrl)) { toast("A foto precisa ser um endereço https."); return; }
+  const groupsError = validateOptionGroups(dash.productDraft.optionGroups);
+  if (groupsError) { toast(groupsError); return; }
+  const payload = {
+    ...(dash.productDraft.id ? { id: dash.productDraft.id } : {}),
+    categoryId, name, description: String(data.get("description") || "").trim(),
+    priceCents, photoUrl, available: data.get("available") === "on",
+    featured: data.get("featured") === "on",
+    order: Math.max(0, parseInt(data.get("order"), 10) || 0),
+    optionGroups: dash.productDraft.optionGroups,
+  };
+  if (isDemoDash()) {
+    const id = payload.id || `demo-prod-${Date.now().toString(36)}`;
+    const saved = { ...payload, id };
+    dash.products = payload.id
+      ? dash.products.map((p) => (String(p.id) === String(id) ? saved : p))
+      : [...dash.products, saved];
+    dash.productDraft = null;
+    syncDemoCustomer(); renderSection("catalogo");
+    demoToast(`Produto ${name} salvo. O cliente já vê na demonstração.`);
+    return;
+  }
+  const saved = await callShop("saveProduct", payload);
+  const product = { ...payload, ...(saved?.id ? saved : {}),
+    id: saved?.id || payload.id, featured: saved?.featured ?? payload.featured };
+  dash.products = payload.id
+    ? dash.products.map((p) => (String(p.id) === String(product.id) ? product : p))
+    : [...dash.products, product];
+  dash.productDraft = null;
+  renderSection("catalogo");
+  toast(`Produto ${name} salvo.`);
+}
+
+async function quickSaveProduct(product, changes, msg) {
+  const updated = { ...product, ...changes };
+  if (isDemoDash()) {
+    dash.products = dash.products.map((p) => (String(p.id) === String(product.id) ? updated : p));
+    syncDemoCustomer(); renderSection("catalogo"); demoToast(msg);
+    return;
+  }
+  try {
+    await callShop("saveProduct", {
+      id: updated.id, categoryId: updated.categoryId, name: updated.name,
+      description: updated.description || "", priceCents: updated.priceCents,
+      photoUrl: updated.photoUrl || "", available: updated.available !== false,
+      featured: updated.featured === true, order: updated.order || 0,
+      optionGroups: updated.optionGroups || [],
     });
-    const seen = new Set(products.map((p) => norm(p.name)));
-    const problems = rows.filter((r) => !r.name || !(r.value > 0) || seen.has(norm(r.name)) || (seen.add(norm(r.name)), false));
-    if (problems.length) { toast("Confira a prévia: há item sem nome, preço inválido ou produto duplicado. Nada foi importado."); return; }
-    rows.forEach(({ name, cat, value }, index) => {
-      const withOptions = importSamples[kind][index]?.[3] === "opcoes";
-      products.push({ id: nextId++, cat: cat || "Outros", name, desc: "Item importado — edite a descrição.", price: value, available: true, hue: 210, initials: name.slice(0, 2).toUpperCase(),
-        ...(withOptions ? { optionGroups: acaiGroupsDemo() } : {}) });
+    dash.products = dash.products.map((p) => (String(p.id) === String(product.id) ? updated : p));
+    renderSection("catalogo"); toast(msg);
+  } catch (error) {
+    dashError(error); renderSection("catalogo");
+  }
+}
+
+function openCouponDraft(coupon) {
+  dash.couponDraft = coupon ? {
+    id: coupon.id, code: coupon.code, type: coupon.type,
+    valueInput: coupon.type === "fixed" ? Modo.centsToInput(coupon.value) : String(coupon.value),
+    minOrderInput: Modo.centsToInput(coupon.minOrderCents),
+    startsAtInput: toLocalInput(coupon.startsAt), endsAtInput: toLocalInput(coupon.endsAt),
+    maxUsesInput: coupon.maxUses ?? "", active: coupon.active !== false,
+  } : { id: null, code: "", type: "percent", valueInput: "", minOrderInput: "",
+    startsAtInput: "", endsAtInput: "", maxUsesInput: "", active: true };
+  renderSection("cupons");
+  $("#coupon-editor")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function reloadMyStore() {
+  const data = await callShop("myStore", {});
+  applyMyStore(data);
+}
+
+const dashActions = {
+  section: (btn) => setDashSection(btn.dataset.section),
+  "copy-link": () => {
+    const link = dashStoreLink();
+    if (!link) { toast("Defina o endereço da loja na aba Loja."); return; }
+    copyText(link, isDemoDash() ? "Link de exemplo copiado." : "Link da loja copiado.");
+  },
+  "share-link": () => shareStoreLink(),
+  "sign-out": async () => { await signOutDash(); },
+  "back-to-demo": () => resetDashToDemo(),
+  "retry-real": () => { if (dash.user) loadRealDashboard(dash.user, true); },
+  "refresh-orders": async (btn) => {
+    if (isDemoDash()) { demoToast("Pedidos atualizados."); renderSection("pedidos"); return; }
+    btn.disabled = true;
+    const ok = await refreshRealData();
+    toast(ok ? "Pedidos atualizados." : "Não foi possível atualizar agora.");
+  },
+  "order-filter": (btn) => { dash.orderFilter = btn.dataset.filter; renderSection("pedidos"); },
+  "order-toggle": (btn) => {
+    const id = btn.dataset.id;
+    if (dash.expandedOrders.has(id)) dash.expandedOrders.delete(id);
+    else dash.expandedOrders.add(id);
+    renderSection("pedidos");
+  },
+  "order-action": (btn) => handleOrderAction(btn.dataset.orderAction, btn.dataset.id, btn),
+  "resume-store": async (btn) => {
+    btn.disabled = true;
+    try {
+      if (isDemoDash()) {
+        dash.store.paused = false; dash.store.pauseUntil = null;
+        syncDemoCustomer(); demoToast("Loja reaberta para pedidos.");
+      } else {
+        if (dash.store.pauseUntil) await dashSaveStore({ pauseUntil: null }, "Pausa encerrada.");
+        if (dash.store.paused) {
+          await callShop("setPaused", { paused: false });
+          dash.store.paused = false;
+        }
+        toast("Loja reaberta para pedidos.");
+      }
+      renderDashboard();
+    } catch (error) { dashError(error); btn.disabled = false; }
+  },
+  "category-new": () => {
+    dash.categoryDraft = { id: null, name: "", order: dash.categories.length, active: true };
+    renderSection("catalogo");
+  },
+  "category-edit": (btn) => {
+    const cat = dash.categories.find((c) => String(c.id) === btn.dataset.id);
+    if (cat) dash.categoryDraft = { ...cat, active: cat.active !== false };
+    renderSection("catalogo");
+  },
+  "category-cancel": () => { dash.categoryDraft = null; renderSection("catalogo"); },
+  "category-delete": async (btn) => {
+    const cat = dash.categories.find((c) => String(c.id) === btn.dataset.id);
+    if (!cat || !window.confirm(`Excluir a categoria ${cat.name}?`)) return;
+    try {
+      if (isDemoDash()) {
+        if (dash.products.some((p) => String(p.categoryId) === String(cat.id))) {
+          toast("Mova ou exclua os produtos desta categoria antes."); return;
+        }
+        dash.categories = dash.categories.filter((c) => String(c.id) !== String(cat.id));
+        syncDemoCustomer(); demoToast(`Categoria ${cat.name} excluída.`);
+      } else {
+        await callShop("deleteCategory", { id: cat.id });
+        dash.categories = dash.categories.filter((c) => String(c.id) !== String(cat.id));
+        toast(`Categoria ${cat.name} excluída.`);
+      }
+      renderSection("catalogo");
+    } catch (error) { dashError(error); }
+  },
+  "product-new": () => {
+    if (!dash.categories.length) { toast("Crie uma categoria antes do primeiro produto."); return; }
+    openProductDraft(null);
+  },
+  "product-edit": (btn) => {
+    const product = dash.products.find((p) => String(p.id) === btn.dataset.id);
+    if (product) openProductDraft(product);
+  },
+  "product-cancel": () => { dash.productDraft = null; renderSection("catalogo"); },
+  "product-delete": async (btn) => {
+    const product = dash.products.find((p) => String(p.id) === btn.dataset.id);
+    if (!product || !window.confirm(`Excluir ${product.name} do catálogo?`)) return;
+    try {
+      if (isDemoDash()) {
+        dash.products = dash.products.filter((p) => String(p.id) !== String(product.id));
+        syncDemoCustomer(); demoToast(`${product.name} excluído.`);
+      } else {
+        await callShop("deleteProduct", { id: product.id });
+        dash.products = dash.products.filter((p) => String(p.id) !== String(product.id));
+        toast(`${product.name} excluído.`);
+      }
+      dash.productDraft = null;
+      renderSection("catalogo");
+    } catch (error) { dashError(error); }
+  },
+  "product-star": (btn) => {
+    const product = dash.products.find((p) => String(p.id) === btn.dataset.id);
+    if (product) quickSaveProduct(product, { featured: !product.featured },
+      product.featured ? `${product.name} saiu do destaque.` : `${product.name} em destaque.`);
+  },
+  "group-add": () => {
+    syncProductDraftFromDom();
+    dash.productDraft.optionGroups.push({
+      id: `grupo-${Date.now().toString(36)}`, name: "Novo grupo", min: 0, max: 1,
+      options: [{ id: `opcao-${Date.now().toString(36)}`, name: "Nova opção", priceCents: 0, available: true }],
     });
-    $("#import-preview").hidden = true;
-    renderChips(); renderCatalog(); renderMerchantCatalog();
-    toast("Cardápio importado para o rascunho da loja (simulação).");
+    renderSection("catalogo");
+  },
+  "group-remove": (btn) => {
+    syncProductDraftFromDom();
+    dash.productDraft.optionGroups.splice(+btn.dataset.gi, 1);
+    renderSection("catalogo");
+  },
+  "option-add": (btn) => {
+    syncProductDraftFromDom();
+    dash.productDraft.optionGroups[+btn.dataset.gi].options.push({
+      id: `opcao-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      name: "Nova opção", priceCents: 0, available: true,
+    });
+    renderSection("catalogo");
+  },
+  "option-remove": (btn) => {
+    syncProductDraftFromDom();
+    dash.productDraft.optionGroups[+btn.dataset.gi].options.splice(+btn.dataset.oi, 1);
+    renderSection("catalogo");
+  },
+  "import-sample": (btn) => {
+    const kind = btn.dataset.kind;
+    const rows = structuredClone(importSamplesDash[kind]);
+    if (kind === "foto") {
+      const acai = dash.products.find((p) => p.optionGroups?.length);
+      if (acai) rows[0].optionGroups = structuredClone(acai.optionGroups);
+    }
+    dash.importDraft = { rows, errors: [],
+      label: kind === "foto" ? "Prévia da leitura da foto (simulada)."
+        : "Prévia da leitura do link (simulada)." };
+    renderSection("catalogo");
+  },
+  "import-remove": (btn) => {
+    syncImportDraftFromDom();
+    dash.importDraft.rows.splice(+btn.dataset.i, 1);
+    renderSection("catalogo");
+  },
+  "import-cancel": () => { dash.importDraft = null; renderSection("catalogo"); },
+  "import-confirm": async (btn) => {
+    syncImportDraftFromDom();
+    const rows = dash.importDraft.rows;
+    const seen = new Set(dash.products.map((p) => norm(p.name)));
+    const problems = rows.filter((r) => !r.name || !(r.priceCents > 0) ||
+      seen.has(norm(r.name)) || (seen.add(norm(r.name)), false));
+    if (problems.length) {
+      toast("Confira a prévia: há item sem nome, preço inválido ou produto duplicado. Nada foi importado.");
+      return;
+    }
+    btn.disabled = true;
+    try {
+      if (isDemoDash()) {
+        let created = 0;
+        rows.forEach((row) => {
+          let cat = dash.categories.find((c) => norm(c.name) === norm(row.category));
+          if (!cat) {
+            cat = { id: `demo-cat-${slugId(row.category, "outros")}-${Date.now().toString(36)}`,
+              name: row.category || "Outros", order: dash.categories.length, active: true };
+            dash.categories.push(cat); created += 1;
+          }
+          dash.products.push({ id: `demo-prod-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+            categoryId: cat.id, name: row.name, description: row.description || "Item importado — edite a descrição.",
+            priceCents: row.priceCents, photoUrl: "", available: true, featured: false,
+            order: dash.products.length, optionGroups: row.optionGroups || [] });
+        });
+        dash.importDraft = null;
+        syncDemoCustomer(); renderSection("catalogo");
+        demoToast(`Cardápio importado: ${rows.length} produto(s)${created ? ` e ${created} categoria(s) nova(s)` : ""}.`);
+      } else {
+        const result = await callShop("importCatalog", { rows: rows.map((r) => ({
+          name: r.name, category: r.category, priceCents: r.priceCents,
+          ...(r.description ? { description: r.description } : {}),
+          ...(r.optionGroups?.length ? { optionGroups: r.optionGroups } : {}),
+        })) });
+        dash.importDraft = null;
+        await reloadMyStore();
+        renderSection("catalogo"); renderSection("visao");
+        toast(`Importação concluída: ${result?.imported ?? rows.length} produto(s)` +
+          `${result?.categoriesCreated ? `, ${result.categoriesCreated} categoria(s) criada(s)` : ""}.`);
+      }
+    } catch (error) { dashError(error, "A importação não foi concluída."); btn.disabled = false; }
+  },
+  "pix-test": async (btn) => {
+    btn.disabled = true;
+    try {
+      if (isDemoDash()) {
+        dash.pixTest = { amountCents: 1, receiverName: dash.pix.receiverName,
+          brCode: "00020126EXEMPLO-PIX-TESTE-1-CENTAVO-NAO-PAGAR" };
+        demoToast("Código de teste gerado.");
+      } else {
+        const result = await callShop("pixTest", {});
+        dash.pixTest = { amountCents: result?.amountCents ?? 1,
+          receiverName: result?.receiverName || dash.pix.receiverName,
+          brCode: result?.brCode || "" };
+        toast("Teste de R$ 0,01 gerado. Confira o recebedor no seu banco.");
+      }
+      renderSection("pix");
+    } catch (error) { dashError(error, "Não foi possível gerar o teste Pix."); btn.disabled = false; }
+  },
+  "copy-pix-test": () => copyText($("#pix-test-code")?.value || "", "Pix de teste copiado."),
+  "reload-zones": async (btn) => {
+    btn.disabled = true;
+    try {
+      callShop = callShop || initFirebase()?.callShop;
+      const result = await callShop("deliveryZones", {});
+      dash.zones = result?.areas || [];
+      if (isDemoDash() && !dash.store.areas.length && dash.zones.length) {
+        dash.store.areas = [dash.zones[0].zone];
+      }
+      renderSection("entrega");
+      toast(dash.zones.length ? "Regiões e taxas atualizadas do servidor." : "Taxas ainda indisponíveis.");
+    } catch (error) { dashError(error, "Taxas indisponíveis agora."); btn.disabled = false; }
+  },
+  "coupon-new": () => openCouponDraft(null),
+  "coupon-edit": (btn) => {
+    const coupon = dash.coupons.find((c) => String(c.id) === btn.dataset.id);
+    if (coupon) openCouponDraft(coupon);
+  },
+  "coupon-cancel": () => { dash.couponDraft = null; renderSection("cupons"); },
+  "coupon-delete": async (btn) => {
+    const coupon = dash.coupons.find((c) => String(c.id) === btn.dataset.id);
+    if (!coupon || !window.confirm(`Excluir o cupom ${coupon.code}?`)) return;
+    try {
+      if (isDemoDash()) {
+        dash.coupons = dash.coupons.filter((c) => String(c.id) !== String(coupon.id));
+        demoToast(`Cupom ${coupon.code} excluído.`);
+      } else {
+        await callShop("deleteCoupon", { id: coupon.id });
+        dash.coupons = dash.coupons.filter((c) => String(c.id) !== String(coupon.id));
+        toast(`Cupom ${coupon.code} excluído.`);
+      }
+      renderSection("cupons");
+    } catch (error) { dashError(error); }
+  },
+  "report-days": async (btn) => {
+    dash.statsDays = +btn.dataset.days;
+    if (isDemoDash()) {
+      dash.stats = demoStats(dash.statsDays);
+      renderSection("relatorios"); renderSection("visao");
+      return;
+    }
+    btn.disabled = true;
+    try {
+      dash.stats = await callShop("dashboard", { days: dash.statsDays });
+      renderSection("relatorios"); renderSection("visao");
+    } catch (error) { dashError(error, "Relatório indisponível agora."); btn.disabled = false; }
+  },
+};
+
+function syncImportDraftFromDom() {
+  if (!dash.importDraft) return;
+  dash.importDraft.rows.forEach((row, i) => {
+    row.name = document.querySelector(`[data-import-name="${i}"]`)?.value.trim() || row.name;
+    row.category = document.querySelector(`[data-import-cat="${i}"]`)?.value.trim() || row.category;
+    row.priceCents = Modo.parseMoneyToCents(
+      document.querySelector(`[data-import-price="${i}"]`)?.value) || 0;
+  });
+}
+
+const dashForms = {
+  login: async (form) => {
+    const data = new FormData(form);
+    const fb = initFirebase();
+    if (!fb) { toast("Login indisponível neste endereço agora."); return; }
+    const submit = form.querySelector("[type=submit]");
+    submit.disabled = true;
+    try {
+      await fb.signInWithEmailAndPassword(fb.auth,
+        String(data.get("email") || "").trim(), String(data.get("password") || ""));
+      // onAuthStateChanged carrega a loja real.
+    } catch (error) {
+      console.warn("Login:", error?.code || error);
+      toast(/invalid-credential|wrong-password|user-not-found/.test(error?.code || "")
+        ? "E-mail ou senha não conferem. Use a mesma conta do painel Express."
+        : "Não foi possível entrar agora. Confira a conexão e tente de novo.");
+      submit.disabled = false;
+    }
+  },
+  store: async (form) => {
+    const data = new FormData(form);
+    const name = String(data.get("name") || "").trim();
+    const slugRaw = String(data.get("slug") || "").trim();
+    const slug = slugRaw ? Modo.normalizeSlug(slugRaw) : Modo.slugifyName(name);
+    if (!name) { toast("Informe o nome da loja."); return; }
+    if (!slug) { toast("Endereço da loja inválido ou reservado. Use letras, números e hífens."); return; }
+    const logoUrl = String(data.get("logoUrl") || "").trim();
+    const coverUrl = String(data.get("coverUrl") || "").trim();
+    if ((logoUrl && !Modo.isHttpsUrl(logoUrl)) || (coverUrl && !Modo.isHttpsUrl(coverUrl))) {
+      toast("Logo e capa precisam ser endereços https."); return;
+    }
+    const whatsapp = String(data.get("whatsapp") || "").replace(/\D/g, "");
+    if (whatsapp && whatsapp.length < 10) { toast("Confira o WhatsApp com DDD."); return; }
+    await dashSaveStore({
+      name, slug, category: String(data.get("category") || "").trim(),
+      description: String(data.get("description") || "").trim(),
+      logoUrl, coverUrl,
+      pickupAddress: String(data.get("pickupAddress") || "").trim(),
+      whatsapp, phone: String(data.get("phone") || "").replace(/\D/g, ""),
+    }, "Loja salva.");
+    renderDashboard();
+  },
+  "pause-temp": async (form) => {
+    const minutes = parseInt(new FormData(form).get("minutes"), 10) || 60;
+    await dashSaveStore({ pauseUntil: Modo.pauseUntilFrom(minutes) },
+      `Loja pausada por ${minutes >= 60 ? `${minutes / 60} hora(s)` : `${minutes} minutos`}.`);
+    renderDashboard();
+  },
+  hours: async (form) => {
+    const rows = Modo.WEEK_ORDER;
+    const formRows = rows.map((day) => {
+      const row = form.querySelector(`[data-day="${day}"]`);
+      return { day, closed: row.querySelector("[data-change=hours-closed]").checked,
+        open: row.querySelector(`[name="open-${day}"]`).value,
+        close: row.querySelector(`[name="close-${day}"]`).value };
+    });
+    const { hours, error } = Modo.rowsToHours(formRows);
+    if (error) { toast(error); return; }
+    const prepMinutes = Math.max(0, Math.min(240,
+      parseInt(new FormData(form).get("prepMinutes"), 10) || 0));
+    await dashSaveStore({ hours, prepMinutes }, "Horários salvos.");
+    renderDashboard();
+  },
+  category: async (form) => {
+    const data = new FormData(form);
+    const name = String(data.get("name") || "").trim();
+    if (!name) { toast("Informe o nome da categoria."); return; }
+    const payload = { ...(dash.categoryDraft?.id ? { id: dash.categoryDraft.id } : {}),
+      name, order: Math.max(0, parseInt(data.get("order"), 10) || 0),
+      active: data.get("active") === "on" };
+    if (isDemoDash()) {
+      const id = payload.id || `demo-cat-${slugId(name, "cat")}-${Date.now().toString(36)}`;
+      const saved = { ...payload, id };
+      dash.categories = payload.id
+        ? dash.categories.map((c) => (String(c.id) === String(id) ? saved : c))
+        : [...dash.categories, saved];
+      dash.categoryDraft = null;
+      syncDemoCustomer(); renderSection("catalogo");
+      demoToast(`Categoria ${name} salva.`);
+      return;
+    }
+    const saved = await callShop("saveCategory", payload);
+    const category = { ...payload, ...(saved?.id ? saved : {}), id: saved?.id || payload.id };
+    dash.categories = payload.id
+      ? dash.categories.map((c) => (String(c.id) === String(category.id) ? category : c))
+      : [...dash.categories, category];
+    dash.categoryDraft = null;
+    renderSection("catalogo");
+    toast(`Categoria ${name} salva.`);
+  },
+  product: (form) => saveProductFromForm(form),
+  "import-csv": (form) => {
+    const text = String(new FormData(form).get("csv") || "");
+    const { rows, errors } = Modo.parseCsvCatalog(text);
+    dash.importDraft = { rows: rows.map((r) => ({ ...r, optionGroups: null })),
+      errors, label: "Prévia da planilha." };
+    renderSection("catalogo");
+    if (!rows.length) toast("Nenhum produto válido na planilha. Confira o formato.");
+  },
+  pix: async (form) => {
+    const data = new FormData(form);
+    const key = String(data.get("key") || "").trim();
+    const receiverName = String(data.get("receiverName") || "").trim();
+    const city = String(data.get("city") || "").trim();
+    if (!key || !receiverName || !city) { toast("Informe chave, recebedor e cidade."); return; }
+    if (isDemoDash()) {
+      dash.pix = { configured: true, keyMasked: `***${key.slice(-4)} (exemplo)`, receiverName, city };
+      dash.pixTest = null;
+      renderSection("pix"); renderSection("visao");
+      demoToast("Pix salvo. Faça o teste de R$ 0,01 para conferir.");
+      return;
+    }
+    const result = await callShop("savePix", { key, receiverName, city });
+    dash.pix = { configured: true, keyMasked: result?.keyMasked || "***",
+      receiverName: result?.receiverName || receiverName, city: result?.city || city };
+    dash.pixTest = null;
+    renderSection("pix"); renderSection("visao");
+    toast("Pix salvo. Faça o teste de R$ 0,01 para conferir a conta.");
+  },
+  delivery: async (form) => {
+    const data = new FormData(form);
+    const areas = data.getAll("zone").map(String);
+    if (!areas.length) { toast("Escolha pelo menos uma região de entrega."); return; }
+    const minOrderRaw = String(data.get("minOrder") || "").trim();
+    const minOrderCents = minOrderRaw ? Modo.parseMoneyToCents(minOrderRaw) : 0;
+    if (minOrderCents === null) { toast("Pedido mínimo inválido."); return; }
+    await dashSaveStore({ areas, minOrderCents }, "Entrega salva.");
+    renderDashboard();
+  },
+  coupon: async (form) => {
+    const data = new FormData(form);
+    const { input, error } = Modo.buildCouponInput({
+      id: dash.couponDraft?.id || null,
+      code: data.get("code"), type: data.get("type"), value: data.get("value"),
+      minOrder: data.get("minOrder"), startsAt: data.get("startsAt"),
+      endsAt: data.get("endsAt"), maxUses: data.get("maxUses"),
+      active: data.get("active") === "on",
+    });
+    if (error) { toast(error); return; }
+    if (isDemoDash()) {
+      const id = input.id || `demo-cup-${Date.now().toString(36)}`;
+      const saved = { ...input, id };
+      dash.coupons = input.id
+        ? dash.coupons.map((c) => (String(c.id) === String(id) ? saved : c))
+        : [...dash.coupons, saved];
+      dash.couponDraft = null;
+      renderSection("cupons");
+      demoToast(`Cupom ${input.code} salvo.`);
+      return;
+    }
+    const result = await callShop("saveCoupon", input);
+    if (Array.isArray(result?.coupons)) dash.coupons = result.coupons;
+    else if (result?.id) {
+      dash.coupons = input.id
+        ? dash.coupons.map((c) => (String(c.id) === String(result.id) ? { ...input, ...result } : c))
+        : [...dash.coupons, { ...input, ...result }];
+    } else {
+      await reloadMyStore();
+    }
+    dash.couponDraft = null;
+    renderSection("cupons");
+    toast(`Cupom ${input.code} salvo.`);
+  },
+  settings: async (form) => {
+    const data = new FormData(form);
+    await dashSaveStore({ settings: {
+      notifyNewOrder: data.get("notifyNewOrder") === "on",
+      notifyPix: data.get("notifyPix") === "on",
+      notifyDelivery: data.get("notifyDelivery") === "on",
+    } }, "Notificações salvas.");
+    renderSection("config");
+  },
+};
+
+function bindDashboard() {
+  const root = $("#view-lojista");
+  root.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-action]");
+    if (!btn || btn.disabled) return;
+    const handler = dashActions[btn.dataset.action];
+    if (!handler) return;
+    Promise.resolve(handler(btn)).catch((error) => dashError(error));
+  });
+  root.addEventListener("submit", (event) => {
+    const form = event.target.closest("[data-form]");
+    if (!form) return;
+    event.preventDefault();
+    const handler = dashForms[form.dataset.form];
+    if (!handler) return;
+    const submit = form.querySelector("[type=submit]");
+    if (submit) submit.disabled = true;
+    Promise.resolve(handler(form))
+      .catch((error) => dashError(error))
+      .finally(() => { if (submit?.isConnected) submit.disabled = false; });
+  });
+  root.addEventListener("change", async (event) => {
+    const el = event.target.closest("[data-change]");
+    if (!el) return;
+    try {
+      if (el.dataset.change === "store-open") {
+        const paused = !el.checked;
+        if (isDemoDash()) {
+          dash.store.paused = paused;
+          syncDemoCustomer();
+          demoToast(paused ? "Loja pausada: clientes veem o aviso e não conseguem pedir."
+            : "Loja reaberta para pedidos.");
+        } else {
+          await callShop("setPaused", { paused });
+          dash.store.paused = paused;
+          toast(paused ? "Loja pausada." : "Loja reaberta para pedidos.");
+        }
+        renderDashboard();
+      } else if (el.dataset.change === "product-available") {
+        const product = dash.products.find((p) => String(p.id) === el.dataset.id);
+        if (product) await quickSaveProduct(product, { available: el.checked },
+          `${product.name} ${el.checked ? "voltou ao cardápio" : "foi pausado no cardápio"}.`);
+      } else if (el.dataset.change === "coupon-active") {
+        const coupon = dash.coupons.find((c) => String(c.id) === el.dataset.id);
+        if (!coupon) return;
+        if (isDemoDash()) {
+          coupon.active = el.checked;
+          renderSection("cupons");
+          demoToast(`Cupom ${coupon.code} ${el.checked ? "ativado" : "pausado"}.`);
+        } else {
+          await callShop("saveCoupon", { id: coupon.id, code: coupon.code, type: coupon.type,
+            value: coupon.value, minOrderCents: coupon.minOrderCents || 0,
+            startsAt: coupon.startsAt || null, endsAt: coupon.endsAt || null,
+            maxUses: coupon.maxUses || null, active: el.checked });
+          coupon.active = el.checked;
+          renderSection("cupons");
+          toast(`Cupom ${coupon.code} ${el.checked ? "ativado" : "pausado"}.`);
+        }
+      } else if (el.dataset.change === "hours-closed") {
+        const row = el.closest(".hours-row");
+        row.querySelectorAll("input[type=time]").forEach((input) => { input.disabled = el.checked; });
+      } else if (el.dataset.change === "import-file") {
+        const file = el.files?.[0];
+        if (!file) return;
+        const text = await file.text();
+        const { rows, errors } = Modo.parseCsvCatalog(text);
+        dash.importDraft = { rows: rows.map((r) => ({ ...r, optionGroups: null })),
+          errors, label: `Prévia do arquivo ${file.name}.` };
+        renderSection("catalogo");
+        if (!rows.length) toast("Nenhum produto válido no arquivo. Confira o formato.");
+      }
+    } catch (error) {
+      dashError(error);
+      renderDashboard();
+    }
+  });
+  root.addEventListener("input", (event) => {
+    const search = event.target.closest("[data-input=product-search]");
+    if (search) {
+      dash.productSearch = search.value;
+      const list = $("#catalog-list");
+      if (list) list.innerHTML = catalogListHtml();
+      return;
+    }
+    const imageInput = event.target.closest("[data-image-input]");
+    if (imageInput) {
+      const preview = imageInput.closest(".img-preview")?.querySelector("[data-preview-for]");
+      const value = imageInput.value.trim();
+      if (preview && Modo.isHttpsUrl(value)) {
+        if (preview.tagName === "IMG") preview.src = value;
+        else {
+          const img = document.createElement("img");
+          img.src = value; img.alt = "Prévia da imagem";
+          img.dataset.previewFor = imageInput.dataset.imageInput;
+          if (imageInput.name === "coverUrl") img.className = "cover";
+          preview.replaceWith(img);
+        }
+      }
+    }
+  });
+}
+
+/* Demonstração: editar no dashboard reflete na visão do cliente. */
+function syncDemoCustomer() {
+  if (mode !== "demo" || !dash || dash.mode !== "demo") return;
+  const catName = new Map(dash.categories.map((c) => [String(c.id), c.name]));
+  products = dash.products
+    .filter((p) => dash.categories.find((c) => String(c.id) === String(p.categoryId))?.active !== false)
+    .map((p) => ({
+      id: /^demo-prod-\d+$/.test(p.id) ? Number(p.id.slice(10)) : p.id,
+      featured: p.featured === true,
+      cat: catName.get(String(p.categoryId)) || "Cardápio",
+      name: p.name, desc: p.description || "", price: p.priceCents / 100,
+      available: p.available !== false, photoUrl: Modo.isHttpsUrl(p.photoUrl) ? p.photoUrl : "",
+      hue: [...p.name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 360,
+      initials: p.name.slice(0, 2).toUpperCase(),
+      optionGroups: (p.optionGroups || []).map((g) => ({
+        id: g.id, name: g.name, min: g.min || 0, max: g.max || 1,
+        options: g.options.map((o) => ({ id: o.id, name: o.name,
+          price: (o.priceCents || 0) / 100, available: o.available !== false })),
+      })),
+    }));
+  if (!categories().includes(activeCat)) activeCat = "Tudo";
+  storeOpen = storeStatusInfo().open;
+  $("#store-name").textContent = dash.store.name || "Sabor da Lú";
+  $("#store-sub").textContent = dash.store.description ||
+    "Marmitas e lanches · Centro, Aracruz · loja de exemplo";
+  const logo = $("#store-logo");
+  if (Modo.isHttpsUrl(dash.store.logoUrl)) logo.innerHTML = `<img src="${esc(dash.store.logoUrl)}" alt="">`;
+  else logo.textContent = (dash.store.name || "SL").slice(0, 2).toUpperCase();
+  const cover = document.querySelector(".hero-cover");
+  if (Modo.isHttpsUrl(dash.store.coverUrl)) {
+    cover.style.backgroundImage = `url("${dash.store.coverUrl.replace(/"/g, "")}")`;
+    cover.style.backgroundSize = "cover"; cover.style.backgroundPosition = "center";
+  } else { cover.style.backgroundImage = ""; }
+  const badge = $("#store-status");
+  badge.textContent = storeOpen ? "Aberta agora" : storeStatusInfo().label;
+  badge.classList.toggle("closed", !storeOpen);
+  renderChips(); renderCatalog();
+}
+
+/* ---------- Login e dados reais ---------- */
+function resetDashToDemo() {
+  const section = dash?.section || "visao";
+  const zones = dash?.zones || [];
+  dash = demoDashState();
+  dash.section = section;
+  dash.zones = zones;
+  const fb0 = initFirebase();
+  dash.authAvailable = Boolean(fb0?.auth && fb0.signInWithEmailAndPassword && fb0.onAuthStateChanged);
+  if (zones.length && !dash.store.areas.length) dash.store.areas = [zones[0].zone];
+  renderDashboard();
+  syncDemoCustomer();
+}
+
+async function signOutDash() {
+  const fb = initFirebase();
+  try { if (fb) await fb.signOut(fb.auth); } catch { /* sessão já encerrada */ }
+  resetDashToDemo();
+  toast("Você saiu. A demonstração continua disponível.");
+}
+
+async function loadRealDashboard(user, force = false) {
+  if (!force && dash.loadingUid === user.uid && dash.mode === "real") return;
+  dash.loadingUid = user.uid;
+  dash.user = { uid: user.uid, email: user.email || "" };
+  dash.mode = "loading"; dash.alert = null;
+  renderDashboard();
+  try {
+    callShop = callShop || initFirebase()?.callShop;
+    if (!callShop) throw Object.assign(new Error("Serviço indisponível neste endereço."),
+      { code: "functions/unavailable" });
+    const data = await callShop("myStore", {});
+    applyMyStore(data);
+    dash.mode = "real";
+    dash.hasStorefront = Boolean(data?.storefront);
+    dash.coupons = Array.isArray(data?.coupons) ? data.coupons : [];
+    if (!dash.zones.length) {
+      try {
+        const zones = await callShop("deliveryZones", {});
+        dash.zones = zones?.areas || [];
+      } catch { dash.zones = []; }
+    }
+    const [ordersResult, statsResult] = await Promise.allSettled([
+      callShop("listOrders", { limit: 50 }),
+      callShop("dashboard", { days: dash.statsDays }),
+    ]);
+    dash.orders = ordersResult.status === "fulfilled" ? (ordersResult.value?.orders || []) : [];
+    dash.stats = statsResult.status === "fulfilled" ? statsResult.value : null;
+    if (ordersResult.status !== "fulfilled" || statsResult.status !== "fulfilled") {
+      dash.alert = "Pedidos ou relatórios estão indisponíveis agora; as configurações da loja foram carregadas.";
+    }
+    dash.expandedOrders = new Set(dash.orders.slice(0, 1).map((o) => o.id));
+    renderDashboard();
+  } catch (error) {
+    console.warn("myStore:", error?.code || error);
+    const code = String(error?.code || "");
+    if (code.includes("permission-denied") || code.includes("unauthenticated")) {
+      dash.mode = "denied";
+      dash.alert = error?.message || "";
+    } else {
+      dash.mode = "error";
+      dash.alert = error?.message || "";
+    }
+    renderDashboard();
+  }
+}
+
+function initDashboard() {
+  dash = demoDashState();
+  bindDashboard();
+  renderDashboard();
+  // Com slug de loja real a visão do lojista fica oculta: nada de login aqui.
+  if (Modo.slugFromUrl(location.search, location.pathname)) return;
+  const fb = initFirebase();
+  dash.authAvailable = Boolean(fb?.auth && fb.signInWithEmailAndPassword && fb.onAuthStateChanged);
+  renderDashAuth();
+  if (!fb) return;
+  fb.onAuthStateChanged(fb.auth, (user) => {
+    if (user) {
+      if (dash.mode === "demo" || dash.user?.uid !== user.uid) loadRealDashboard(user);
+    } else if (dash.mode !== "demo") {
+      resetDashToDemo();
+    }
   });
 }
 
@@ -565,6 +2215,7 @@ function setView(merchant) {
   $("#tab-lojista").setAttribute("aria-pressed", String(merchant));
   $("#cart-bar").hidden = merchant || cartTotals().count === 0;
   window.scrollTo({ top: 0 });
+  if (merchant && dash?.mode === "real") refreshRealData();
 }
 $("#tab-cliente").addEventListener("click", () => setView(false));
 $("#tab-lojista").addEventListener("click", () => setView(true));
@@ -597,29 +2248,6 @@ $("#track-advance").addEventListener("click", () => {
   if (mode === "real") { refreshRealStatus(); return; }
   trackStep = Math.min(4, trackStep + 1); renderTimeline();
 });
-$("#copy-link").addEventListener("click", async () => {
-  try { await navigator.clipboard.writeText("https://expressentregas.com.br/loja/sabor-da-lu"); toast("Link de exemplo copiado."); }
-  catch { toast("Link de exemplo: expressentregas.com.br/loja/sabor-da-lu"); }
-});
-document.querySelectorAll("[data-hours]").forEach((i) => i.addEventListener("change", () => toast("Horário atualizado no rascunho (simulação).")));
-$("#add-product").addEventListener("click", () => {
-  products.push({ id: nextId++, cat: "Novidades", name: "Novo produto (edite)", desc: "Descreva o item para o cliente.", price: 10, available: true, hue: 265, initials: "NP", optionGroups: [] });
-  toast("Produto criado. Use o botão Opções para montar grupos como tamanho e complementos.");
-  renderChips(); renderCatalog(); renderMerchantCatalog();
-});
-document.querySelectorAll("[data-import]").forEach((b) => b.addEventListener("click", () => showImport(b.dataset.import)));
-$("#store-open").addEventListener("change", (e) => {
-  if (mode === "real") return; // visão do lojista é só da demonstração
-  storeOpen = e.target.checked;
-  const badge = $("#store-status");
-  badge.textContent = storeOpen ? "Aberta agora" : "Pausada";
-  badge.classList.toggle("closed", !storeOpen);
-  renderCatalog();
-  toast(storeOpen ? "Loja reaberta para pedidos." : "Loja pausada: clientes veem o aviso e não conseguem pedir.");
-});
-$("#pix-test").addEventListener("click", () => {
-  $("#pix-test-result").textContent = "Simulação: código de R$ 0,01 gerado para a chave da loja. No produto, você confirma se caiu na conta certa antes de abrir.";
-});
 
 
 /* ---------- Loja real (Function `shop`) ---------- */
@@ -636,7 +2264,9 @@ function showNotice(text) {
  * ../firebase-config.js (window.EXPRESS_FIREBASE_CONFIG, sem segredo) e
  * bundle em ../vendor/firebase.bundle.js (window.ExpressFirebase),
  * httpsCallable na região southamerica-east1. */
-function initShopCallable() {
+let firebaseCtx = null;
+function initFirebase() {
+  if (firebaseCtx) return firebaseCtx;
   const config = window.EXPRESS_FIREBASE_CONFIG || {};
   const fb = window.ExpressFirebase;
   if (!config.apiKey || !fb?.initializeApp || !fb?.getFunctions || !fb?.httpsCallable) return null;
@@ -646,11 +2276,26 @@ function initShopCallable() {
   if (config.projectId !== "express-entregas-2-testes" && !localEmulator) return null;
   const app = fb.initializeApp(config);
   const functions = fb.getFunctions(app, "southamerica-east1");
+  const auth = fb.getAuth ? fb.getAuth(app) : null;
   if (localEmulator && fb.connectFunctionsEmulator) {
     fb.connectFunctionsEmulator(functions, "127.0.0.1", 5001);
   }
+  if (localEmulator && auth && fb.connectAuthEmulator) {
+    fb.connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+  }
   const callable = fb.httpsCallable(functions, "shop", { timeout: 20000 });
-  return async (action, input) => (await callable({ action, input })).data;
+  firebaseCtx = {
+    app, auth,
+    callShop: async (action, input) => (await callable({ action, input })).data,
+    signInWithEmailAndPassword: fb.signInWithEmailAndPassword,
+    signOut: fb.signOut,
+    onAuthStateChanged: fb.onAuthStateChanged,
+  };
+  callShop = firebaseCtx.callShop;
+  return firebaseCtx;
+}
+function initShopCallable() {
+  return initFirebase()?.callShop || null;
 }
 
 function applyRealStore(store) {
@@ -671,6 +2316,12 @@ function applyRealStore(store) {
   badge.textContent = Modo.acceptingLabel(store);
   badge.classList.toggle("closed", !storeOpen);
   $("#store-sub").textContent = store.description || "Peça direto da loja, com entrega Express.";
+  if (/^https:\/\//.test(store.coverUrl || "")) {
+    const cover = document.querySelector(".hero-cover");
+    cover.style.backgroundImage = `url("${store.coverUrl.replace(/"/g, "")}")`;
+    cover.style.backgroundSize = "cover";
+    cover.style.backgroundPosition = "center";
+  }
   const logo = $("#store-logo");
   if (/^https:\/\//.test(store.logoUrl || "")) {
     logo.innerHTML = `<img src="${esc(store.logoUrl)}" alt="">`;
@@ -734,6 +2385,11 @@ async function loadDemoZones() {
     callShop = callShop || initShopCallable();
     if (!callShop) throw Object.assign(new Error("config"), { code: "functions/unavailable" });
     const result = await callShop("deliveryZones", {});
+    if (dash && dash.mode === "demo") {
+      dash.zones = result?.areas || [];
+      if (!dash.store.areas.length && dash.zones.length) dash.store.areas = [dash.zones[0].zone];
+      renderSection("entrega"); renderSection("visao");
+    }
     if (!applyZones(result?.areas)) throw new Error("sem zonas");
     $("#bairro-fine").textContent =
       "A loja é de exemplo, mas as regiões e taxas são as vigentes da Express em Aracruz, buscadas do servidor. Informe o nome do bairro e escolha a região correspondente.";
@@ -772,6 +2428,7 @@ async function createRealOrder(formEl) {
     rua: String(data.get("rua") || ""), numero: String(data.get("numero") || ""),
     complemento: String(data.get("complemento") || ""), referencia: String(data.get("referencia") || ""),
     bairroNome: String(data.get("bairroNome") || ""), zona: $("#bairro").value,
+    cupom: String(data.get("cupom") || ""),
     observacao: String(data.get("observacao") || ""),
   };
   if (!form.bairroNome.trim()) { toast("Informe o nome do bairro."); $("#bairro-nome").focus(); return; }
@@ -851,7 +2508,7 @@ async function reportRealPaid() {
   }
 }
 
-renderChips(); renderCatalog(); renderOrders(); renderMerchantCatalog(); renderTimeline();
+renderChips(); renderCatalog(); renderTimeline(); initDashboard();
 /* Com slug: tenta a loja real e degrada para a demonstração identificada
  * se não der. Sem slug: demonstração, mas regiões/taxas são buscadas do
  * servidor (deliveryZones) — nunca lista fixa no cliente. */

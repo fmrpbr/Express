@@ -546,6 +546,10 @@
       ".read": false,
       ".write": false
     },
+    "shopCoupons": {
+      ".read": false,
+      ".write": false
+    },
     "shopOrders": {
       ".read": "auth != null && auth.token.admin === true",
       "$orderId": {

@@ -119,3 +119,74 @@ test("mapCatalog e createOrder carregam opções de montagem", () => {
   assert.deepEqual(input.items, [{ productId: "acai", qty: 1, note: "sem açúcar",
     options: [{ groupId: "tamanho", optionId: "500ml" }] }]);
 });
+
+test("dashboard: dinheiro pt-BR vira centavos e volta para o campo", () => {
+  assert.equal(Modo.parseMoneyToCents("22,90"), 2290);
+  assert.equal(Modo.parseMoneyToCents("22.90"), 2290);
+  assert.equal(Modo.parseMoneyToCents("1.234,56"), 123456);
+  assert.equal(Modo.parseMoneyToCents("R$ 10"), 1000);
+  assert.equal(Modo.parseMoneyToCents("abc"), null);
+  assert.equal(Modo.parseMoneyToCents(""), null);
+  assert.equal(Modo.centsToInput(2290), "22,90");
+  assert.equal(Modo.centsToInput(0), "");
+});
+
+test("dashboard: link da loja usa ?loja=<slug> e slug sai do nome", () => {
+  assert.equal(Modo.storeLink("sabor-da-lu", "https://www.expressentregas.com.br"),
+    "https://www.expressentregas.com.br/loja/?loja=sabor-da-lu");
+  assert.equal(Modo.storeLink("inválido!", "https://x"), "");
+  assert.equal(Modo.slugifyName("Sabor da Lú Marmitas"), "sabor-da-lu-marmitas");
+});
+
+test("dashboard: horários formulário <-> servidor, fechado some do objeto", () => {
+  const rows = Modo.hoursToRows({ 1: { open: "10:30", close: "22:00" } });
+  assert.equal(rows[0].label, "Segunda");
+  assert.equal(rows[0].closed, false);
+  assert.equal(rows[6].label, "Domingo");
+  assert.equal(rows[6].closed, true);
+  const ok = Modo.rowsToHours(rows);
+  assert.deepEqual(ok.hours, { 1: { open: "10:30", close: "22:00" } });
+  assert.match(Modo.rowsToHours(rows.map((r) => ({ ...r, closed: true }))).error, /pelo menos um dia/);
+  const bad = rows.map((r) => ({ ...r }));
+  bad[0] = { ...bad[0], closed: false, open: "22:00", close: "22:00" };
+  assert.match(Modo.rowsToHours(bad).error, /Segunda/);
+});
+
+test("dashboard: status do pedido define rótulo e ações do lojista", () => {
+  assert.deepEqual(Modo.orderStatusMeta({ status: "awaiting_confirmation" }).actions,
+    ["confirmPix", "rejectOrder"]);
+  assert.equal(Modo.orderStatusMeta({ status: "preparing" }).label, "Em preparo");
+  assert.deepEqual(Modo.orderStatusMeta({ status: "ready" }).actions, ["callCourier"]);
+  assert.equal(Modo.orderStatusMeta({ status: "dispatched", delivery: { done: true } }).label, "Entregue");
+  assert.equal(Modo.orderMatchesFilter({ status: "awaiting_payment" }, "aguardando"), true);
+  assert.equal(Modo.orderMatchesFilter({ status: "dispatched", delivery: { done: true } }, "encerrados"), true);
+  assert.equal(Modo.orderMatchesFilter({ status: "preparing" }, "aguardando"), false);
+});
+
+test("dashboard: CSV com ;, cabeçalho e preço pt-BR; linha ruim vira erro", () => {
+  const { rows, errors } = Modo.parseCsvCatalog(
+    "nome;categoria;preço;descrição\nMarmita executiva;Marmitas;22,90;Serve 1 pessoa\nSem preço;Marmitas;\nSuco;Bebidas;10,00");
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[0], { name: "Marmita executiva", category: "Marmitas",
+    priceCents: 2290, description: "Serve 1 pessoa" });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /Linha 3/);
+  const comma = Modo.parseCsvCatalog('"Combo, casal",Combos,"49,90"');
+  assert.equal(comma.rows[0].name, "Combo, casal");
+  assert.equal(comma.rows[0].priceCents, 4990);
+});
+
+test("dashboard: cupom percentual/fixo, datas e validações", () => {
+  const pct = Modo.buildCouponInput({ code: " bemvindo10 ", type: "percent", value: "10",
+    minOrder: "30,00", startsAt: "", endsAt: "", maxUses: "", active: true });
+  assert.deepEqual(pct.input, { code: "BEMVINDO10", type: "percent", value: 10,
+    minOrderCents: 3000, startsAt: null, endsAt: null, maxUses: null, active: true });
+  const fixed = Modo.buildCouponInput({ code: "ENTREGA5", type: "fixed", value: "5,00",
+    minOrder: "", maxUses: "50" });
+  assert.equal(fixed.input.value, 500);
+  assert.equal(fixed.input.maxUses, 50);
+  assert.match(Modo.buildCouponInput({ code: "x", type: "percent", value: "10" }).error, /Código/);
+  assert.match(Modo.buildCouponInput({ code: "ABC", type: "percent", value: "150" }).error, /100%/);
+  assert.equal(Modo.couponLabel({ type: "percent", value: 10 }, (v) => `R$ ${v}`), "10% de desconto");
+  assert.equal(Modo.pauseUntilFrom(30, 1000), 1000 + 30 * 60000);
+});

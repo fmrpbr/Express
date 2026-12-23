@@ -562,3 +562,102 @@ test("saveProduct valida grupos de opções", async () => {
       options: [{ id: "a", name: "A", priceCents: -1 }] }],
   } }), /Preço adicional inválido/);
 });
+
+test("dashboard: cupom percentual, limite de uso e retry idempotente", async () => {
+  const { shop, data: dbData } = setup();
+  const auth = { uid: "loja1" };
+  const coupon = await shop(auth, { action: "saveCoupon", input: {
+    code: "bemvindo10", type: "percent", value: 10, minOrderCents: 1000, maxUses: 1,
+  } });
+  assert.equal(coupon.code, "BEMVINDO10");
+  const order = await shop(null, { action: "createOrder", input: orderInput({
+    requestId: "req-cupom", couponCode: "bemvindo10",
+  }) });
+  // 2 x R$25 = R$50; -10% = R$45 + entrega sede R$7 = R$52.
+  assert.equal(order.discountCents, 500);
+  assert.equal(order.totalCents, 5200);
+  assert.equal(order.pix.amountCents, 5200);
+  const retry = await shop(null, { action: "createOrder", input: orderInput({
+    requestId: "req-cupom", couponCode: "BEMVINDO10",
+  }) });
+  assert.equal(retry.duplicated, true);
+  assert.equal(dbData.shopCoupons.loja1[coupon.id].usedCount, 1);
+  await assert.rejects(shop(null, { action: "createOrder", input: orderInput({
+    requestId: "req-cupom-2", couponCode: "BEMVINDO10",
+    customer: { ...customer, phone: "(27) 99999-0002" },
+  }) }), /limite de usos/);
+});
+
+test("dashboard: cupom fixo, mínimo, vencido e inexistente", async () => {
+  const { shop } = setup();
+  const auth = { uid: "loja1" };
+  await shop(auth, { action: "saveCoupon", input: {
+    code: "MENOS5", type: "fixed", value: 500, minOrderCents: 6000,
+  } });
+  await assert.rejects(shop(null, { action: "createOrder", input: orderInput({
+    requestId: "req-min", couponCode: "MENOS5",
+  }) }), /valor mínimo deste cupom/);
+  await shop(auth, { action: "saveCoupon", input: {
+    code: "VELHO", type: "percent", value: 10, endsAt: NOW - 1000,
+  } });
+  await assert.rejects(shop(null, { action: "createOrder", input: orderInput({
+    requestId: "req-velho", couponCode: "VELHO",
+  }) }), /já venceu/);
+  await assert.rejects(shop(null, { action: "createOrder", input: orderInput({
+    requestId: "req-nada", couponCode: "NAOEXISTE",
+  }) }), /não encontrado/);
+});
+
+test("dashboard: pausa temporária, configurações da loja e destaque", async () => {
+  const { shop } = setup();
+  const auth = { uid: "loja1" };
+  const saved = await shop(auth, { action: "saveStore", input: {
+    name: "Loja Exemplo", category: "Lanches", coverUrl: "https://exemplo.invalid/capa.jpg",
+    pickupAddress: "Rua A, 10 - Centro", phone: "(27) 3333-0000",
+    pauseUntil: NOW + 3600000, settings: { notifyNewOrder: false },
+  } });
+  assert.equal(saved.storefront.category, "Lanches");
+  assert.equal(saved.storefront.settings.notifyNewOrder, false);
+  assert.equal(saved.storefront.settings.notifyPix, true);
+  assert.ok(saved.zones.length >= 20);
+  const pub = await shop(null, { action: "getStorefront", input: { slug: "loja-exemplo" } });
+  assert.equal(pub.paused, true);
+  assert.equal(pub.acceptingOrders, false);
+  assert.equal(pub.category, "Lanches");
+  assert.ok(!JSON.stringify(pub).includes(PIX_KEY));
+  await assert.rejects(shop(null, { action: "createOrder", input: orderInput() }),
+    /pausou os pedidos/);
+  const product = await shop(auth, { action: "saveProduct", input: {
+    id: "prod1", categoryId: "cat1", featured: true,
+  } });
+  assert.equal(product.featured, true);
+});
+
+test("dashboard: pixTest, importCatalog e números do dia", async () => {
+  const { shop, data: dbData } = setup();
+  const auth = { uid: "loja1" };
+  const pix = await shop(auth, { action: "pixTest", input: {} });
+  assert.equal(pix.amountCents, 1);
+  assert.ok(pix.brCode.length > 50);
+  assert.ok(!("key" in pix)); // chave só dentro do BR Code de pagamento
+  await assert.rejects(shop(auth, { action: "importCatalog", input: { rows: [
+    { name: "Novo Item", category: "Novidades", priceCents: 1500 },
+    { name: "X-Exemplo", category: "Lanches", priceCents: 1000 },
+  ] } }), /duplicado/);
+  assert.ok(!Object.values(dbData.catalogs.loja1.products)
+    .some(product => product.name === "Novo Item"));
+  const imported = await shop(auth, { action: "importCatalog", input: { rows: [
+    { name: "Novo Item", category: "Novidades", priceCents: 1500 },
+  ] } });
+  assert.deepEqual(imported, { imported: 1, categoriesCreated: 1 });
+
+  const order = await shop(null, { action: "createOrder", input: orderInput() });
+  await shop(auth, { action: "confirmPix", input: { orderId: order.id } });
+  const dash = await shop(auth, { action: "dashboard", input: { days: 7 } });
+  assert.equal(dash.today.orders, 1);
+  assert.equal(dash.today.revenueCents, order.totalCents);
+  assert.equal(dash.today.preparing, 1);
+  assert.equal(dash.period.avgTicketCents, order.totalCents);
+  assert.equal(dash.period.topProducts[0].name, "X-Exemplo");
+  assert.equal(dash.period.topProducts[0].qty, 2);
+});
