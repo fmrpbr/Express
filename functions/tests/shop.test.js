@@ -885,3 +885,90 @@ test("approveStore works on cold transaction (speculative null is not 404)", asy
     input: { storeUid: "nao-existe", approvalStatus: "approved" } }),
     error => error.code === "not-found");
 });
+
+test("scheduled order validates lead time and store hours, keeps Pix window open", async () => {
+  const { data, shop } = setup();
+  const scheduledFor = NOW + 3 * 3600000; // 18h, loja aberta até 22h
+  const order = await shop(null, { action: "createOrder",
+    input: orderInput({ requestId: "req-agendado", scheduledFor, origin: "instagram" }) });
+  assert.equal(order.scheduledFor, scheduledFor);
+  assert.equal(order.origin, "instagram");
+  assert.ok(order.expiresAt > NOW + 30 * 60000);
+  assert.match(order.message, /agendado/);
+  await assert.rejects(shop(null, { action: "createOrder",
+    input: orderInput({ requestId: "req-cedo", scheduledFor: NOW + 10 * 60000 }) }),
+    /antecedência/);
+  await assert.rejects(shop(null, { action: "createOrder",
+    input: orderInput({ requestId: "req-fechado",
+      scheduledFor: Date.parse("2026-12-24T23:30:00-03:00") }) }),
+    /fechada no horário/);
+  await assert.rejects(shop(null, { action: "createOrder",
+    input: orderInput({ requestId: "req-longe", scheduledFor: NOW + 30 * 86400000 }) }),
+    /no máximo 7 dias/);
+  data.storefronts.loja1.schedulingEnabled = false;
+  await assert.rejects(shop(null, { action: "createOrder",
+    input: orderInput({ requestId: "req-sem-agenda", scheduledFor }) }),
+    /não aceita pedidos agendados/);
+});
+
+test("customer can reschedule and cancel a scheduled order with code and phone", async () => {
+  const { shop } = setup();
+  const order = await shop(null, { action: "createOrder",
+    input: orderInput({ requestId: "req-remarcar", scheduledFor: NOW + 3 * 3600000 }) });
+  const moved = await shop(null, { action: "rescheduleOrder", input: {
+    code: order.code, phone: customer.phone, scheduledFor: NOW + 4 * 3600000 } });
+  assert.equal(moved.scheduledFor, NOW + 4 * 3600000);
+  await assert.rejects(shop(null, { action: "cancelScheduled", input: {
+    code: order.code, phone: "(27) 99999-9999" } }), /não encontrado/);
+  const cancelled = await shop(null, { action: "cancelScheduled", input: {
+    code: order.code, phone: customer.phone } });
+  assert.equal(cancelled.status, "cancelled");
+});
+
+test("courier is not called too early for a scheduled order", async () => {
+  let dispatched = 0;
+  const execute = async () => { dispatched += 1; return { orderId: "corrida-1" }; };
+  const { shop, setNow } = setup(execute);
+  const auth = { uid: "loja1" };
+  const order = await shop(null, { action: "createOrder",
+    input: orderInput({ requestId: "req-cedo-motoboy", scheduledFor: NOW + 3 * 3600000 }) });
+  const listed = await shop(auth, { action: "listOrders", input: {} });
+  const orderId = listed.orders[0].id;
+  await shop(auth, { action: "confirmPix", input: { orderId } });
+  await assert.rejects(shop(auth, { action: "markPreparing", input: { orderId } }),
+    /cedo para preparar/);
+  await assert.rejects(shop(auth, { action: "callCourier", input: { orderId } }),
+    /cedo para chamar o motoboy/);
+  assert.equal(dispatched, 0);
+  setNow(NOW + 3 * 3600000 - 20 * 60000); // 20 min antes: hora de preparar/chamar
+  await shop(auth, { action: "markPreparing", input: { orderId } });
+  const ready = await shop(auth, { action: "markReady", input: { orderId } });
+  assert.equal(ready.status, "dispatched");
+  assert.equal(dispatched, 1);
+  assert.equal(order.scheduledFor, NOW + 3 * 3600000);
+});
+
+test("trackVisit dedupes visitor per day/origin and dashboard reports origins", async () => {
+  const { data, shop } = setup();
+  const visit = visitorId => shop(null, { action: "trackVisit",
+    input: { slug: "loja-exemplo", origin: "whatsapp", visitorId } });
+  assert.equal((await visit("visitante-1")).counted, true);
+  assert.equal((await visit("visitante-1")).counted, false);
+  assert.equal((await visit("visitante-2")).counted, true);
+  assert.ok(!JSON.stringify(data.shopStats).includes("visitante"));
+  const order = await shop(null, { action: "createOrder",
+    input: orderInput({ requestId: "req-origem", origin: "whatsapp" }) });
+  const auth = { uid: "loja1" };
+  const listed = await shop(auth, { action: "listOrders", input: {} });
+  await shop(auth, { action: "confirmPix", input: { orderId: listed.orders[0].id } });
+  const dash = await shop(auth, { action: "dashboard", input: { days: 7 } });
+  const whatsapp = dash.origins.find(entry => entry.origin === "whatsapp");
+  assert.equal(whatsapp.visits, 2);
+  assert.equal(whatsapp.orders, 1);
+  assert.equal(whatsapp.paidOrders, 1);
+  assert.equal(whatsapp.revenueCents, order.totalCents);
+  assert.equal(whatsapp.conversionPercent, 50);
+  await assert.rejects(shop(null, { action: "trackVisit",
+    input: { slug: "loja-exemplo", origin: "origem com espaço", visitorId: "v" } }),
+    /Origem/);
+});

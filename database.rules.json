@@ -550,6 +550,14 @@
       ".read": false,
       ".write": false
     },
+    "shopStats": {
+      ".read": false,
+      ".write": false
+    },
+    "shopVisitVisitors": {
+      ".read": false,
+      ".write": false
+    },
     "shopOrders": {
       ".read": "auth != null && auth.token.admin === true",
       "$orderId": {

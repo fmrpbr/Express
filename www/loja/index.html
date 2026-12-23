@@ -192,6 +192,15 @@
       <label>Referência (opcional)<input name="referencia" placeholder="Perto de… / casa de muro…"></label>
       <label>Observação do pedido (opcional)<input name="observacao" placeholder="Ex.: sem cebola, ponto da carne…"></label>
       <label>Cupom de desconto (opcional)<input name="cupom" placeholder="Ex.: BEMVINDO10" autocomplete="off" style="text-transform:uppercase"></label>
+      <fieldset class="schedule-box" id="schedule-box">
+        <legend>Quando entregar?</legend>
+        <label class="radio-row"><input type="radio" name="quando" value="agora" checked> O quanto antes</label>
+        <label class="radio-row"><input type="radio" name="quando" value="agendar"> Agendar para depois</label>
+        <label id="schedule-when-wrap" hidden>Data e hora da entrega
+          <input type="datetime-local" name="agendadoPara" id="schedule-when">
+          <small class="fine" id="schedule-hint">A loja prepara perto do horário e o motoboy é chamado no momento certo.</small>
+        </label>
+      </fieldset>
       <dl class="totals">
         <div><dt>Produtos</dt><dd id="tot-products">R$ 0,00</dd></div>
         <div><dt>Entrega</dt><dd id="tot-delivery">—</dd></div>
@@ -223,6 +232,14 @@
       <li data-step="4"><strong>Entregue</strong><span>Bom apetite!</span></li>
     </ol>
     <button class="btn-ghost wide" id="track-advance" type="button">Simular próximo passo</button>
+    <div id="track-schedule" hidden>
+      <p class="fine" id="track-schedule-text"></p>
+      <label>Remarcar para<input type="datetime-local" id="track-reschedule-when"></label>
+      <div class="btn-row">
+        <button class="btn-soft" type="button" id="track-reschedule">Remarcar</button>
+        <button class="btn-danger" type="button" id="track-cancel">Cancelar agendamento</button>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -289,6 +306,7 @@
     <section class="dash-section" data-panel="entrega" aria-label="Entrega" hidden></section>
     <section class="dash-section" data-panel="cupons" aria-label="Cupons" hidden></section>
     <section class="dash-section" data-panel="relatorios" aria-label="Relatórios" hidden></section>
+    <section class="dash-section" data-panel="divulgacao" aria-label="Divulgação" hidden></section>
     <section class="dash-section" data-panel="config" aria-label="Configurações" hidden></section>
     <section class="dash-section" data-panel="aprovacoes" aria-label="Aprovação de lojas" hidden></section>
   </div>
@@ -307,6 +325,7 @@
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
 <script src="./loja-modo.js"></script>
+<script src="./qr.js"></script>
 <script src="./loja.js"></script>
 </body>
 </html>

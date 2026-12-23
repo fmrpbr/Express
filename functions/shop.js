@@ -16,6 +16,8 @@
 //                               deliveryOrderId quando a corrida nasce)
 //   shopOrderCodes/{code}       índice código público -> pedido
 //   shopPhoneOrders|shopIpOrders  índices de limite antifraude
+//   shopStats/{storeUid}/{dia}/{origem}  visitas agregadas por origem
+//   shopVisitVisitors/...        hash do visitante (dedupe do dia)
 //
 // Estados do pedido: awaiting_payment -> awaiting_confirmation ("já paguei")
 //   -> confirmed (Pix confirmado pelo lojista) -> preparing -> ready
@@ -149,6 +151,45 @@ function validHours(value) {
   return Object.keys(hours).length ? hours : null;
 }
 
+
+// Origem de divulgação (?origem=instagram): slug curto, sem dado pessoal.
+function validOrigin(value) {
+  const origin = text(value, 40).toLowerCase();
+  if (!origin) return "direto";
+  fail(/^[a-z0-9][a-z0-9_-]{0,39}$/.test(origin),
+    "Origem do link inválida.", "invalid-argument");
+  return origin;
+}
+function dayKeySP(at) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date(at));
+}
+// Agendamento: antecedência mínima configurável da loja e janela máxima.
+function schedulingOf(storefront) {
+  return {
+    enabled: storefront?.schedulingEnabled !== false,
+    leadMinutes: Number.isSafeInteger(storefront?.scheduleLeadMinutes)
+      ? storefront.scheduleLeadMinutes : 60,
+    maxDays: Number.isSafeInteger(storefront?.scheduleMaxDays)
+      ? storefront.scheduleMaxDays : 7,
+  };
+}
+function validScheduledFor(storefront, value, now) {
+  if (value === undefined || value === null) return null;
+  const scheduling = schedulingOf(storefront);
+  fail(scheduling.enabled, "Esta loja não aceita pedidos agendados.", "failed-precondition");
+  fail(Number.isSafeInteger(value), "Horário do agendamento inválido.", "invalid-argument");
+  fail(value >= now + scheduling.leadMinutes * 60000,
+    `Agende com pelo menos ${scheduling.leadMinutes} minutos de antecedência.`,
+    "failed-precondition");
+  fail(value <= now + scheduling.maxDays * 86400000,
+    `Agende no máximo ${scheduling.maxDays} dias à frente.`, "failed-precondition");
+  fail(openNow(storefront, value),
+    "A loja está fechada no horário escolhido. Escolha outro horário.",
+    "failed-precondition");
+  return value;
+}
 
 // Grupos de opções de montagem (ex.: açaí: tamanho escolha 1 obrigatório,
 // cobertura/frutas/complementos até N, grátis ou com adicional). Ficam no
@@ -432,6 +473,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       prepMinutes: storefront.prepMinutes ?? null,
       minOrderCents: storefront.minOrderCents || 0,
       pixConfigured: Boolean(pix?.key),
+      scheduling: schedulingOf(storefront),
       acceptingOrders: open && !paused && Boolean(pix?.key) && areas.length > 0,
       areas,
       ...catalogView(catalog, true),
@@ -446,6 +488,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     ready: "Pedido pronto, aguardando o motoboy.",
     dispatched: "Pedido saiu para entrega com o motoboy.",
     rejected: "A loja não pôde aceitar este pedido.",
+    cancelled: "Este pedido foi cancelado.",
     expired: "Este pedido expirou sem confirmação do Pix.",
   };
 
@@ -466,7 +509,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return {
       id: order.id,
       code: order.code, status: order.status, pixStatus: order.pixStatus,
-      message: STATUS_MESSAGES[order.status] || "Pedido atualizado.",
+      message: order.scheduledFor && AWAITING.includes(order.status)
+        ? "Pedido agendado recebido. Pague o Pix para a loja confirmar o horário."
+        : (STATUS_MESSAGES[order.status] || "Pedido atualizado."),
       storeName: order.storeName, slug: order.slug,
       items: order.items.map(item => ({
         name: item.name, qty: item.qty, priceCents: item.priceCents,
@@ -480,6 +525,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       deliveryFeeCents: order.deliveryFeeCents,
       totalCents: order.totalCents,
       neighborhood: order.neighborhood, zone: order.zone,
+      scheduledFor: order.scheduledFor || null,
+      origin: order.origin || "direto",
       createdAt: order.createdAt, expiresAt: order.expiresAt || null,
       // Cliente que fechou a página recupera o copia-e-cola com
       // código+telefone enquanto o pedido aguarda pagamento.
@@ -539,6 +586,73 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return publicOrderView(order);
   }
 
+  async function cancelScheduled(input = {}) {
+    const order = await orderByCode(input.code, input.phone);
+    fail(order.scheduledFor, "Só pedidos agendados podem ser cancelados por aqui. Fale com a loja.",
+      "failed-precondition");
+    fail(!["dispatched", "rejected", "expired", "cancelled"].includes(order.status),
+      "Este pedido não pode mais ser cancelado por aqui. Fale com a loja.",
+      "failed-precondition");
+    const now = clock();
+    const { value } = await transact(`shopOrders/${order.id}`, current => {
+      if (!current || ["dispatched", "rejected", "expired", "cancelled"].includes(current.status)) {
+        return undefined;
+      }
+      return { ...current, status: "cancelled", pixStatus: "cancelled",
+        cancelledAt: now, cancelledBy: "customer", expiresAt: null, updatedAt: now,
+        refundNote: ["confirmed", "preparing", "ready"].includes(current.status)
+          ? "Pix já confirmado: a loja devolve direto ao cliente." : null };
+    });
+    return publicOrderView(value || await read(`shopOrders/${order.id}`) || order);
+  }
+
+  async function rescheduleOrder(input = {}) {
+    const order = await orderByCode(input.code, input.phone);
+    fail(order.scheduledFor, "Só pedidos agendados podem ser remarcados por aqui. Fale com a loja.",
+      "failed-precondition");
+    fail(!["dispatched", "rejected", "expired", "cancelled", "ready"].includes(order.status),
+      "Este pedido não pode mais ser remarcado. Fale com a loja.", "failed-precondition");
+    const storefront = await read(`storefronts/${order.storeUid}`);
+    fail(storefront, "Loja não encontrada.", "not-found");
+    const now = clock();
+    const scheduledFor = validScheduledFor(storefront, input.scheduledFor, now);
+    fail(scheduledFor, "Informe o novo horário.", "invalid-argument");
+    const { value } = await transact(`shopOrders/${order.id}`, current => {
+      if (!current || ["dispatched", "rejected", "expired", "cancelled", "ready"].includes(current.status)) {
+        return undefined;
+      }
+      return { ...current, scheduledFor, rescheduledAt: now, updatedAt: now,
+        expiresAt: AWAITING.includes(current.status)
+          ? Math.max(now + PAYMENT_WINDOW_MS,
+              scheduledFor - Math.max(15, storefront.prepMinutes ?? 30) * 60000)
+          : current.expiresAt };
+    });
+    return publicOrderView(value || await read(`shopOrders/${order.id}`) || order);
+  }
+
+  // Visita ao link da loja, agregada por dia/origem. Visitante só como
+  // hash (IP ou id aleatório do navegador + dia): sem nome, sem telefone,
+  // sem rastrear a pessoa entre dias. Mesmo visitante conta 1x/dia/origem.
+  async function trackVisit(input = {}, context = {}) {
+    const slug = validSlug(input.slug);
+    const { storeUid } = await storefrontBySlug(slug);
+    const origin = validOrigin(input.origin);
+    const now = clock();
+    const day = dayKeySP(now);
+    const visitorSeed = text(input.visitorId, 80) ||
+      (typeof context.ip === "string" ? context.ip : "");
+    fail(visitorSeed, "Visita inválida.", "invalid-argument");
+    const visitorHash = sha256(`${storeUid}:${day}:${origin}:${visitorSeed}`).slice(0, 32);
+    const claim = await transact(
+      `shopVisitVisitors/${storeUid}/${day}/${origin}/${visitorHash}`,
+      current => (current === null ? now : undefined));
+    if (!claim.committed) return { counted: false, origin };
+    await transact(`shopStats/${storeUid}/${day}/${origin}`, current => ({
+      visits: (current?.visits || 0) + 1, updatedAt: now,
+    }));
+    return { counted: true, origin };
+  }
+
   async function recentOrderCount(path, now) {
     const entries = await read(path);
     return Object.values(entries || {}).filter(at => typeof at === "number" && at > now - 3600000).length;
@@ -579,8 +693,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const neighborhood = text(input.neighborhood, 120, true);
     const notes = text(input.notes, 500);
     const couponCode = text(input.couponCode, 40).toUpperCase();
+    const origin = validOrigin(input.origin);
+    const scheduledFor = validScheduledFor(storefront, input.scheduledFor, now);
     const fingerprint = sha256(JSON.stringify({
-      slug, requestedItems, customer, neighborhood, couponCode,
+      slug, requestedItems, customer, neighborhood, couponCode, origin, scheduledFor,
       selectedZone: text(input.selectedZone, 120), notes,
     }));
     const orderId = `shop_${sha256(`${storeUid}:${requestId}`).slice(0, 32)}`;
@@ -596,9 +712,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       };
     }
 
-    fail(storefront.paused !== true && !(Number(storefront.pauseUntil) > now),
-      "A loja pausou os pedidos no momento.", "failed-precondition");
-    fail(openNow(storefront, now), "A loja está fechada neste horário.", "failed-precondition");
+    if (scheduledFor) {
+      fail(storefront.paused !== true,
+        "A loja pausou os pedidos no momento.", "failed-precondition");
+      fail(!(Number(storefront.pauseUntil) > scheduledFor),
+        "A loja estará pausada no horário escolhido.", "failed-precondition");
+    } else {
+      fail(storefront.paused !== true && !(Number(storefront.pauseUntil) > now),
+        "A loja pausou os pedidos no momento.", "failed-precondition");
+      fail(openNow(storefront, now), "A loja está fechada neste horário.", "failed-precondition");
+    }
     const [catalog, pix] = await Promise.all([
       read(`catalogs/${storeUid}`), read(`storefrontPix/${storeUid}`),
     ]);
@@ -705,11 +828,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       items, itemsTotalCents, discountCents,
       coupon: coupon ? { id: coupon.id, code: coupon.code, discountCents } : null,
       deliveryFeeCents: feeCents, totalCents,
-      zone, neighborhood, customer, notes,
+      zone, neighborhood, customer, notes, origin, scheduledFor, prepMinutes: storefront.prepMinutes ?? 30,
       status: "awaiting_payment", pixStatus: "pending",
       pix: { brCode, receiverName: pix.receiverName, txid, amountCents: totalCents },
       requestId, fingerprint, deliveryOrderId: null,
-      createdAt: now, updatedAt: now, expiresAt: now + PAYMENT_WINDOW_MS,
+      createdAt: now, updatedAt: now,
+      // Agendado: Pix pode ser pago até perto do preparo, sem expirar em 30 min.
+      expiresAt: scheduledFor
+        ? Math.max(now + PAYMENT_WINDOW_MS,
+            scheduledFor - Math.max(15, storefront.prepMinutes ?? 30) * 60000)
+        : now + PAYMENT_WINDOW_MS,
     };
     // Idempotência: o id determinístico + transação fazem um retry com o
     // mesmo requestId devolver o mesmo pedido, sem duplicar.
@@ -848,6 +976,15 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         : (existing?.minOrderCents || 0),
       areas,
       areasConfigured: areasExplicit ? true : existing?.areasConfigured === true,
+      schedulingEnabled: input.schedulingEnabled !== undefined
+        ? input.schedulingEnabled !== false
+        : existing?.schedulingEnabled !== false,
+      scheduleLeadMinutes: input.scheduleLeadMinutes !== undefined
+        ? intIn(input.scheduleLeadMinutes, 15, 1440, "Antecedência do agendamento")
+        : (existing?.scheduleLeadMinutes ?? 60),
+      scheduleMaxDays: input.scheduleMaxDays !== undefined
+        ? intIn(input.scheduleMaxDays, 1, 30, "Janela do agendamento")
+        : (existing?.scheduleMaxDays ?? 7),
     };
     const claim = await transact(`shopSlugs/${slug}`,
       current => (current === null || current === uid ? uid : undefined));
@@ -879,6 +1016,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           notifyDelivery: settingsIn.notifyDelivery !== undefined
             ? settingsIn.notifyDelivery !== false
             : base.settings?.notifyDelivery !== false,
+          soundAlert: settingsIn.soundAlert !== undefined
+            ? settingsIn.soundAlert !== false
+            : base.settings?.soundAlert !== false,
         };
         merged.logoPath = base.logoPath || null;
         merged.coverPath = base.coverPath || null;
@@ -1159,6 +1299,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     awaiting_payment: "Aguardando Pix", awaiting_confirmation: "Conferir Pix",
     confirmed: "Pix confirmado", preparing: "Em preparo", ready: "Pronto",
     dispatched: "Saiu para entrega", rejected: "Recusado", expired: "Expirado",
+    cancelled: "Cancelado",
   };
   async function ownerOrderView(order) {
     const { fingerprint, pix, ...view } = order;
@@ -1228,6 +1369,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       if (["preparing", "ready", "dispatched"].includes(current.status)) return undefined;
       fail(current.status === "confirmed",
         "Confirme o Pix antes de iniciar o preparo.");
+      fail(input.forceEarly === true || !current.scheduledFor ||
+        current.scheduledFor - now <= ((current.prepMinutes ?? 30) + 30) * 60000,
+        "Pedido agendado: ainda é cedo para preparar. Comece perto do horário ou confirme preparar mesmo assim.");
       return { ...current, status: "preparing", preparingAt: now };
     });
     return ownerOrderView(order);
@@ -1241,6 +1385,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     fail(typeof execute === "function", "Chamada de motoboy indisponível.", "failed-precondition");
     fail(["confirmed", "preparing", "ready"].includes(order.status),
       "Confirme o Pix antes de chamar o motoboy.");
+    fail(input.forceEarly === true || !order.scheduledFor ||
+      order.scheduledFor - clock() <= ((order.prepMinutes ?? 30) + 15) * 60000,
+      "Pedido agendado: ainda é cedo para chamar o motoboy. Chame perto do horário ou confirme chamar mesmo assim.");
     const itemsSummary = order.items
       .map(item => {
         const choices = (item.options || []).map(option => option.name).join(", ");
@@ -1535,7 +1682,32 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         productTotals.set(item.name, current);
       }
     }
+    const stats = await read(`shopStats/${uid}`) || {};
+    const originTotals = new Map();
+    const originEntry = origin => {
+      if (!originTotals.has(origin)) {
+        originTotals.set(origin, { origin, visits: 0, orders: 0, paidOrders: 0, revenueCents: 0 });
+      }
+      return originTotals.get(origin);
+    };
+    for (const [day, byOrigin] of Object.entries(stats)) {
+      if (day < dayKey(periodStart)) continue;
+      for (const [origin, value] of Object.entries(byOrigin || {})) {
+        originEntry(origin).visits += value?.visits || 0;
+      }
+    }
+    for (const { order } of period) {
+      const entry = originEntry(order.origin || "direto");
+      entry.orders += 1;
+      if (paid(order)) { entry.paidOrders += 1; entry.revenueCents += order.totalCents || 0; }
+    }
+    const origins = [...originTotals.values()]
+      .map(entry => ({ ...entry,
+        conversionPercent: entry.visits
+          ? Math.round(entry.orders / entry.visits * 1000) / 10 : null }))
+      .sort((a, b) => b.revenueCents - a.revenueCents || b.orders - a.orders || b.visits - a.visits);
     return {
+      origins,
       today: {
         orders: today.length,
         awaitingPix: today.filter(({ order }) => AWAITING.includes(order.status)).length,
@@ -1579,6 +1751,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "createOrder": return createOrder(input, context);
       case "orderStatus": return orderStatus(input);
       case "reportPaid": return reportPaid(input);
+      case "cancelScheduled": return cancelScheduled(input);
+      case "rescheduleOrder": return rescheduleOrder(input);
+      case "trackVisit": return trackVisit(input, context);
       case "myStore": return myStore(auth);
       case "saveStore": return saveStore(auth, input);
       case "approveStore": return approveStore(auth, input);

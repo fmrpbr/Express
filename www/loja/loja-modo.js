@@ -202,6 +202,8 @@
         reference: (form.referencia || "").trim(),
       },
       neighborhood: form.bairroNome.trim(),
+      ...(form.scheduledFor ? { scheduledFor: form.scheduledFor } : {}),
+      ...(form.origin ? { origin: form.origin } : {}),
       ...((form.cupom || "").trim() ? { couponCode: form.cupom.trim().toUpperCase() } : {}),
       selectedZone: form.zona,
       notes: (form.observacao || "").trim(),
@@ -234,7 +236,21 @@
 
   function isTerminal(order) {
     return Boolean(order) && (order.delivery?.done ||
-      order.status === "rejected" || order.status === "expired");
+      ["rejected", "expired", "cancelled"].includes(order.status));
+  }
+
+  /* Origem de divulgação do link (?origem=instagram): slug curto ou
+   * "direto". Nunca dado pessoal; o servidor valida de novo. */
+  function originFromUrl(search) {
+    const raw = new URLSearchParams(search || "").get("origem") || "";
+    const origin = raw.trim().toLowerCase();
+    return /^[a-z0-9][a-z0-9_-]{0,39}$/.test(origin) ? origin : "direto";
+  }
+  function originLink(slug, origin, originBase) {
+    const link = storeLink(slug, originBase);
+    if (!link) return "";
+    return origin && origin !== "direto"
+      ? `${link}&origem=${encodeURIComponent(origin)}` : link;
   }
 
   function hoursSummary(hours) {
@@ -333,6 +349,8 @@
         return { label: "Recusado", tone: "bad", actions: [] };
       case "expired":
         return { label: "Expirado sem Pix", tone: "bad", actions: [] };
+      case "cancelled":
+        return { label: "Cancelado", tone: "bad", actions: [] };
       default:
         return { label: status || "Pedido", tone: "info", actions: [] };
     }
@@ -351,10 +369,13 @@
     { id: "confirmados", label: "Confirmados", statuses: ["confirmed"] },
     { id: "preparo", label: "Em preparo", statuses: ["preparing", "ready"] },
     { id: "entrega", label: "Em entrega", statuses: ["dispatched"] },
-    { id: "encerrados", label: "Entregues/recusados", statuses: ["rejected", "expired", "delivered"] },
+    { id: "agendados", label: "Agendados", statuses: null, scheduled: true },
+    { id: "encerrados", label: "Entregues/recusados", statuses: ["rejected", "expired", "cancelled", "delivered"] },
   ];
   function orderMatchesFilter(order, filterId) {
     const filter = ORDER_FILTERS.find((f) => f.id === filterId) || ORDER_FILTERS[0];
+    if (filter.scheduled) return Boolean(order?.scheduledFor) &&
+      !["rejected", "expired", "cancelled"].includes(order?.status) && !order?.delivery?.done;
     if (!filter.statuses) return true;
     if (order?.delivery?.done) return filter.id === "encerrados";
     return filter.statuses.includes(order?.status);
@@ -564,7 +585,7 @@
     approvalStatusLabel, acceptingLabel,
     mapCatalog, buildCreateOrderInput, requestIdFor, statusStep,
     isTerminal, hoursSummary,
-    isHttpsUrl, parseMoneyToCents, centsToInput, storeLink, slugifyName,
+    isHttpsUrl, parseMoneyToCents, centsToInput, storeLink, originFromUrl, originLink, slugifyName,
     hoursToRows, rowsToHours, WEEK_ORDER, WEEK_LABELS, orderStatusMeta, ORDER_ACTION_LABELS,
     ORDER_FILTERS, orderMatchesFilter, parseCsvCatalog,
     couponLabel, buildCouponInput, pauseUntilFrom, imageUploadErrorMessage,

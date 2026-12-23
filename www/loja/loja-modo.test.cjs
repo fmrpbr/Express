@@ -397,3 +397,35 @@ test("logo/capa: quadro fixo contido e recorte central no upload", () => {
   assert.match(js, /recortada no centro em formato quadrado/);
   assert.match(js, /recortada no centro em formato panorâmico/);
 });
+
+test("quatro funções: origem, agendamento no payload e filtro de agendados", () => {
+  assert.equal(Modo.originFromUrl("?loja=rephone&origem=Instagram"), "instagram");
+  assert.equal(Modo.originFromUrl("?loja=rephone"), "direto");
+  assert.equal(Modo.originFromUrl("?origem=com espaço!"), "direto");
+  assert.match(Modo.originLink("rephone", "whatsapp", "https://www.expressentregas.com.br"),
+    /loja=rephone&origem=whatsapp/);
+  const input = Modo.buildCreateOrderInput({
+    slug: "rephone", requestId: "r1",
+    cart: [{ productId: "p1", qty: 1 }],
+    form: { nome: "Maria", telefone: "27999990001", rua: "Rua A", numero: "1",
+      bairroNome: "Centro", zona: "Sede e Bairros (Padrão)",
+      scheduledFor: 123456789, origin: "balcao" },
+  });
+  assert.equal(input.scheduledFor, 123456789);
+  assert.equal(input.origin, "balcao");
+  assert.equal(Modo.orderMatchesFilter(
+    { status: "confirmed", scheduledFor: 999 }, "agendados"), true);
+  assert.equal(Modo.orderMatchesFilter(
+    { status: "cancelled", scheduledFor: 999 }, "agendados"), false);
+  assert.equal(Modo.orderStatusMeta({ status: "cancelled" }).label, "Cancelado");
+  assert.equal(Modo.isTerminal({ status: "cancelled" }), true);
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(js, /setInterval\(beep, 4000\)/);
+  assert.match(js, /Imprimir comanda/);
+  assert.match(js, /80mm auto/);
+  assert.match(html, /data-panel="divulgacao"/);
+  assert.match(html, /name="quando" value="agendar"/);
+});
