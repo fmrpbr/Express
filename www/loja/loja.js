@@ -159,9 +159,9 @@ function cartTotals() {
   let count = 0, subtotal = 0;
   cart.forEach((line) => { count += line.qty; subtotal += line.qty * lineUnitPrice(line); });
   const area = $("#bairro").selectedOptions[0];
-  const delivery = mode === "real"
-    ? (Number(area?.dataset.feeCents) || 0) / 100
-    : Number($("#bairro").value);
+  // Taxa sempre vinda do servidor (data-fee-cents), nunca de lista fixa.
+  const delivery = area?.dataset.feeCents !== undefined
+    ? Number(area.dataset.feeCents) / 100 : 0;
   return { count, subtotal, delivery, total: subtotal + delivery };
 }
 
@@ -578,6 +578,7 @@ $("#delivery-form").addEventListener("submit", (e) => {
   e.preventDefault();
   if (!storeOpen) { toast(mode === "real" ? "A loja não está recebendo pedidos agora." : "A loja está pausada e não está recebendo pedidos agora."); return; }
   if (cartTotals().count === 0) { toast("Adicione pelo menos um item."); return; }
+  if (!$("#bairro").value) { toast("Escolha a região de entrega. Se as taxas não carregarem, tente de novo em instantes."); return; }
   if (mode === "real") { createRealOrder(e.target); return; }
   $("#pix-amount").textContent = money(cartTotals().total);
   openSheet("pix");
@@ -634,7 +635,7 @@ function showNotice(text) {
 /* Mesmo padrão do painel (www/index.html): config pública em
  * ../firebase-config.js (window.EXPRESS_FIREBASE_CONFIG, sem segredo) e
  * bundle em ../vendor/firebase.bundle.js (window.ExpressFirebase),
- * httpsCallable na região southamerica-east1. Só inicializa com slug. */
+ * httpsCallable na região southamerica-east1. */
 function initShopCallable() {
   const config = window.EXPRESS_FIREBASE_CONFIG || {};
   const fb = window.ExpressFirebase;
@@ -696,14 +697,50 @@ function applyRealStore(store) {
   $("#footer-line").innerHTML =
     `<strong>Express Entregas</strong> · Aracruz, ES · loja ${esc(store.name)} pelo link próprio.`;
   // Áreas/taxas vêm do servidor; bairro continua texto livre do cliente.
-  $("#bairro-label").textContent = "Área de entrega";
+  applyZones(store.areas);
+  $("#bairro-fine").textContent =
+    "Informe o nome do bairro e a região correspondente. Se a loja não entregar aí, o pedido não é criado e nada é cobrado.";
+  renderChips(); renderCatalog();
+}
+
+/* Seletor de região/taxas: sempre do servidor (deliveryZones ou áreas da
+ * loja real). Nunca lista fixa no cliente — foi o erro da demonstração
+ * (bairros incompletos e valores divergentes da tabela vigente). */
+function applyZones(areas) {
+  const list = (Array.isArray(areas) ? areas : [])
+    .filter((a) => a && a.zone && Number.isFinite(Number(a.deliveryFeeCents)));
+  $("#bairro-label").textContent = "Região de entrega";
   $("#bairro-nome-wrap").hidden = false;
   $("#bairro-nome").required = true;
-  $("#bairro").innerHTML = (store.areas || []).map((a) =>
-    `<option value="${esc(a.zone)}" data-fee-cents="${Number(a.deliveryFeeCents) || 0}">${esc(a.zone)} — ${money((a.deliveryFeeCents || 0) / 100)}</option>`).join("");
-  $("#bairro-fine").textContent =
-    "Informe o nome do bairro e a área correspondente. Se a loja não entregar aí, o pedido não é criado e nada é cobrado.";
-  renderChips(); renderCatalog();
+  if (!list.length) {
+    $("#bairro").innerHTML = '<option value="">Taxas indisponíveis agora</option>';
+    $("#bairro-fine").textContent =
+      "Não foi possível buscar as regiões e taxas vigentes no servidor. Nenhuma taxa é inventada aqui — tente de novo em instantes.";
+    const fee = $("#hero-delivery-fee"); if (fee) fee.textContent = "—";
+    renderCart();
+    return false;
+  }
+  $("#bairro").innerHTML = list.map((a) =>
+    `<option value="${esc(a.zone)}" data-fee-cents="${Number(a.deliveryFeeCents)}">${esc(a.zone)} — ${money(Number(a.deliveryFeeCents) / 100)}</option>`).join("");
+  const sede = list.find((a) => /sede/i.test(a.zone)) || list[0];
+  const fee = $("#hero-delivery-fee");
+  if (fee) fee.textContent = money(Number(sede.deliveryFeeCents) / 100);
+  renderCart();
+  return true;
+}
+
+async function loadDemoZones() {
+  try {
+    callShop = callShop || initShopCallable();
+    if (!callShop) throw Object.assign(new Error("config"), { code: "functions/unavailable" });
+    const result = await callShop("deliveryZones", {});
+    if (!applyZones(result?.areas)) throw new Error("sem zonas");
+    $("#bairro-fine").textContent =
+      "A loja é de exemplo, mas as regiões e taxas são as vigentes da Express em Aracruz, buscadas do servidor. Informe o nome do bairro e escolha a região correspondente.";
+  } catch (error) {
+    console.warn("deliveryZones indisponível.", error?.code || error);
+    applyZones([]);
+  }
 }
 
 async function loadRealStore(slug) {
@@ -717,8 +754,9 @@ async function loadRealStore(slug) {
   } catch (error) {
     // Degradação segura: continua a demonstração identificada, com aviso.
     console.warn("Loja real indisponível; mostrando demonstração.", error?.code || error);
-    mode = "demo"; realStore = null; callShop = null;
+    mode = "demo"; realStore = null;
     showNotice(Modo.fallbackNotice(error));
+    loadDemoZones();
   }
 }
 
@@ -814,8 +852,9 @@ async function reportRealPaid() {
 }
 
 renderChips(); renderCatalog(); renderOrders(); renderMerchantCatalog(); renderTimeline();
-/* Sem slug: fica a demonstração, sem tocar na rede. Com slug: tenta a
- * loja real e degrada para a demonstração identificada se não der. */
+/* Com slug: tenta a loja real e degrada para a demonstração identificada
+ * se não der. Sem slug: demonstração, mas regiões/taxas são buscadas do
+ * servidor (deliveryZones) — nunca lista fixa no cliente. */
 const lojaSlug = Modo.slugFromUrl(location.search, location.pathname);
-if (lojaSlug) loadRealStore(lojaSlug);
+if (lojaSlug) loadRealStore(lojaSlug); else loadDemoZones();
 

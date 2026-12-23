@@ -33,12 +33,12 @@
         <p class="store-sub" id="store-sub">Marmitas e lanches · Centro, Aracruz · loja de exemplo</p>
         <ul class="store-facts" id="store-facts">
           <li><strong>30–45 min</strong><span>tempo estimado</span></li>
-          <li><strong>R$ 7,00</strong><span>entrega na sede*</span></li>
+          <li><strong id="hero-delivery-fee">…</strong><span>entrega na sede*</span></li>
           <li><strong>Pix direto</strong><span>para a loja</span></li>
         </ul>
       </div>
     </div>
-    <p class="hero-note" id="hero-note">* Taxa de exemplo da sede e bairros. O valor final aparece antes do pagamento, conforme o bairro.</p>
+    <p class="hero-note" id="hero-note">* Taxas vigentes da Express em Aracruz, buscadas do servidor. A loja e os produtos são de exemplo; o valor final aparece antes do pagamento, conforme a região.</p>
   </section>
 
   <section class="catalog-wrap">
@@ -85,26 +85,15 @@
       </div>
       <label id="bairro-nome-wrap" hidden>Bairro (nome)<input name="bairroNome" id="bairro-nome" placeholder="Ex.: Guanabara"></label>
       <label><span id="bairro-label">Bairro</span>
-        <select name="bairro" id="bairro">
-          <option value="7">Centro / sede e bairros — R$ 7,00</option>
-          <option value="7">Guanabara — R$ 7,00</option>
-          <option value="7">Jequitibá — R$ 7,00</option>
-          <option value="10">Bairro de Fátima — R$ 10,00</option>
-          <option value="10">Shopping Oriundi — R$ 10,00</option>
-          <option value="15">Santa Joana — R$ 15,00</option>
-          <option value="18">Barra do Riacho — R$ 18,00</option>
-          <option value="25">Coqueiral — R$ 25,00</option>
-          <option value="60">Santa Rosa — R$ 60,00</option>
-          <option value="70">Vila do Riacho — R$ 70,00</option>
-        </select>
+        <select name="bairro" id="bairro" required><option value="">Carregando regiões e taxas…</option></select>
       </label>
-      <p class="fine" id="bairro-fine">Não achou seu bairro? Fale com a loja antes de pedir. Neste exemplo, a entrega cobre só os bairros listados, em Aracruz.</p>
+      <p class="fine" id="bairro-fine">Regiões e taxas vigentes buscadas do servidor da Express. Informe o nome do bairro e escolha a região correspondente.</p>
       <label>Complemento (opcional)<input name="complemento" placeholder="Apto, bloco, casa…"></label>
       <label>Referência (opcional)<input name="referencia" placeholder="Perto de… / casa de muro…"></label>
       <label>Observação do pedido (opcional)<input name="observacao" placeholder="Ex.: sem cebola, ponto da carne…"></label>
       <dl class="totals">
         <div><dt>Produtos</dt><dd id="tot-products">R$ 0,00</dd></div>
-        <div><dt>Entrega</dt><dd id="tot-delivery">R$ 7,00</dd></div>
+        <div><dt>Entrega</dt><dd id="tot-delivery">—</dd></div>
         <div class="grand"><dt>Total no Pix</dt><dd id="tot-grand">R$ 0,00</dd></div>
       </dl>
       <button class="btn-primary" type="submit" id="checkout-submit">Continuar para o Pix</button>
