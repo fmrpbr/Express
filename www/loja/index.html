@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loja própria Express — protótipo</title>
+<meta name="description" content="Protótipo da loja própria da Express Entregas: sua loja, seu cliente, seu Pix.">
+<link rel="stylesheet" href="./loja.css">
+</head>
+<body>
+<div class="demo-banner" role="note">Protótipo de demonstração — loja, produtos, Pix e pedidos são exemplos. Nada é cobrado nem publicado.</div>
+
+<header class="topbar">
+  <a class="brand" href="#" aria-label="Express Entregas">
+    <span class="brand-mark" aria-hidden="true">E</span>
+    <span class="brand-text"><strong>EXPRESS</strong><small>ENTREGAS · ARACRUZ</small></span>
+  </a>
+  <nav class="view-switch" aria-label="Alternar visão do protótipo">
+    <button id="tab-cliente" class="switch-btn active" type="button" aria-pressed="true">Visão do cliente</button>
+    <button id="tab-lojista" class="switch-btn" type="button" aria-pressed="false">Visão do lojista</button>
+  </nav>
+</header>
+
+<!-- ============ CLIENTE ============ -->
+<main id="view-cliente">
+  <section class="store-hero">
+    <div class="hero-cover" aria-hidden="true"><span class="hero-pattern"></span></div>
+    <div class="hero-card">
+      <div class="store-logo" aria-hidden="true">SL</div>
+      <div class="store-meta">
+        <h1>Sabor da Lú <span class="badge-open" id="store-status">Aberta agora</span></h1>
+        <p class="store-sub">Marmitas e lanches · Centro, Aracruz · loja de exemplo</p>
+        <ul class="store-facts">
+          <li><strong>30–45 min</strong><span>tempo estimado</span></li>
+          <li><strong>R$ 7,00</strong><span>entrega na sede*</span></li>
+          <li><strong>Pix direto</strong><span>para a loja</span></li>
+        </ul>
+      </div>
+    </div>
+    <p class="hero-note">* Taxa de exemplo da sede e bairros. O valor final aparece antes do pagamento, conforme o bairro.</p>
+  </section>
+
+  <section class="catalog-wrap">
+    <label class="search-box">
+      <span class="sr-only">Buscar no cardápio</span>
+      <input id="search" type="search" placeholder="Buscar no cardápio…" autocomplete="off">
+    </label>
+    <div class="chips" id="chips" role="group" aria-label="Categorias"></div>
+    <div id="catalog"></div>
+    <p class="empty" id="catalog-empty" hidden>Nenhum item encontrado. Tente outra busca.</p>
+  </section>
+
+  <section class="how">
+    <h2>Como funciona</h2>
+    <ol>
+      <li><strong>Monte o pedido</strong><span>Escolha os itens e informe o endereço.</span></li>
+      <li><strong>Pague Pix para a loja</strong><span>QR Code ou copia-e-cola, valor exato com a entrega.</span></li>
+      <li><strong>Acompanhe</strong><span>A loja confirma, prepara e o motoboy Express leva até você.</span></li>
+    </ol>
+    <p class="how-note">Você compra direto da loja. A Express cuida da entrega. Participação gratuita durante a fase de testes em Aracruz.</p>
+  </section>
+</main>
+
+<button id="cart-bar" class="cart-bar" type="button" hidden>
+  <span id="cart-bar-count">0 itens</span><strong>Ver sacola</strong><span id="cart-bar-total">R$ 0,00</span>
+</button>
+
+<div class="sheet-backdrop" id="sheet-backdrop" hidden></div>
+<section class="sheet" id="checkout" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
+  <div class="sheet-head">
+    <h2 id="sheet-title">Sua sacola</h2>
+    <button class="icon-btn" id="sheet-close" type="button" aria-label="Fechar">×</button>
+  </div>
+
+  <div id="step-cart">
+    <ul class="cart-items" id="cart-items"></ul>
+    <form id="delivery-form" class="form">
+      <h3>Entrega</h3>
+      <label>Seu nome<input name="nome" required autocomplete="name" placeholder="Nome e sobrenome"></label>
+      <label>WhatsApp<input name="telefone" required inputmode="tel" autocomplete="tel" pattern="[0-9()\- ]{10,16}" title="Informe o WhatsApp com DDD" placeholder="(27) 99999-0000"></label>
+      <div class="form-row">
+        <label class="grow">Rua<input name="rua" required placeholder="Rua / avenida"></label>
+        <label class="small">Número<input name="numero" required placeholder="123"></label>
+      </div>
+      <label>Bairro
+        <select name="bairro" id="bairro">
+          <option value="7">Centro / sede e bairros — R$ 7,00</option>
+          <option value="7">Guanabara — R$ 7,00</option>
+          <option value="7">Jequitibá — R$ 7,00</option>
+          <option value="10">Bairro de Fátima — R$ 10,00</option>
+          <option value="10">Shopping Oriundi — R$ 10,00</option>
+          <option value="15">Santa Joana — R$ 15,00</option>
+          <option value="18">Barra do Riacho — R$ 18,00</option>
+          <option value="25">Coqueiral — R$ 25,00</option>
+          <option value="60">Santa Rosa — R$ 60,00</option>
+          <option value="70">Vila do Riacho — R$ 70,00</option>
+        </select>
+      </label>
+      <p class="fine">Não achou seu bairro? Fale com a loja antes de pedir. Neste exemplo, a entrega cobre só os bairros listados, em Aracruz.</p>
+      <label>Complemento (opcional)<input name="complemento" placeholder="Apto, bloco, casa…"></label>
+      <label>Referência (opcional)<input name="referencia" placeholder="Perto de… / casa de muro…"></label>
+      <label>Observação do pedido (opcional)<input name="observacao" placeholder="Ex.: sem cebola, ponto da carne…"></label>
+      <dl class="totals">
+        <div><dt>Produtos</dt><dd id="tot-products">R$ 0,00</dd></div>
+        <div><dt>Entrega</dt><dd id="tot-delivery">R$ 7,00</dd></div>
+        <div class="grand"><dt>Total no Pix</dt><dd id="tot-grand">R$ 0,00</dd></div>
+      </dl>
+      <button class="btn-primary" type="submit">Continuar para o Pix</button>
+    </form>
+  </div>
+
+  <div id="step-pix" hidden>
+    <p class="pix-intro">Pague direto para <strong>Sabor da Lú (exemplo)</strong>. Confira o nome do recebedor no seu banco antes de confirmar.</p>
+    <div class="qr-demo" aria-label="QR Code de demonstração"><span class="qr-grid" id="qr-grid"></span><span class="qr-tag">EXEMPLO</span></div>
+    <p class="pix-value">Valor exato: <strong id="pix-amount">R$ 0,00</strong></p>
+    <label class="pix-copy">Pix copia-e-cola (demonstração)
+      <span class="pix-copy-row"><input id="pix-code" readonly value="00020126EXEMPLO-PIX-DEMONSTRACAO-EXPRESS-LOJA-PROPRIA-NAO-PAGAR"><button class="btn-ghost" id="pix-copy-btn" type="button">Copiar</button></span>
+    </label>
+    <button class="btn-primary" id="paid-btn" type="button">Já paguei</button>
+    <p class="fine">Neste protótipo nenhum pagamento é feito. No produto, a loja confirma o recebimento no banco dela antes de preparar.</p>
+  </div>
+
+  <div id="step-track" hidden>
+    <p class="order-code">Pedido <strong id="order-code">EXP-LOJA-0001</strong> · exemplo</p>
+    <ol class="timeline" id="timeline">
+      <li data-step="0"><strong>Pedido recebido</strong><span>A loja foi avisada.</span></li>
+      <li data-step="1"><strong>Pix confirmado pela loja</strong><span>Preparo liberado.</span></li>
+      <li data-step="2"><strong>Em preparo</strong><span>Quase lá.</span></li>
+      <li data-step="3"><strong>Saiu para entrega</strong><span>Motoboy Express a caminho, com rastreio.</span></li>
+      <li data-step="4"><strong>Entregue</strong><span>Bom apetite!</span></li>
+    </ol>
+    <button class="btn-ghost wide" id="track-advance" type="button">Simular próximo passo</button>
+  </div>
+</section>
+
+<!-- ============ LOJISTA ============ -->
+<main id="view-lojista" hidden>
+  <section class="merchant-head">
+    <div>
+      <p class="eyebrow">Minha loja · protótipo</p>
+      <h1>Sua loja, seu cliente, seu Pix.</h1>
+      <p>Monte o catálogo uma vez, divulgue seu link e receba direto na sua conta. A Express cuida da entrega.</p>
+    </div>
+    <div class="store-link-card">
+      <span>Link da sua loja (exemplo)</span>
+      <strong>expressentregas.com.br/loja/sabor-da-lu</strong>
+      <button class="btn-ghost" type="button" id="copy-link">Copiar link</button>
+    </div>
+  </section>
+
+  <section class="merchant-grid">
+    <div class="panel">
+      <div class="panel-head"><h2>Pedidos recebidos</h2><span class="pill" id="orders-count"></span></div>
+      <div id="orders"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>Catálogo</h2><button class="btn-ghost" id="add-product" type="button">+ Novo produto</button></div>
+      <div class="import-box">
+        <strong>Importar cardápio de outra plataforma</strong>
+        <p>Traga produtos e preços sem recadastrar tudo. A importação entra como rascunho para você conferir.</p>
+        <div class="import-actions">
+          <button class="btn-soft" type="button" data-import="planilha">Planilha de exemplo</button>
+          <button class="btn-soft" type="button" data-import="foto">Foto do cardápio</button>
+          <button class="btn-soft" type="button" data-import="link">Link da loja</button>
+        </div>
+        <div id="import-preview" aria-live="polite" hidden></div>
+      </div>
+      <div id="merchant-catalog"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>Funcionamento</h2></div>
+      <label class="toggle-row"><span><strong>Loja aberta</strong><small>Desligue para pausar pedidos na hora.</small></span>
+        <input type="checkbox" id="store-open" checked><span class="toggle" aria-hidden="true"></span></label>
+      <div class="hours">
+        <label>Abre<input type="time" value="10:30" data-hours></label>
+        <label>Fecha<input type="time" value="22:00" data-hours></label>
+        <label>Preparo estimado (min)<input type="number" value="35" min="5" max="120" data-hours></label>
+      </div>
+      <h3 class="sub">Recebimento Pix</h3>
+      <p class="fine">No produto, a chave Pix da loja fica guardada no servidor e só aparece dentro do código de pagamento de cada pedido. Aqui, nenhum dado real é pedido.</p>
+      <button class="btn-soft" type="button" id="pix-test">Testar Pix de R$ 0,01 (simulação)</button>
+      <p class="fine" id="pix-test-result" role="status"></p>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <p><strong>Express Entregas</strong> · Aracruz, ES · protótipo da loja própria, sem valor comercial.</p>
+  <p>Participação gratuita durante a fase de testes. Quem vende e recebe é a loja; a Express organiza a entrega.</p>
+</footer>
+
+<div class="toast" id="toast" role="status" hidden></div>
+<script src="./loja.js"></script>
+</body>
+</html>
