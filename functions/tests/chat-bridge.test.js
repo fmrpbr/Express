@@ -179,3 +179,22 @@ test("revoking the link kills the chat token immediately", async () => {
   const status = await bridge(auth, { action: "pairStatus" });
   assert.equal(status.linked, false);
 });
+
+test("trackingMessage builds the ready WhatsApp message with tracking link", async () => {
+  const data = structuredClone(base);
+  data.orders.pedido1.status = "run";
+  data.orders.pedido1.phone = "27 99999-0001";
+  const execute = async (authArg, command) => {
+    assert.equal(command.action, "tracking");
+    assert.equal(command.orderId, "pedido1");
+    return { ok: true, token: "a".repeat(64), storeDisplayName: "Loja Um" };
+  };
+  const bridge = createChatBridge(fakeDb(data), () => NOW, execute);
+  const result = await bridge(auth, { action: "trackingMessage", input: { orderId: "pedido1" } });
+  assert.equal(result.trackingUrl,
+    "https://www.expressentregas.com.br/rastreio/#track=" + "a".repeat(64));
+  assert.match(result.message, /Acompanhe a entrega do pedido EXP-0001 da Loja Um/);
+  assert.ok(result.whatsappUrl.startsWith("https://wa.me/5527999990001?text="));
+  await assert.rejects(
+    bridge(auth, { action: "trackingMessage", input: { orderId: "pedido2" } }), /não encontrado/);
+});

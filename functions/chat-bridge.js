@@ -203,6 +203,31 @@ function createChatBridge(db, clock = Date.now, execute = null) {
     return { ...result, requestId };
   }
 
+
+  async function trackingMessage(auth, input = {}) {
+    const { profile } = await approvedStore(auth);
+    fail(typeof execute === "function", "Rastreio pelo chat ainda não está ativo.", "failed-precondition");
+    const orderId = key(input.orderId, "Pedido");
+    const order = await read(`orders/${orderId}`);
+    fail(order && order.storeId === auth.uid, "Pedido não encontrado.", "not-found");
+    fail(["open", "run"].includes(order.status), "Pedido sem rastreamento ativo.", "failed-precondition");
+    const requestId = key(input.requestId || `chat-tracking-${orderId}`, "Operação");
+    const result = await execute(auth, { action: "tracking", orderId, requestId, input: {} });
+    fail(/^[a-f0-9]{64}$/.test(result.token || ""), "Não foi possível gerar o link.", "internal");
+    const base = text(input.trackingBaseUrl, 200) || "https://www.expressentregas.com.br/rastreio/";
+    fail(base.startsWith("https://"), "Endereço de rastreio inválido.", "invalid-argument");
+    const link = base.split("#")[0] + "#track=" + result.token;
+    const service = order.serviceType === "collection" ? "retirada" : "entrega";
+    const storeName = result.storeDisplayName || profile.name || "nossa loja";
+    const message = `Olá! Acompanhe a ${service} do pedido ${order.orderCode || orderId} da ${storeName}. ` +
+      `Veja a etapa atual e a previsão de chegada quando estiver disponível.\n${link}`;
+    const phone = String(order.phone || "").replace(/\D/g, "");
+    const recipient = /^[1-9]\d9\d{8}$/.test(phone) ? "55" + phone
+      : /^55[1-9]\d9\d{8}$/.test(phone) ? phone : "";
+    const whatsappUrl = "https://wa.me/" + recipient + "?text=" + encodeURIComponent(message);
+    return { orderId, orderCode: order.orderCode || orderId, trackingUrl: link, message, whatsappUrl };
+  }
+
   const EVENT_MESSAGES = {
     saveOrder: "Pedido publicado, aguardando motoboy.",
     accept: "Motoboy aceitou a corrida.",
@@ -259,6 +284,7 @@ function createChatBridge(db, clock = Date.now, execute = null) {
     if (action === "orderStatus") return orderStatus(resolved, input);
     if (action === "createOrder") return createOrder(resolved, input);
     if (action === "orderEvents") return orderEvents(resolved, input);
+    if (action === "trackingMessage") return trackingMessage(resolved, input);
     throw new ChatBridgeError("invalid-argument", "Ação não suportada na ponte chat–app.");
   };
 }
