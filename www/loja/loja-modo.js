@@ -441,6 +441,38 @@
     return "Não foi possível enviar a imagem. Confira a conexão e tente de novo.";
   }
 
+  /* Mensagem de erro para toast: nunca mostra código técnico cru
+   * (ex.: "Loja própria não encontrada. [404]") para o lojista/admin. */
+  function cleanErrorMessage(error, fallback) {
+    const message = String(error?.message || "").trim()
+      .replace(/\s*\[(?:404|functions\/[^\]]+)\]\s*$/i, "").trim();
+    const usable = message.length >= 8 && message.length <= 240 &&
+      /[áéíóúâêôãõç]|\b(não|tente|loja|pedido|conta|aprovação|aguardando|novamente|suporte)\b/i
+        .test(message);
+    return usable ? message
+      : (fallback || "Não foi possível concluir agora. Tente de novo.");
+  }
+
+  /* Revisão na aba Aprovações: loja pendente é estado normal. Se o
+   * servidor responder not-found mas a loja continua na fila (resposta
+   * transitória/backend antigo), a mensagem é de tentar de novo — nunca
+   * "loja não encontrada [404]" com a loja visível na tela. Se ela saiu
+   * da fila, diz isso e a lista é atualizada. */
+  function adminReviewErrorMessage(error, stillListed) {
+    const code = String(error?.code || "").replace(/^functions\//, "");
+    if (code === "not-found" && stillListed) {
+      return "Não foi possível concluir a revisão agora. A loja continua na fila — toque em Atualizar e tente de novo.";
+    }
+    if (code === "not-found") {
+      return "Esta loja não está mais na fila de aprovação. A lista foi atualizada.";
+    }
+    if (code === "permission-denied") {
+      return "Esta conta não tem permissão de administrador para aprovar lojas.";
+    }
+    return cleanErrorMessage(error,
+      "Não foi possível concluir a revisão agora. Tente de novo.");
+  }
+
   /* Pausa temporária: minutos a partir de agora -> pauseUntil (ms). */
   const pauseUntilFrom = (minutes, now = Date.now()) =>
     now + Math.max(1, Number(minutes) || 0) * 60000;
@@ -454,5 +486,6 @@
     hoursToRows, rowsToHours, WEEK_ORDER, WEEK_LABELS, orderStatusMeta, ORDER_ACTION_LABELS,
     ORDER_FILTERS, orderMatchesFilter, parseCsvCatalog,
     couponLabel, buildCouponInput, pauseUntilFrom, imageUploadErrorMessage,
+    cleanErrorMessage, adminReviewErrorMessage,
   };
 });

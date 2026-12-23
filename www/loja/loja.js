@@ -588,7 +588,7 @@ async function dashSaveStore(overrides, successMsg) {
 function dashError(error, fallback) {
   if (error?.silent) return;
   console.warn("Dashboard:", error?.code || error);
-  toast(error?.message || fallback || "Não foi possível concluir agora. Tente de novo.");
+  toast(Modo.cleanErrorMessage(error, fallback));
 }
 
 function storeStatusInfo() {
@@ -1495,12 +1495,15 @@ function renderAprovacoes() {
       hours: s.hoursConfigured ? { 1: true } : null,
     });
     const blocked = s.approvalStatus === "blocked";
-    return `<div class="merchant-item"><span class="grow">
-      <strong>${esc(s.name || "(sem nome)")}</strong>
+    return `<article class="approval-card">
+      <div class="approval-head">
+        <strong class="approval-name">${esc(s.name || "(sem nome)")}</strong>
+        <span class="order-status ${blocked ? "bad" : "warn"}">${esc(Modo.approvalStatusLabel(s.approvalStatus))}</span>
+      </div>
+      <div class="approval-info">
       <small>${esc([s.slug ? `/${s.slug}` : "", s.city, s.category].filter(Boolean).join(" · "))}${s.createdAt ? ` · criada em ${fmtDate(s.createdAt)}` : ""}</small>
-      <small>${s.productCount || 0} produto(s) · Pix ${s.pixConfigured ? "configurado" : "não configurado"} · horários ${s.hoursConfigured ? "configurados" : "não configurados"}${missing.length ? ` · falta: ${esc(missing.join(", "))}` : " · pronta para vender"}</small></span>
-      <span class="order-status ${blocked ? "bad" : "warn"}">${esc(Modo.approvalStatusLabel(s.approvalStatus))}</span>
-      <span class="btn-row">
+      <small>${s.productCount || 0} produto(s) · Pix ${s.pixConfigured ? "configurado" : "não configurado"} · horários ${s.hoursConfigured ? "configurados" : "não configurados"}${missing.length ? ` · falta: ${esc(missing.join(", "))}` : " · pronta para vender"}</small></div>
+      <div class="approval-actions">
         <button class="btn-soft" type="button" data-action="admin-review"
           data-id="${esc(s.storeUid)}" data-status="approved">Aprovar</button>
         ${blocked
@@ -1508,7 +1511,7 @@ function renderAprovacoes() {
               data-id="${esc(s.storeUid)}" data-status="pending">Voltar p/ pendente</button>`
           : `<button class="btn-danger" type="button" data-action="admin-review"
               data-id="${esc(s.storeUid)}" data-status="blocked">Bloquear</button>`}
-      </span></div>`;
+      </div></article>`;
   };
   panel.innerHTML = `
     <h2 class="sec-title">Aprovação de lojas</h2>
@@ -1776,7 +1779,14 @@ const dashActions = {
         await reloadMyStore().catch(() => {});
         renderDashboard();
       }
-    } catch (error) { dashError(error, "Não foi possível concluir a revisão agora."); btn.disabled = false; }
+    } catch (error) {
+      console.warn("approveStore:", error?.code || error);
+      await loadAdminStores();
+      const stillListed = (dash.adminStores || [])
+        .some((s) => String(s.storeUid) === btn.dataset.id);
+      toast(Modo.adminReviewErrorMessage(error, stillListed));
+      btn.disabled = false;
+    }
   },
   "refresh-orders": async (btn) => {
     if (isDemoDash()) { demoToast("Pedidos atualizados."); renderSection("pedidos"); return; }

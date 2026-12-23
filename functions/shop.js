@@ -253,9 +253,19 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   // Transação com erro de domínio capturado: retornar undefined aborta no
   // RTDB; relançamos o erro depois, sem depender de exceção dentro da
   // função de atualização (que o SDK pode repetir com dados novos).
+  // Conexão fria: o SDK pode chamar a função primeiro com null mesmo
+  // existindo dado no servidor (mesmo padrão de commands.js). Se a
+  // leitura prévia mostra que existe, esse null é especulativo: devolver
+  // null como placeholder força o SDK a repetir com o valor real, em vez
+  // de abortar com "não encontrada" uma loja que está na fila (foi o
+  // toast 404 ao aprovar). Se o dado sumiu de verdade entre a leitura e
+  // a transação, o placeholder null confirma a ausência e quem chama
+  // confere o valor final.
   async function transact(path, update) {
+    const existing = await read(path);
     let outcome, failure;
     const result = await db.ref(path).transaction(current => {
+      if (current === null && existing !== null) return null;
       outcome = undefined; failure = undefined;
       try {
         const next = update(current ? structuredClone(current) : null);
@@ -907,6 +917,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       return { ...current, approvalStatus: input.approvalStatus,
         reviewedBy: auth.uid, reviewedAt: now, updatedAt: now };
     });
+    fail(value, "Loja própria não encontrada.", "not-found");
     return { storeUid, approvalStatus: value.approvalStatus };
   }
 
@@ -939,6 +950,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       return { ...current, paused: input.paused,
         pausedAt: input.paused ? now : null, updatedAt: now };
     });
+    fail(value, "Monte sua loja antes de pausar os pedidos.", "not-found");
     return { paused: value.paused === true };
   }
 
@@ -1060,6 +1072,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       return next === undefined ? undefined : { ...next, updatedAt: now };
     });
     const saved = value || await read(`shopOrders/${order.id}`);
+    fail(saved && saved.storeUid === uid, "Pedido não encontrado.", "not-found");
     return { uid, profile, order: saved };
   }
 

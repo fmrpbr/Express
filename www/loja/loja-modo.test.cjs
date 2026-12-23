@@ -258,3 +258,61 @@ test("upload de imagem mostra a mensagem real do servidor, não genérico", () =
   assert.match(msg({ code: "functions/permission-denied", message: "permission-denied" }),
     /aguardando aprovação/);
 });
+
+test("aprovações: erro de revisão nunca vira toast 404 com loja na fila", () => {
+  const notFound = { code: "functions/not-found",
+    message: "Loja própria não encontrada. [404]" };
+  const still = Modo.adminReviewErrorMessage(notFound, true);
+  assert.match(still, /continua na fila/);
+  assert.doesNotMatch(still, /404|não encontrada/);
+  assert.match(Modo.adminReviewErrorMessage(notFound, false),
+    /não está mais na fila/);
+  assert.match(Modo.adminReviewErrorMessage(
+    { code: "functions/permission-denied" }, true), /administrador/);
+  // Toast genérico também limpa código técnico cru.
+  assert.equal(Modo.cleanErrorMessage(notFound), "Loja própria não encontrada.");
+  assert.doesNotMatch(Modo.cleanErrorMessage(new Error("unavailable")),
+    /unavailable/);
+});
+
+test("estrutura mobile: card de aprovação contido e sacola oculta fora do cliente", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const css = fs.readFileSync(path.join(__dirname, "loja.css"), "utf8");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  // [hidden] vence o display:flex da barra da sacola (causa da sacola
+  // sobre a visão do lojista mesmo com 0 itens).
+  assert.match(css, /\[hidden\]\{display:none!important\}/);
+  // Card empilhado, sem linha flex que empurre botões para fora da tela.
+  assert.match(css, /\.approval-card\{display:flex;flex-direction:column;[^}]*min-width:0;max-width:100%/);
+  assert.match(css, /\.approval-actions\{display:flex;flex-wrap:wrap/);
+  assert.match(css, /\.approval-actions button\{flex:1 1 140px;min-height:48px\}/);
+  assert.match(css, /\.approval-info small\{[^}]*overflow-wrap:anywhere\}/);
+  assert.match(js, /class="approval-card"/);
+  assert.match(js, /class="approval-actions"/);
+  assert.doesNotMatch(js, /merchant-item"><span class="grow">\s*<strong>\$\{esc\(s\.name/);
+  // Sacola só na visão do cliente; lojista e tela de estado escondem.
+  assert.match(js, /\$\("#cart-bar"\)\.hidden = merchant \|\| cartTotals\(\)\.count === 0/);
+  assert.match(js, /bar\.hidden = count === 0 \|\| !\$\("#view-cliente"\)\.offsetParent/);
+});
+
+test("abrir dashboard/aprovações com pendente não dispara toast de erro", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  const body = (name, next) => js.slice(js.indexOf(`async function ${name}`),
+    js.indexOf(next));
+  // Carregamentos são silenciosos: erro vira aviso na tela, não toast.
+  for (const [name, next] of [
+    ["loadAdminStores", "async function refreshRealData"],
+    ["refreshRealData", "const DEMO_ORDER_NEXT"],
+    ["loadRealDashboard", "function initDashboard"],
+  ]) {
+    const fn = body(name, next);
+    assert.ok(fn.length > 100, name);
+    assert.doesNotMatch(fn, /\btoast\(/, `${name} não pode toastar ao carregar`);
+    assert.doesNotMatch(fn, /dashError\(/, `${name} não pode dashError ao carregar`);
+  }
+  // Revisão usa a mensagem coerente com a fila atualizada.
+  assert.match(js, /adminReviewErrorMessage\(error, stillListed\)/);
+});
