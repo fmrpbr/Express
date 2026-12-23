@@ -5,3 +5,5 @@
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition:none!important;animation:none!important}.button:hover{transform:none}}
 
 .ui-icon{width:1.1em;height:1.1em;vertical-align:-.16em;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;display:inline-block;flex-shrink:0}
+
+.free-note{font-size:13px;line-height:1.7;color:#d7e2e6;max-width:440px;margin:24px 0 0}.free-note strong{color:#fff}.contact-note{margin-top:26px}.contact-button{margin-top:6px;font-size:12px;padding:15px 22px}
