@@ -315,6 +315,25 @@ test("saveStore não desfaz bloqueio/pausa do admin nem deixa slug órfão", asy
     /não encontrada/);
 });
 
+test("saveStore sem areas descarta zona extinta e só marca áreas no save explícito", async () => {
+  const { data, shop } = setup();
+  const auth = { uid: "loja1" };
+  data.storefronts.loja1.areas = ["Zona Extinta", Tariffs.SEDE];
+  delete data.storefronts.loja1.areasConfigured;
+  const saved = await shop(auth, { action: "saveStore", input: {
+    name: "Loja Exemplo", slug: "loja-exemplo", description: "Horários salvos",
+  } });
+  assert.deepEqual(saved.storefront.areas, [Tariffs.SEDE]);
+  assert.equal(saved.storefront.areasConfigured, false);
+  const explicit = await shop(auth, { action: "saveStore", input: {
+    name: "Loja Exemplo", slug: "loja-exemplo", areas: [Tariffs.SEDE],
+  } });
+  assert.equal(explicit.storefront.areasConfigured, true);
+  await assert.rejects(shop(auth, { action: "saveStore", input: {
+    name: "Loja Exemplo", slug: "loja-exemplo", areas: ["Zona Extinta"],
+  } }), /sem tarifa vigente/);
+});
+
 test("savePix valida tipo de chave e registra troca mascarada", async () => {
   const { data, shop } = setup();
   const auth = { uid: "loja1" };
