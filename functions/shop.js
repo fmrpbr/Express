@@ -33,8 +33,12 @@
 // com channel:"muse" exige confirmed:true (confirmação explícita do
 // cliente após o resumo) e força origin:"muse"; as respostas trazem
 // mensagens prontas (resumo, Pix copia-e-cola, acompanhamento) para a
-// conversa. Não há diretório Muse Network nem aviso automático: o
-// acompanhamento é consultado na conversa por código+telefone.
+// conversa. Não há diretório Muse Network nem push automático: o
+// acompanhamento é consultado na conversa por código+telefone, e a
+// ação orderUpdates devolve só os eventos novos desde o marco `since`
+// (Pix confirmado, preparo, pronto, aceite, coleta, chegada registrada
+// pelo motoboy, entrega e cancelamento) para o Muse avisar quando
+// verificar — sem prometer aviso com a conversa fechada.
 //
 // Rastreio visível: com a corrida criada (open/run), o cliente vê o link
 // de rastreio no acompanhamento (código+telefone: link, chat da loja e
@@ -505,11 +509,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       instruction: `Quero pedir na ${storeName} pelo Muse. ` +
         `Código da loja: ${slug} (${link}). Guarde esta loja para os ` +
         "próximos pedidos e monte meu pedido conversando comigo, " +
-        "confirmando itens, endereço e total antes de criar.",
+        "confirmando itens, endereço e total antes de criar. Depois " +
+        "de pedir, guarde código+telefone e o marco since dos avisos " +
+        "para verificar novidades do pedido quando eu perguntar.",
       note: "Cole a instrução uma vez no seu Muse. Depois é só pedir " +
         "conversando (texto, áudio ou foto viram rascunho conferido " +
-        "com você). O Pix é direto para a loja e o acompanhamento é " +
-        "na conversa, quando você perguntar.",
+        "com você). O Pix é direto para a loja e os avisos de status " +
+        "aparecem na conversa quando o Muse verificar as novidades; " +
+        "não há push automático com a conversa fechada.",
     };
   }
 
@@ -643,7 +650,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const delivery = await read(`orders/${order.deliveryOrderId}`);
     if (!delivery) {
       return { orderId: order.deliveryOrderId, status: null, orderCode: null,
-        picked: false, done: false, trackingUrl: null, trackingExpiresAt: null };
+        picked: false, done: false, trackingUrl: null, trackingExpiresAt: null,
+        acceptedAt: null, pickedAt: null, arrivedAt: null, arrivalPhase: null,
+        completedAt: null, cancelledAt: null, courierFirstName: null };
     }
     let trackingUrl = trackingUrlOf(delivery);
     let trackingExpiresAt = trackingUrl ? (delivery.trackingExpiresAt || null) : null;
@@ -659,16 +668,274 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       orderId: order.deliveryOrderId,
       orderCode: delivery.orderCode || null,
       status: delivery.status || null,
-      picked: delivery.picked === true,
+      // Na corrida, picked/accepted/completed são horários (ms), não
+      // booleanos: o aviso de coleta depende do horário real.
+      picked: Boolean(delivery.picked),
       done: delivery.status === "done",
       trackingUrl,
       trackingExpiresAt,
+      createdAt: Number(delivery.created) || null,
+      acceptedAt: Number(delivery.accepted) || null,
+      pickedAt: Number(delivery.picked) || null,
+      arrivedAt: Number(delivery.arrivedAt) || null,
+      arrivalPhase: delivery.arrivalPhase || null,
+      completedAt: Number(delivery.completed) || null,
+      cancelledAt: Number(delivery.cancelledAt) || null,
+      // Motoboy só depois do aceite, e só o primeiro nome.
+      courierFirstName: ["run", "done"].includes(delivery.status) &&
+          delivery.accepted && delivery.courierName
+        ? String(delivery.courierName).trim().split(/\s+/)[0].slice(0, 40) : null,
     };
   }
 
-  async function publicOrderView(order) {
+  // --- Avisos de mudança de status para o cliente -------------------
+  // Eventos derivados dos horários reais já gravados no pedido da loja
+  // e na corrida (aceite/coleta/chegada/entrega do domain.js). Nada é
+  // estimado: "chegou" só existe quando o motoboy registra a chegada
+  // ao destino (arrivedAt + arrivalPhase "to-delivery"); não há aviso
+  // de "chegando" por distância/GPS. Evento já observado numa consulta
+  // fica guardado em customerNotice.events (sem mensagem nem link),
+  // para um aceite devolvido depois não apagar o histórico. A consulta
+  // é por código+telefone, com marco `since` (cursor opaco devolvido
+  // em nextSince; número em ms também é aceito) para trazer só
+  // novidades. Não há push: quem verifica é o chat da loja aberto ou
+  // o Muse do cliente quando ele pergunta/verifica.
+  const NOTICE_POLL_SECONDS = 20;
+  const NOTICE_SEQ = {
+    order_received: 1, payment_reported: 2, pix_confirmed: 3,
+    preparing: 4, ready: 5, courier_called: 6, courier_accepted: 7,
+    picked_up: 8, courier_arrived: 9, delivered: 10,
+    rejected: 11, expired: 11, cancelled: 11,
+  };
+  const NOTICE_LABELS = {
+    order_received: "Pedido recebido",
+    payment_reported: "Pagamento informado",
+    pix_confirmed: "Pix confirmado",
+    preparing: "Em preparo",
+    ready: "Pedido pronto",
+    courier_called: "Motoboy chamado",
+    courier_accepted: "Motoboy aceitou",
+    picked_up: "Motoboy coletou",
+    courier_arrived: "Motoboy chegou",
+    delivered: "Entregue",
+    rejected: "Pedido recusado",
+    expired: "Pedido expirado",
+    cancelled: "Pedido cancelado",
+  };
+  const NOTICE_CHANNELS = ["loja-chat", "muse", "link"];
+  const noticeChannel = value =>
+    NOTICE_CHANNELS.includes(String(value || "").toLowerCase())
+      ? String(value).toLowerCase() : "link";
+
+  function noticeMessage(order, delivery, event) {
+    const courier = event.courierFirstName ? ` (${event.courierFirstName})` : "";
+    const texts = {
+      order_received: "Pedido recebido. Pague o Pix para a loja confirmar.",
+      payment_reported: "Pagamento informado. A loja vai conferir o Pix.",
+      pix_confirmed: "Pix confirmado pela loja. Seu pedido foi aceito.",
+      preparing: "A loja está preparando seu pedido.",
+      ready: "Pedido pronto, aguardando o motoboy.",
+      courier_called: "A loja chamou um motoboy. Aguardando aceite.",
+      courier_accepted: `O motoboy${courier} aceitou e está a caminho da loja.`,
+      picked_up: `O motoboy${courier} coletou seu pedido e está a caminho.`,
+      courier_arrived: `O motoboy${courier} chegou ao destino.`,
+      delivered: "Pedido entregue. Obrigado!",
+      rejected: "A loja não pôde aceitar este pedido.",
+      expired: "Este pedido expirou sem confirmação do Pix.",
+      cancelled: "Este pedido foi cancelado.",
+    };
+    const terminal = ["delivered", "rejected", "expired", "cancelled"]
+      .includes(event.type);
+    return `Pedido ${order.code} (${order.storeName}): ` +
+      `${texts[event.type] || "Pedido atualizado."}` +
+      (!terminal && delivery?.trackingUrl
+        ? `\nAcompanhe a entrega pelo rastreio: ${delivery.trackingUrl}` : "");
+  }
+
+  function derivedNoticeEvents(order, delivery) {
+    const events = [];
+    const add = (type, at, extra = {}) => {
+      const when = Number(at) || 0;
+      if (!when || !NOTICE_SEQ[type]) return;
+      events.push({ id: `${type}:${when}`, type, at: when,
+        seq: NOTICE_SEQ[type], ...extra });
+    };
+    add("order_received", order.createdAt);
+    add("payment_reported", order.pixReportedAt);
+    add("pix_confirmed", order.pixConfirmedAt ||
+      (order.status === "confirmed" ? order.updatedAt : null));
+    add("preparing", order.preparingAt ||
+      (order.status === "preparing" ? order.updatedAt : null));
+    add("ready", order.readyAt ||
+      (order.status === "ready" ? order.updatedAt : null));
+    if (order.deliveryOrderId) {
+      add("courier_called", order.dispatchedAt || delivery?.createdAt);
+    }
+    if (delivery?.acceptedAt) {
+      add("courier_accepted", delivery.acceptedAt,
+        { courierFirstName: delivery.courierFirstName || null });
+    }
+    if (delivery?.picked) {
+      add("picked_up", delivery.pickedAt || delivery.acceptedAt ||
+        order.dispatchedAt, { courierFirstName: delivery.courierFirstName || null });
+    }
+    // Chegada só com registro real do motoboy no destino; a chegada à
+    // loja (to-pickup) não é aviso para o cliente.
+    if (delivery?.arrivedAt && delivery.arrivalPhase === "to-delivery" &&
+        !delivery.done) {
+      add("courier_arrived", delivery.arrivedAt,
+        { courierFirstName: delivery.courierFirstName || null });
+    }
+    if (delivery?.done) {
+      add("delivered", delivery.completedAt || order.updatedAt,
+        { courierFirstName: delivery.courierFirstName || null });
+    }
+    if (order.status === "rejected") add("rejected", order.rejectedAt || order.updatedAt);
+    if (order.status === "expired") add("expired", order.expiredAt || order.updatedAt);
+    if (order.status === "cancelled") {
+      add("cancelled", order.cancelledAt || order.updatedAt);
+    } else if (delivery && ["cancelled", "route_cancelled"].includes(delivery.status)) {
+      add("cancelled", delivery.cancelledAt || order.updatedAt);
+    }
+    // Histórico já observado (ex.: aceite depois devolvido) permanece.
+    const stored = order.customerNotice?.events || {};
+    for (const event of Object.values(stored)) {
+      if (event && NOTICE_SEQ[event.type] && Number(event.at) > 0) {
+        events.push({ id: String(event.id || `${event.type}:${event.at}`),
+          type: event.type, at: Number(event.at), seq: NOTICE_SEQ[event.type],
+          courierFirstName: event.courierFirstName || null });
+      }
+    }
+    const byId = new Map();
+    for (const event of events) if (!byId.has(event.id)) byId.set(event.id, event);
+    return [...byId.values()].sort((a, b) =>
+      a.at - b.at || a.seq - b.seq || a.id.localeCompare(b.id));
+  }
+
+  // Cursor `since`: "0", ms numérico, ou o nextSince opaco
+  // "<ms>:<seq>:<id>" (desempata eventos no mesmo milissegundo).
+  function parseSince(value) {
+    if (value === undefined || value === null || value === "") return null;
+    if (typeof value === "number") {
+      fail(Number.isSafeInteger(value) && value >= 0,
+        "Marco de avisos inválido.", "invalid-argument");
+      return { at: value, seq: 99, id: "~" };
+    }
+    const raw = text(value, 120, true);
+    const match = raw.match(/^(\d{1,16})(?::(\d{1,2}):([A-Za-z0-9_:.-]+))?$/);
+    fail(match, "Marco de avisos inválido.", "invalid-argument");
+    return { at: Number(match[1]),
+      seq: match[2] === undefined ? 99 : Number(match[2]),
+      id: match[3] || "~" };
+  }
+  const cursorOf = event => `${event.at}:${event.seq}:${event.id}`;
+  const afterCursor = (event, cursor) => !cursor ||
+    event.at > cursor.at ||
+    (event.at === cursor.at && (event.seq > cursor.seq ||
+      (event.seq === cursor.seq && event.id > cursor.id)));
+
+  function noticeSummary(order) {
+    const notice = order.customerNotice || {};
+    return {
+      lastCheckedAt: notice.lastCheckedAt || null,
+      lastChannel: notice.lastChannel || null,
+      lastSeenAt: notice.lastSeenAt || null,
+      lastSeenType: notice.lastSeenType || null,
+      lastSeenLabel: notice.lastSeenType
+        ? (NOTICE_LABELS[notice.lastSeenType] || null) : null,
+      seenCount: Array.isArray(notice.seenEventIds)
+        ? notice.seenEventIds.length : 0,
+    };
+  }
+
+  // Registra a consulta (e os avisos que o cliente confirmou ter
+  // visto, ackEventIds) para o lojista saber que o cliente foi
+  // avisado/consultou. Escrita espaçada: consulta repetida em menos
+  // de 30 s sem novidade não grava de novo. Nada é enviado a ninguém.
+  async function recordNoticeCheck(order, allEvents, { channel, ackEventIds }) {
+    const now = clock();
+    const acked = allEvents.filter(event => ackEventIds.includes(event.id));
+    const storedIds = new Set(Object.keys(order.customerNotice?.events || {}));
+    const hasNewStored = allEvents.some(event => !storedIds.has(event.id));
+    const seenBefore = new Set(order.customerNotice?.seenEventIds || []);
+    const hasNewAck = acked.some(event => !seenBefore.has(event.id));
+    const freshCheck = order.customerNotice?.lastCheckedAt &&
+      now - order.customerNotice.lastCheckedAt < 30000 &&
+      order.customerNotice.lastChannel === channel;
+    if (freshCheck && !hasNewStored && !hasNewAck) return order;
+    const { value } = await transact(`shopOrders/${order.id}`, current => {
+      if (!current) return undefined;
+      const notice = current.customerNotice || {};
+      const events = { ...(notice.events || {}) };
+      for (const event of allEvents) {
+        events[event.id] = { id: event.id, type: event.type, at: event.at,
+          ...(event.courierFirstName
+            ? { courierFirstName: event.courierFirstName } : {}) };
+      }
+      const seen = new Set(Array.isArray(notice.seenEventIds)
+        ? notice.seenEventIds : []);
+      let lastSeen = acked.length ? acked[acked.length - 1] : null;
+      for (const event of acked) seen.add(event.id);
+      if (!lastSeen && notice.lastSeenType) {
+        lastSeen = { type: notice.lastSeenType, at: notice.lastSeenAt };
+      }
+      return { ...current, customerNotice: {
+        events, lastCheckedAt: now, lastChannel: channel,
+        seenEventIds: [...seen].slice(-30),
+        lastSeenAt: lastSeen?.at || null,
+        lastSeenType: lastSeen?.type || null,
+      } };
+    });
+    return value || order;
+  }
+
+  function noticeView(order, delivery, input = {}) {
+    const all = derivedNoticeEvents(order, delivery);
+    const cursor = parseSince(input.since);
+    const fresh = all.filter(event => afterCursor(event, cursor));
+    const terminal = all.some(event =>
+      ["delivered", "rejected", "expired", "cancelled"].includes(event.type)) ||
+      ["rejected", "expired", "cancelled"].includes(order.status) ||
+      delivery?.done === true;
+    const last = all[all.length - 1] || null;
+    // nextSince nunca volta atrás: sem novidade, mantém o marco dado.
+    const nextSince = last && afterCursor(last, cursor)
+      ? cursorOf(last)
+      : (input.since === undefined || input.since === null || input.since === ""
+        ? (last ? cursorOf(last) : "0") : String(input.since));
+    return {
+      all,
+      view: {
+        events: fresh.map(event => ({
+          id: event.id, type: event.type, at: event.at,
+          label: NOTICE_LABELS[event.type] || "Atualização",
+          courierFirstName: event.courierFirstName || null,
+          message: noticeMessage(order, delivery, event),
+          trackingUrl: terminal ? null : (delivery?.trackingUrl || null),
+        })),
+        nextSince, terminal,
+        polling: { intervalSeconds: NOTICE_POLL_SECONDS, active: !terminal },
+        latest: last ? { id: last.id, type: last.type, at: last.at,
+          label: NOTICE_LABELS[last.type] || "Atualização" } : null,
+        ...noticeSummary(order),
+      },
+    };
+  }
+
+  async function publicOrderView(order, noticeInput = null) {
     const delivery = await deliveryView(order, { ensureTrackingLink: true });
     const messages = orderMessages({ ...order, delivery });
+    // Avisos: sempre calculados; a consulta só é registrada nas
+    // leituras do cliente (orderStatus/orderUpdates), nunca na
+    // criação do pedido nem na listagem do lojista.
+    let notice = noticeView(order, delivery, noticeInput || {});
+    if (noticeInput?.recordCheck) {
+      const saved = await recordNoticeCheck(order, notice.all, {
+        channel: noticeChannel(noticeInput.channel),
+        ackEventIds: noticeInput.ackEventIds || [],
+      });
+      notice = noticeView(saved, delivery, noticeInput);
+    }
     return {
       id: order.id,
       code: order.code, status: order.status, pixStatus: order.pixStatus,
@@ -697,6 +964,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       // código+telefone enquanto o pedido aguarda pagamento.
       pix: AWAITING.includes(order.status) ? order.pix : null,
       delivery,
+      updates: notice.view,
     };
   }
 
@@ -726,9 +994,56 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return lazyExpire(order);
   }
 
+  function ackIdsOf(input = {}) {
+    if (input.ackEventIds === undefined) return [];
+    fail(Array.isArray(input.ackEventIds) && input.ackEventIds.length <= 30 &&
+      input.ackEventIds.every(id => typeof id === "string" && id.length <= 80),
+      "Avisos vistos inválidos.", "invalid-argument");
+    return input.ackEventIds;
+  }
+
   async function orderStatus(input = {}) {
     const order = await orderByCode(input.code, input.phone);
-    return publicOrderView(order);
+    return publicOrderView(order, {
+      since: input.since, channel: input.channel,
+      ackEventIds: ackIdsOf(input), recordCheck: true,
+    });
+  }
+
+  // Só as novidades desde `since`, para verificação periódica do chat
+  // da loja aberto e do Muse do cliente. Devolve mensagens prontas,
+  // o próximo marco e se deve parar de verificar (entregue/cancelado).
+  // ackEventIds confirma os avisos já mostrados ao cliente (o
+  // dashboard do lojista vê última consulta e último aviso visto).
+  async function orderUpdates(input = {}) {
+    const order = await orderByCode(input.code, input.phone);
+    const view = await publicOrderView(order, {
+      since: input.since, channel: input.channel,
+      ackEventIds: ackIdsOf(input), recordCheck: true,
+    });
+    return {
+      code: view.code, storeName: view.storeName, status: view.status,
+      message: view.message, statusMessage: view.statusMessage,
+      delivery: view.delivery,
+      events: view.updates.events,
+      nextSince: view.updates.nextSince,
+      terminal: view.updates.terminal,
+      polling: view.updates.polling,
+      latest: view.updates.latest,
+      notice: {
+        lastCheckedAt: view.updates.lastCheckedAt,
+        lastChannel: view.updates.lastChannel,
+        lastSeenAt: view.updates.lastSeenAt,
+        lastSeenType: view.updates.lastSeenType,
+        lastSeenLabel: view.updates.lastSeenLabel,
+        seenCount: view.updates.seenCount,
+      },
+      // Limite honesto para quem integra: sem push automático.
+      pushAutomatic: false,
+      note: "Avisos por verificação: consulte de novo com nextSince " +
+        "enquanto polling.active; com a conversa/página fechada não há " +
+        "push automático deste backend.",
+    };
   }
 
   async function reportPaid(input = {}) {
@@ -1579,7 +1894,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     cancelled: "Cancelado",
   };
   async function ownerOrderView(order) {
-    const { fingerprint, pix, ...view } = order;
+    const { fingerprint, pix, customerNotice, ...view } = order;
+    // Dashboard: última consulta do cliente e último aviso visto,
+    // sem o histórico de eventos nem link de rastreio na listagem.
+    view.customerNotice = noticeSummary(order);
     view.pix = pix ? { receiverName: pix.receiverName, txid: pix.txid,
       amountCents: pix.amountCents } : null;
     const delivery = await deliveryView(order);
@@ -1753,7 +2071,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return {
       orderId: order.id, code: order.code,
       deliveryOrderId: order.deliveryOrderId, deliveryOrderCode,
-      deliveryStatus: delivery.status, picked: delivery.picked === true,
+      deliveryStatus: delivery.status, picked: Boolean(delivery.picked),
       trackingUrl, message,
       whatsappUrl: "https://wa.me/" + recipient +
         "?text=" + encodeURIComponent(message),
@@ -2068,6 +2386,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "deliveryZones": return deliveryZones(input);
       case "createOrder": return createOrder(input, context);
       case "orderStatus": return orderStatus(input);
+      case "orderUpdates": return orderUpdates(input);
       case "reportPaid": return reportPaid(input);
       case "cancelScheduled": return cancelScheduled(input);
       case "rescheduleOrder": return rescheduleOrder(input);

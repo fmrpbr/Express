@@ -57,6 +57,7 @@ let nextLineId = 1;
 let mode = "demo"; // "demo" | "real" — só vira "real" após getStorefront OK
 let realStore = null;
 let realOrder = null; // { code, phone } do pedido real criado
+let lastSeenNoticeId = null; // último aviso de status mostrado na tela
 let lastRequest = null; // { fingerprint, requestId } p/ retry idempotente
 let trackTimer = null;
 let activeCat = "Tudo";
@@ -902,6 +903,7 @@ function orderCardHtml(order) {
     <p>Total no Pix: <strong>${centsMoney(order.totalCents)}</strong>
       <span class="fine">(produtos ${centsMoney(itemsTotal)} + entrega ${centsMoney(order.deliveryFeeCents)}${order.discountCents ? ` − cupom ${centsMoney(order.discountCents)}` : ""})</span></p>
     ${order.delivery ? `<p class="fine">Corrida Express: <strong>${esc(order.delivery.orderCode || "—")}</strong> · ${esc(Modo.deliveryStatusLabel(order.delivery))}</p>` : ""}
+    ${order.customerNotice ? `<p class="fine">Avisos ao cliente: ${esc(Modo.customerNoticeLabel(order, fmtDateTime))}.</p>` : ""}
     ${trackingPanelHtml(order)}
     <div class="order-actions">
       ${Modo.canSendTracking(order) ? `<button type="button" class="btn-soft"
@@ -3620,7 +3622,12 @@ function showRealTrack(order) {
 async function refreshRealStatus() {
   if (!realOrder || !callShop) return;
   try {
-    const order = await callShop("orderStatus", realOrder);
+    const order = await callShop("orderStatus",
+      { ...realOrder, channel: "link",
+        ...(lastSeenNoticeId ? { ackEventIds: [lastSeenNoticeId] } : {}) });
+    // A tela mostra o estado atual: o aviso mais recente conta como
+    // visto na próxima verificação (dashboard do lojista).
+    lastSeenNoticeId = order.updates?.latest?.id || lastSeenNoticeId;
     if (!$("#checkout").hidden) showRealTrack(order);
   } catch (error) {
     console.warn("orderStatus falhou.", error?.code || error);

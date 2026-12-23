@@ -166,3 +166,43 @@ test("payloads: cotação sem preço e pedido com canal/origem do chat", () => {
   assert.equal(create.customer.phone, "27999990001");
   assert.equal(JSON.stringify(create).includes("priceCents"), false);
 });
+
+test("avisos de status: polling sem duplicar e notificação com permissão", () => {
+  assert.equal(Chat.NOTICE_POLL_MS, 20000);
+  const events = [
+    { id: "pix_confirmed:1", type: "pix_confirmed", label: "Pix confirmado",
+      message: "Pedido X: Pix confirmado pela loja." },
+    { id: "picked_up:2", type: "picked_up", label: "Motoboy coletou",
+      message: "Pedido X: coletou.\nAcompanhe a entrega pelo rastreio: https://www.expressentregas.com.br/rastreio/#track=" + "a".repeat(64) },
+    { id: "picked_up:2", type: "picked_up", label: "Motoboy coletou", message: "dup" },
+  ];
+  assert.deepEqual(
+    Chat.newNoticeEvents(events, ["pix_confirmed:1"]).map((e) => e.id),
+    ["picked_up:2"]);
+  assert.deepEqual(Chat.newNoticeEvents(events,
+    ["pix_confirmed:1", "picked_up:2"]), []);
+  // Só verifica com chat aberto, pedido conhecido e não encerrado.
+  const order = { code: "ABC12345", phone: "27999990001" };
+  assert.equal(Chat.shouldPollNotices({ open: true, order, terminal: false }), true);
+  assert.equal(Chat.shouldPollNotices({ open: false, order, terminal: false }), false);
+  assert.equal(Chat.shouldPollNotices({ open: true, order, terminal: true }), false);
+  assert.equal(Chat.shouldPollNotices({ open: true, order: null }), false);
+  assert.deepEqual(Chat.buildUpdatesInput(order, "123:3:pix_confirmed:123",
+    ["pix_confirmed:123"]),
+    { code: "ABC12345", phone: "27999990001", channel: "loja-chat",
+      since: "123:3:pix_confirmed:123", ackEventIds: ["pix_confirmed:123"] });
+  const note = Chat.noticeNotification(events[1], "Loja Exemplo");
+  assert.equal(note.title, "Loja Exemplo · Motoboy coletou");
+  assert.ok(!note.body.includes("#track="));
+  assert.equal(note.tag, "express-loja-picked_up:2");
+  // Interface: polling para ao fechar/encerrar e pede permissão sem
+  // prometer push com a página fechada.
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const ui = fs.readFileSync(path.join(__dirname, "chat-loja-ui.js"), "utf8");
+  assert.match(ui, /callShop\("orderUpdates"/);
+  assert.match(ui, /stopNoticePolling\(true\)/);
+  assert.match(ui, /Notification\.requestPermission/);
+  assert.match(ui, /Ativar avisos neste aparelho/);
+  assert.match(ui, /Se fechar a página/);
+});

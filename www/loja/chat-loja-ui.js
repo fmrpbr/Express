@@ -28,7 +28,9 @@
       complement: "", reference: "" },
     neighborhood: "", zone: "", coupon: "", notes: "",
     scheduledFor: null, quote: null, lastRequest: null,
-    order: null, // {code, phone}
+    order: null, // {code, phone, since, seenIds}
+    notice: { since: null, seen: new Set(), ackPending: [], timer: null,
+      terminal: false, orderCode: null, trackingShownFor: null },
   };
 
   /* ---------- DOM ---------- */
@@ -65,6 +67,7 @@
     "</form>" +
     '<p class="chat-fine">Assistente desta loja na Express: monta seu pedido com o ' +
     "cardápio real, confirma tudo com você e passa o Pix direto da loja. " +
+    "Com o chat aberto, aviso aqui quando o pedido mudar de status. " +
     "Para pedir pelo Muse do aplicativo, use o botão “Pedir pelo Muse” na página.</p>";
 
   document.body.append(fab, panel);
@@ -519,6 +522,11 @@
       S.cart = [];
       S.step = "menu";
       bot(`Pedido criado: ${order.code} ✓\n${order.summaryMessage || ""}`);
+      syncNotice(order);
+      bot("Enquanto este chat estiver aberto, eu aviso aqui quando o " +
+        "pedido mudar: Pix confirmado, preparo, pronto, motoboy " +
+        "aceitou, coletou, chegou e entregou. Se fechar a página, " +
+        "volte e toque em Acompanhar pedido.");
       if (order.pix?.brCode) showPix(order);
       else afterOrderChips(order);
     } catch (error) {
@@ -567,6 +575,10 @@
       chips.push({ label: "Remarcar", onClick: askReschedule });
       chips.push({ label: "Cancelar agendamento", onClick: askCancel });
     }
+    if ("Notification" in window && Notification.permission === "default") {
+      chips.push({ label: "Ativar avisos neste aparelho",
+        onClick: requestNoticePermission });
+    }
     chips.push({ label: "Fazer novo pedido", onClick: showCategories });
     setChips(chips);
     inputEl.placeholder = "Escreva aqui… ex.: já paguei";
@@ -609,6 +621,136 @@
     } catch { /* ignora */ }
     return S.order;
   }
+
+  /* ---------- Avisos de status com o chat aberto ----------
+   * Verificação periódica (orderUpdates com marco since) enquanto o
+   * painel está aberto: Pix confirmado, preparo, pronto, aceite,
+   * coleta, chegada registrada e entrega aparecem na conversa sem o
+   * cliente perguntar. Para ao entregar/cancelar, ao fechar o chat
+   * ou quando uma folha (checkout/montagem/login) cobre a página.
+   * Não é push: com a página fechada nada chega por aqui; a
+   * notificação do navegador só aparece com permissão do cliente e
+   * a aba em segundo plano. Aviso já mostrado nunca repete (ids
+   * vistos guardados na sessão) e o servidor registra a consulta e
+   * os avisos vistos para o dashboard do lojista. */
+  function persistNotice() {
+    if (!S.order?.code) return;
+    S.order.since = S.notice.since;
+    S.order.seenIds = [...S.notice.seen].slice(-30);
+    rememberOrder();
+  }
+  function restoreNotice() {
+    const known = recallOrder();
+    if (!known?.code) return;
+    if (S.notice.orderCode !== known.code) {
+      S.notice = { since: known.since || null,
+        seen: new Set(known.seenIds || []), ackPending: [],
+        timer: null, terminal: false, orderCode: known.code,
+        trackingShownFor: null };
+    }
+  }
+  /* Estado já mostrado na conversa (criação, "acompanhar", "já
+   * paguei") vira marco: o polling só traz o que mudar depois. */
+  function syncNotice(order) {
+    if (!order?.updates) return;
+    restoreNotice();
+    S.notice.since = order.updates.nextSince || S.notice.since;
+    for (const event of order.updates.events || []) S.notice.seen.add(event.id);
+    if (order.updates.latest?.id) {
+      S.notice.seen.add(order.updates.latest.id);
+      S.notice.ackPending = [order.updates.latest.id];
+    }
+    S.notice.terminal = order.updates.terminal === true;
+    persistNotice();
+    if (S.notice.terminal) stopNoticePolling(true);
+    else startNoticePolling();
+  }
+  function scheduleNotice(delay) {
+    if (S.notice.timer) clearTimeout(S.notice.timer);
+    S.notice.timer = setTimeout(pollNotices, delay);
+  }
+  function startNoticePolling() {
+    restoreNotice();
+    if (!Chat.shouldPollNotices(
+      { open: S.open, order: S.order, terminal: S.notice.terminal })) return;
+    if (!S.notice.timer) scheduleNotice(Chat.NOTICE_POLL_MS);
+  }
+  function stopNoticePolling(ack) {
+    if (S.notice.timer) { clearTimeout(S.notice.timer); S.notice.timer = null; }
+    // Confirma os avisos já mostrados para o dashboard registrar o
+    // último visto, mesmo fechando o chat ou no evento final.
+    if (ack && S.order?.code && S.notice.ackPending.length) {
+      const input = Chat.buildUpdatesInput(
+        S.order, S.notice.since, S.notice.ackPending);
+      S.notice.ackPending = [];
+      callShop("orderUpdates", input).catch(() => { /* best-effort */ });
+    }
+  }
+  function browserNotify(event) {
+    if (!("Notification" in window) ||
+        Notification.permission !== "granted" || !document.hidden) return;
+    try {
+      const note = Chat.noticeNotification(event, S.store?.name);
+      const notification = new Notification(note.title,
+        { body: note.body, tag: note.tag });
+      notification.onclick = () => { window.focus(); setOpen(true); };
+    } catch { /* navegador sem notificação: aviso já está no chat */ }
+  }
+  async function pollNotices() {
+    S.notice.timer = null;
+    restoreNotice();
+    if (!Chat.shouldPollNotices(
+      { open: S.open, order: S.order, terminal: S.notice.terminal })) return;
+    if (S.busy) { scheduleNotice(Chat.NOTICE_POLL_MS); return; }
+    const baseline = !S.notice.since;
+    try {
+      const result = await callShop("orderUpdates", Chat.buildUpdatesInput(
+        S.order, S.notice.since, S.notice.ackPending));
+      S.notice.ackPending = [];
+      const fresh = Chat.newNoticeEvents(result.events, [...S.notice.seen]);
+      for (const event of fresh) S.notice.seen.add(event.id);
+      S.notice.since = result.nextSince || S.notice.since;
+      S.notice.terminal = result.terminal === true;
+      persistNotice();
+      // Primeira verificação sem marco (sessão antiga): só fixa o
+      // ponto de partida, sem despejar o histórico na conversa.
+      if (!baseline) {
+        for (const event of fresh) {
+          bot(event.message);
+          browserNotify(event);
+          if (event.trackingUrl &&
+              S.notice.trackingShownFor !== S.order.code) {
+            S.notice.trackingShownFor = S.order.code;
+            showTracking({ delivery: { ...(result.delivery || {}),
+              trackingUrl: event.trackingUrl } });
+          }
+        }
+        if (fresh.length) {
+          S.notice.ackPending = fresh.map((event) => event.id);
+        }
+      }
+      if (S.notice.terminal) { stopNoticePolling(true); return; }
+      scheduleNotice(Chat.NOTICE_POLL_MS);
+    } catch {
+      // Falha de rede não encerra o acompanhamento: tenta de novo
+      // com espera maior, sem repetir aviso já mostrado.
+      if (S.open) scheduleNotice(Chat.NOTICE_RETRY_MS);
+    }
+  }
+  async function requestNoticePermission() {
+    if (!("Notification" in window)) {
+      bot("Este navegador não mostra notificações. Com o chat aberto, eu aviso aqui na conversa mesmo assim.");
+      return;
+    }
+    try {
+      const permission = await Notification.requestPermission();
+      bot(permission === "granted"
+        ? "Avisos ativados ✓ Com esta página aberta (mesmo em outra aba), eu aviso quando o pedido mudar: Pix confirmado, preparo, motoboy, coleta, chegada e entrega. Com a página fechada não chega aviso por aqui."
+        : "Sem problema: com o chat aberto, eu aviso aqui na conversa quando o pedido mudar.");
+    } catch {
+      bot("Não consegui ativar as notificações agora. Com o chat aberto, eu aviso aqui na conversa.");
+    }
+  }
   function startTrack() {
     const known = recallOrder();
     if (known?.code && known?.phone) { refreshStatus(); return; }
@@ -621,9 +763,15 @@
     if (!known) { startTrack(); return; }
     setBusy(true);
     try {
-      const order = await callShop("orderStatus", known);
+      restoreNotice();
+      const order = await callShop("orderStatus",
+        { ...known, channel: Chat.CHANNEL,
+          ...(S.notice.ackPending.length
+            ? { ackEventIds: S.notice.ackPending } : {}) });
+      S.notice.ackPending = [];
       setBusy(false);
       S.step = "menu";
+      syncNotice(order);
       bot(order.statusMessage || order.message || `Pedido ${order.code}: ${order.status}`);
       showTracking(order);
       const awaiting = ["awaiting_payment", "awaiting_confirmation"].includes(order.status);
@@ -646,6 +794,7 @@
     try {
       const order = await callShop("reportPaid", known);
       setBusy(false);
+      syncNotice(order);
       bot("Registrado ✓ A loja vai conferir o Pix na conta dela e confirmar. " +
         (order.statusMessage || ""));
       afterOrderChips(order, false);
@@ -695,6 +844,8 @@
       const order = await callShop("cancelScheduled", recallOrder());
       setBusy(false);
       bot(order.statusMessage || "Pedido agendado cancelado.");
+      S.notice.terminal = true;
+      stopNoticePolling(true);
       S.order = null;
       backToMenu("Quer fazer um novo pedido?");
     } catch (error) {
@@ -878,8 +1029,10 @@
     fab.setAttribute("aria-expanded", String(open));
     if (open) {
       if (!S.greeted) { S.greeted = true; greet(true); }
+      startNoticePolling();
       if (window.matchMedia("(pointer: fine)").matches) inputEl.focus();
     } else {
+      stopNoticePolling(true);
       fab.focus();
     }
   }
@@ -905,6 +1058,7 @@
     panel.classList.toggle("above-cart", Boolean(cartBar && !cartBar.hidden));
     fab.hidden = !S.store || sheetOpen;
     if (sheetOpen && S.open) { panel.hidden = true; S.open = false;
+      stopNoticePolling(true);
       fab.setAttribute("aria-expanded", "false"); }
   }
   const observer = new MutationObserver(syncVisibility);
@@ -922,7 +1076,10 @@
       return;
     }
     if (S.store?.slug !== store.slug) {
+      stopNoticePolling(false);
       S.cart = []; S.building = null; S.greeted = false; S.order = null;
+      S.notice = { since: null, seen: new Set(), ackPending: [], timer: null,
+        terminal: false, orderCode: null, trackingShownFor: null };
       messagesEl.innerHTML = "";
     }
     S.store = store;

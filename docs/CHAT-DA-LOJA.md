@@ -34,7 +34,16 @@ pelo Muse dele (ver `docs/PEDIDO-PELO-MUSE.md`).
 6. Criado o pedido, mostra o Pix copia-e-cola direto da loja com botão
    de copiar. "Já paguei" registra para o lojista conferir
    (`reportPaid`); quem confirma o Pix é a loja, como no link.
-7. Acompanhamento por código+telefone (`orderStatus`); pedido
+7. Acompanhamento por código+telefone (`orderStatus`) e **avisos de
+   mudança de status com o chat aberto**: a cada 20 segundos o chat
+   verifica novidades (`orderUpdates` com marco `since`) e mostra na
+   conversa Pix confirmado, preparo, pronto, motoboy aceitou, coletou,
+   chegou (só quando o motoboy registra a chegada ao destino) e
+   entregue — sem repetir aviso já mostrado. Para ao entregar/
+   cancelar, ao fechar o chat ou quando checkout/montagem/login cobre
+   a página. Com permissão do cliente (botão "Ativar avisos neste
+   aparelho"), a notificação do navegador aparece se a aba estiver em
+   segundo plano. Pedido
    agendado pode ser remarcado ou cancelado no chat, nas mesmas
    regras do link (`rescheduleOrder`/`cancelScheduled`). Quando a
    corrida já existe, o chat mostra o código da corrida e o botão
@@ -82,6 +91,7 @@ Mesma Function callable `shop`, sem ação nova:
 | `quoteCart` | Cotação da sacola (opções, cupom, taxa vigente, agendamento) sem criar pedido; avisos estruturados quando não dá para fechar. |
 | `createOrder` | `channel:"loja-chat"`, `confirmed:true` obrigatório (sem isso o servidor recusa com `needsConfirmation`), origem forçada, preço/taxa recalculados no servidor, idempotente por `requestId`. |
 | `reportPaid` / `orderStatus` | "Já paguei" e acompanhamento por código+telefone, com link de rastreio clicável quando há corrida. |
+| `orderUpdates` | Novidades desde `since` (cursor opaco; devolve `nextSince`, `events[]` com mensagem pronta e link de rastreio quando há corrida, `terminal` e `polling {intervalSeconds:20, active}`). `channel:"loja-chat"` e `ackEventIds` registram a consulta e os avisos vistos para o dashboard. |
 | `rescheduleOrder` / `cancelScheduled` | Remarcar/cancelar agendamento nas regras existentes. |
 
 ## Onde está implementado
@@ -95,8 +105,9 @@ Mesma Function callable `shop`, sem ação nova:
   ambiguidade, intenções, montagem, estado da loja, payloads) com
   testes em `www/loja/chat-loja.test.cjs`.
 - Backend: `functions/shop.js` (canal `loja-chat`, bloco `chat` no
-  `getStorefront`, nota da corrida) com testes em
-  `functions/tests/shop-chat.test.js`.
+  `getStorefront`, nota da corrida, eventos de status
+  `orderUpdates`) com testes em `functions/tests/shop-chat.test.js` e
+  `functions/tests/shop-notices.test.js`.
 - Rótulo da origem: `www/loja/loja-modo.js` (`loja-chat` →
   "Chat da loja").
 
@@ -104,9 +115,12 @@ Mesma Function callable `shop`, sem ação nova:
 
 - Não entende áudio nem foto: é conversa por texto e botões dentro da
   página. Para áudio/foto, o caminho é o Muse do aplicativo.
-- Não há aviso automático (push) quando o status muda: o cliente
-  pergunta "como está meu pedido?" no chat. Quem recebe alerta sonoro
-  é o lojista, no dashboard.
+- Não há push com a página fechada: os avisos são por verificação
+  periódica com o chat aberto (notificação do navegador só com
+  permissão e página aberta em segundo plano). Fechou a página,
+  volta e toca em "Acompanhar pedido". Quem recebe alerta sonoro é o
+  lojista, no dashboard — onde também vê a última consulta do cliente
+  e o último aviso visto, sem envio automático para WhatsApp.
 - O Pix continua manual: cliente paga direto para a loja e o lojista
   confirma no banco dele antes do preparo/motoboy.
 - A sacola do chat é própria da conversa (não mistura com a sacola da

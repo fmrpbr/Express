@@ -68,8 +68,20 @@ Públicas (sem login):
   `already-exists`). Devolve resumo + `pix {brCode, receiverName, txid,
   amountCents}` + código público do pedido. Limites: 5 pedidos/hora por
   telefone e loja, 20/hora por IP.
-- `orderStatus {code, phone}` — estado, itens, totais, bairro e estado da
-  corrida quando despachado. Sem endereço completo, telefone ou chave Pix.
+- `orderStatus {code, phone, channel?, since?, ackEventIds?}` — estado,
+  itens, totais, bairro, estado da corrida quando despachado e bloco
+  `updates` de avisos. Sem endereço completo, telefone ou chave Pix.
+- `orderUpdates {code, phone, channel?, since?, ackEventIds?}` — eventos
+  de status novos desde o marco `since` (cursor opaco `nextSince`):
+  recebido, pagamento informado, Pix confirmado, preparo, pronto,
+  motoboy chamado/aceitou/coletou/chegou (chegada só registrada ao
+  destino), entregue, recusado/expirado/cancelado; mensagem pronta em
+  português, link de rastreio com corrida ativa, motoboy só primeiro
+  nome após o aceite, `terminal`/`polling` para parar de verificar e
+  `pushAutomatic:false` (verificação periódica, sem push). A consulta e
+  os avisos vistos (`ackEventIds`) ficam em `customerNotice` do pedido;
+  o dashboard (`listOrders`) mostra última consulta/canal e último aviso
+  visto, sem histórico nem link na listagem e sem enviar nada sozinho.
 - `reportPaid {code, phone}` — botão "Já paguei": vai para
   `awaiting_confirmation` e estende a expiração em 15 min.
 
@@ -181,5 +193,6 @@ Contrato e fluxo completos em `docs/PEDIDO-PELO-MUSE.md`. Resumo:
   por origem sem conversão para o Muse. Alerta sonoro, agendamento e
   chamada do motoboy são os mesmos do link.
 - Limites: sem diretório Muse Network (cliente chega pelo
-  código/link da loja) e sem push no Muse do cliente (acompanhamento
-  consultado na conversa).
+  código/link da loja) e sem push no Muse do cliente (avisos por
+  verificação com `orderUpdates`/`since` na conversa; no chat da loja
+  aberto, verificação automática a cada 20 s).
