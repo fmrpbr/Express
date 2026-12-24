@@ -472,3 +472,10 @@ body.shop-login-open{overflow:hidden}
 .track-delivery a{text-align:center;text-decoration:none}
 .chat-tracking-link{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 .chat-card p{margin:0}
+
+/* Base de clientes consentida */
+.saved-customer{border:1px solid #bfe3c8;background:#f2fbf4;border-radius:14px;padding:12px;margin:12px 0}
+.saved-customer .btn-row{flex-wrap:wrap;margin-top:8px}
+.consent-box .radio-row{align-items:flex-start;line-height:1.35}
+.consent-box input{margin-top:3px;flex:0 0 auto}
+.customer-item{align-items:flex-start;gap:10px}

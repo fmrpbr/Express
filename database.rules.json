@@ -558,6 +558,26 @@
       ".read": false,
       ".write": false
     },
+    "shopCustomers": {
+      ".read": false,
+      ".write": false
+    },
+    "shopCustomerPhones": {
+      ".read": false,
+      ".write": false
+    },
+    "shopCustomerOrders": {
+      ".read": false,
+      ".write": false
+    },
+    "shopCustomerAudit": {
+      ".read": false,
+      ".write": false
+    },
+    "shopExpressCustomers": {
+      ".read": false,
+      ".write": false
+    },
     "shopOrders": {
       ".read": "auth != null && auth.token.admin === true",
       "$orderId": {

@@ -49,6 +49,11 @@
 // pública de rastreio não mostra endereço/telefone e só identifica o
 // motoboy depois do aceite (domain.js/publicTracking).
 //
+// Base de clientes (shop-customers.js): perfil da loja só com
+// consentimento explícito e separado para reaproveitar dados x receber
+// ofertas da loja; base da Express separada e só com consentimento
+// próprio. Sem consentimento de publicidade, fora de segmento/exportação.
+//
 // Chat da loja (assistente dentro da página pública ?loja=<slug>): o
 // mesmo contrato, com channel:"loja-chat" — também exige confirmed:true
 // e força origin:"loja-chat", para o dashboard/comanda/relatórios
@@ -62,6 +67,7 @@ const City = require("./city-access");
 const defaultRates = require("./default-rates.json");
 const { buildPixBrCode } = require("./pix-brcode");
 const { createShopImages } = require("./shop-images");
+const { createCustomerBase } = require("./shop-customers");
 
 const PAYMENT_WINDOW_MS = 30 * 60 * 1000;
 const REPORTED_EXTENSION_MS = 15 * 60 * 1000;
@@ -360,6 +366,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       "Acesso pendente, reprovado ou bloqueado. Aguarde a aprovação.", "permission-denied");
     return { uid, profile };
   }
+
+  const customers = createCustomerBase({
+    db, clock, read, transact, approvedStore, storefrontBySlug,
+    orderByCode, normalizePhone, text, fail, sha256,
+  });
 
   async function ratesFor(cityId, now) {
     const [config, cityTariffProposals] = await Promise.all([
@@ -1145,6 +1156,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     fail(storefront, "Loja não encontrada.", "not-found");
     const now = clock();
     const scheduledFor = validScheduledFor(storefront, input.scheduledFor, now);
+    const customerConsent = customers.parseConsent(input.customerConsent);
     fail(scheduledFor, "Informe o novo horário.", "invalid-argument");
     const { value } = await transact(`shopOrders/${order.id}`, current => {
       if (!current || ["dispatched", "rejected", "expired", "cancelled", "ready"].includes(current.status)) {
@@ -1290,6 +1302,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const requestedItems = normalizeRequestedItems(input);
     const neighborhood = text(input.neighborhood, 120);
     const scheduledFor = validScheduledFor(storefront, input.scheduledFor, now);
+    const customerConsent = customers.parseConsent(input.customerConsent);
     const priced = await priceCart({
       storeUid, storefront, requestedItems, neighborhood,
       selectedZone: text(input.selectedZone, 120),
@@ -1386,9 +1399,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const couponCode = text(input.couponCode, 40).toUpperCase();
     const origin = channel !== "link" ? channel : validOrigin(input.origin);
     const scheduledFor = validScheduledFor(storefront, input.scheduledFor, now);
+    const customerConsent = customers.parseConsent(input.customerConsent);
     const fingerprint = sha256(JSON.stringify({
       slug, requestedItems, customer, neighborhood, couponCode, origin, channel, scheduledFor,
-      selectedZone: text(input.selectedZone, 120), notes,
+      selectedZone: text(input.selectedZone, 120), notes, customerConsent,
     }));
     const orderId = `shop_${sha256(`${storeUid}:${requestId}`).slice(0, 32)}`;
     const existing = await read(`shopOrders/${orderId}`);
@@ -1396,10 +1410,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       fail(existing.fingerprint === fingerprint,
         "Identificador reutilizado com outros dados.", "already-exists");
       const order = await lazyExpire(existing);
+      const customerProfile = await customers.recordOrderCustomer({
+        storeUid, slug, order, consentInput: customerConsent, channel,
+      });
       return {
         ...(await publicOrderView(order)),
         pix: order.status === "expired" || order.status === "rejected" ? null : order.pix,
-        requestId, duplicated: true,
+        requestId, duplicated: true, customerProfile,
       };
     }
 
@@ -1513,9 +1530,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     if (ip) indexes[`shopIpOrders/${sha256(ip)}/${orderId}`] = now;
     await db.ref().update(indexes);
     const finalOrder = await lazyExpire(saved);
+    const customerProfile = await customers.recordOrderCustomer({
+      storeUid, slug, order: finalOrder, consentInput: customerConsent, channel,
+    });
     return {
       ...(await publicOrderView(finalOrder)),
       pix: finalOrder.pix, requestId, duplicated: !created.committed,
+      customerProfile,
     };
   }
 
@@ -2441,6 +2462,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "cancelScheduled": return cancelScheduled(input);
       case "rescheduleOrder": return rescheduleOrder(input);
       case "trackVisit": return trackVisit(input, context);
+      case "customerProfile": return customers.customerProfile(input);
+      case "updateCustomerProfile": return customers.updateCustomerProfile(input);
+      case "deleteCustomerProfile": return customers.deleteCustomerProfile(input);
+      case "exportCustomerData": return customers.exportCustomerData(input);
       case "myStore": return myStore(auth);
       case "saveStore": return saveStore(auth, input);
       case "approveStore": return approveStore(auth, input);
@@ -2464,6 +2489,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "pixTest": return pixTest(auth);
       case "importCatalog": return importCatalog(auth, input);
       case "dashboard": return dashboard(auth, input);
+      case "listCustomers": return customers.listCustomers(auth, input);
+      case "exportCustomers": return customers.exportCustomers(auth, input);
+      case "recordCustomerOutreach": return customers.recordCustomerOutreach(auth, input);
       case "uploadImage": return uploadImage(auth, input);
       case "removeImage": return removeImage(auth, input);
       default:
