@@ -1854,10 +1854,10 @@ function syncModeChrome() {
   if (mode !== "real") $("#demo-banner").hidden = !demo;
   if (demo) {
     $("#footer-line").innerHTML =
-      "<strong>Express Entregas</strong> · Aracruz, ES · demonstração da loja própria, sem valor comercial.";
+      "<strong>Express Delivery</strong> · Aracruz, ES · demonstração da loja, sem valor comercial. Entrega pela Express Entregas.";
   } else if (mode !== "real") {
     $("#footer-line").innerHTML =
-      "<strong>Express Entregas</strong> · Aracruz, ES · loja própria: sua loja, seu cliente, seu Pix.";
+      "<strong>Express Delivery</strong> · Aracruz, ES · sua loja, seu cliente, seu Pix. Entrega pela Express Entregas.";
   }
 }
 function renderDashboard() {
@@ -1933,7 +1933,7 @@ function notifyNewOrders(orders) {
       toast(message);
       if (typeof Notification !== "undefined" &&
           Notification.permission === "granted" && document.hidden) {
-        try { new Notification("Express Entregas", { body: message }); } catch { /* sem aviso */ }
+        try { new Notification("Express Delivery", { body: message }); } catch { /* sem aviso */ }
       }
     }
   }
@@ -2032,7 +2032,7 @@ function printOrder(order, format = "80mm") {
     ${order.discountCents ? `<div class="row"><span>Desconto</span><span>− ${centsMoney(order.discountCents)}</span></div>` : ""}
     <div class="row grand"><span>Total no Pix</span><span>${centsMoney(order.totalCents)}</span></div>
     ${order.notes ? `<hr><div><strong>Observação:</strong> ${esc(order.notes)}</div>` : ""}
-    <hr><div class="center">Express Entregas · Pix direto para a loja</div>
+    <hr><div class="center">Express Delivery · Pix direto para a loja · entrega pela Express Entregas</div>
     <script>window.onload = () => window.print();<\/script></body></html>`;
   const win = window.open("", "_blank", "width=420,height=640");
   if (!win) { toast("Permita janelas pop-up para imprimir a comanda."); return; }
@@ -3026,7 +3026,7 @@ function syncCustomerPreview() {
       howNote: "Você compra direto da loja. A Express cuida da entrega. Participação gratuita durante a fase de testes em Aracruz.",
     });
     $("#pix-receiver").textContent = "Sabor da Lú (exemplo)";
-    document.title = "Loja própria Express — demonstração";
+    document.title = "Express Delivery — demonstração";
     renderChips(); renderCatalog();
     if (dash.zones?.length) {
       applyZones(dash.zones);
@@ -3097,7 +3097,7 @@ function syncCustomerPreview() {
   mode = "preview"; realStore = null; products = []; storeOpen = false;
   const states = {
     login: {
-      name: "Loja própria Express", badge: "Entre para ver sua loja",
+      name: "Express Delivery", badge: "Entre para ver sua loja",
       sub: "Entre com a sua conta Express para ver e configurar a sua loja, ou veja a demonstração.",
       empty: "Entre na sua conta para ver o cardápio da sua loja aqui.",
       notice: "",
@@ -3132,7 +3132,7 @@ function syncCustomerPreview() {
     factsHtml: EMPTY_FACTS_HTML, heroNote: "", howNote:
       "Você compra direto da loja. A Express cuida da entrega. Participação gratuita durante a fase de testes em Aracruz.",
   });
-  document.title = "Loja própria Express — sua loja, seu cliente, seu Pix";
+  document.title = "Express Delivery — sua loja, seu cliente, seu Pix";
   showNotice(state.notice);
   renderChips(); renderCatalog();
   const empty = $("#catalog-empty");
@@ -3678,7 +3678,7 @@ function applyRealStore(store) {
     };
   }
   $("#footer-line").innerHTML =
-    `<strong>Express Entregas</strong> · Aracruz, ES · loja ${esc(store.name)} pelo link próprio.`;
+    `<strong>Express Delivery</strong> · Aracruz, ES · loja ${esc(store.name)} pelo link próprio. Entrega pela Express Entregas.`;
   // Áreas/taxas vêm do servidor; bairro continua texto livre do cliente.
   applyZones(store.areas);
   $("#bairro-fine").textContent =
@@ -3753,7 +3753,7 @@ function showStoreState(state, slug) {
     ? `Endereço acessado: /loja/?loja=${slug}` : "";
   $("#store-state").hidden = false;
   if (window.ExpressLojaChat) window.ExpressLojaChat.setStore(null);
-  document.title = `${state.title} — Express Entregas`;
+  document.title = `${state.title} — Express Delivery`;
 }
 
 async function loadRealStore(slug) {

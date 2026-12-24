@@ -723,3 +723,21 @@ test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => 
   assert.match(js, /ordersUpdatedAt = Date\.now\(\)/);
   assert.match(html, /loja\.js\?v=20261223-dashboard/);
 });
+
+test("identidade Express Delivery com sacola; entregas seguem Express Entregas", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  const logo = fs.readFileSync(path.join(__dirname, "express-delivery-logo.svg"), "utf8");
+  const cadastro = fs.readFileSync(path.join(__dirname, "..", "..", "marketing", "index.html"), "utf8");
+  assert.match(html, /<title>Express Delivery/);
+  assert.match(html, /rel="icon"[^>]*express-delivery-logo\.svg/);
+  assert.match(html, /EXPRESS DELIVERY/);
+  assert.match(html, /Express <span>Delivery<\/span>/);
+  assert.match(html, /Entrega pela <strong>Express Entregas<\/strong>/);
+  assert.match(logo, /<svg/);
+  assert.doesNotMatch(html, /ENTREGAS · ARACRUZ/);
+  assert.match(js, /Express Delivery — sua loja/);
+  assert.match(cadastro, /Express Delivery é a loja e os pedidos; Express Entregas é a entrega/);
+});
