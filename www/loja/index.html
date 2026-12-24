@@ -6,7 +6,7 @@
 <title>Loja própria Express — sua loja, seu cliente, seu Pix</title>
 <meta name="description" content="Loja própria da Express Entregas: sua loja, seu cliente, seu Pix.">
 <link rel="stylesheet" href="../login.css">
-<link rel="stylesheet" href="./loja.css?v=20261223-entregas">
+<link rel="stylesheet" href="./loja.css?v=20261223-dashboard">
 </head>
 <body>
 <div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração — loja, produtos, Pix e pedidos são exemplos. Entre como lojista ou abra o link de uma loja para ver a loja real.</div>
@@ -102,10 +102,16 @@
     <span class="brand-mark" aria-hidden="true">E</span>
     <span class="brand-text"><strong>EXPRESS</strong><small>ENTREGAS · ARACRUZ</small></span>
   </a>
-  <nav class="view-switch" id="view-switch" aria-label="Alternar visão cliente e lojista">
-    <button id="tab-cliente" class="switch-btn active" type="button" aria-pressed="true">Visão do cliente</button>
-    <button id="tab-lojista" class="switch-btn" type="button" aria-pressed="false">Visão do lojista</button>
-  </nav>
+  <div class="topbar-actions">
+    <nav class="view-switch" id="view-switch" aria-label="Alternar visão cliente e lojista">
+      <button id="tab-cliente" class="switch-btn active" type="button" aria-pressed="true">Visão do cliente</button>
+      <button id="tab-lojista" class="switch-btn" type="button" aria-pressed="false">Visão do lojista</button>
+    </nav>
+    <!-- Só lojista/administrador logado vê; cliente público nunca vê. -->
+    <button id="dashboard-store-btn" class="dashboard-store-btn" type="button" hidden>
+      Dashboard da loja <span id="dashboard-store-count" class="dashboard-store-count" hidden></span>
+    </button>
+  </div>
 </header>
 <div class="real-notice" id="real-notice" role="status" hidden></div>
 
@@ -343,7 +349,7 @@
 <script src="../vendor/firebase.bundle.js"></script>
 <script src="./loja-modo.js?v=20261223-cliente-real"></script>
 <script src="./qr.js?v=20261223-avisos"></script>
-<script src="./loja.js?v=20261223-cliente-real"></script>
+<script src="./loja.js?v=20261223-dashboard"></script>
 <script src="./chat-loja.js?v=20261223-avisos"></script>
 <script src="./chat-loja-ui.js?v=20261223-avisos"></script>
 </body>
