@@ -406,7 +406,15 @@ test("logo/capa: quadro fixo contido e recorte central no upload", () => {
   assert.match(css, /\.hero-cover\{height:148px;[^}]*overflow:hidden/);
   assert.match(css, /\.hero-cover::before\{[^}]*background-image:var\(--hero-cover-image,none\);background-size:cover;[^}]*filter:blur\(3px\)/);
   assert.match(css, /\.hero-card\{display:grid;grid-template-columns:84px minmax\(0,1fr\)/);
-  assert.match(css, /\.store-facts\{grid-column:1\/-1;display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  // Informações em linhas limpas com ícone, fora de cards (2026-12-24):
+  // preparo, entrega "a partir de" e pagamento Pix, sem fundo/borda.
+  assert.match(css, /\.store-facts\{grid-column:1\/-1;display:flex;flex-direction:column/);
+  assert.match(css, /\.store-facts li\{display:flex;align-items:center;gap:11px/);
+  assert.doesNotMatch(css, /\.store-facts li\{[^}]*background:/);
+  assert.match(js, /Entrega <strong>a partir de \$\{money\(Math\.min\(\.\.\.fees\) \/ 100\)\}<\/strong>/);
+  assert.match(js, /Pagamento: <strong>Pix direto para a loja<\/strong>/);
+  assert.match(js, /Preparo estimado: <strong>/);
+  assert.doesNotMatch(js, /entrega, conforme a área/);
   assert.match(css, /\.info-rows>div\{display:flex;justify-content:space-between/);
   // Botão do chat compacto em pílula, com área segura do aparelho.
   assert.match(css, /\.chat-fab\{position:fixed;[^}]*env\(safe-area-inset-bottom\)[^}]*border-radius:999px/);
@@ -566,7 +574,7 @@ test("rastreio visível: link oficial, rótulos da corrida e botão do lojista",
   assert.match(ui, /showTracking\(order\)/);
   assert.match(ui, /Acompanhar entrega no rastreio/);
   // Cache velho não segura a página sem rastreio.
-  assert.match(html, /loja\.js\?v=20261224-visual/);
+  assert.match(html, /loja\.js\?v=20261224-info/);
 });
 
 test("dashboard mostra consulta e último aviso visto pelo cliente", () => {
@@ -613,8 +621,8 @@ test("dashboard logado tem atalho Entregas Express — Pedir motoboy (nova aba)"
   assert.match(css, /\.express-link-card\{/);
   assert.match(css, /\.btn-express\{/);
   // Cache velho não segura a página sem o atalho.
-  assert.match(html, /loja\.css\?v=20261224-visual/);
-  assert.match(html, /loja\.js\?v=20261224-visual/);
+  assert.match(html, /loja\.css\?v=20261224-info/);
+  assert.match(html, /loja\.js\?v=20261224-info/);
 });
 
 
@@ -747,7 +755,7 @@ test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => 
   assert.match(js, /visibilitychange/);
   assert.match(js, /Pedidos e status atualizam automaticamente a cada 15 segundos/);
   assert.match(js, /ordersUpdatedAt = Date\.now\(\)/);
-  assert.match(html, /loja\.js\?v=20261224-visual/);
+  assert.match(html, /loja\.js\?v=20261224-info/);
 });
 
 test("identidade Express Delivery com sacola; entregas seguem Express Entregas", () => {
