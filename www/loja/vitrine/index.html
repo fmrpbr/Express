@@ -1,25 +1,111 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Express Delivery — lojas de Aracruz</title>
-<meta name="description" content="Peça das lojas de Aracruz: Pix direto para a loja e entrega pela Express Entregas.">
-<link rel="icon" href="../express-delivery-logo.svg"><link rel="stylesheet" href="vitrine.css?v=20261223-vitrine">
-</head><body>
-<header class="top"><img src="../express-delivery-logo.svg" alt="" width="42" height="42">
-<div><strong>Express Delivery</strong><small>Entrega pela Express Entregas</small></div>
-<label class="loc">📍 <select id="bairro" aria-label="Bairro em Aracruz"><option>Aracruz</option></select></label></header>
+<meta name="description" content="Peça das lojas de Aracruz na Express Delivery: Pix direto para a loja.">
+<link rel="icon" href="../express-delivery-logo.svg">
+<link rel="stylesheet" href="vitrine.css?v=20261223-vitrine2">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <img src="../express-delivery-logo.svg" alt="" width="38" height="38">
+    <strong>Express Delivery</strong>
+  </div>
+  <label class="loc">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-5.5-7-11a7 7 0 1 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>
+    <select id="bairro" aria-label="Bairro em Aracruz"><option>Aracruz</option></select>
+  </label>
+</header>
+
 <main>
-<section class="hero"><label class="search">🔎<input id="busca" type="search" placeholder="Buscar loja ou categoria" aria-label="Buscar loja ou categoria"></label>
-<nav id="atalhos" class="chips" aria-label="Atalhos de categorias"></nav></section>
-<section id="banner" class="banner"><h1>Peça das lojas de Aracruz</h1><p>Pix direto para a loja e entrega pela Express Entregas.</p><a href="#lojas">Ver lojas</a></section>
-<section><h2>Categorias</h2><div id="categorias" class="cats"></div></section>
-<section><h2>Top lojas</h2><div id="top" class="rail"></div></section>
-<section id="ultimas-sec" hidden><h2>Suas últimas lojas</h2><div id="ultimas" class="rail"></div></section>
-<section id="lojas"><div class="row"><h2>Lojas</h2><select id="ordenar" aria-label="Ordenar lojas">
-<option value="relevancia">Ordenar: relevância</option><option value="abertas">Abertas primeiro</option>
-<option value="taxa">Menor taxa</option><option value="tempo">Menor tempo</option><option value="nome">Nome</option></select></div>
-<div class="chips"><button data-filter="abertas">Abertas agora</button><button data-filter="ofertas">Com produtos</button><button data-filter="">Todas</button></div>
-<div id="lista" class="list"><p class="muted">Carregando lojas reais aprovadas…</p></div></section>
-<p class="note">Vitrine em fase de testes: aparecem somente lojas reais aprovadas. A loja de demonstração fica separada e identificada.</p>
-<p><a href="../">Entrar como lojista</a> · <a href="/cadastro/">Cadastrar minha loja</a></p>
-</main><nav class="bottom"><a href="#" aria-current="page">🏠 Início</a><a href="#lojas">🔎 Lojas</a><a href="../">🛍️ Pedidos</a><a href="/cadastro/">👤 Perfil</a></nav>
-<script src="vitrine.js?v=20261223-vitrine"></script></body></html>
+  <section id="view-inicio" class="view">
+    <div class="hero">
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="busca" type="search" placeholder="Buscar loja ou categoria" aria-label="Buscar loja ou categoria">
+      </label>
+      <nav id="atalhos" class="chips" aria-label="Atalhos de categorias"></nav>
+    </div>
+
+    <section aria-labelledby="titulo-categorias">
+      <h2 id="titulo-categorias">Categorias</h2>
+      <div id="categorias" class="cats"></div>
+    </section>
+
+    <section aria-labelledby="titulo-top">
+      <h2 id="titulo-top">Top lojas</h2>
+      <div id="top" class="rail"></div>
+    </section>
+
+    <section id="ultimas-sec" hidden aria-labelledby="titulo-ultimas">
+      <h2 id="titulo-ultimas">Suas últimas lojas</h2>
+      <div id="ultimas" class="rail"></div>
+    </section>
+
+    <section id="lojas" aria-labelledby="titulo-lojas">
+      <div class="row">
+        <h2 id="titulo-lojas">Lojas</h2>
+        <select id="ordenar" aria-label="Ordenar lojas">
+          <option value="relevancia">Ordenar: relevância</option>
+          <option value="abertas">Abertas primeiro</option>
+          <option value="taxa">Menor taxa</option>
+          <option value="tempo">Menor tempo</option>
+          <option value="nome">Nome</option>
+        </select>
+      </div>
+      <div class="chips" role="group" aria-label="Filtrar lojas">
+        <button type="button" data-filter="abertas" aria-pressed="false">Abertas agora</button>
+        <button type="button" data-filter="ofertas" aria-pressed="false">Com produtos</button>
+        <button type="button" data-filter="" aria-pressed="true">Todas</button>
+      </div>
+      <div id="lista" class="list"><p class="muted">Carregando lojas reais aprovadas…</p></div>
+    </section>
+
+    <p class="note">Vitrine em fase de testes: aparecem somente lojas reais aprovadas. A loja de demonstração fica separada e identificada.</p>
+    <p class="links"><a href="../">Entrar como lojista</a> · <a href="/cadastro/">Cadastrar minha loja</a></p>
+  </section>
+
+  <section id="view-pedidos" class="view" hidden aria-labelledby="titulo-pedidos">
+    <h2 id="titulo-pedidos" class="view-title">Meus pedidos</h2>
+    <p class="muted">Último pedido das lojas onde você permitiu guardar seus dados neste aparelho. Toque em acompanhar para ver a situação atual.</p>
+    <div id="pedidos-lista" class="list"></div>
+    <form id="pedido-busca" class="panel">
+      <h3>Acompanhar outro pedido</h3>
+      <label>Código do pedido<input name="codigo" required autocomplete="off" placeholder="Ex.: EXP-XXXXXX"></label>
+      <label>Telefone do pedido<input name="telefone" required inputmode="tel" autocomplete="tel" placeholder="(27) 99999-9999"></label>
+      <button class="btn" type="submit">Acompanhar pedido</button>
+      <div id="pedido-busca-resultado" aria-live="polite"></div>
+    </form>
+  </section>
+
+  <section id="view-perfil" class="view" hidden aria-labelledby="titulo-perfil">
+    <h2 id="titulo-perfil" class="view-title">Meu perfil</h2>
+    <div id="perfil-conteudo"></div>
+  </section>
+</main>
+
+<nav class="bottom" aria-label="Navegação da Express Delivery">
+  <button type="button" data-view="inicio" aria-current="page">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 11 8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1Z"/></svg>
+    <span>Início</span>
+  </button>
+  <button type="button" data-view="lojas">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <span>Lojas</span>
+  </button>
+  <button type="button" data-view="pedidos">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8h12l-1 12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2Z"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/></svg>
+    <span>Pedidos</span>
+  </button>
+  <button type="button" data-view="perfil">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
+    <span>Perfil</span>
+  </button>
+</nav>
+
+<script src="vitrine.js?v=20261223-vitrine2"></script>
+</body>
+</html>
