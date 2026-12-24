@@ -1,0 +1,25 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Express Delivery — lojas de Aracruz</title>
+<meta name="description" content="Peça das lojas de Aracruz: Pix direto para a loja e entrega pela Express Entregas.">
+<link rel="icon" href="../express-delivery-logo.svg"><link rel="stylesheet" href="vitrine.css?v=20261223-vitrine">
+</head><body>
+<header class="top"><img src="../express-delivery-logo.svg" alt="" width="42" height="42">
+<div><strong>Express Delivery</strong><small>Entrega pela Express Entregas</small></div>
+<label class="loc">📍 <select id="bairro" aria-label="Bairro em Aracruz"><option>Aracruz</option></select></label></header>
+<main>
+<section class="hero"><label class="search">🔎<input id="busca" type="search" placeholder="Buscar loja ou categoria" aria-label="Buscar loja ou categoria"></label>
+<nav id="atalhos" class="chips" aria-label="Atalhos de categorias"></nav></section>
+<section id="banner" class="banner"><h1>Peça das lojas de Aracruz</h1><p>Pix direto para a loja e entrega pela Express Entregas.</p><a href="#lojas">Ver lojas</a></section>
+<section><h2>Categorias</h2><div id="categorias" class="cats"></div></section>
+<section><h2>Top lojas</h2><div id="top" class="rail"></div></section>
+<section id="ultimas-sec" hidden><h2>Suas últimas lojas</h2><div id="ultimas" class="rail"></div></section>
+<section id="lojas"><div class="row"><h2>Lojas</h2><select id="ordenar" aria-label="Ordenar lojas">
+<option value="relevancia">Ordenar: relevância</option><option value="abertas">Abertas primeiro</option>
+<option value="taxa">Menor taxa</option><option value="tempo">Menor tempo</option><option value="nome">Nome</option></select></div>
+<div class="chips"><button data-filter="abertas">Abertas agora</button><button data-filter="ofertas">Com produtos</button><button data-filter="">Todas</button></div>
+<div id="lista" class="list"><p class="muted">Carregando lojas reais aprovadas…</p></div></section>
+<p class="note">Vitrine em fase de testes: aparecem somente lojas reais aprovadas. A loja de demonstração fica separada e identificada.</p>
+<p><a href="../">Entrar como lojista</a> · <a href="/cadastro/">Cadastrar minha loja</a></p>
+</main><nav class="bottom"><a href="#" aria-current="page">🏠 Início</a><a href="#lojas">🔎 Lojas</a><a href="../">🛍️ Pedidos</a><a href="/cadastro/">👤 Perfil</a></nav>
+<script src="vitrine.js?v=20261223-vitrine"></script></body></html>
