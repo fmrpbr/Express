@@ -21,10 +21,19 @@ pelo Muse dele (ver `docs/PEDIDO-PELO-MUSE.md`).
 3. Item com montagem (ex.: açaí) é montado grupo a grupo, respeitando
    mínimo/máximo e adicionais grátis ou pagos; depois quantidade e
    sacola (remover item, limpar, adicionar mais).
-4. Fechamento guiado: nome, WhatsApp, rua+número, bairro, região de
-   entrega com a **taxa vigente do servidor**, complemento/referência,
-   observação, cupom e "o quanto antes" ou agendamento (seletor de
-   data/hora ou texto simples como "amanhã 19h").
+4. Fechamento guiado: se houver endereço guardado nesta loja ou
+   sugerido pela Express (só com consentimento entre lojas), o chat
+   oferece os endereços nomeados (Casa/Trabalho/Outro, principal
+   marcado) para escolher; senão pede nome, WhatsApp, rua+número —
+   com botão **Usar minha localização** (permissão só no toque,
+   sugestão de rua/bairro do OpenStreetMap para conferir/corrigir,
+   coordenada nunca guardada; negou/indisponível = manual) —, bairro,
+   região de entrega com a **taxa vigente do servidor**,
+   complemento/referência, nome do endereço e se é o principal,
+   observação, cupom, "o quanto antes" ou agendamento e as **quatro
+   escolhas de guardar dados** separadas e desmarcadas por padrão
+   (nesta loja × ofertas da loja × ofertas Express × sugerir meu
+   endereço em outra loja).
 5. O chat cota a sacola no servidor (`quoteCart`) e mostra o resumo
    completo (itens com montagem, endereço, bairro/região, taxa,
    desconto, total, agendamento). **Só cria o pedido depois do "sim"
@@ -89,7 +98,8 @@ Mesma Function callable `shop`, sem ação nova:
 |---|---|
 | `getStorefront` | Loja aprovada, catálogo com grupos de montagem, áreas/taxas do servidor, `acceptingOrders` e bloco `chat {channel, origin, label}`. |
 | `quoteCart` | Cotação da sacola (opções, cupom, taxa vigente, agendamento) sem criar pedido; avisos estruturados quando não dá para fechar. |
-| `createOrder` | `channel:"loja-chat"`, `confirmed:true` obrigatório (sem isso o servidor recusa com `needsConfirmation`), origem forçada, preço/taxa recalculados no servidor, idempotente por `requestId`. Base de clientes só com `customerConsent` explícito e separado (reaproveitar × ofertas da loja × ofertas Express); sem isso, nada é guardado para publicidade. Ver `docs/BASE-DE-CLIENTES.md`. |
+| `createOrder` | `channel:"loja-chat"`, `confirmed:true` obrigatório (sem isso o servidor recusa com `needsConfirmation`), origem forçada, preço/taxa recalculados no servidor pelo bairro confirmado, idempotente por `requestId`. Base de clientes só com `customerConsent` explícito e separado (reaproveitar nesta loja × ofertas da loja × ofertas Express × reaproveitar entre lojas), com `addressLabel`/`addressId`/`addressMakePrimary`; sem isso, nada é guardado. Tokens por loja/Express voltam em `customerProfile` e ficam no aparelho. Ver `docs/BASE-DE-CLIENTES.md`. |
+| `customerProfile` / `crossStoreSuggestion` | No fechamento, com token do aparelho: endereços nomeados desta loja e, só com consentimento entre lojas vigente, sugestão do último endereço guardado na Express. Telefone sozinho nunca libera. |
 | `reportPaid` / `orderStatus` | "Já paguei" e acompanhamento por código+telefone, com link de rastreio clicável quando há corrida. |
 | `orderUpdates` | Novidades desde `since` (cursor opaco; devolve `nextSince`, `events[]` com mensagem pronta e link de rastreio quando há corrida, `terminal` e `polling {intervalSeconds:20, active}`). `channel:"loja-chat"` e `ackEventIds` registram a consulta e os avisos vistos para o dashboard. |
 | `rescheduleOrder` / `cancelScheduled` | Remarcar/cancelar agendamento nas regras existentes. |

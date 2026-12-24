@@ -367,14 +367,161 @@ function renderTimeline() {
 
 
 /* Base de clientes consentida: token aleatório por loja no aparelho;
- * servidor guarda só hash. Sem token, telefone sozinho não libera dados. */
+ * servidor guarda só hash. Sem token, telefone sozinho não libera dados.
+ * Endereços nomeados (Casa/Trabalho/Outro, até 5, um principal) nesta
+ * loja e, só com consentimento Express separado, sugestão do último
+ * endereço guardado na Express ao entrar em outra loja (token Express
+ * do aparelho). GPS só quando o cliente toca no botão. */
 const customerTokenKey = (slug) => `express-delivery-cliente-${slug}`;
+const EXPRESS_TOKEN_KEY = "express-delivery-cliente-express";
+let crossSuggestion = null; // {name, phone, addresses} com consentimento
+let crossWasGranted = false;
+let selectedAddressId = null;
+let editingAddressId = null;
+const storedToken = (keyName) => {
+  try { return localStorage.getItem(keyName) || ""; } catch { return ""; }
+};
+function fillAddressForm(address) {
+  if (!address) return;
+  const form = $("#delivery-form");
+  const set = (name, value) => {
+    const input = form?.elements?.[name];
+    if (input) input.value = value || "";
+  };
+  set("rua", address.street); set("numero", address.number);
+  set("complemento", address.complement); set("referencia", address.reference);
+  set("bairroNome", address.neighborhood);
+  const labels = window.LojaModo?.ADDRESS_LABELS || ["Casa", "Trabalho", "Outro"];
+  if (labels.includes(address.label)) {
+    set("addressLabel", address.label); set("addressLabelCustom", "");
+  } else {
+    set("addressLabel", "Outro"); set("addressLabelCustom", address.label || "");
+  }
+  const makePrimary = form?.elements?.addressMakePrimary;
+  if (makePrimary) makePrimary.checked = address.isPrimary === true;
+  if (address.zone && $("#bairro") &&
+      [...$("#bairro").options].some((o) => o.value === address.zone)) {
+    $("#bairro").value = address.zone;
+  }
+  selectedAddressId = address.id || null;
+  renderCart();
+}
+function renderAddressChoices() {
+  const box = $("#address-choices");
+  if (!box) return;
+  const own = savedCustomer?.profile?.addresses || [];
+  const cross = crossSuggestion?.addresses || [];
+  const seen = new Set(own.map((a) =>
+    [a.street, a.number, a.neighborhood].join("|").toLowerCase()));
+  const suggested = cross.filter((a) =>
+    !seen.has([a.street, a.number, a.neighborhood].join("|").toLowerCase()));
+  box.hidden = !own.length && !suggested.length;
+  if (box.hidden) { box.innerHTML = ""; return; }
+  const summary = (a) => window.LojaModo?.addressSummary(a) ||
+    `${a.label || "Outro"} · ${a.street}, ${a.number} · ${a.neighborhood}`;
+  box.innerHTML = `<strong>Endereços guardados</strong>
+    <p class="fine">Escolha um para preencher (dá para corrigir nos campos abaixo). Principal é o que vem preenchido.</p>
+    ${own.map((a) => `<div class="address-choice">
+      <span class="grow">${esc(summary(a))}${a.isPrimary ? " · <strong>principal</strong>" : ""}</span>
+      <button class="btn-soft" type="button" data-address-use="${esc(a.id)}">Usar</button>
+      <button class="btn-ghost" type="button" data-address-edit="${esc(a.id)}">Editar</button>
+      ${a.isPrimary ? "" : `<button class="btn-ghost" type="button" data-address-primary="${esc(a.id)}">Tornar principal</button>`}
+      <button class="btn-ghost" type="button" data-address-delete="${esc(a.id)}">Apagar</button>
+    </div>`).join("")}
+    ${suggested.map((a, i) => `<div class="address-choice">
+      <span class="grow">${esc(summary(a))} · <span class="fine">guardado na Express, sugerido com sua permissão</span></span>
+      <button class="btn-soft" type="button" data-address-suggested="${i}">Usar este</button>
+    </div>`).join("")}
+    ${editingAddressId ? `<div class="btn-row">
+      <button class="btn-soft" type="button" id="address-save-edit">Salvar alterações do endereço</button>
+      <button class="btn-ghost" type="button" id="address-cancel-edit">Cancelar edição</button>
+    </div>` : ""}
+    ${crossWasGranted ? `<div class="btn-row">
+      <button class="btn-ghost" type="button" id="cross-revoke">Revogar reaproveitamento entre lojas</button>
+    </div>` : ""}`;
+  box.querySelectorAll("[data-address-use]").forEach((b) =>
+    b.addEventListener("click", () => {
+      fillAddressForm(own.find((a) => a.id === b.dataset.addressUse));
+      toast("Endereço preenchido. Confira e corrija se precisar.");
+    }));
+  box.querySelectorAll("[data-address-edit]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const address = own.find((a) => a.id === b.dataset.addressEdit);
+      fillAddressForm(address);
+      editingAddressId = address?.id || null;
+      renderAddressChoices();
+      $("#delivery-form")?.elements?.rua?.focus();
+      toast("Corrija os campos e toque em Salvar alterações do endereço.");
+    }));
+  box.querySelectorAll("[data-address-primary]").forEach((b) =>
+    b.addEventListener("click", () => saveOwnAddresses(
+      own.map((a) => ({ ...a, isPrimary: a.id === b.dataset.addressPrimary })),
+      "Endereço principal atualizado.")));
+  box.querySelectorAll("[data-address-delete]").forEach((b) =>
+    b.addEventListener("click", () => {
+      if (!window.confirm("Apagar este endereço guardado nesta loja?")) return;
+      saveOwnAddresses(own.filter((a) => a.id !== b.dataset.addressDelete),
+        "Endereço apagado.");
+    }));
+  box.querySelectorAll("[data-address-suggested]").forEach((b) =>
+    b.addEventListener("click", () => {
+      fillAddressForm(suggested[Number(b.dataset.addressSuggested)]);
+      toast("Endereço sugerido preenchido. Confira bairro e região: a taxa é recalculada pelo servidor.");
+    }));
+  $("#address-save-edit")?.addEventListener("click", () => {
+    const data = new FormData($("#delivery-form"));
+    const label = String(data.get("addressLabelCustom") || "").trim() ||
+      String(data.get("addressLabel") || "Outro");
+    saveOwnAddresses(own.map((a) => a.id === editingAddressId ? {
+      ...a, label,
+      street: String(data.get("rua") || ""), number: String(data.get("numero") || ""),
+      complement: String(data.get("complemento") || ""),
+      reference: String(data.get("referencia") || ""),
+      neighborhood: String(data.get("bairroNome") || ""),
+      zone: $("#bairro").value,
+      isPrimary: data.get("addressMakePrimary") === "on" || a.isPrimary,
+    } : a), "Endereço atualizado.");
+    editingAddressId = null;
+  });
+  $("#address-cancel-edit")?.addEventListener("click", () => {
+    editingAddressId = null; renderAddressChoices();
+  });
+  $("#cross-revoke")?.addEventListener("click", revokeCrossStore);
+}
+async function saveOwnAddresses(addresses, message) {
+  const slug = realStore?.slug;
+  const token = storedToken(customerTokenKey(slug));
+  if (!slug || !token || !callShop) return;
+  try {
+    savedCustomer = await callShop("updateCustomerProfile",
+      { slug, customerToken: token, addresses });
+    renderSavedCustomer(); renderAddressChoices();
+    toast(message);
+  } catch (error) { toast(error?.message || "Não foi possível salvar agora."); }
+}
+async function revokeCrossStore() {
+  const slug = realStore?.slug;
+  const expressToken = storedToken(EXPRESS_TOKEN_KEY);
+  const token = storedToken(customerTokenKey(slug));
+  if (!slug || !callShop || (!expressToken && !token)) return;
+  if (!window.confirm("Revogar o reaproveitamento entre lojas? Os endereços guardados na Express serão apagados; cada loja mantém só o que você permitiu nela.")) return;
+  try {
+    await callShop("revokeCrossStore", { slug,
+      ...(expressToken ? { expressToken } : { customerToken: token }) });
+    try { localStorage.removeItem(EXPRESS_TOKEN_KEY); } catch { /* ok */ }
+    crossSuggestion = null; crossWasGranted = false;
+    const input = $("#delivery-form")?.elements?.consentCrossStore;
+    if (input) input.checked = false;
+    renderAddressChoices();
+    toast("Reaproveitamento entre lojas revogado.");
+  } catch (error) { toast(error?.message || "Não foi possível revogar agora."); }
+}
 function renderSavedCustomer() {
   const box = $("#saved-customer");
   if (!box) return;
   const profile = savedCustomer?.profile;
   box.hidden = !profile;
-  if (!profile) { box.innerHTML = ""; return; }
+  if (!profile) { box.innerHTML = ""; renderAddressChoices(); return; }
   const favorites = (profile.favorites || []).slice(0, 5);
   box.innerHTML = `<strong>Olá, ${esc(profile.name.split(" ")[0])}!</strong>
     <p class="fine">Dados guardados nesta loja com sua permissão. Confira antes de pedir.</p>
@@ -393,6 +540,7 @@ function renderSavedCustomer() {
   });
   $("#customer-export")?.addEventListener("click", exportSavedCustomer);
   $("#customer-delete")?.addEventListener("click", deleteSavedCustomer);
+  renderAddressChoices();
 }
 function addSavedItems(items) {
   let added = 0;
@@ -411,47 +559,135 @@ function addSavedItems(items) {
     : "Os itens salvos não estão disponíveis agora.");
 }
 async function loadSavedCustomer(slug) {
-  savedCustomer = null; renderSavedCustomer();
+  savedCustomer = null; crossSuggestion = null; crossWasGranted = false;
+  selectedAddressId = null; editingAddressId = null;
+  renderSavedCustomer();
   if (!slug || !callShop) return;
-  let token = "";
-  try { token = localStorage.getItem(customerTokenKey(slug)) || ""; } catch { /* sem storage */ }
-  if (!token) return;
-  try {
-    const result = await callShop("customerProfile",
-      { slug, customerToken: token });
-    if (!result?.profile) {
+  const token = storedToken(customerTokenKey(slug));
+  const expressToken = storedToken(EXPRESS_TOKEN_KEY);
+  const form = $("#delivery-form");
+  const set = (name, value) => {
+    const input = form?.elements?.[name];
+    if (input && value) input.value = value;
+  };
+  const check = (name, value) => {
+    const input = form?.elements?.[name];
+    if (input) input.checked = value === true;
+  };
+  if (token) {
+    try {
+      const result = await callShop("customerProfile",
+        { slug, customerToken: token });
+      if (!result?.profile) {
+        try { localStorage.removeItem(customerTokenKey(slug)); } catch { /* ok */ }
+      } else {
+        savedCustomer = result;
+        const profile = result.profile;
+        set("nome", profile.name); set("telefone", profile.phone);
+        fillAddressForm(profile.addresses?.find((a) => a.isPrimary) ||
+          profile.addresses?.[0]);
+        check("consentReuse", profile.consents?.reuse?.granted);
+        check("consentStoreOffers", profile.consents?.storeOffers?.granted);
+        check("consentExpressOffers", result.expressOffers?.granted);
+        crossWasGranted = result.crossStore?.granted === true;
+        check("consentCrossStore", crossWasGranted);
+        if (crossWasGranted && result.crossStore?.addresses?.length) {
+          crossSuggestion = { name: profile.name, phone: profile.phone,
+            addresses: result.crossStore.addresses };
+        }
+        renderSavedCustomer(); renderCart();
+      }
+    } catch {
       try { localStorage.removeItem(customerTokenKey(slug)); } catch { /* ok */ }
-      return;
     }
-    savedCustomer = result;
+  }
+  // Outra loja (ou mesma, sem perfil nela): só sugere se houver token
+  // Express do aparelho e consentimento entre lojas vigente no servidor.
+  if (!savedCustomer && expressToken) {
+    try {
+      const suggestion = await callShop("crossStoreSuggestion",
+        { slug, expressToken });
+      if (suggestion?.available) {
+        crossSuggestion = suggestion;
+        crossWasGranted = true;
+        set("nome", suggestion.name); set("telefone", suggestion.phone);
+        fillAddressForm(suggestion.lastAddress);
+        check("consentCrossStore", true);
+        const status = $("#gps-status");
+        if (status) status.textContent =
+          "Preenchemos com seu último endereço guardado na Express, com sua permissão. Confira e corrija se precisar — a taxa é recalculada pelo bairro confirmado.";
+      } else {
+        crossWasGranted = suggestion?.crossStore?.granted === true;
+        check("consentCrossStore", crossWasGranted);
+      }
+      renderAddressChoices(); renderCart();
+    } catch {
+      try { localStorage.removeItem(EXPRESS_TOKEN_KEY); } catch { /* ok */ }
+    }
+  }
+}
+/* GPS: permissão só neste toque, nunca ao abrir. A coordenada vai do
+ * aparelho ao OpenStreetMap (Nominatim, gratuito) para virar sugestão
+ * de rua/bairro; não é enviada nem guardada pela Express. Tudo fica
+ * editável e a zona/taxa final é do servidor, pelo bairro confirmado. */
+async function useMyLocation() {
+  const status = $("#gps-status");
+  const manual = (message) => {
+    if (status) status.textContent = message;
+    $("#delivery-form")?.elements?.rua?.focus();
+  };
+  if (!navigator.geolocation) {
+    manual("Localização indisponível neste aparelho. Preencha rua, número e bairro manualmente — funciona igual.");
+    return;
+  }
+  if (status) status.textContent = "Pedindo sua localização… você pode negar e preencher manualmente.";
+  let position;
+  try {
+    position = await new Promise((resolve, reject) =>
+      navigator.geolocation.getCurrentPosition(resolve, reject,
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }));
+  } catch (error) {
+    manual(error?.code === 1
+      ? "Você negou a localização — sem problema. Preencha rua, número e bairro manualmente."
+      : "Não consegui obter sua localização agora. Preencha rua, número e bairro manualmente.");
+    return;
+  }
+  try {
+    const { latitude, longitude } = position.coords;
+    const url = "https://nominatim.openstreetmap.org/reverse?format=jsonv2" +
+      `&lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}` +
+      "&zoom=18&addressdetails=1";
+    const response = await fetch(url, { headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error("reverse");
+    const suggestion = window.LojaModo?.gpsSuggestionFromNominatim(
+      await response.json());
+    if (!suggestion) throw new Error("sem sugestão");
     const form = $("#delivery-form");
-    const profile = result.profile;
-    const address = profile.addresses?.[0] || {};
     const set = (name, value) => {
       const input = form?.elements?.[name];
       if (input && value) input.value = value;
     };
-    set("nome", profile.name); set("telefone", profile.phone);
-    set("rua", address.street); set("numero", address.number);
-    set("complemento", address.complement); set("referencia", address.reference);
-    set("bairroNome", address.neighborhood);
-    if (address.zone && $("#bairro")) $("#bairro").value = address.zone;
-    const check = (name, value) => {
-      const input = form?.elements?.[name];
-      if (input) input.checked = value === true;
-    };
-    check("consentReuse", profile.consents?.reuse?.granted);
-    check("consentStoreOffers", profile.consents?.storeOffers?.granted);
-    check("consentExpressOffers", result.expressOffers?.granted);
-    renderSavedCustomer(); renderCart();
+    set("rua", suggestion.street); set("numero", suggestion.number);
+    set("bairroNome", suggestion.neighborhood);
+    selectedAddressId = null;
+    const zones = [...($("#bairro")?.options || [])].map((o) => o.value);
+    const zone = window.LojaModo?.matchZoneForNeighborhood(
+      suggestion.neighborhood, zones);
+    if (zone) $("#bairro").value = zone;
+    renderCart();
+    if (status) status.textContent =
+      `Sugestão pela sua localização: ${suggestion.display || "bairro identificado"} (© OpenStreetMap). ` +
+      "Confira e corrija rua, número, bairro e região — o GPS pode errar. " +
+      (zone ? "Região correspondente selecionada; " : "Escolha a região correspondente ao bairro; ") +
+      "a taxa final é recalculada no servidor pelo bairro confirmado. A coordenada não foi guardada.";
+    if (!suggestion.number) form?.elements?.numero?.focus();
   } catch {
-    try { localStorage.removeItem(customerTokenKey(slug)); } catch { /* ok */ }
+    manual("Obtive a localização, mas não consegui transformar em rua/bairro agora. Preencha manualmente — a coordenada não foi guardada.");
   }
 }
 async function exportSavedCustomer() {
   const slug = realStore?.slug;
-  let token = "";
-  try { token = localStorage.getItem(customerTokenKey(slug)) || ""; } catch { /* ok */ }
+  const token = storedToken(customerTokenKey(slug));
   if (!slug || !token || !callShop) return;
   try {
     const data = await callShop("exportCustomerData",
@@ -465,15 +701,19 @@ async function exportSavedCustomer() {
 }
 async function deleteSavedCustomer() {
   const slug = realStore?.slug;
-  let token = "";
-  try { token = localStorage.getItem(customerTokenKey(slug)) || ""; } catch { /* ok */ }
+  const token = storedToken(customerTokenKey(slug));
   if (!slug || !token || !callShop) return;
-  if (!window.confirm("Apagar seus dados guardados nesta loja e sair das ofertas? Pedidos encerrados ficam anonimizados.")) return;
+  if (!window.confirm("Apagar seus dados guardados nesta loja, sair das ofertas e apagar o reaproveitamento entre lojas? Pedidos encerrados ficam anonimizados.")) return;
   try {
     await callShop("deleteCustomerProfile", { slug, customerToken: token });
-    try { localStorage.removeItem(customerTokenKey(slug)); } catch { /* ok */ }
-    savedCustomer = null; renderSavedCustomer();
-    ["consentReuse", "consentStoreOffers", "consentExpressOffers"].forEach((name) => {
+    try {
+      localStorage.removeItem(customerTokenKey(slug));
+      localStorage.removeItem(EXPRESS_TOKEN_KEY);
+    } catch { /* ok */ }
+    savedCustomer = null; crossSuggestion = null; crossWasGranted = false;
+    renderSavedCustomer();
+    ["consentReuse", "consentStoreOffers", "consentExpressOffers",
+      "consentCrossStore"].forEach((name) => {
       const input = $("#delivery-form")?.elements?.[name];
       if (input) input.checked = false;
     });
@@ -1858,12 +2098,12 @@ function renderClientes() {
         ${segments.map(([id, label]) => `<button type="button" class="chip ${dash.customerSegment === id ? "active" : ""}"
           data-action="customers-segment" data-segment="${id}" aria-pressed="${dash.customerSegment === id}">${label}</button>`).join("")}
       </div>
-      <p class="fine">Publicidade responsável: exportação só de quem aceitou ofertas desta loja, consentimento por 12 meses, no máximo 1 campanha registrada a cada 7 dias por cliente e nada é enviado automaticamente. Ao enviar por fora, inclua como sair da lista.</p>
+      <p class="fine">Publicidade responsável: exportação só de quem aceitou ofertas desta loja, consentimento por 12 meses, no máximo 1 campanha registrada a cada 7 dias por cliente e nada é enviado automaticamente. Ao enviar por fora, inclua como sair da lista. Você vê só os endereços guardados nesta loja; endereços de outras lojas e o reaproveitamento entre lojas da Express não são acessíveis ao lojista.</p>
       ${dash.customersLoading ? `<p class="fine">Buscando clientes…</p>`
         : customers.length ? customers.map((c) => `
         <article class="merchant-item customer-item">
           <span class="grow"><strong>${esc(c.name)}</strong>
-            <small>${esc(c.phone)}${c.addresses?.[0]?.neighborhood ? ` · ${esc(c.addresses[0].neighborhood)}` : ""} · origem ${esc(Modo.originLabel(c.origin || "direto"))}</small>
+            <small>${esc(c.phone)}${c.addresses?.length ? ` · ${c.addresses.map((a) => esc(`${a.label || "Outro"} (${a.neighborhood || ""})${a.isPrimary ? " principal" : ""}`)).join(" · ")}` : ""} · origem ${esc(Modo.originLabel(c.origin || "direto"))}</small>
             <small>${c.summary?.orders || 0} pedido(s) guardado(s) · ${centsMoney(c.summary?.totalCents || 0)} · último ${c.summary?.lastOrderAt ? fmtDate(c.summary.lastOrderAt) : "—"}</small>
             <small>Dados: ${c.consents?.reuse?.granted ? "guardados" : "não guardar"} · Ofertas: ${c.canReceiveOffers ? "aceita" : "não aceita"}${c.lastOutreachAt ? ` · última campanha ${fmtDate(c.lastOutreachAt)}` : ""}</small>
           </span>
@@ -3706,6 +3946,7 @@ $("#sheet-close").addEventListener("click", closeSheet);
 $("#sheet-backdrop").addEventListener("click", closeSheet);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && (!$("#checkout").hidden || !$("#builder").hidden)) closeSheet(); });
 $("#bairro").addEventListener("change", renderCart);
+$("#gps-btn")?.addEventListener("click", useMyLocation);
 document.querySelectorAll('input[name="quando"]').forEach((radio) =>
   radio.addEventListener("change", () => {
     const agendar = document.querySelector('input[name="quando"]:checked')?.value === "agendar";
@@ -4043,10 +4284,18 @@ async function createRealOrder(formEl) {
     scheduledFor: String(data.get("quando") || "") === "agendar"
       ? new Date(String(data.get("agendadoPara") || "")).getTime() : null,
     origin: Modo.originFromUrl(location.search),
+    addressId: selectedAddressId || "",
+    addressLabel: String(data.get("addressLabelCustom") || "").trim() ||
+      String(data.get("addressLabel") || "Outro"),
+    addressMakePrimary: data.get("addressMakePrimary") === "on",
     consent: {
       reuse: data.get("consentReuse") === "on",
       storeOffers: data.get("consentStoreOffers") === "on",
       expressOffers: data.get("consentExpressOffers") === "on",
+      crossStore: data.get("consentCrossStore") === "on",
+      // Desmarcar depois de já ter permitido = revogar o cofre Express.
+      crossStoreRevoke: crossWasGranted &&
+        data.get("consentCrossStore") !== "on",
     },
   };
   if (form.scheduledFor && !Number.isFinite(form.scheduledFor)) {
@@ -4071,6 +4320,19 @@ async function createRealOrder(formEl) {
         localStorage.setItem(customerTokenKey(slug),
           order.customerProfile.customerToken);
       } catch { /* aparelho sem storage: código+telefone continua valendo */ }
+    }
+    if (order.customerProfile?.crossStore?.expressToken) {
+      try {
+        localStorage.setItem(EXPRESS_TOKEN_KEY,
+          order.customerProfile.crossStore.expressToken);
+      } catch { /* sem storage: código+telefone continua valendo */ }
+    }
+    if (order.customerProfile?.crossStore?.revoked) {
+      try { localStorage.removeItem(EXPRESS_TOKEN_KEY); } catch { /* ok */ }
+      crossSuggestion = null; crossWasGranted = false;
+    }
+    if (slug && (order.customerProfile?.customerToken ||
+        order.customerProfile?.crossStore?.expressToken)) {
       loadSavedCustomer(slug).catch(() => {});
     }
     $("#pix-receiver").textContent = order.pix.receiverName || realStore.name;

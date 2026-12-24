@@ -53,6 +53,12 @@
 // consentimento explícito e separado para reaproveitar dados x receber
 // ofertas da loja; base da Express separada e só com consentimento
 // próprio. Sem consentimento de publicidade, fora de segmento/exportação.
+// Endereços nomeados (Casa/Trabalho/Outro, até 5, um principal) por loja
+// e, só com consentimento Express separado (crossStore), sugestão do
+// último endereço em outra loja — lojista nunca acessa o cofre entre
+// lojas. GPS é só sugestão no aparelho (botão do cliente); coordenada
+// nunca é enviada nem guardada aqui, e zona/taxa são recalculadas pelo
+// bairro confirmado no servidor.
 //
 // Chat da loja (assistente dentro da página pública ?loja=<slug>): o
 // mesmo contrato, com channel:"loja-chat" — também exige confirmed:true
@@ -606,6 +612,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           "direto da loja e acompanhamento por código+telefone.",
       },
       areas,
+      customerConsents: {
+        version: customers.CONSENT_VERSION,
+        texts: customers.CONSENT_TEXTS,
+        note: "Quatro escolhas separadas e desmarcadas por padrão: " +
+          "reuse (nesta loja), storeOffers, expressOffers e crossStore " +
+          "(sugerir último endereço em outra loja). Perguntar antes de " +
+          "enviar customerConsent; sem resposta, omitir o campo.",
+      },
       ...catalogView(catalog, true),
     };
   }
@@ -1400,9 +1414,19 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const origin = channel !== "link" ? channel : validOrigin(input.origin);
     const scheduledFor = validScheduledFor(storefront, input.scheduledFor, now);
     const customerConsent = customers.parseConsent(input.customerConsent);
+    // Endereço escolhido/nomeado no checkout/chat/Muse. lat/lng de GPS
+    // são ignorados de propósito: só o endereço confirmado é guardado,
+    // e só com o consentimento correspondente.
+    const addressInput = {
+      addressId: typeof input.addressId === "string"
+        ? text(input.addressId, 64) : undefined,
+      label: text(input.addressLabel, 30) || undefined,
+      makePrimary: input.addressMakePrimary === true,
+    };
     const fingerprint = sha256(JSON.stringify({
       slug, requestedItems, customer, neighborhood, couponCode, origin, channel, scheduledFor,
       selectedZone: text(input.selectedZone, 120), notes, customerConsent,
+      addressInput,
     }));
     const orderId = `shop_${sha256(`${storeUid}:${requestId}`).slice(0, 32)}`;
     const existing = await read(`shopOrders/${orderId}`);
@@ -1412,6 +1436,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       const order = await lazyExpire(existing);
       const customerProfile = await customers.recordOrderCustomer({
         storeUid, slug, order, consentInput: customerConsent, channel,
+        addressInput,
       });
       return {
         ...(await publicOrderView(order)),
@@ -1532,6 +1557,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const finalOrder = await lazyExpire(saved);
     const customerProfile = await customers.recordOrderCustomer({
       storeUid, slug, order: finalOrder, consentInput: customerConsent, channel,
+      addressInput,
     });
     return {
       ...(await publicOrderView(finalOrder)),
@@ -2466,6 +2492,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "updateCustomerProfile": return customers.updateCustomerProfile(input);
       case "deleteCustomerProfile": return customers.deleteCustomerProfile(input);
       case "exportCustomerData": return customers.exportCustomerData(input);
+      case "crossStoreSuggestion": return customers.crossStoreSuggestion(input);
+      case "revokeCrossStore": return customers.revokeCrossStore(input);
       case "myStore": return myStore(auth);
       case "saveStore": return saveStore(auth, input);
       case "approveStore": return approveStore(auth, input);

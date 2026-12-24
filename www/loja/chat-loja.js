@@ -305,7 +305,8 @@
   /* Pedido pelo chat da loja: canal/origem próprios, confirmação
    * explícita obrigatória no servidor e nenhum preço vindo do cliente. */
   function buildCreateInput({ slug, requestId, cart, customer, neighborhood,
-      zone, couponCode, scheduledFor, notes }) {
+      zone, couponCode, scheduledFor, notes, consent, addressId,
+      addressLabel, addressMakePrimary }) {
     return {
       slug, requestId,
       channel: CHANNEL, origin: ORIGIN, confirmed: true,
@@ -324,6 +325,21 @@
         ? { couponCode: couponCode.trim().toUpperCase() } : {}),
       ...(scheduledFor ? { scheduledFor } : {}),
       notes: String(notes || "").trim(),
+      ...(addressId ? { addressId: String(addressId) } : {}),
+      ...((addressLabel || "").trim()
+        ? { addressLabel: addressLabel.trim().slice(0, 30) } : {}),
+      ...(addressMakePrimary === true ? { addressMakePrimary: true } : {}),
+      // Consentimentos só vão com as respostas do cliente no chat;
+      // sem perguntar, o campo é omitido e nada é guardado.
+      ...(consent ? { customerConsent: {
+        explicit: true,
+        reuse: consent.reuse === true,
+        storeOffers: consent.storeOffers === true,
+        expressOffers: consent.expressOffers === true,
+        crossStore: consent.crossStore === true,
+        ...(consent.crossStoreRevoke === true
+          ? { crossStoreRevoke: true } : {}),
+      } } : {}),
     };
   }
 

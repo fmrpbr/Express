@@ -589,7 +589,10 @@
         "status",
         "expiresAt"
       ]
+    },
+    "shopExpressReuse": {
+      ".read": false,
+      ".write": false
     }
   }
 }
-

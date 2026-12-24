@@ -9,6 +9,11 @@
 // - shopExpressCustomers/{phoneHash}: base DA EXPRESS, separada, só com
 //   consentimento próprio para ofertas da Express. Sem endereço, sem
 //   histórico de compras e sem compartilhamento com lojistas.
+// - shopExpressReuse/{phoneHash}: reaproveitamento ENTRE lojas, só com
+//   consentimento Express específico e separado (crossStore). Guarda o
+//   mínimo (nome, telefone, até 5 endereços nomeados e o último usado)
+//   para sugerir o endereço em outra loja. Lojista não acessa; sem esse
+//   consentimento, as bases das lojas ficam isoladas.
 // - Sem consentimento de publicidade, nenhum contato entra em segmento
 //   ou exportação. A Express não vende nem compartilha a base.
 //
@@ -25,16 +30,18 @@
 
 const crypto = require("node:crypto");
 
-const CONSENT_VERSION = "2026-12-23-v1";
+const CONSENT_VERSION = "2026-12-23-v2";
 const CONSENT_TEXTS = {
   reuse: "Guardar meu nome, telefone e endereço nesta loja para preencher meus próximos pedidos mais rápido.",
   storeOffers: "Receber ofertas e novidades desta loja no meu WhatsApp. Posso sair quando quiser.",
   expressOffers: "Receber ofertas e novidades da Express Delivery no meu WhatsApp. Posso sair quando quiser.",
+  crossStore: "Guardar meu nome, telefone e endereços na Express Delivery para sugerir meu último endereço quando eu pedir em outra loja da Express. Posso revogar quando quiser; nenhuma loja vê os endereços que usei em outras lojas.",
 };
 const DAY = 86400000;
 const TOKEN_TTL_MS = 180 * DAY;
 const OFFERS_TTL_MS = 365 * DAY;
 const PROFILE_TTL_MS = 730 * DAY;
+const CROSS_TTL_MS = 730 * DAY;
 const OUTREACH_MIN_INTERVAL_MS = 7 * DAY;
 const MAX_ADDRESSES = 5;
 const MAX_FAVORITES = 30;
@@ -59,8 +66,9 @@ function createCustomerBase(deps) {
     if (input === undefined || input === null) return null;
     fail(typeof input === "object" && !Array.isArray(input),
       "Consentimento inválido.", "invalid-argument");
-    const parsed = { explicit: input.explicit === true };
-    for (const name of ["reuse", "storeOffers", "expressOffers"]) {
+    const parsed = { explicit: input.explicit === true,
+      crossStoreRevoke: input.crossStoreRevoke === true };
+    for (const name of ["reuse", "storeOffers", "expressOffers", "crossStore"]) {
       fail(input[name] === undefined || typeof input[name] === "boolean",
         "Consentimento inválido.", "invalid-argument");
       parsed[name] = input[name] === true;
@@ -68,7 +76,7 @@ function createCustomerBase(deps) {
     return parsed;
   }
 
-  function consentRecord(granted, previous, now, source) {
+  function consentRecord(granted, previous, now, source, ttlMs = OFFERS_TTL_MS) {
     if (!granted) {
       return { granted: false, revokedAt: now, version: CONSENT_VERSION,
         text: previous?.text || "", source };
@@ -77,7 +85,7 @@ function createCustomerBase(deps) {
       granted: true,
       grantedAt: previous?.granted ? previous.grantedAt || now : now,
       renewedAt: now,
-      expiresAt: now + OFFERS_TTL_MS,
+      expiresAt: now + ttlMs,
       version: CONSENT_VERSION,
       source,
     };
@@ -91,14 +99,84 @@ function createCustomerBase(deps) {
     }).catch(() => {});
   }
 
-  function addressOf(customer, neighborhood, zone) {
+  // Endereço nomeado (Casa, Trabalho, Outro ou nome curto do cliente),
+  // com um principal. Coordenada de GPS nunca entra aqui: só rua/número/
+  // bairro confirmados pelo cliente no checkout/chat.
+  const validLabel = value => text(value, 30) || "Outro";
+  const addressContent = address => ({
+    street: address.street || "", number: address.number || "",
+    complement: address.complement || "", reference: address.reference || "",
+    neighborhood: address.neighborhood || "", zone: address.zone || "",
+  });
+  const addressKey = address =>
+    sha256(JSON.stringify(addressContent(address))).slice(0, 16);
+  function normalizeAddress(item, now = 0) {
+    const content = addressContent(item || {});
     return {
+      id: typeof item?.id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(item.id)
+        ? item.id : `addr_${addressKey(content)}`,
+      label: validLabel(item?.label),
+      ...content,
+      isPrimary: item?.isPrimary === true,
+      createdAt: Number(item?.createdAt) || now || null,
+      updatedAt: Number(item?.updatedAt) || now || null,
+      lastUsedAt: Number(item?.lastUsedAt) || null,
+    };
+  }
+  // Dedupe pelo conteúdo, exatamente um principal, principal primeiro e
+  // depois o usado mais recentemente. Legado (sem id/rótulo) ganha id
+  // determinístico e rótulo "Outro"; o primeiro vira principal.
+  function normalizeAddresses(list, now = 0) {
+    const seen = new Set();
+    const addresses = [];
+    for (const item of Array.isArray(list) ? list : []) {
+      const address = normalizeAddress(item, now);
+      if (!address.street || !address.number || !address.neighborhood) continue;
+      const key = addressKey(address);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      addresses.push(address);
+    }
+    const primaryIndex = addresses.findIndex(item => item.isPrimary);
+    addresses.forEach((item, index) => {
+      item.isPrimary = index === (primaryIndex >= 0 ? primaryIndex : 0);
+    });
+    return addresses.sort((a, b) =>
+      Number(b.isPrimary) - Number(a.isPrimary) ||
+      (b.lastUsedAt || 0) - (a.lastUsedAt || 0)).slice(0, MAX_ADDRESSES);
+  }
+  function mergeAddress(existing, incoming, { makePrimary = false, now = 0 } = {}) {
+    const list = normalizeAddresses(existing, now)
+      .map(item => ({ ...item }));
+    const match = list.find(item => item.id === incoming.id) ||
+      list.find(item => addressKey(item) === addressKey(incoming));
+    let saved;
+    if (match) {
+      saved = { ...match, ...addressContent(incoming),
+        label: incoming.label || match.label,
+        createdAt: match.createdAt || now, updatedAt: now, lastUsedAt: now,
+        isPrimary: makePrimary || match.isPrimary };
+      Object.assign(match, saved);
+    } else {
+      saved = { ...incoming, createdAt: now, updatedAt: now, lastUsedAt: now,
+        isPrimary: makePrimary || !list.length };
+      list.push(saved);
+    }
+    if (saved.isPrimary) {
+      for (const item of list) item.isPrimary = item.id === saved.id;
+    }
+    return normalizeAddresses(list, now);
+  }
+  function addressOf(customer, neighborhood, zone, options = {}) {
+    return normalizeAddress({
+      id: options.addressId, label: options.label,
       street: customer.street, number: customer.number,
       complement: customer.complement || "", reference: customer.reference || "",
       neighborhood, zone: zone || "",
-    };
+      isPrimary: options.makePrimary === true,
+      lastUsedAt: options.now || null,
+    }, options.now || 0);
   }
-  const addressKey = address => sha256(JSON.stringify(address)).slice(0, 16);
 
   function publicProfile(profile, now) {
     if (!profile) return null;
@@ -107,7 +185,7 @@ function createCustomerBase(deps) {
       id: profile.id,
       name: profile.name,
       phone: profile.phone,
-      addresses: reuse ? (profile.addresses || []) : [],
+      addresses: reuse ? normalizeAddresses(profile.addresses) : [],
       preferences: reuse ? (profile.preferences || {}) : {},
       favorites: reuse ? (profile.favorites || []) : [],
       summary: reuse ? (profile.summary || null) : null,
@@ -160,9 +238,81 @@ function createCustomerBase(deps) {
     return { granted: true, expiresAt: now + OFFERS_TTL_MS };
   }
 
+  // --- Reaproveitamento entre lojas (consentimento Express separado) ---
+  const crossPath = phone => `shopExpressReuse/${phoneHash(phone)}`;
+  const crossActive = (record, now) => Boolean(record?.consent?.granted &&
+    !record.optOutAt && (!record.consent.expiresAt ||
+      record.consent.expiresAt > now) &&
+    (record.lastSeenAt || record.createdAt || 0) + PROFILE_TTL_MS > now);
+  function publicCross(record, now) {
+    const granted = crossActive(record, now);
+    return {
+      granted,
+      expiresAt: record?.consent?.expiresAt || null,
+      version: CONSENT_VERSION, text: CONSENT_TEXTS.crossStore,
+      // Endereços só com consentimento vigente; último usado primeiro.
+      addresses: granted
+        ? normalizeAddresses(record.addresses)
+          .sort((a, b) =>
+            Number(b.id === record.lastAddressId) -
+              Number(a.id === record.lastAddressId) ||
+            (b.lastUsedAt || 0) - (a.lastUsedAt || 0))
+        : [],
+    };
+  }
+  // granted=true guarda/atualiza; revoke=true apaga endereços e tokens.
+  // granted=false sem revoke NÃO apaga consentimento dado em outro
+  // aparelho: só não cria nem atualiza neste pedido.
+  async function saveCrossConsent({ phone, name, granted, revoke, source,
+      slug, address, makePrimary, channel }) {
+    const now = clock();
+    const path = crossPath(phone);
+    if (revoke) {
+      const existing = await read(path);
+      if (existing) await db.ref(path).set(null);
+      return { granted: false, revoked: true };
+    }
+    if (!granted) {
+      const existing = await read(path);
+      return { granted: crossActive(existing, now) };
+    }
+    let expressToken = null;
+    const { value } = await transact(path, current => {
+      const base = current || { id: phoneHash(phone), createdAt: now,
+        addresses: [], tokenHashes: [] };
+      const addresses = address
+        ? mergeAddress(base.addresses, address, { makePrimary, now })
+        : normalizeAddresses(base.addresses, now);
+      const next = { ...base, name: text(name, 120), phone,
+        consent: consentRecord(true, base.consent, now, source, CROSS_TTL_MS),
+        optOutAt: null, lastSourceSlug: slug,
+        firstSourceSlug: base.firstSourceSlug || slug,
+        addresses,
+        lastAddressId: address
+          ? (addresses.find(item =>
+              addressKey(item) === addressKey(address))?.id ||
+            base.lastAddressId || null)
+          : (base.lastAddressId || null),
+        updatedAt: now, lastSeenAt: now };
+      if (channel === "link" || channel === "loja-chat") {
+        expressToken = crypto.randomBytes(32).toString("hex");
+        next.tokenHashes = [
+          ...(base.tokenHashes || []).filter(item => item.expiresAt > now),
+          { hash: sha256(expressToken), createdAt: now,
+            expiresAt: now + TOKEN_TTL_MS },
+        ].slice(-3);
+      }
+      return next;
+    });
+    return { granted: crossActive(value, now),
+      expiresAt: value?.consent?.expiresAt || null,
+      ...(expressToken ? { expressToken,
+        expressTokenExpiresAt: now + TOKEN_TTL_MS } : {}) };
+  }
+
   // Chamado pelo createOrder depois que o pedido foi gravado. Sem
   // consentimento explícito, nada é criado nem alterado.
-  async function recordOrderCustomer({ storeUid, slug, order, consentInput, channel }) {
+  async function recordOrderCustomer({ storeUid, slug, order, consentInput, channel, addressInput = {} }) {
     const consent = parseConsent(consentInput);
     if (!consent?.explicit) return null;
     const now = clock();
@@ -173,11 +323,22 @@ function createCustomerBase(deps) {
       phone, name: order.customer.name, granted: consent.expressOffers,
       source, slug,
     });
+    const orderAddress = addressOf(order.customer, order.neighborhood,
+      order.zone, { addressId: addressInput.addressId,
+        label: addressInput.label, makePrimary: addressInput.makePrimary,
+        now });
+    const cross = await saveCrossConsent({
+      phone, name: order.customer.name, granted: consent.crossStore,
+      revoke: consent.crossStoreRevoke, source, slug,
+      address: orderAddress, makePrimary: addressInput.makePrimary === true,
+      channel,
+    });
     const anyStoreConsent = consent.reuse || consent.storeOffers;
     const existing = await read(`shopCustomers/${storeUid}/${id}`);
     if (!anyStoreConsent && !existing) {
-      return { saved: false, consents: { reuse: false, storeOffers: false,
-        expressOffers: express.granted } };
+      return { saved: false, crossStore: cross,
+        consents: { reuse: false, storeOffers: false,
+          expressOffers: express.granted, crossStore: cross.granted } };
     }
 
     const countedPath = `shopCustomerOrders/${storeUid}/${id}/${order.id}`;
@@ -204,10 +365,8 @@ function createCustomerBase(deps) {
         };
         next.optOutAt = consent.storeOffers ? null : (base.optOutAt || null);
         if (consent.reuse) {
-          const address = addressOf(order.customer, order.neighborhood, order.zone);
-          const addresses = (base.addresses || [])
-            .filter(item => addressKey(item) !== addressKey(address));
-          next.addresses = [address, ...addresses].slice(0, MAX_ADDRESSES);
+          next.addresses = mergeAddress(base.addresses, orderAddress,
+            { makePrimary: addressInput.makePrimary === true, now });
           next.lastOrder = {
             code: order.code, at: order.createdAt, totalCents: order.totalCents,
             neighborhood: order.neighborhood, zone: order.zone,
@@ -251,7 +410,7 @@ function createCustomerBase(deps) {
           next.summary = null;
           next.lastOrder = null;
         }
-        if (anyStoreConsent && channel === "link") {
+        if (anyStoreConsent && (channel === "link" || channel === "loja-chat")) {
           token = crypto.randomBytes(32).toString("base64url");
           const tokenHash = sha256(token);
           next.tokenHashes = [
@@ -262,6 +421,7 @@ function createCustomerBase(deps) {
         next.audit = [...(base.audit || []), {
           event: "consent-updated", at: now, source,
           reuse: consent.reuse, storeOffers: consent.storeOffers,
+          crossStore: consent.crossStore,
         }].slice(-MAX_AUDIT);
         return next;
       });
@@ -271,16 +431,18 @@ function createCustomerBase(deps) {
     });
     await audit(storeUid, id, "consent-updated", {
       source, reuse: consent.reuse, storeOffers: consent.storeOffers,
-      expressOffers: consent.expressOffers,
+      expressOffers: consent.expressOffers, crossStore: consent.crossStore,
     });
     return {
       saved: Boolean(profile),
+      crossStore: cross,
       customerId: id,
       ...(token ? { customerToken: token, tokenExpiresAt: now + TOKEN_TTL_MS } : {}),
       consents: {
         reuse: consent.reuse,
         storeOffers: consent.storeOffers,
         expressOffers: express.granted,
+        crossStore: cross.granted,
       },
       consentVersion: CONSENT_VERSION,
     };
@@ -311,11 +473,13 @@ function createCustomerBase(deps) {
     }
     const express = profile
       ? await read(`shopExpressCustomers/${phoneHash(profile.phone)}`) : null;
-    return { storeUid, storefront, profile, express, now };
+    const cross = profile ? await read(crossPath(profile.phone)) : null;
+    return { storeUid, storefront, profile, express, cross, now };
   }
 
   async function customerProfile(input = {}) {
-    const { storefront, profile, express, now } = await profileByProof(input);
+    const { storefront, profile, express, cross, now } =
+      await profileByProof(input);
     return {
       store: { slug: storefront.slug, name: storefront.name },
       profile: publicProfile(profile, now),
@@ -325,22 +489,32 @@ function createCustomerBase(deps) {
         expiresAt: express?.consent?.expiresAt || null,
         version: CONSENT_VERSION, text: CONSENT_TEXTS.expressOffers,
       },
+      crossStore: publicCross(cross, now),
       consentTexts: CONSENT_TEXTS,
       consentVersion: CONSENT_VERSION,
     };
   }
 
-  function validAddresses(value) {
+  // Editar/apagar/principal: o cliente manda a lista completa (até 5)
+  // com id, rótulo (Casa/Trabalho/Outro/nome curto) e isPrimary.
+  // Coordenada (lat/lng) é ignorada de propósito: nunca é guardada.
+  function validAddresses(value, now = clock()) {
     fail(Array.isArray(value) && value.length <= MAX_ADDRESSES,
       "Endereços inválidos.", "invalid-argument");
-    return value.map(item => ({
+    return normalizeAddresses(value.map(item => ({
+      id: typeof item?.id === "string" ? text(item.id, 64) : undefined,
+      label: validLabel(item?.label),
       street: text(item?.street, 160, true),
       number: text(item?.number, 40, true),
       complement: text(item?.complement, 120),
       reference: text(item?.reference, 160),
       neighborhood: text(item?.neighborhood, 120, true),
       zone: text(item?.zone, 120),
-    }));
+      isPrimary: item?.isPrimary === true,
+      createdAt: Number(item?.createdAt) || now,
+      updatedAt: now,
+      lastUsedAt: Number(item?.lastUsedAt) || null,
+    })), now);
   }
 
   async function updateCustomerProfile(input = {}) {
@@ -391,6 +565,17 @@ function createCustomerBase(deps) {
         phone: profile.phone, name: value.name, granted: consent.expressOffers,
         source: "profile", slug: input.slug || input.code,
       });
+      // Com prova (token/código+telefone) a escolha entre lojas vale
+      // nos dois sentidos: marcar concede (semeia com o endereço
+      // principal desta loja), desmarcar revoga e apaga o cofre.
+      const primary = normalizeAddresses(value.addresses)[0] || null;
+      await saveCrossConsent({
+        phone: profile.phone, name: value.name,
+        granted: consent.crossStore, revoke: !consent.crossStore,
+        source: "profile", slug: input.slug || input.code,
+        address: consent.crossStore ? primary : null,
+        makePrimary: primary?.isPrimary === true, channel: "profile",
+      });
     }
     await audit(storeUid, profile.id, "profile-updated", {});
     return customerProfile(input);
@@ -403,6 +588,7 @@ function createCustomerBase(deps) {
       [`shopCustomerPhones/${storeUid}/${phoneHash(profile.phone)}`]: null,
       [`shopCustomerOrders/${storeUid}/${profile.id}`]: null,
       [`shopExpressCustomers/${phoneHash(profile.phone)}`]: null,
+      [crossPath(profile.phone)]: null,
     };
     const snapshot = await db.ref("shopOrders")
       .orderByChild("storeUid").equalTo(storeUid).once("value");
@@ -431,6 +617,84 @@ function createCustomerBase(deps) {
   async function exportCustomerData(input = {}) {
     const result = await customerProfile(input);
     return { exportedAt: clock(), ...result };
+  }
+
+  // Sugestão em outra loja: só com consentimento entre lojas vigente e
+  // prova segura — token Express do aparelho, token desta loja, ou
+  // código de um pedido (de qualquer loja) + telefone. Telefone
+  // sozinho nunca libera; sem consentimento, resposta genérica sem
+  // nome/endereço (não confirma que a pessoa já pediu em outra loja).
+  async function crossStoreSuggestion(input = {}) {
+    const slug = text(input.slug || input.code, 40, true).toLowerCase();
+    const { storefront } = await storefrontBySlug(slug);
+    const now = clock();
+    let record = null;
+    if (input.expressToken) {
+      const token = text(input.expressToken, 200, true);
+      const all = await read("shopExpressReuse") || {};
+      record = Object.values(all).find(item =>
+        (item.tokenHashes || []).some(entry =>
+          entry.hash === sha256(token) && entry.expiresAt > now)) || null;
+      fail(record, "Sessão expirada. Peça normalmente ou use código + telefone.",
+        "permission-denied");
+    } else if (input.customerToken) {
+      const { profile } = await profileByProof(input);
+      fail(profile, "Cliente ainda não guardado nesta loja.", "not-found");
+      record = await read(crossPath(profile.phone));
+    } else if (input.orderCode && input.phone) {
+      const order = await orderByCode(input.orderCode, input.phone);
+      record = await read(crossPath(order.customer.phone));
+    } else {
+      fail(false,
+        "Para sugerir um endereço guardado é preciso o aparelho reconhecido ou código do pedido + telefone. Telefone sozinho não libera dados.",
+        "permission-denied");
+    }
+    const cross = publicCross(record, now);
+    if (!cross.granted || !cross.addresses.length) {
+      return { available: false,
+        store: { slug: storefront.slug, name: storefront.name },
+        crossStore: { granted: cross.granted, text: CONSENT_TEXTS.crossStore,
+          version: CONSENT_VERSION, addresses: [] },
+        message: "Nenhum endereço guardado para sugerir nesta loja." };
+    }
+    return { available: true,
+      store: { slug: storefront.slug, name: storefront.name },
+      name: record.name, phone: record.phone,
+      addresses: cross.addresses,
+      lastAddress: cross.addresses[0],
+      crossStore: cross,
+      message: "Endereço guardado na Express com sua permissão. Confira e corrija se precisar; a taxa é recalculada pelo bairro confirmado." };
+  }
+
+  // Revogação direta do reaproveitamento entre lojas, com a mesma prova
+  // da sugestão. Apaga endereços e tokens do cofre Express.
+  async function revokeCrossStore(input = {}) {
+    const slug = text(input.slug || input.code, 40, true).toLowerCase();
+    await storefrontBySlug(slug);
+    let phone = null;
+    if (input.expressToken) {
+      const token = text(input.expressToken, 200, true);
+      const all = await read("shopExpressReuse") || {};
+      const record = Object.values(all).find(item =>
+        (item.tokenHashes || []).some(entry =>
+          entry.hash === sha256(token) && entry.expiresAt > clock())) || null;
+      fail(record, "Sessão expirada.", "permission-denied");
+      phone = record.phone;
+    } else if (input.customerToken) {
+      const { profile } = await profileByProof(input);
+      fail(profile, "Cliente ainda não guardado nesta loja.", "not-found");
+      phone = profile.phone;
+    } else if (input.orderCode && input.phone) {
+      phone = (await orderByCode(input.orderCode, input.phone)).customer.phone;
+    } else {
+      fail(false,
+        "Para revogar é preciso o aparelho reconhecido ou código do pedido + telefone.",
+        "permission-denied");
+    }
+    await saveCrossConsent({ phone, name: "", granted: false, revoke: true,
+      source: "revoke", slug });
+    return { revoked: true,
+      message: "Reaproveitamento entre lojas revogado. Seus endereços guardados na Express foram apagados; cada loja mantém só o que você permitiu nela." };
   }
 
   function merchantView(profile, now) {
@@ -559,7 +823,8 @@ function createCustomerBase(deps) {
   return {
     CONSENT_TEXTS, CONSENT_VERSION, parseConsent, recordOrderCustomer,
     customerProfile, updateCustomerProfile, deleteCustomerProfile,
-    exportCustomerData, listCustomers, exportCustomers,
+    exportCustomerData, crossStoreSuggestion, revokeCrossStore,
+    listCustomers, exportCustomers,
     recordCustomerOutreach,
   };
 }
