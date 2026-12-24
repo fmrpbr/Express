@@ -7,7 +7,7 @@
 <meta name="description" content="Express Delivery: sua loja, seu cliente, seu Pix. Entrega pela Express Entregas.">
 <link rel="icon" type="image/svg+xml" href="./express-delivery-logo.svg">
 <link rel="stylesheet" href="../login.css">
-<link rel="stylesheet" href="./loja.css?v=20261223-clientes">
+<link rel="stylesheet" href="./loja.css?v=20261224-visual">
 </head>
 <body>
 <div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração — loja, produtos, Pix e pedidos são exemplos. Entre como lojista ou abra o link de uma loja para ver a loja real.</div>
@@ -136,16 +136,20 @@
     <div class="hero-card">
       <div class="store-logo" id="store-logo" aria-hidden="true"></div>
       <div class="store-meta">
-        <h1><span id="store-name">Carregando…</span> <span class="badge-open" id="store-status">…</span></h1>
+        <h1><span id="store-name">Carregando…</span></h1>
         <p class="store-sub" id="store-sub">Buscando a loja…</p>
-        <ul class="store-facts" id="store-facts">
-          <li><strong>30–45 min</strong><span>tempo estimado</span></li>
-          <li><strong id="hero-delivery-fee">…</strong><span>entrega na sede*</span></li>
-          <li><strong>Pix direto</strong><span>para a loja</span></li>
-        </ul>
+        <span class="badge-open" id="store-status">…</span>
       </div>
+      <ul class="store-facts" id="store-facts">
+        <li><strong>30–45 min</strong><span>tempo estimado</span></li>
+        <li><strong id="hero-delivery-fee">…</strong><span>entrega na sede*</span></li>
+        <li><strong>Pix direto</strong><span>para a loja</span></li>
+      </ul>
+      <details class="store-info" id="store-info" hidden>
+        <summary>Horários e entrega</summary>
+        <div class="store-info-body" id="store-info-body"></div>
+      </details>
     </div>
-    <p class="hero-note" id="hero-note"></p>
   </section>
 
   <section class="catalog-wrap">
@@ -373,9 +377,9 @@
      para a demonstração identificada (ver loja.js). -->
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
-<script src="./loja-modo.js?v=20261223-cliente-real"></script>
+<script src="./loja-modo.js?v=20261224-visual"></script>
 <script src="./qr.js?v=20261223-avisos"></script>
-<script src="./loja.js?v=20261223-clientes"></script>
+<script src="./loja.js?v=20261224-visual"></script>
 <script src="./chat-loja.js?v=20261223-avisos"></script>
 <script src="./chat-loja-ui.js?v=20261223-avisos"></script>
 </body>

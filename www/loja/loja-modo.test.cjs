@@ -146,6 +146,21 @@ test("horários do servidor viram resumo legível", () => {
   assert.equal(Modo.hoursSummary({ 1: { open: "10:30", close: "22:00" } }), "seg 10:30–22:00");
 });
 
+test("horários agrupados: dias iguais viram uma linha limpa", () => {
+  const segSab = { open: "10:30", close: "22:00" };
+  assert.deepEqual(Modo.hoursGroupedRows({
+    1: segSab, 2: segSab, 3: segSab, 4: segSab, 5: segSab, 6: segSab,
+  }), [
+    { label: "Segunda a sábado", value: "10:30–22:00" },
+    { label: "Domingo", value: "Fechada" },
+  ]);
+  assert.deepEqual(Modo.hoursGroupedRows(null), []);
+  assert.deepEqual(Modo.hoursGroupedRows({
+    1: { open: "09:00", close: "18:00" },
+    2: { open: "09:00", close: "20:00" },
+  })[0], { label: "Segunda", value: "09:00–18:00" });
+});
+
 test("mapCatalog e createOrder carregam opções de montagem", () => {
   const Modo = require("./loja-modo.js");
   const products = Modo.mapCatalog({
@@ -384,10 +399,21 @@ test("logo/capa: quadro fixo contido e recorte central no upload", () => {
   const css = fs.readFileSync(path.join(__dirname, "loja.css"), "utf8");
   const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
   // Logo quadrada fixa, contida: imagem vertical não estica nem sobrepõe.
-  assert.match(css, /\.store-logo\{[^}]*width:88px;height:88px;aspect-ratio:1\/1;flex:0 0 88px;overflow:hidden;position:relative/);
+  assert.match(css, /\.store-logo\{[^}]*width:84px;height:84px;aspect-ratio:1\/1;overflow:hidden;position:relative/);
   assert.match(css, /\.store-logo img\{position:absolute;inset:0;[^}]*object-fit:cover;object-position:center/);
-  // Capa com altura fixa e cover/center no próprio CSS.
-  assert.match(css, /\.hero-cover\{height:190px;[^}]*background-size:cover;background-position:center;[^}]*overflow:hidden/);
+  // Capa tratada como fundo ambiente: imagem suavizada atrás de véu,
+  // sem letras gigantes cortadas competindo com a logo.
+  assert.match(css, /\.hero-cover\{height:148px;[^}]*overflow:hidden/);
+  assert.match(css, /\.hero-cover::before\{[^}]*background-image:var\(--hero-cover-image,none\);background-size:cover;[^}]*filter:blur\(3px\)/);
+  assert.match(css, /\.hero-card\{display:grid;grid-template-columns:84px minmax\(0,1fr\)/);
+  assert.match(css, /\.store-facts\{grid-column:1\/-1;display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(css, /\.info-rows>div\{display:flex;justify-content:space-between/);
+  // Botão do chat compacto em pílula, com área segura do aparelho.
+  assert.match(css, /\.chat-fab\{position:fixed;[^}]*env\(safe-area-inset-bottom\)[^}]*border-radius:999px/);
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(html, /<details class="store-info" id="store-info" hidden>\s*<summary>Horários e entrega<\/summary>/);
+  assert.doesNotMatch(html, /id="hero-note"/);
+  assert.doesNotMatch(js, /hero-note|Horários: \$\{hours\}/);
   // Prévia fiel: logo quadrada, capa panorâmica.
   assert.match(css, /\.img-preview img\{width:76px;height:76px;aspect-ratio:1\/1/);
   assert.match(css, /\.img-preview img\.cover\{width:150px;height:60px;aspect-ratio:5\/2\}/);
@@ -540,7 +566,7 @@ test("rastreio visível: link oficial, rótulos da corrida e botão do lojista",
   assert.match(ui, /showTracking\(order\)/);
   assert.match(ui, /Acompanhar entrega no rastreio/);
   // Cache velho não segura a página sem rastreio.
-  assert.match(html, /loja\.js\?v=20261223-clientes/);
+  assert.match(html, /loja\.js\?v=20261224-visual/);
 });
 
 test("dashboard mostra consulta e último aviso visto pelo cliente", () => {
@@ -587,8 +613,8 @@ test("dashboard logado tem atalho Entregas Express — Pedir motoboy (nova aba)"
   assert.match(css, /\.express-link-card\{/);
   assert.match(css, /\.btn-express\{/);
   // Cache velho não segura a página sem o atalho.
-  assert.match(html, /loja\.css\?v=20261223-clientes/);
-  assert.match(html, /loja\.js\?v=20261223-clientes/);
+  assert.match(html, /loja\.css\?v=20261224-visual/);
+  assert.match(html, /loja\.js\?v=20261224-visual/);
 });
 
 
@@ -704,7 +730,7 @@ test("página não pisca exemplo: HTML neutro e sincronização ligada", () => {
   assert.doesNotMatch(js, /back-to-demo/);
   // Prévia do lojista não cria pedido.
   assert.match(js, /mode === "preview"[\s\S]*?nenhum pedido é criado aqui/);
-  assert.match(html, /loja-modo\.js\?v=20261223-cliente-real/);
+  assert.match(html, /loja-modo\.js\?v=20261224-visual/);
 });
 
 test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => {
@@ -721,7 +747,7 @@ test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => 
   assert.match(js, /visibilitychange/);
   assert.match(js, /Pedidos e status atualizam automaticamente a cada 15 segundos/);
   assert.match(js, /ordersUpdatedAt = Date\.now\(\)/);
-  assert.match(html, /loja\.js\?v=20261223-clientes/);
+  assert.match(html, /loja\.js\?v=20261224-visual/);
 });
 
 test("identidade Express Delivery com sacola; entregas seguem Express Entregas", () => {

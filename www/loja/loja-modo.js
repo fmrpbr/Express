@@ -521,6 +521,36 @@
     return parts.join(" · ");
   }
 
+  /* Horários agrupados para a página pública: dias seguidos com o mesmo
+   * horário viram uma linha só ("Segunda a sábado — 10:30–22:00"),
+   * em vez do parágrafo embolado com os sete dias repetidos. */
+  function hoursGroupedRows(hours) {
+    if (!hours || !Object.keys(hours).length) return [];
+    const order = [1, 2, 3, 4, 5, 6, 0];
+    const names = { 0: "Domingo", 1: "Segunda", 2: "Terça", 3: "Quarta",
+      4: "Quinta", 5: "Sexta", 6: "Sábado" };
+    const short = { 0: "domingo", 1: "segunda", 2: "terça", 3: "quarta",
+      4: "quinta", 5: "sexta", 6: "sábado" };
+    const valueOf = (day) => {
+      const r = hours[String(day)] || hours[day];
+      return r?.open && r?.close ? `${r.open}–${r.close}` : "Fechada";
+    };
+    const rows = [];
+    let start = order[0]; let prev = order[0]; let value = valueOf(order[0]);
+    const flush = () => rows.push({
+      label: start === prev ? names[start]
+        : `${names[start]} a ${short[prev]}`,
+      value,
+    });
+    for (const day of order.slice(1)) {
+      const v = valueOf(day);
+      if (v === value) { prev = day; continue; }
+      flush(); start = day; prev = day; value = v;
+    }
+    flush();
+    return rows;
+  }
+
   /* ---------- Dashboard do lojista (helpers puros) ---------- */
 
   const isHttpsUrl = (value) => /^https:\/\/[^\s]+$/i.test(String(value || "").trim());
@@ -844,7 +874,7 @@
     mapCatalog, buildCreateOrderInput, requestIdFor, statusStep,
     gpsSuggestionFromNominatim, matchZoneForNeighborhood,
     ADDRESS_LABELS, addressSummary,
-    isTerminal, trackingUrlOf, deliveryStatusLabel, canSendTracking, customerNoticeLabel, hoursSummary,
+    isTerminal, trackingUrlOf, deliveryStatusLabel, canSendTracking, customerNoticeLabel, hoursSummary, hoursGroupedRows,
     isHttpsUrl, parseMoneyToCents, centsToInput, storeLink, originFromUrl, originLink, slugifyName,
     museInstruction, originLabel, museAppTarget, MUSE_APP_TARGETS,
     hoursToRows, rowsToHours, WEEK_ORDER, WEEK_LABELS, orderStatusMeta, ORDER_ACTION_LABELS,
