@@ -540,7 +540,7 @@ test("rastreio visível: link oficial, rótulos da corrida e botão do lojista",
   assert.match(ui, /showTracking\(order\)/);
   assert.match(ui, /Acompanhar entrega no rastreio/);
   // Cache velho não segura a página sem rastreio.
-  assert.match(html, /loja\.js\?v=20261223-cliente-real/);
+  assert.match(html, /loja\.js\?v=20261223-dashboard/);
 });
 
 test("dashboard mostra consulta e último aviso visto pelo cliente", () => {
@@ -587,8 +587,8 @@ test("dashboard logado tem atalho Entregas Express — Pedir motoboy (nova aba)"
   assert.match(css, /\.express-link-card\{/);
   assert.match(css, /\.btn-express\{/);
   // Cache velho não segura a página sem o atalho.
-  assert.match(html, /loja\.css\?v=20261223-entregas/);
-  assert.match(html, /loja\.js\?v=20261223-cliente-real/);
+  assert.match(html, /loja\.css\?v=20261223-dashboard/);
+  assert.match(html, /loja\.js\?v=20261223-dashboard/);
 });
 
 
@@ -705,4 +705,21 @@ test("página não pisca exemplo: HTML neutro e sincronização ligada", () => {
   // Prévia do lojista não cria pedido.
   assert.match(js, /mode === "preview"[\s\S]*?nenhum pedido é criado aqui/);
   assert.match(html, /loja-modo\.js\?v=20261223-cliente-real/);
+});
+
+test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  assert.match(html, /id="dashboard-store-btn"[^>]*hidden/);
+  assert.match(html, /Dashboard da loja/);
+  assert.match(js, /dash\?\.mode === "real" &&\s*!Modo\.slugFromUrl/);
+  assert.match(js, /dashboard-store-btn"\)\?\.addEventListener\("click"/);
+  assert.match(js, /setDashSection\("pedidos"\)/);
+  assert.match(js, /shopOrderPollTimer = setInterval\(tick, 15000\)/);
+  assert.match(js, /visibilitychange/);
+  assert.match(js, /Pedidos e status atualizam automaticamente a cada 15 segundos/);
+  assert.match(js, /ordersUpdatedAt = Date\.now\(\)/);
+  assert.match(html, /loja\.js\?v=20261223-dashboard/);
 });

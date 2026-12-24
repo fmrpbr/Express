@@ -9,7 +9,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink)}
 .brand-mark{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--red);color:#fff;font-weight:900;font-size:1.3rem}
 .brand-text{display:flex;flex-direction:column;line-height:1.05}.brand-text strong{letter-spacing:.06em}.brand-text small{color:var(--muted);font-size:.65rem;letter-spacing:.14em}
-.view-switch{display:flex;background:#eef0ec;border-radius:999px;padding:4px}
+.topbar-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}.view-switch{display:flex;background:#eef0ec;border-radius:999px;padding:4px}.dashboard-store-btn{border:0;background:var(--red);color:#fff;border-radius:999px;padding:10px 18px;min-height:44px;font-weight:800;cursor:pointer;box-shadow:0 8px 22px rgba(237,23,38,.22)}.dashboard-store-btn:hover{background:var(--red-dark)}.dashboard-store-count{display:inline-grid;place-items:center;min-width:22px;height:22px;margin-left:6px;padding:0 6px;border-radius:999px;background:#fff;color:var(--red-dark);font-size:.78rem;vertical-align:middle}.orders-live-note{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:.88rem;margin:6px 0 12px}.orders-live-dot{width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 0 4px #e6f6ef;flex:none}
 .switch-btn{border:0;background:transparent;padding:9px 16px;border-radius:999px;cursor:pointer;font-weight:600;color:var(--muted);min-height:44px}
 .switch-btn.active{background:var(--navy);color:#fff}
 /* Cliente */
@@ -128,7 +128,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .footer{border-top:1px solid var(--line);padding:26px clamp(16px,4vw,40px) 110px;color:var(--muted);max-width:1180px;margin:0 auto}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:92px;z-index:60;background:var(--navy);color:#fff;padding:13px 20px;border-radius:999px;box-shadow:var(--shadow);max-width:calc(100% - 32px);text-align:center}
 @media(max-width:640px){
-  .topbar{flex-direction:column;align-items:stretch}.view-switch{justify-content:center}.switch-btn{flex:1}
+  .topbar{flex-direction:column;align-items:stretch}.topbar-actions{justify-content:stretch}.view-switch{flex:1;justify-content:center}.switch-btn{flex:1}.dashboard-store-btn{flex:1}
   .hero-card{flex-direction:column;align-items:flex-start;margin:-44px 4px 0}
   .store-logo{margin-top:-64px}
   .product-grid{grid-template-columns:1fr}

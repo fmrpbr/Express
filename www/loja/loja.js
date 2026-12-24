@@ -397,6 +397,7 @@ let dash = null;
 let shopDemoChosen = false;
 let shopAuthChecked = false;
 let shopOrderPollTimer = null;
+let ordersUpdatedAt = null;
 let shopKnownOrderIds = null;
 
 const slugId = (name, fallback) => norm(name).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || fallback;
@@ -656,8 +657,27 @@ function storeStatusInfo() {
 }
 
 const dashStoreLink = () => Modo.storeLink(dash.store.slug, location.origin);
-const awaitingCount = () => dash.orders.filter((o) =>
+const awaitingCount = () => (dash?.orders || []).filter((o) =>
   ["awaiting_payment", "awaiting_confirmation"].includes(o.status)).length;
+/* Botão de retorno ao dashboard: só conta real logada, sem slug público.
+ * Na visão do cliente ele fica visível no topo; o contador mostra pedidos
+ * aguardando confirmação, atualizados pela verificação periódica. */
+function renderDashboardStoreButton() {
+  const btn = $("#dashboard-store-btn");
+  if (!btn) return;
+  const logged = dash?.mode === "real" &&
+    !Modo.slugFromUrl(location.search, location.pathname);
+  btn.hidden = !logged;
+  const count = logged ? awaitingCount() : 0;
+  const badge = $("#dashboard-store-count");
+  if (badge) {
+    badge.hidden = count === 0;
+    badge.textContent = count ? String(count) : "";
+  }
+  btn.setAttribute("aria-label", count
+    ? `Dashboard da loja, ${count} pedido(s) aguardando confirmação`
+    : "Dashboard da loja");
+}
 
 function renderDashHeader() {
   const demo = isDemoDash();
@@ -981,6 +1001,10 @@ function renderPedidos() {
   dashPanel("pedidos").innerHTML = `
     <h2 class="sec-title">Pedidos</h2>
     <p class="sec-sub">Confira o Pix na sua conta antes de confirmar. Ao marcar pronto, o motoboy Express é chamado.</p>
+    ${dash.mode === "real" ? `<p class="orders-live-note" role="status"><span class="orders-live-dot" aria-hidden="true"></span>
+      Pedidos e status atualizam automaticamente a cada 15 segundos${ordersUpdatedAt
+        ? ` · última atualização às ${new Date(ordersUpdatedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`
+        : ""}.</p>` : ""}
     ${soundBannerHtml()}
     <div class="filter-chips" role="group" aria-label="Filtrar pedidos por situação">
       ${Modo.ORDER_FILTERS.map((f) => `<button type="button"
@@ -1841,7 +1865,7 @@ function renderDashboard() {
   syncModeChrome();
   const visible = visibleDashSections().map(([id]) => id);
   if (!visible.includes(dash.section)) dash.section = visible[0] || "visao";
-  renderDashHeader(); renderDashAuth(); renderDashAlert(); renderDashExpressLink(); renderDashNav();
+  renderDashHeader(); renderDashAuth(); renderDashAlert(); renderDashExpressLink(); renderDashNav(); renderDashboardStoreButton();
   DASH_SECTIONS.forEach(([name]) => {
     dashPanel(name).hidden = name !== dash.section || !visible.includes(name);
     if (visible.includes(name)) renderSection(name);
@@ -2017,12 +2041,17 @@ function printOrder(order, format = "80mm") {
 
 function startOrderPolling() {
   if (shopOrderPollTimer) return;
-  shopOrderPollTimer = setInterval(() => {
+  const tick = () => {
     if (dash?.mode === "real" && !dash.adminOnly &&
         !Modo.slugFromUrl(location.search, location.pathname)) {
       refreshRealData().catch(() => {});
     }
-  }, 30000);
+  };
+  shopOrderPollTimer = setInterval(tick, 15000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) tick();
+  });
+  window.addEventListener("focus", tick);
 }
 async function refreshRealData() {
   if (dash.adminOnly) return loadAdminStores();
@@ -2032,10 +2061,11 @@ async function refreshRealData() {
   ]);
   if (ordersResult.status === "fulfilled") {
     dash.orders = ordersResult.value?.orders || [];
+    ordersUpdatedAt = Date.now();
     notifyNewOrders(dash.orders);
   }
   if (statsResult.status === "fulfilled") dash.stats = statsResult.value;
-  renderDashNav(); renderSection("visao"); renderSection("pedidos"); renderSection("relatorios");
+  renderDashNav(); renderDashboardStoreButton(); renderSection("visao"); renderSection("pedidos"); renderSection("relatorios");
   return ordersResult.status === "fulfilled";
 }
 
@@ -3426,11 +3456,16 @@ function setView(merchant) {
   $("#tab-cliente").setAttribute("aria-pressed", String(!merchant));
   $("#tab-lojista").setAttribute("aria-pressed", String(merchant));
   $("#cart-bar").hidden = merchant || cartTotals().count === 0;
+  renderDashboardStoreButton();
   window.scrollTo({ top: 0 });
   if (merchant && dash?.mode === "real") refreshRealData();
 }
 $("#tab-cliente").addEventListener("click", () => setView(false));
 $("#tab-lojista").addEventListener("click", () => setView(true));
+$("#dashboard-store-btn")?.addEventListener("click", () => {
+  setView(true);
+  if (dash?.mode === "real" && !dash.adminOnly) setDashSection("pedidos");
+});
 $("#search").addEventListener("input", renderCatalog);
 $("#cart-bar").addEventListener("click", () => openSheet("cart"));
 $("#sheet-close").addEventListener("click", closeSheet);
