@@ -78,7 +78,7 @@ const IP_ORDERS_PER_HOUR = 20;
 const AWAITING = ["awaiting_payment", "awaiting_confirmation"];
 const RESERVED_SLUGS = new Set([
   "admin", "api", "cadastro", "download", "express", "expressentregas",
-  "loja", "login", "painel", "rastreio", "suporte", "webhook", "www",
+  "loja", "login", "vitrine", "painel", "rastreio", "suporte", "webhook", "www",
 ]);
 
 class ShopError extends Error {
@@ -597,6 +597,55 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       areas,
       ...catalogView(catalog, true),
     };
+  }
+
+
+  // Vitrine pública Express Delivery: só lojas aprovadas, resumo sem
+  // Pix/telefone/endereço. Banner editável em config/shopMarketplace
+  // (title, subtitle, ctaLabel, ctaUrl); sem config, texto honesto.
+  async function marketplace(input = {}) {
+    const now = clock();
+    const cityId = input.cityId ? text(input.cityId, 60, true) : City.PILOT;
+    const [storefronts, catalogs, configNode, { rates, config }] = await Promise.all([
+      read("storefronts"), read("catalogs"), read("config/shopMarketplace"),
+      ratesFor(cityId, now),
+    ]);
+    const stores = Object.entries(storefronts || {})
+      .filter(([, st]) => st?.approvalStatus === "approved" && st.slug && st.name &&
+        (!st.cityId || st.cityId === cityId))
+      .map(([uid, st]) => {
+        const areas = zonesView(areasOf(st, rates), rates, config, now);
+        const open = openNow(st, now);
+        const paused = st.paused === true || Number(st.pauseUntil) > now;
+        const catalog = catalogView(catalogs?.[uid], true);
+        return {
+          slug: st.slug, name: st.name, description: st.description || "",
+          category: st.category || "Loja", logoUrl: st.logoUrl || "",
+          coverUrl: st.coverUrl || "", openNow: open, paused,
+          acceptingOrders: open && !paused && areas.length > 0,
+          prepMinutes: st.prepMinutes ?? null,
+          minOrderCents: st.minOrderCents || 0,
+          minDeliveryFeeCents: areas.length
+            ? Math.min(...areas.map(a => a.deliveryFeeCents)) : null,
+          productCount: catalog.products.length,
+          categories: catalog.categories.map(c => c.name),
+          featured: st.featured === true,
+          updatedAt: Number(st.updatedAt) || 0,
+          link: `/loja/?loja=${st.slug}&origem=vitrine`,
+        };
+      })
+      .sort((a, b) => Number(b.acceptingOrders) - Number(a.acceptingOrders) ||
+        Number(b.featured) - Number(a.featured) ||
+        b.productCount - a.productCount || a.name.localeCompare(b.name));
+    const banner = {
+      title: (typeof configNode?.title === "string" ? configNode.title.slice(0,90) : "") || "Peça das lojas de Aracruz",
+      subtitle: (typeof configNode?.subtitle === "string" ? configNode.subtitle.slice(0,140) : "") ||
+        "Pix direto para a loja e entrega pela Express Entregas.",
+      ctaLabel: (typeof configNode?.ctaLabel === "string" ? configNode.ctaLabel.slice(0,40) : "") || "Ver lojas",
+      ctaUrl: /^\/(?!\/)/.test(configNode?.ctaUrl || "") ? configNode.ctaUrl : "#lojas",
+    };
+    return { cityId, cityName: "Aracruz", banner, stores,
+      categories: [...new Set(stores.flatMap(st => [st.category, ...st.categories]))].filter(Boolean) };
   }
 
   const STATUS_MESSAGES = {
@@ -2384,6 +2433,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "museStore": return getStorefront(input);
       case "quoteCart": return quoteCart(input);
       case "deliveryZones": return deliveryZones(input);
+      case "marketplace": return marketplace(input);
       case "createOrder": return createOrder(input, context);
       case "orderStatus": return orderStatus(input);
       case "orderUpdates": return orderUpdates(input);
