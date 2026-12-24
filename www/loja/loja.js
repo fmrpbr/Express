@@ -3470,10 +3470,36 @@ function renderCustomerHero({ name, sub, badge, badgeClosed, logoUrl = "",
   if (infoHtml !== undefined) setStoreInfo(infoHtml);
   if (howNote !== undefined) $("#how-note").textContent = howNote;
 }
-const DEMO_FACTS_HTML = `<li><strong>30–45 min</strong><span>tempo estimado</span></li>
-          <li><strong id="hero-delivery-fee">…</strong><span>entrega na sede*</span></li>
-          <li><strong>Pix direto</strong><span>para a loja</span></li>`;
-const EMPTY_FACTS_HTML = `<li><strong>Pix direto</strong><span>para a loja</span></li>`;
+/* Informações da loja em linhas limpas com ícone (pedido do Fabio,
+ * 2026-12-24): fora de cards, como no exemplo — preparo, entrega
+ * "a partir de R$ X" (valor real do servidor) e pagamento. */
+const FACT_ICONS = {
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+  bike: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17" r="3.2"/><circle cx="18.5" cy="17" r="3.2"/><path d="M5.5 17 9 10h4l2.5 7M13 10l2-3h2.5M9 10H6.5"/></svg>',
+  pix: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.5 20.5 12 12 20.5 3.5 12Z"/><path d="M8.2 8.2 12 12l3.8-3.8M8.2 15.8 12 12l3.8 3.8"/></svg>',
+  bag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 12H6.2L5 8Z"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/></svg>',
+};
+function factLine(icon, html) {
+  return `<li><span class="fact-icon fact-${icon}" aria-hidden="true">${FACT_ICONS[icon]}</span><span class="fact-text">${html}</span></li>`;
+}
+function storeFactsHtml(store) {
+  const fees = (store.areas || []).map((a) => a.deliveryFeeCents).filter(Number.isFinite);
+  const facts = [];
+  if (store.prepMinutes) facts.push(factLine("clock",
+    `Preparo estimado: <strong>${esc(store.prepMinutes)} min</strong>`));
+  if (fees.length) facts.push(factLine("bike",
+    `Entrega <strong>a partir de ${money(Math.min(...fees) / 100)}</strong>`));
+  if (store.minOrderCents > 0) facts.push(factLine("bag",
+    `Pedido mínimo: <strong>${money(store.minOrderCents / 100)}</strong> em produtos`));
+  facts.push(factLine("pix", "Pagamento: <strong>Pix direto para a loja</strong>"));
+  return facts.join("");
+}
+const DEMO_FACTS_HTML = [
+  factLine("clock", "Tempo estimado: <strong>30–45 min</strong>"),
+  factLine("bike", 'Entrega na sede*: <strong id="hero-delivery-fee">…</strong>'),
+  factLine("pix", "Pagamento: <strong>Pix direto para a loja</strong>"),
+].join("");
+const EMPTY_FACTS_HTML = factLine("pix", "Pagamento: <strong>Pix direto para a loja</strong>");
 
 function syncCustomerPreview() {
   if (!dash) return;
@@ -3554,19 +3580,14 @@ function syncCustomerPreview() {
         store.approvalStatus === "approved";
       storeOpen = store.acceptingOrders || canSchedule;
       $("#schedule-box").hidden = !store.scheduling.enabled;
-      const fees = store.areas.map((a) => a.deliveryFeeCents).filter(Number.isFinite);
-      const facts = [];
-      if (store.prepMinutes) facts.push(`<li><strong>${esc(store.prepMinutes)} min</strong><span>preparo estimado</span></li>`);
-      if (fees.length) facts.push(`<li><strong>a partir de ${money(Math.min(...fees) / 100)}</strong><span>entrega, conforme a área</span></li>`);
-      if (store.minOrderCents > 0) facts.push(`<li><strong>${money(store.minOrderCents / 100)}</strong><span>pedido mínimo (produtos)</span></li>`);
-      facts.push("<li><strong>Pix direto</strong><span>para a loja</span></li>");
+      const factsHtml = storeFactsHtml(store);
       renderCustomerHero({
         name: store.name,
         sub: store.description || "Peça direto da loja, com entrega Express.",
         badge: Modo.acceptingLabel(store),
         badgeClosed: !store.acceptingOrders,
         logoUrl: store.logoUrl, coverUrl: store.coverUrl,
-        factsHtml: facts.join(""),
+        factsHtml,
         infoHtml: storeInfoHtml({ areas: store.areas, hours: store.hours,
           note: "Prévia do lojista: é assim que o cliente vê a sua loja no link público." }),
         howNote: `Você compra direto de ${store.name}: quem vende e recebe o Pix é a loja. A Express organiza a entrega.`,
@@ -4132,13 +4153,7 @@ function applyRealStore(store) {
   } else {
     logo.textContent = String(store.name || "LO").slice(0, 2).toUpperCase();
   }
-  const fees = (store.areas || []).map((a) => a.deliveryFeeCents).filter(Number.isFinite);
-  const facts = [];
-  if (store.prepMinutes) facts.push(`<li><strong>${esc(store.prepMinutes)} min</strong><span>preparo estimado</span></li>`);
-  if (fees.length) facts.push(`<li><strong>a partir de ${money(Math.min(...fees) / 100)}</strong><span>entrega, conforme a área</span></li>`);
-  if (store.minOrderCents > 0) facts.push(`<li><strong>${money(store.minOrderCents / 100)}</strong><span>pedido mínimo (produtos)</span></li>`);
-  facts.push("<li><strong>Pix direto</strong><span>para a loja</span></li>");
-  $("#store-facts").innerHTML = facts.join("");
+  $("#store-facts").innerHTML = storeFactsHtml(store);
   setStoreInfo(storeInfoHtml({ areas: store.areas, hours: store.hours,
     note: "Valores exibidos são prévia; o total que vale é o confirmado ao criar o pedido." }));
   $("#how-note").textContent =

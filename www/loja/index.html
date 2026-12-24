@@ -7,7 +7,7 @@
 <meta name="description" content="Express Delivery: sua loja, seu cliente, seu Pix. Entrega pela Express Entregas.">
 <link rel="icon" type="image/svg+xml" href="./express-delivery-logo.svg">
 <link rel="stylesheet" href="../login.css">
-<link rel="stylesheet" href="./loja.css?v=20261224-visual">
+<link rel="stylesheet" href="./loja.css?v=20261224-info">
 </head>
 <body>
 <div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração — loja, produtos, Pix e pedidos são exemplos. Entre como lojista ou abra o link de uma loja para ver a loja real.</div>
@@ -141,9 +141,9 @@
         <span class="badge-open" id="store-status">…</span>
       </div>
       <ul class="store-facts" id="store-facts">
-        <li><strong>30–45 min</strong><span>tempo estimado</span></li>
-        <li><strong id="hero-delivery-fee">…</strong><span>entrega na sede*</span></li>
-        <li><strong>Pix direto</strong><span>para a loja</span></li>
+        <li><span class="fact-icon fact-clock" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span><span class="fact-text">Tempo estimado: <strong>30–45 min</strong></span></li>
+        <li><span class="fact-icon fact-bike" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17" r="3.2"/><circle cx="18.5" cy="17" r="3.2"/><path d="M5.5 17 9 10h4l2.5 7M13 10l2-3h2.5M9 10H6.5"/></svg></span><span class="fact-text">Entrega na sede*: <strong id="hero-delivery-fee">…</strong></span></li>
+        <li><span class="fact-icon fact-pix" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.5 20.5 12 12 20.5 3.5 12Z"/><path d="M8.2 8.2 12 12l3.8-3.8M8.2 15.8 12 12l3.8 3.8"/></svg></span><span class="fact-text">Pagamento: <strong>Pix direto para a loja</strong></span></li>
       </ul>
       <details class="store-info" id="store-info" hidden>
         <summary>Horários e entrega</summary>
@@ -379,7 +379,7 @@
 <script src="../vendor/firebase.bundle.js"></script>
 <script src="./loja-modo.js?v=20261224-visual"></script>
 <script src="./qr.js?v=20261223-avisos"></script>
-<script src="./loja.js?v=20261224-visual"></script>
+<script src="./loja.js?v=20261224-info"></script>
 <script src="./chat-loja.js?v=20261223-avisos"></script>
 <script src="./chat-loja-ui.js?v=20261223-avisos"></script>
 </body>
