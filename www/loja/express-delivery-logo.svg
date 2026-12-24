@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Express Delivery">
+  <rect width="64" height="64" rx="14" fill="#e01e26"/>
+  <path d="M18 24h28l-2.4 26a4 4 0 0 1-4 3.6H24.4a4 4 0 0 1-4-3.6L18 24Z" fill="#fff"/>
+  <path d="M25 24v-3a7 7 0 0 1 14 0v3" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M27 36h10M27 42h7" stroke="#e01e26" stroke-width="3.5" stroke-linecap="round"/>
+</svg>
