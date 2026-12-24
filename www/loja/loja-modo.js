@@ -138,11 +138,113 @@
 
   function acceptingLabel(store) {
     if (!store) return "Indisponível";
+    if (store.approvalStatus === "blocked") return "Loja bloqueada";
+    if (store.approvalStatus && store.approvalStatus !== "approved") {
+      return "Aguardando aprovação";
+    }
     if (store.paused) return "Loja pausada";
     if (!store.openNow) return "Loja fechada";
     if (!store.pixConfigured) return "Pix não configurado";
     if (!Array.isArray(store.areas) || store.areas.length === 0) return "Sem área de entrega";
     return "Aberta agora";
+  }
+
+  /* Aberta agora no fuso da loja (mesma regra do servidor em
+   * functions/shop.js): sem horários definidos, aberta; horário que
+   * vira a madrugada conta no dia seguinte. */
+  function openNowAt(hours, now = Date.now()) {
+    if (!hours || !Object.keys(hours).length) return true;
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Sao_Paulo", weekday: "short",
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    }).formatToParts(new Date(now));
+    const get = (type) => parts.find((part) => part.type === type)?.value;
+    const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+      .indexOf(get("weekday"));
+    const minutes = Number(get("hour")) * 60 + Number(get("minute"));
+    const toMinutes = (value) => {
+      const [hour, minute] = String(value).split(":").map(Number);
+      return hour * 60 + minute;
+    };
+    const today = hours[String(weekday)] || hours[weekday];
+    if (today?.open && today?.close) {
+      const open = toMinutes(today.open), close = toMinutes(today.close);
+      if (close > open && minutes >= open && minutes < close) return true;
+      if (close <= open && minutes >= open) return true;
+    }
+    const yesterday = hours[String((weekday + 6) % 7)] || hours[(weekday + 6) % 7];
+    if (yesterday?.open && yesterday?.close) {
+      const open = toMinutes(yesterday.open), close = toMinutes(yesterday.close);
+      if (close <= open && minutes < close) return true;
+    }
+    return false;
+  }
+
+  /* Prévia do cliente para o lojista logado, montada SÓ dos dados reais
+   * da conta (payload do myStore ou estado do dashboard): nome, logo,
+   * capa, descrição, produtos disponíveis de categorias ativas, áreas
+   * com taxa do servidor e situação de aprovação/configuração. Conta
+   * sem loja (storefront null ou sem nome) devolve null — a tela mostra
+   * o estado vazio/checklist, nunca a loja de exemplo. */
+  function ownerPreviewStore(data, now = Date.now()) {
+    const sf = data?.storefront || data?.store || null;
+    if (!sf || !String(sf.name || "").trim()) return null;
+    const categories = (Array.isArray(data.categories) ? data.categories : [])
+      .filter((c) => c.active !== false);
+    const activeIds = new Set(categories.map((c) => String(c.id)));
+    const products = (Array.isArray(data.products) ? data.products : [])
+      .filter((p) => p.available !== false && activeIds.has(String(p.categoryId)));
+    const zones = (Array.isArray(data.zones) ? data.zones : [])
+      .filter((z) => z && z.zone && Number.isFinite(Number(z.deliveryFeeCents)));
+    const wanted = Array.isArray(sf.areas) ? sf.areas : [];
+    const areas = wanted.length
+      ? zones.filter((z) => wanted.includes(z.zone))
+      : zones;
+    const pixConfigured = data.pix?.configured === true;
+    const paused = sf.paused === true || Number(sf.pauseUntil) > now;
+    const openNow = openNowAt(sf.hours || null, now);
+    const missing = setupMissing({
+      productCount: products.length, pixConfigured,
+      hours: sf.hours || null, areas,
+    });
+    return {
+      slug: sf.slug || "", name: String(sf.name).trim(),
+      description: sf.description || "", category: sf.category || "",
+      logoUrl: isHttpsUrl(sf.logoUrl) ? sf.logoUrl : "",
+      coverUrl: isHttpsUrl(sf.coverUrl) ? sf.coverUrl : "",
+      hours: sf.hours || null, openNow, paused,
+      approvalStatus: sf.approvalStatus || null,
+      prepMinutes: sf.prepMinutes ?? null,
+      minOrderCents: sf.minOrderCents || 0,
+      pixConfigured,
+      scheduling: {
+        enabled: sf.schedulingEnabled !== false,
+        leadMinutes: Number.isSafeInteger(sf.scheduleLeadMinutes)
+          ? sf.scheduleLeadMinutes : 60,
+        maxDays: Number.isSafeInteger(sf.scheduleMaxDays)
+          ? sf.scheduleMaxDays : 7,
+      },
+      // Só recebe pedido de verdade aprovada, aberta, com Pix, área e
+      // catálogo — igual ao link público, sem fingir loja pronta.
+      acceptingOrders: sf.approvalStatus === "approved" && openNow &&
+        !paused && pixConfigured && areas.length > 0 && !missing.length,
+      areas, categories, products,
+    };
+  }
+
+  /* O que a visão do cliente mostra em cada situação. Regra central do
+   * login: demonstração só sem sessão E com escolha explícita; logado
+   * (ou carregando/negado) nunca cai nos dados de exemplo. Link público
+   * (?loja=) é sempre a loja real daquele endereço. */
+  function customerPreviewKind({ slug = null, dashMode = "demo",
+      demoChosen = false, hasStorefront = false, adminOnly = false } = {}) {
+    if (slug) return "public";
+    if (dashMode === "loading") return "loading";
+    if (dashMode === "denied" || dashMode === "error") return "blocked";
+    if (dashMode === "real") {
+      return hasStorefront && !adminOnly ? "real" : "empty";
+    }
+    return demoChosen ? "demo" : "login";
   }
 
   /* Catálogo do servidor -> formato que a página já renderiza.
@@ -683,7 +785,8 @@
   return {
     normalizeSlug, authErrorMessage, passwordRecoveryMessage, loginGate, slugFromUrl, fallbackNotice, storefrontErrorState,
     missingSetup, setupChecklist, setupMissing, customerSetupNotice,
-    approvalStatusLabel, acceptingLabel,
+    approvalStatusLabel, acceptingLabel, openNowAt, ownerPreviewStore,
+    customerPreviewKind,
     mapCatalog, buildCreateOrderInput, requestIdFor, statusStep,
     isTerminal, trackingUrlOf, deliveryStatusLabel, canSendTracking, customerNoticeLabel, hoursSummary,
     isHttpsUrl, parseMoneyToCents, centsToInput, storeLink, originFromUrl, originLink, slugifyName,
