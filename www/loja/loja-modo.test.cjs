@@ -540,7 +540,7 @@ test("rastreio visível: link oficial, rótulos da corrida e botão do lojista",
   assert.match(ui, /showTracking\(order\)/);
   assert.match(ui, /Acompanhar entrega no rastreio/);
   // Cache velho não segura a página sem rastreio.
-  assert.match(html, /loja\.js\?v=20261223-entregas/);
+  assert.match(html, /loja\.js\?v=20261223-cliente-real/);
 });
 
 test("dashboard mostra consulta e último aviso visto pelo cliente", () => {
@@ -588,5 +588,121 @@ test("dashboard logado tem atalho Entregas Express — Pedir motoboy (nova aba)"
   assert.match(css, /\.btn-express\{/);
   // Cache velho não segura a página sem o atalho.
   assert.match(html, /loja\.css\?v=20261223-entregas/);
-  assert.match(html, /loja\.js\?v=20261223-entregas/);
+  assert.match(html, /loja\.js\?v=20261223-cliente-real/);
+});
+
+
+/* Regressão 2026-12-23: Fabio entrou com o login da loja e a visão do
+ * cliente continuou mostrando a loja de exemplo. A prévia do cliente
+ * logado nasce só dos dados reais da conta. */
+const myStoreReal = {
+  storefront: {
+    name: "RePhone Assistência", slug: "rephone",
+    description: "Tela, bateria e conectores em Aracruz.",
+    logoUrl: "https://example.com/logo.png",
+    coverUrl: "https://example.com/capa.png",
+    approvalStatus: "approved", paused: false,
+    hours: { 0: { open: "00:00", close: "23:59" }, 1: { open: "00:00", close: "23:59" },
+      2: { open: "00:00", close: "23:59" }, 3: { open: "00:00", close: "23:59" },
+      4: { open: "00:00", close: "23:59" }, 5: { open: "00:00", close: "23:59" },
+      6: { open: "00:00", close: "23:59" } },
+    prepMinutes: 40, minOrderCents: 2000,
+    areas: ["Sede e Bairros (Padrão)"],
+  },
+  pix: { configured: true, keyMasked: "***1234" },
+  categories: [
+    { id: "cat1", name: "Serviços", active: true },
+    { id: "cat2", name: "Oculta", active: false },
+  ],
+  products: [
+    { id: "p1", categoryId: "cat1", name: "Troca de tela", description: "Com garantia",
+      priceCents: 25000, available: true, photoUrl: "https://example.com/tela.png" },
+    { id: "p2", categoryId: "cat1", name: "Pausado", priceCents: 1000, available: false },
+    { id: "p3", categoryId: "cat2", name: "De categoria oculta", priceCents: 1000, available: true },
+  ],
+  zones: [
+    { zone: "Sede e Bairros (Padrão)", deliveryFeeCents: 700 },
+    { zone: "Coqueiral", deliveryFeeCents: 2500 },
+  ],
+};
+
+test("login real: prévia do cliente é a loja real, nunca a de exemplo", () => {
+  const store = Modo.ownerPreviewStore(myStoreReal, Date.UTC(2026, 11, 23, 15, 0));
+  assert.equal(store.name, "RePhone Assistência");
+  assert.equal(store.description, "Tela, bateria e conectores em Aracruz.");
+  assert.equal(store.logoUrl, "https://example.com/logo.png");
+  assert.equal(store.coverUrl, "https://example.com/capa.png");
+  assert.deepEqual(store.products.map((p) => p.id), ["p1"]);
+  assert.deepEqual(store.areas, [{ zone: "Sede e Bairros (Padrão)", deliveryFeeCents: 700 }]);
+  assert.equal(store.acceptingOrders, true);
+  assert.equal(Modo.acceptingLabel(store), "Aberta agora");
+  const catalog = Modo.mapCatalog(store);
+  assert.equal(catalog[0].name, "Troca de tela");
+  assert.equal(catalog[0].price, 250);
+  assert.doesNotMatch(JSON.stringify(store), /Sabor da Lú|Marmita executiva/);
+});
+
+test("loja real incompleta/pendente: prévia real com aviso, sem exemplo", () => {
+  const pending = Modo.ownerPreviewStore({
+    ...myStoreReal,
+    storefront: { ...myStoreReal.storefront, approvalStatus: "pending" },
+    pix: { configured: false }, products: [],
+  }, Date.UTC(2026, 11, 23, 15, 0));
+  assert.equal(pending.name, "RePhone Assistência");
+  assert.equal(pending.acceptingOrders, false);
+  assert.equal(Modo.acceptingLabel(pending), "Aguardando aprovação");
+  assert.match(Modo.customerSetupNotice(pending), /terminando a configuração/);
+  assert.doesNotMatch(JSON.stringify(pending), /Sabor da Lú/);
+});
+
+test("conta sem loja: prévia vazia/checklist, nunca exemplo", () => {
+  assert.equal(Modo.ownerPreviewStore({ storefront: null, products: [] }), null);
+  assert.equal(Modo.ownerPreviewStore({ store: { name: "" } }), null);
+  assert.equal(Modo.customerPreviewKind(
+    { dashMode: "real", hasStorefront: false }), "empty");
+  assert.equal(Modo.customerPreviewKind(
+    { dashMode: "real", hasStorefront: true, adminOnly: true }), "empty");
+});
+
+test("demonstração só sem login e com escolha explícita", () => {
+  assert.equal(Modo.customerPreviewKind({ dashMode: "demo" }), "login");
+  assert.equal(Modo.customerPreviewKind(
+    { dashMode: "demo", demoChosen: true }), "demo");
+  // Logado/carregando/negado nunca cai na demonstração, mesmo se ela
+  // tinha sido escolhida antes do login.
+  for (const dashMode of ["loading", "denied", "error"]) {
+    assert.notEqual(Modo.customerPreviewKind(
+      { dashMode, demoChosen: true }), "demo");
+  }
+  assert.equal(Modo.customerPreviewKind(
+    { dashMode: "real", demoChosen: true, hasStorefront: true }), "real");
+  assert.equal(Modo.customerPreviewKind(
+    { slug: "rephone", dashMode: "demo", demoChosen: true }), "public");
+  // Porta de entrada: sessão persistente vai ao painel; sair volta ao login.
+  assert.equal(Modo.loginGate({ user: { uid: "u1" }, demoChosen: true }), "dashboard");
+  assert.equal(Modo.loginGate({ user: null, demoChosen: false }), "login");
+});
+
+test("página não pisca exemplo: HTML neutro e sincronização ligada", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  assert.doesNotMatch(html, /Sabor da Lú|sabor-da-lu/);
+  assert.match(html, /id="demo-banner" role="note" hidden/);
+  assert.match(html, /id="store-name">Carregando…</);
+  // Login carrega myStore e sincroniza o cliente; sair volta ao login.
+  assert.match(js, /function syncCustomerPreview\(\)/);
+  assert.match(js, /Modo\.ownerPreviewStore\(dash\)/);
+  assert.match(js, /dash\.mode = "real";\n    applyMyStore\(data\);/);
+  assert.match(js, /async function signOutDash\(\) \{\n  \/\/ Sair volta para o login/);
+  assert.match(js, /shopDemoChosen = false;\n  const fb = initFirebase\(\);/);
+  // Sem slug, nada de demo/taxas demo antes da sessão decidir.
+  assert.doesNotMatch(js, /\} else loadDemoZones\(\);/);
+  assert.match(js, /if \(!shopDemoChosen\) return; \/\/ logado usa/);
+  // Logado negado/erro não tem atalho para a demonstração.
+  assert.doesNotMatch(js, /back-to-demo/);
+  // Prévia do lojista não cria pedido.
+  assert.match(js, /mode === "preview"[\s\S]*?nenhum pedido é criado aqui/);
+  assert.match(html, /loja-modo\.js\?v=20261223-cliente-real/);
 });

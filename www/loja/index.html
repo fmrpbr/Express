@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="./loja.css?v=20261223-entregas">
 </head>
 <body>
-<div class="demo-banner" id="demo-banner" role="note">Demonstração — loja, produtos, Pix e pedidos são exemplos. Entre como lojista ou abra o link de uma loja para ver a loja real.</div>
+<div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração — loja, produtos, Pix e pedidos são exemplos. Entre como lojista ou abra o link de uma loja para ver a loja real.</div>
 
 
 <!-- Login igual ao painel Express Entregas (mesma conta Firebase Auth,
@@ -127,10 +127,10 @@
   <section class="store-hero">
     <div class="hero-cover" aria-hidden="true"><span class="hero-pattern"></span></div>
     <div class="hero-card">
-      <div class="store-logo" id="store-logo" aria-hidden="true">SL</div>
+      <div class="store-logo" id="store-logo" aria-hidden="true"></div>
       <div class="store-meta">
-        <h1><span id="store-name">Sabor da Lú</span> <span class="badge-open" id="store-status">Aberta agora</span></h1>
-        <p class="store-sub" id="store-sub">Marmitas e lanches · Centro, Aracruz · loja de exemplo</p>
+        <h1><span id="store-name">Carregando…</span> <span class="badge-open" id="store-status">…</span></h1>
+        <p class="store-sub" id="store-sub">Buscando a loja…</p>
         <ul class="store-facts" id="store-facts">
           <li><strong>30–45 min</strong><span>tempo estimado</span></li>
           <li><strong id="hero-delivery-fee">…</strong><span>entrega na sede*</span></li>
@@ -138,7 +138,7 @@
         </ul>
       </div>
     </div>
-    <p class="hero-note" id="hero-note">* Taxas vigentes da Express em Aracruz, buscadas do servidor. A loja e os produtos são de exemplo; o valor final aparece antes do pagamento, conforme a região.</p>
+    <p class="hero-note" id="hero-note"></p>
   </section>
 
   <section class="catalog-wrap">
@@ -220,7 +220,7 @@
   </div>
 
   <div id="step-pix" hidden>
-    <p class="pix-intro" id="pix-intro">Pague direto para <strong id="pix-receiver">Sabor da Lú (exemplo)</strong>. Confira o nome do recebedor no seu banco antes de confirmar.</p>
+    <p class="pix-intro" id="pix-intro">Pague direto para <strong id="pix-receiver">a loja</strong>. Confira o nome do recebedor no seu banco antes de confirmar.</p>
     <div class="qr-demo" id="qr-demo" aria-label="QR Code de demonstração"><span class="qr-grid" id="qr-grid"></span><span class="qr-tag">EXEMPLO</span></div>
     <p class="pix-value">Valor exato: <strong id="pix-amount">R$ 0,00</strong></p>
     <label class="pix-copy"><span id="pix-copy-label">Pix copia-e-cola (demonstração)</span>
@@ -291,13 +291,13 @@
 <main id="view-lojista" hidden>
   <section class="merchant-head">
     <div>
-      <p class="eyebrow" id="dash-eyebrow">Painel da loja · demonstração</p>
+      <p class="eyebrow" id="dash-eyebrow">Painel da loja</p>
       <h1 id="dash-title">Sua loja, seu cliente, seu Pix.</h1>
       <p id="dash-subtitle">Configure a loja, acompanhe pedidos e vendas. A Express cuida da entrega; quem vende e recebe é você.</p>
     </div>
     <div class="store-link-card" id="dash-link-card">
-      <span id="dash-link-label">Link da sua loja (exemplo)</span>
-      <strong id="dash-link-text">expressentregas.com.br/loja/?loja=sabor-da-lu</strong>
+      <span id="dash-link-label">Link da sua loja</span>
+      <strong id="dash-link-text">—</strong>
       <div class="order-actions">
         <button class="btn-ghost" type="button" data-action="copy-link">Copiar link</button>
         <button class="btn-ghost" type="button" data-action="share-link">Compartilhar</button>
@@ -341,9 +341,9 @@
      para a demonstração identificada (ver loja.js). -->
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
-<script src="./loja-modo.js?v=20261223-avisos"></script>
+<script src="./loja-modo.js?v=20261223-cliente-real"></script>
 <script src="./qr.js?v=20261223-avisos"></script>
-<script src="./loja.js?v=20261223-entregas"></script>
+<script src="./loja.js?v=20261223-cliente-real"></script>
 <script src="./chat-loja.js?v=20261223-avisos"></script>
 <script src="./chat-loja-ui.js?v=20261223-avisos"></script>
 </body>

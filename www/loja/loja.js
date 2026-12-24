@@ -1,12 +1,15 @@
 "use strict";
-/* Loja própria Express — dois modos, degradável:
- * - Demonstração (padrão, sem ?loja=<slug>): dados simulados identificados,
- *   sem backend e sem Pix real. É o protótipo original, intacto.
- * - Loja real (?loja=<slug>, ou /loja/<slug> se o hosting entregar a página
- *   nesse caminho): catálogo/pedido/Pix via Function callable `shop`
- *   (contrato em docs/LOJA-PROPRIA-BACKEND.md). Loja pendente/bloqueada ou
- *   link inexistente têm tela própria; só backend indisponível/erro de
- *   rede volta para a demonstração identificada, nunca loja fingida.
+/* Loja própria Express — modos, degradável:
+ * - Sem slug e sem login: tela de login; a demonstração identificada
+ *   (dados de exemplo, sem Pix real) é escolha explícita.
+ * - Sem slug e logado: dashboard direto na loja real da conta e visão
+ *   do cliente sincronizada com ela (prévia do lojista) — ou estado
+ *   vazio/checklist se a conta ainda não tem loja. Nunca exemplo.
+ * - Loja real (?loja=<slug>, ou /loja/<slug> se o hosting entregar a
+ *   página nesse caminho): catálogo/pedido/Pix via Function callable
+ *   `shop` (contrato em docs/LOJA-PROPRIA-BACKEND.md). Loja pendente/
+ *   bloqueada ou link inexistente têm tela própria; só backend
+ *   indisponível/erro de rede volta para a demonstração identificada.
  * Preço/total exibidos são prévia; o valor que vale é o do servidor. */
 const money = (v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const $ = (s) => document.querySelector(s);
@@ -54,7 +57,7 @@ let products = [
 ];
 let cart = []; // linhas { lineId, productId, qty, options:[{groupId,optionId}], note }
 let nextLineId = 1;
-let mode = "demo"; // "demo" | "real" — só vira "real" após getStorefront OK
+let mode = "preview"; // "demo" | "real" (link público) | "preview" (logado/carregando, sem exemplo)
 let realStore = null;
 let realOrder = null; // { code, phone } do pedido real criado
 let lastSeenNoticeId = null; // último aviso de status mostrado na tela
@@ -100,7 +103,7 @@ function renderChips() {
 
 function qtyControl(p) {
   if (!p.available) return `<button class="add-btn" disabled>Indisponível</button>`;
-  if (!storeOpen) return `<button class="add-btn" disabled>${esc(mode === "real" ? window.LojaModo.acceptingLabel(realStore) : "Loja pausada")}</button>`;
+  if (!storeOpen) return `<button class="add-btn" disabled>${esc((mode === "real" || mode === "preview") ? window.LojaModo.acceptingLabel(realStore) : "Loja pausada")}</button>`;
   if (hasOptions(p)) {
     const q = productCartQty(p.id);
     return `<button class="add-btn" data-build="${p.id}">${q ? `Montar outro (${q} na sacola)` : "Montar"}</button>`;
@@ -128,7 +131,7 @@ function renderCatalog() {
   const empty = $("#catalog-empty");
   empty.hidden = visible.length > 0;
   if (!visible.length) {
-    empty.textContent = mode === "real" && !products.length
+    empty.textContent = (mode === "real" || mode === "preview") && !products.length
       ? "Esta loja ainda não cadastrou produtos. Volte em breve ou fale direto com a loja."
       : "Nenhum item encontrado. Tente outra busca.";
   }
@@ -569,6 +572,7 @@ function applyMyStore(data) {
   if (Array.isArray(data?.coupons)) dash.coupons = data.coupons;
   if (Array.isArray(data?.zones) && data.zones.length) dash.zones = data.zones;
   dash.hasStorefront = Boolean(sf);
+  if (dash.mode === "real") syncCustomerPreview();
 }
 
 /* Payload completo do saveStore a partir do estado + alterações, para
@@ -605,7 +609,7 @@ async function dashSaveStore(overrides, successMsg) {
     const { settings, ...rest } = overrides;
     Object.assign(dash.store, rest);
     if (settings) dash.store.settings = { ...dash.store.settings, ...settings };
-    syncDemoCustomer();
+    syncCustomerPreview();
     demoToast(successMsg);
     return;
   }
@@ -617,6 +621,8 @@ async function dashSaveStore(overrides, successMsg) {
   const result = await callShop("saveStore", buildStorePayload(overrides));
   if (result?.storefront !== undefined || result?.categories) applyMyStore(result);
   else Object.assign(dash.store, overrides);
+  dash.hasStorefront = Boolean(dash.store.name);
+  syncCustomerPreview();
   toast(successMsg);
 }
 
@@ -729,7 +735,6 @@ function renderDashAlert() {
       <div class="btn-row">
         <a class="btn-soft" href="https://wa.me/5527997042327" target="_blank" rel="noopener">Suporte no WhatsApp (27) 99704-2327</a>
         <button class="btn-ghost" type="button" data-action="sign-out">Sair desta conta</button>
-        <button class="btn-ghost" type="button" data-action="back-to-demo">Ver a demonstração</button>
       </div></div>`;
     return;
   }
@@ -740,7 +745,6 @@ function renderDashAlert() {
       <div class="btn-row">
         <button class="btn-soft" type="button" data-action="retry-real">Tentar de novo</button>
         <button class="btn-ghost" type="button" data-action="sign-out">Sair</button>
-        <button class="btn-ghost" type="button" data-action="back-to-demo">Ver a demonstração</button>
       </div></div>`;
     return;
   }
@@ -749,8 +753,21 @@ function renderDashAlert() {
     notes.push(`<div class="dash-notice warn"><p><strong>Você entrou como administrador.</strong>
       Esta conta não tem loja própria; use a aba Lojas e aprovações para gerenciar as lojas próprias.</p></div>`);
   } else if (dash.mode === "real" && !dash.hasStorefront) {
+    const checklist = [
+      { title: "Criar a loja (nome e endereço)", hint: "É o nome e o link que o cliente vai ver", section: "loja" },
+      ...Modo.setupChecklist({
+        productCount: dash.products.length,
+        pixConfigured: dash.pix.configured, hours: dash.store.hours,
+        areas: dash.store.areas,
+      }),
+    ];
     notes.push(`<div class="dash-notice warn"><p><strong>Sua loja ainda não foi montada.</strong>
-      Comece pela aba Loja (nome e endereço), depois Catálogo, Pix e Entrega. O link só recebe pedidos depois da aprovação da loja própria.</p></div>`);
+      Complete o checklist abaixo; o link só recebe pedidos depois da aprovação da loja própria e da configuração completa. A visão do cliente mostra este estado vazio, sem exemplos.</p>
+      <ul class="check-list">${checklist.map((item) => `
+        <li><span class="check-mark" aria-hidden="true">!</span>
+          <span class="grow"><strong>${esc(item.title)}</strong><small>${esc(item.hint)}</small></span>
+          <button class="btn-ghost" type="button" data-action="section" data-section="${item.section}">Configurar</button></li>`).join("")}
+      </ul></div>`);
   } else if (dash.mode === "real" && dash.store.approvalStatus === "blocked") {
     notes.push(`<div class="dash-notice error"><p><strong>Loja própria bloqueada.</strong>
       O link não recebe pedidos. Fale com a Express para entender e resolver.</p></div>`);
@@ -1073,7 +1090,7 @@ async function handleImageUpload(input) {
       } else {
         dash.store[kind === "logo" ? "logoUrl" : "coverUrl"] = dataUrl;
       }
-      syncDemoCustomer();
+      syncCustomerPreview();
       renderSection(kind === "product" ? "catalogo" : "loja");
       demoToast("Imagem aplicada na demonstração. Na loja real ela fica salva no servidor.");
       return;
@@ -1092,6 +1109,7 @@ async function handleImageUpload(input) {
       dash.store[kind === "logo" ? "logoUrl" : "coverUrl"] = result.url;
       renderSection("loja");
     }
+    syncCustomerPreview();
     toast("Imagem salva na loja.");
   } catch (error) {
     console.warn("Upload de imagem:", error?.code || error);
@@ -1112,7 +1130,7 @@ async function handleImageRemove(el) {
       const product = dash.products.find((p) => String(p.id) === String(productId));
       if (product) product.photoUrl = "";
     } else dash.store[kind === "logo" ? "logoUrl" : "coverUrl"] = "";
-    syncDemoCustomer();
+    syncCustomerPreview();
     renderSection(kind === "product" ? "catalogo" : "loja");
     demoToast("Imagem removida.");
     return;
@@ -1127,6 +1145,7 @@ async function handleImageRemove(el) {
     dash.store[kind === "logo" ? "logoUrl" : "coverUrl"] = "";
     renderSection("loja");
   }
+  syncCustomerPreview();
   toast("Imagem removida.");
 }
 
@@ -1807,7 +1826,7 @@ function renderSection(name) { DASH_RENDERERS[name]?.(); }
 /* Selos de demonstração só no modo demonstração: lojista logado (ou
  * carregando a loja real) nunca vê banner/rodapé de protótipo. */
 function syncModeChrome() {
-  const demo = !dash || dash.mode === "demo";
+  const demo = Boolean(dash && dash.mode === "demo" && shopDemoChosen);
   if (mode !== "real") $("#demo-banner").hidden = !demo;
   if (demo) {
     $("#footer-line").innerHTML =
@@ -1818,6 +1837,7 @@ function syncModeChrome() {
   }
 }
 function renderDashboard() {
+  syncCustomerPreview();
   syncModeChrome();
   const visible = visibleDashSections().map(([id]) => id);
   if (!visible.includes(dash.section)) dash.section = visible[0] || "visao";
@@ -2126,7 +2146,7 @@ async function saveProductFromForm(form) {
       ? dash.products.map((p) => (String(p.id) === String(id) ? saved : p))
       : [...dash.products, saved];
     dash.productDraft = null;
-    syncDemoCustomer(); renderSection("catalogo");
+    syncCustomerPreview(); renderSection("catalogo");
     demoToast(`Produto ${name} salvo. O cliente já vê na demonstração.`);
     return;
   }
@@ -2137,6 +2157,7 @@ async function saveProductFromForm(form) {
     ? dash.products.map((p) => (String(p.id) === String(product.id) ? product : p))
     : [...dash.products, product];
   dash.productDraft = null;
+  syncCustomerPreview();
   renderSection("catalogo");
   toast(`Produto ${name} salvo.`);
 }
@@ -2145,7 +2166,7 @@ async function quickSaveProduct(product, changes, msg) {
   const updated = { ...product, ...changes };
   if (isDemoDash()) {
     dash.products = dash.products.map((p) => (String(p.id) === String(product.id) ? updated : p));
-    syncDemoCustomer(); renderSection("catalogo"); demoToast(msg);
+    syncCustomerPreview(); renderSection("catalogo"); demoToast(msg);
     return;
   }
   try {
@@ -2157,6 +2178,7 @@ async function quickSaveProduct(product, changes, msg) {
       optionGroups: updated.optionGroups || [],
     });
     dash.products = dash.products.map((p) => (String(p.id) === String(product.id) ? updated : p));
+    syncCustomerPreview();
     renderSection("catalogo"); toast(msg);
   } catch (error) {
     dashError(error); renderSection("catalogo");
@@ -2200,7 +2222,6 @@ const dashActions = {
       : "Avisos não ativados. Confira a permissão do navegador.");
     renderSection("config");
   },
-  "back-to-demo": () => { shopDemoChosen = true; hideShopLogin(); resetDashToDemo(); },
   "retry-real": () => { if (dash.user) loadRealDashboard(dash.user, true); },
   "admin-refresh": async (btn) => {
     btn.disabled = true;
@@ -2355,7 +2376,7 @@ const dashActions = {
     try {
       if (isDemoDash()) {
         dash.store.paused = false; dash.store.pauseUntil = null;
-        syncDemoCustomer(); demoToast("Loja reaberta para pedidos.");
+        syncCustomerPreview(); demoToast("Loja reaberta para pedidos.");
       } else {
         if (dash.store.pauseUntil) await dashSaveStore({ pauseUntil: null }, "Pausa encerrada.");
         if (dash.store.paused) {
@@ -2386,10 +2407,11 @@ const dashActions = {
           toast("Mova ou exclua os produtos desta categoria antes."); return;
         }
         dash.categories = dash.categories.filter((c) => String(c.id) !== String(cat.id));
-        syncDemoCustomer(); demoToast(`Categoria ${cat.name} excluída.`);
+        syncCustomerPreview(); demoToast(`Categoria ${cat.name} excluída.`);
       } else {
         await callShop("deleteCategory", { id: cat.id });
         dash.categories = dash.categories.filter((c) => String(c.id) !== String(cat.id));
+        syncCustomerPreview();
         toast(`Categoria ${cat.name} excluída.`);
       }
       renderSection("catalogo");
@@ -2410,10 +2432,11 @@ const dashActions = {
     try {
       if (isDemoDash()) {
         dash.products = dash.products.filter((p) => String(p.id) !== String(product.id));
-        syncDemoCustomer(); demoToast(`${product.name} excluído.`);
+        syncCustomerPreview(); demoToast(`${product.name} excluído.`);
       } else {
         await callShop("deleteProduct", { id: product.id });
         dash.products = dash.products.filter((p) => String(p.id) !== String(product.id));
+        syncCustomerPreview();
         toast(`${product.name} excluído.`);
       }
       dash.productDraft = null;
@@ -2496,7 +2519,7 @@ const dashActions = {
             order: dash.products.length, optionGroups: row.optionGroups || [] });
         });
         dash.importDraft = null;
-        syncDemoCustomer(); renderSection("catalogo");
+        syncCustomerPreview(); renderSection("catalogo");
         demoToast(`Cardápio importado: ${rows.length} produto(s)${created ? ` e ${created} categoria(s) nova(s)` : ""}.`);
       } else {
         const result = await callShop("importCatalog", { rows: rows.map((r) => ({
@@ -2648,7 +2671,7 @@ const dashForms = {
         ? dash.categories.map((c) => (String(c.id) === String(id) ? saved : c))
         : [...dash.categories, saved];
       dash.categoryDraft = null;
-      syncDemoCustomer(); renderSection("catalogo");
+      syncCustomerPreview(); renderSection("catalogo");
       demoToast(`Categoria ${name} salva.`);
       return;
     }
@@ -2658,6 +2681,7 @@ const dashForms = {
       ? dash.categories.map((c) => (String(c.id) === String(category.id) ? category : c))
       : [...dash.categories, category];
     dash.categoryDraft = null;
+    syncCustomerPreview();
     renderSection("catalogo");
     toast(`Categoria ${name} salva.`);
   },
@@ -2687,6 +2711,7 @@ const dashForms = {
     dash.pix = { configured: true, keyMasked: result?.keyMasked || "***",
       receiverName: result?.receiverName || receiverName, city: result?.city || city };
     dash.pixTest = null;
+    syncCustomerPreview();
     renderSection("pix"); renderSection("visao");
     toast("Pix salvo. Faça o teste de R$ 0,01 para conferir a conta.");
   },
@@ -2791,7 +2816,7 @@ function bindDashboard() {
         const paused = !el.checked;
         if (isDemoDash()) {
           dash.store.paused = paused;
-          syncDemoCustomer();
+          syncCustomerPreview();
           demoToast(paused ? "Loja pausada: clientes veem o aviso e não conseguem pedir."
             : "Loja reaberta para pedidos.");
         } else {
@@ -2880,44 +2905,213 @@ function bindDashboard() {
   });
 }
 
-/* Demonstração: editar no dashboard reflete na visão do cliente. */
-function syncDemoCustomer() {
-  if (mode !== "demo" || !dash || dash.mode !== "demo") return;
-  const catName = new Map(dash.categories.map((c) => [String(c.id), c.name]));
-  products = dash.products
-    .filter((p) => dash.categories.find((c) => String(c.id) === String(p.categoryId))?.active !== false)
-    .map((p) => ({
-      id: /^demo-prod-\d+$/.test(p.id) ? Number(p.id.slice(10)) : p.id,
-      featured: p.featured === true,
-      cat: catName.get(String(p.categoryId)) || "Cardápio",
-      name: p.name, desc: p.description || "", price: p.priceCents / 100,
-      available: p.available !== false, photoUrl: (Modo.isHttpsUrl(p.photoUrl) || /^data:image\//.test(p.photoUrl || "")) ? p.photoUrl : "",
-      hue: [...p.name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 360,
-      initials: p.name.slice(0, 2).toUpperCase(),
-      optionGroups: (p.optionGroups || []).map((g) => ({
-        id: g.id, name: g.name, min: g.min || 0, max: g.max || 1,
-        options: g.options.map((o) => ({ id: o.id, name: o.name,
-          price: (o.priceCents || 0) / 100, available: o.available !== false })),
-      })),
-    }));
-  if (!categories().includes(activeCat)) activeCat = "Tudo";
-  storeOpen = storeStatusInfo().open;
-  $("#store-name").textContent = dash.store.name || "Sabor da Lú";
-  $("#store-sub").textContent = dash.store.description ||
-    "Marmitas e lanches · Centro, Aracruz · loja de exemplo";
+/* Visão do cliente sincronizada com a situação da conta — a regra que
+ * faltava: logado, o cliente vê a loja REAL do lojista (nome, logo,
+ * capa, descrição e produtos do myStore) ou o estado vazio/checklist;
+ * a loja de exemplo só aparece sem login e com escolha explícita da
+ * demonstração. Link público (?loja=) é dono da própria tela. */
+let previewIdentity = null;
+function renderCustomerHero({ name, sub, badge, badgeClosed, logoUrl = "",
+    coverUrl = "", factsHtml, heroNote, howNote }) {
+  $("#store-name").textContent = name;
+  $("#store-sub").textContent = sub;
+  const badgeEl = $("#store-status");
+  badgeEl.textContent = badge;
+  badgeEl.classList.toggle("closed", Boolean(badgeClosed));
   const logo = $("#store-logo");
-  if (Modo.isHttpsUrl(dash.store.logoUrl) || /^data:image\//.test(dash.store.logoUrl || "")) logo.innerHTML = `<img src="${esc(dash.store.logoUrl)}" alt="">`;
-  else logo.textContent = (dash.store.name || "SL").slice(0, 2).toUpperCase();
+  if (Modo.isHttpsUrl(logoUrl) || /^data:image\//.test(logoUrl || "")) {
+    logo.innerHTML = `<img src="${esc(logoUrl)}" alt="">`;
+  } else {
+    logo.textContent = String(name || "LO").slice(0, 2).toUpperCase();
+  }
   const cover = document.querySelector(".hero-cover");
-  if (Modo.isHttpsUrl(dash.store.coverUrl) || /^data:image\//.test(dash.store.coverUrl || "")) {
-    cover.style.backgroundImage = `url("${dash.store.coverUrl.replace(/"/g, "")}")`;
+  if (Modo.isHttpsUrl(coverUrl) || /^data:image\//.test(coverUrl || "")) {
+    cover.style.backgroundImage = `url("${coverUrl.replace(/"/g, "")}")`;
     cover.style.backgroundSize = "cover"; cover.style.backgroundPosition = "center";
   } else { cover.style.backgroundImage = ""; }
-  const badge = $("#store-status");
-  badge.textContent = storeOpen ? "Aberta agora" : storeStatusInfo().label;
-  badge.classList.toggle("closed", !storeOpen);
+  if (factsHtml) $("#store-facts").innerHTML = factsHtml;
+  if (heroNote !== undefined) $("#hero-note").textContent = heroNote;
+  if (howNote !== undefined) $("#how-note").textContent = howNote;
+}
+const DEMO_FACTS_HTML = `<li><strong>30–45 min</strong><span>tempo estimado</span></li>
+          <li><strong id="hero-delivery-fee">…</strong><span>entrega na sede*</span></li>
+          <li><strong>Pix direto</strong><span>para a loja</span></li>`;
+const EMPTY_FACTS_HTML = `<li><strong>Pix direto</strong><span>para a loja</span></li>`;
+
+function syncCustomerPreview() {
+  if (!dash) return;
+  const publicSlug = Modo.slugFromUrl(location.search, location.pathname);
+  // Link público manda na tela; a única exceção é a degradação
+  // identificada para a demonstração quando o serviço está fora do ar.
+  const publicDemoFallback = Boolean(publicSlug && shopDemoChosen &&
+    dash.mode === "demo");
+  if (publicSlug && !publicDemoFallback) return;
+  const kind = publicDemoFallback ? "demo" : Modo.customerPreviewKind({
+    dashMode: dash.mode, demoChosen: shopDemoChosen,
+    hasStorefront: dash.hasStorefront, adminOnly: dash.adminOnly,
+  });
+  // Trocar de conta/situação limpa sacola e busca: item de exemplo ou de
+  // outra loja nunca vaza para a prévia atual.
+  const identity = `${kind}:${dash.user?.uid || ""}:${dash.store?.slug || ""}`;
+  if (identity !== previewIdentity) {
+    previewIdentity = identity;
+    cart = []; activeCat = "Tudo";
+    const search = $("#search"); if (search) search.value = "";
+    closeSheet();
+  }
+  $("#muse-box").hidden = true;
+  if (window.ExpressLojaChat) window.ExpressLojaChat.setStore(null);
+
+  if (kind === "demo") {
+    mode = "demo"; realStore = null;
+    showNotice("");
+    const catName = new Map(dash.categories.map((c) => [String(c.id), c.name]));
+    products = dash.products
+      .filter((p) => dash.categories.find((c) => String(c.id) === String(p.categoryId))?.active !== false)
+      .map((p) => ({
+        id: /^demo-prod-\d+$/.test(p.id) ? Number(p.id.slice(10)) : p.id,
+        featured: p.featured === true,
+        cat: catName.get(String(p.categoryId)) || "Cardápio",
+        name: p.name, desc: p.description || "", price: p.priceCents / 100,
+        available: p.available !== false, photoUrl: (Modo.isHttpsUrl(p.photoUrl) || /^data:image\//.test(p.photoUrl || "")) ? p.photoUrl : "",
+        hue: [...p.name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 360,
+        initials: p.name.slice(0, 2).toUpperCase(),
+        optionGroups: (p.optionGroups || []).map((g) => ({
+          id: g.id, name: g.name, min: g.min || 0, max: g.max || 1,
+          options: g.options.map((o) => ({ id: o.id, name: o.name,
+            price: (o.priceCents || 0) / 100, available: o.available !== false })),
+        })),
+      }));
+    if (!categories().includes(activeCat)) activeCat = "Tudo";
+    storeOpen = storeStatusInfo().open;
+    renderCustomerHero({
+      name: dash.store.name || "Sabor da Lú",
+      sub: dash.store.description ||
+        "Marmitas e lanches · Centro, Aracruz · loja de exemplo",
+      badge: storeOpen ? "Aberta agora" : storeStatusInfo().label,
+      badgeClosed: !storeOpen,
+      logoUrl: dash.store.logoUrl, coverUrl: dash.store.coverUrl,
+      factsHtml: DEMO_FACTS_HTML,
+      heroNote: "* Taxas vigentes da Express em Aracruz, buscadas do servidor. A loja e os produtos são de exemplo; o valor final aparece antes do pagamento, conforme a região.",
+      howNote: "Você compra direto da loja. A Express cuida da entrega. Participação gratuita durante a fase de testes em Aracruz.",
+    });
+    $("#pix-receiver").textContent = "Sabor da Lú (exemplo)";
+    document.title = "Loja própria Express — demonstração";
+    renderChips(); renderCatalog();
+    if (dash.zones?.length) {
+      applyZones(dash.zones);
+      $("#bairro-fine").textContent =
+        "A loja é de exemplo, mas as regiões e taxas são as vigentes da Express em Aracruz, buscadas do servidor. Informe o nome do bairro e escolha a região correspondente.";
+    }
+    return;
+  }
+
+  if (kind === "real") {
+    const store = Modo.ownerPreviewStore(dash);
+    if (store) {
+      mode = "preview"; realStore = store;
+      products = Modo.mapCatalog(store);
+      if (!categories().includes(activeCat)) activeCat = "Tudo";
+      const canSchedule = store.scheduling.enabled && store.pixConfigured &&
+        store.areas.length > 0 && !store.paused &&
+        store.approvalStatus === "approved";
+      storeOpen = store.acceptingOrders || canSchedule;
+      $("#schedule-box").hidden = !store.scheduling.enabled;
+      const fees = store.areas.map((a) => a.deliveryFeeCents).filter(Number.isFinite);
+      const facts = [];
+      if (store.prepMinutes) facts.push(`<li><strong>${esc(store.prepMinutes)} min</strong><span>preparo estimado</span></li>`);
+      if (fees.length) facts.push(`<li><strong>a partir de ${money(Math.min(...fees) / 100)}</strong><span>entrega, conforme a área</span></li>`);
+      if (store.minOrderCents > 0) facts.push(`<li><strong>${money(store.minOrderCents / 100)}</strong><span>pedido mínimo (produtos)</span></li>`);
+      facts.push("<li><strong>Pix direto</strong><span>para a loja</span></li>");
+      const hours = Modo.hoursSummary(store.hours);
+      const areasText = store.areas
+        .map((a) => `${a.zone}: ${money((a.deliveryFeeCents || 0) / 100)}`).join(" · ");
+      renderCustomerHero({
+        name: store.name,
+        sub: store.description || "Peça direto da loja, com entrega Express.",
+        badge: Modo.acceptingLabel(store),
+        badgeClosed: !store.acceptingOrders,
+        logoUrl: store.logoUrl, coverUrl: store.coverUrl,
+        factsHtml: facts.join(""),
+        heroNote: [
+          "Prévia do lojista: é assim que o cliente vê a sua loja no link público.",
+          areasText ? `Entrega — ${areasText}.` : "",
+          hours ? `Horários: ${hours}.` : "",
+        ].filter(Boolean).join(" "),
+        howNote: `Você compra direto de ${store.name}: quem vende e recebe o Pix é a loja. A Express organiza a entrega.`,
+      });
+      $("#pix-receiver").textContent = store.name;
+      document.title = `${store.name} — prévia da sua loja`;
+      const setupNotice = Modo.customerSetupNotice(store);
+      showNotice(store.approvalStatus === "blocked"
+        ? "Sua loja própria está bloqueada e o link público não recebe pedidos. Fale com a Express."
+        : store.approvalStatus && store.approvalStatus !== "approved"
+          ? `Sua loja está aguardando aprovação da Express: o link público ainda não recebe pedidos.${setupNotice ? ` ${setupNotice}` : ""}`
+          : setupNotice ||
+            "Prévia do lojista: confira nome, fotos e cardápio como o cliente vê. Para pedir de verdade, use o link público da loja.");
+      renderChips(); renderCatalog();
+      if (!products.length) {
+        const empty = $("#catalog-empty");
+        empty.hidden = false;
+        empty.textContent = "Sua loja ainda não tem produtos disponíveis no cardápio. Cadastre na visão do lojista, aba Catálogo.";
+      }
+      applyZones(store.areas);
+      $("#bairro-fine").textContent =
+        "Informe o nome do bairro e a região correspondente. Na prévia do lojista nenhum pedido é criado.";
+      return;
+    }
+    // Loja sem nome utilizável cai no estado vazio abaixo.
+  }
+
+  // login / loading / blocked / empty: nenhum dado de exemplo.
+  mode = "preview"; realStore = null; products = []; storeOpen = false;
+  const states = {
+    login: {
+      name: "Loja própria Express", badge: "Entre para ver sua loja",
+      sub: "Entre com a sua conta Express para ver e configurar a sua loja, ou veja a demonstração.",
+      empty: "Entre na sua conta para ver o cardápio da sua loja aqui.",
+      notice: "",
+    },
+    loading: {
+      name: "Carregando sua loja…", badge: "Buscando no servidor",
+      sub: "Buscando os dados reais da sua conta.",
+      empty: "Carregando o cardápio da sua loja…",
+      notice: "",
+    },
+    blocked: {
+      name: "Painel da loja", badge: "Acesso não liberado",
+      sub: "Esta conta não carregou uma loja própria. Veja o aviso na visão do lojista.",
+      empty: "Nenhuma loja para mostrar nesta conta.",
+      notice: "",
+    },
+    empty: dash.adminOnly ? {
+      name: "Administração Express", badge: "Conta de administrador",
+      sub: "Esta conta não tem loja própria; gerencie as lojas na aba Lojas e aprovações.",
+      empty: "Conta de administrador, sem loja própria para mostrar.",
+      notice: "",
+    } : {
+      name: "Sua loja ainda não foi montada", badge: "Criar loja",
+      sub: "Crie a loja na visão do lojista, aba Loja (nome e endereço), e complete o checklist para começar a vender.",
+      empty: "Nenhum produto ainda: monte a loja e cadastre o cardápio na visão do lojista.",
+      notice: "Checklist para vender: criar a loja (nome e endereço) · produtos no catálogo · Pix de recebimento · horários de funcionamento · áreas de entrega. O link passa a receber pedidos depois da aprovação da Express e da configuração completa.",
+    },
+  };
+  const state = states[kind] || states.empty;
+  renderCustomerHero({
+    name: state.name, sub: state.sub, badge: state.badge, badgeClosed: true,
+    factsHtml: EMPTY_FACTS_HTML, heroNote: "", howNote:
+      "Você compra direto da loja. A Express cuida da entrega. Participação gratuita durante a fase de testes em Aracruz.",
+  });
+  document.title = "Loja própria Express — sua loja, seu cliente, seu Pix";
+  showNotice(state.notice);
   renderChips(); renderCatalog();
-  if (window.ExpressLojaChat) window.ExpressLojaChat.setStore(store);
+  const empty = $("#catalog-empty");
+  empty.hidden = false;
+  empty.textContent = state.empty;
+  applyZones([]);
+  $("#bairro-fine").textContent = kind === "empty"
+    ? "As regiões e taxas aparecem aqui quando a loja estiver montada."
+    : "Regiões e taxas vigentes são buscadas do servidor da Express.";
 }
 
 /* ---------- Login e dados reais ---------- */
@@ -2931,14 +3125,18 @@ function resetDashToDemo() {
   dash.authAvailable = Boolean(fb0?.auth && fb0.signInWithEmailAndPassword && fb0.onAuthStateChanged);
   if (zones.length && !dash.store.areas.length) dash.store.areas = [zones[0].zone];
   renderDashboard();
-  syncDemoCustomer();
+  // Taxas da demonstração só quando ela foi escolhida explicitamente.
+  if (shopDemoChosen && !dash.zones.length) loadDemoZones();
 }
 
 async function signOutDash() {
+  // Sair volta para o login — nunca para a demonstração. Zerar a escolha
+  // antes do signOut evita a porta de entrada abrir a demo no caminho.
+  shopDemoChosen = false;
   const fb = initFirebase();
   try { if (fb) await fb.signOut(fb.auth); } catch { /* sessão já encerrada */ }
-  shopDemoChosen = false;
   resetDashToDemo();
+  setView(true);
   showShopLogin();
   toast("Você saiu da conta.");
 }
@@ -2963,6 +3161,7 @@ function emptyRealDashState() {
 }
 
 async function loadRealDashboard(user, force = false) {
+  shopDemoChosen = false; // logado nunca está na demonstração
   if (!force && dash.loadingUid === user.uid && dash.mode === "real") return;
   const keep = { section: dash.section, zones: dash.zones,
     authAvailable: dash.authAvailable, statsDays: dash.statsDays };
@@ -3006,8 +3205,8 @@ async function loadRealDashboard(user, force = false) {
       throw error;
     }
     const data = storeResult.value;
-    applyMyStore(data);
     dash.mode = "real";
+    applyMyStore(data); // já sincroniza a visão do cliente com a loja real
     dash.hasStorefront = Boolean(data?.storefront);
     dash.coupons = Array.isArray(data?.coupons) ? data.coupons : [];
     if (!dash.zones.length) {
@@ -3015,6 +3214,7 @@ async function loadRealDashboard(user, force = false) {
         const zones = await callShop("deliveryZones", {});
         dash.zones = zones?.areas || [];
       } catch { dash.zones = []; }
+      syncCustomerPreview();
     }
     const [ordersResult, statsResult] = await Promise.allSettled([
       callShop("listOrders", { limit: dash.orderLimit || 50 }),
@@ -3184,26 +3384,35 @@ function initDashboard() {
   dash.authAvailable = Boolean(fb?.auth && fb.signInWithEmailAndPassword && fb.onAuthStateChanged);
   renderDashAuth();
   if (!fb) {
-    // Sem backend neste endereço: demonstração identificada, sem fingir login.
-    shopDemoChosen = true;
-    hideShopLogin();
+    // Sem backend neste endereço: login indisponível avisado na tela e
+    // demonstração só se a pessoa escolher — sem fingir login nem demo.
+    showShopLogin();
+    setShopAuthFeedback("#shop-login-feedback",
+      "O login não está disponível neste endereço agora. Você pode ver a demonstração.", "error");
     return;
   }
-  // Primeira tela sem sessão é o login (igual ao painel); se houver
-  // sessão persistente, onAuthStateChanged troca direto para o painel.
-  showShopLogin();
+  // Enquanto a sessão persistente é verificada, a tela fica neutra
+  // (carregando), sem piscar demonstração nem login: havendo sessão,
+  // onAuthStateChanged abre direto o painel da loja real; sem sessão,
+  // a primeira tela é o login e a demonstração é escolha explícita.
+  setTimeout(() => {
+    if (!shopAuthChecked && !shopDemoChosen) showShopLogin();
+  }, 8000);
   fb.onAuthStateChanged(fb.auth, (user) => {
     shopAuthChecked = true;
     const gate = Modo.loginGate({ user, demoChosen: shopDemoChosen });
     if (gate === "dashboard") {
+      shopDemoChosen = false;
       hideShopLogin();
       if (dash.mode === "demo" || dash.user?.uid !== user.uid) loadRealDashboard(user);
       else setView(true);
     } else if (gate === "login") {
       if (dash.mode !== "demo") resetDashToDemo();
+      else syncCustomerPreview();
       showShopLogin();
     } else {
       hideShopLogin();
+      syncCustomerPreview();
     }
   });
 }
@@ -3233,8 +3442,8 @@ document.querySelectorAll('input[name="quando"]').forEach((radio) =>
     const agendar = document.querySelector('input[name="quando"]:checked')?.value === "agendar";
     $("#schedule-when-wrap").hidden = !agendar;
     const input = $("#schedule-when");
-    const lead = mode === "real" ? (realStore?.scheduling?.leadMinutes ?? 60) : 60;
-    const maxDays = mode === "real" ? (realStore?.scheduling?.maxDays ?? 7) : 7;
+    const lead = mode !== "demo" ? (realStore?.scheduling?.leadMinutes ?? 60) : 60;
+    const maxDays = mode !== "demo" ? (realStore?.scheduling?.maxDays ?? 7) : 7;
     input.min = toLocalInput(Date.now() + lead * 60000);
     input.max = toLocalInput(Date.now() + maxDays * 86400000);
     if (agendar && !input.value) input.value = input.min;
@@ -3250,6 +3459,10 @@ $("#delivery-form").addEventListener("submit", (e) => {
   if (querAgendar && !$("#schedule-when").value) { toast("Escolha a data e a hora do agendamento."); return; }
   if (cartTotals().count === 0) { toast("Adicione pelo menos um item."); return; }
   if (!$("#bairro").value) { toast("Escolha a região de entrega. Se as taxas não carregarem, tente de novo em instantes."); return; }
+  if (mode === "preview") {
+    toast("Esta é a prévia do lojista: nenhum pedido é criado aqui. Para pedir de verdade, abra o link público da loja.");
+    return;
+  }
   if (mode === "real") { createRealOrder(e.target); return; }
   $("#pix-amount").textContent = money(cartTotals().total);
   openSheet("pix");
@@ -3351,6 +3564,7 @@ function initShopCallable() {
 }
 
 function applyRealStore(store) {
+  previewIdentity = `public:${store.slug || ""}`;
   mode = "real";
   realStore = store;
   storeOpen = store.acceptingOrders === true;
@@ -3467,6 +3681,7 @@ function applyZones(areas) {
 }
 
 async function loadDemoZones() {
+  if (!shopDemoChosen) return; // logado usa as áreas/taxas da própria loja
   try {
     callShop = callShop || initShopCallable();
     if (!callShop) throw Object.assign(new Error("config"), { code: "functions/unavailable" });
@@ -3489,7 +3704,8 @@ async function loadDemoZones() {
  * sem cair na demonstração como se a loja não existisse e sem fingir
  * loja aberta. */
 function showStoreState(state, slug) {
-  mode = "demo"; realStore = null; storeOpen = false;
+  mode = "preview"; realStore = null; storeOpen = false;
+  products = []; cart = []; renderChips(); renderCatalog();
   showNotice("");
   $("#demo-banner").hidden = true;
   $("#view-switch").hidden = true;
@@ -3534,9 +3750,9 @@ async function loadRealStore(slug) {
     // Erro de rede/serviço: degradação segura para a demonstração
     // identificada, com aviso.
     console.warn("Loja real indisponível; mostrando demonstração.", error?.code || error);
-    mode = "demo"; realStore = null;
+    shopDemoChosen = true;
+    resetDashToDemo();
     showNotice(Modo.fallbackNotice(error));
-    loadDemoZones();
   }
 }
 
@@ -3667,7 +3883,7 @@ async function reportRealPaid() {
   }
 }
 
-renderChips(); renderCatalog(); renderTimeline(); initDashboard();
+renderTimeline(); initDashboard();
 /* Com slug: tenta a loja real (pendente/bloqueada/inexistente têm tela
  * própria; erro de rede degrada para a demonstração identificada).
  * Sem slug: demonstração, mas regiões/taxas são buscadas do servidor
@@ -3678,5 +3894,7 @@ if (lojaSlug) loadRealStore(lojaSlug);
 else if (lojaParam) {
   showStoreState(Modo.storefrontErrorState({ code: "functions/not-found" }),
     lojaParam.slice(0, 60));
-} else loadDemoZones();
+}
+  // Sem slug: quem decide é a sessão (painel real), o login ou a escolha
+  // explícita da demonstração — nada é renderizado como exemplo antes.
 
