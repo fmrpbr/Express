@@ -27,6 +27,10 @@
     customer: { name: "", phone: "", street: "", number: "",
       complement: "", reference: "" },
     neighborhood: "", zone: "", coupon: "", notes: "",
+    addressId: null, addressLabel: "Casa", addressMakePrimary: false,
+    consent: { reuse: false, storeOffers: false, expressOffers: false,
+      crossStore: false },
+    crossWasGranted: false, savedAddresses: [], suggestedAddresses: [],
     scheduledFor: null, quote: null, lastRequest: null,
     order: null, // {code, phone, since, seenIds}
     notice: { since: null, seen: new Set(), ackPending: [], timer: null,
@@ -323,7 +327,63 @@
   }
 
   /* ---------- Fechamento ---------- */
-  function startCheckout() {
+  const storedToken = (keyName) => {
+    try { return localStorage.getItem(keyName) || ""; } catch { return ""; }
+  };
+  async function loadSavedForChat() {
+    S.savedAddresses = []; S.suggestedAddresses = [];
+    const slug = S.store?.slug;
+    if (!slug) return;
+    const token = storedToken(`express-delivery-cliente-${slug}`);
+    const expressToken = storedToken("express-delivery-cliente-express");
+    try {
+      if (token) {
+        const result = await callShop("customerProfile",
+          { slug, customerToken: token });
+        if (result?.profile) {
+          S.customer.name = result.profile.name || S.customer.name;
+          S.customer.phone = result.profile.phone || S.customer.phone;
+          S.savedAddresses = result.profile.addresses || [];
+          S.consent = {
+            reuse: result.profile.consents?.reuse?.granted === true,
+            storeOffers: result.profile.consents?.storeOffers?.granted === true,
+            expressOffers: result.expressOffers?.granted === true,
+            crossStore: result.crossStore?.granted === true,
+          };
+          S.crossWasGranted = S.consent.crossStore;
+          S.suggestedAddresses = result.crossStore?.addresses || [];
+          return;
+        }
+      }
+      if (expressToken) {
+        const suggestion = await callShop("crossStoreSuggestion",
+          { slug, expressToken });
+        if (suggestion?.available) {
+          S.customer.name = suggestion.name || S.customer.name;
+          S.customer.phone = suggestion.phone || S.customer.phone;
+          S.suggestedAddresses = suggestion.addresses || [];
+          S.consent.crossStore = true;
+          S.crossWasGranted = true;
+        }
+      }
+    } catch { /* sem perfil guardado: fechamento manual normal */ }
+  }
+  function useSavedAddress(address) {
+    S.customer.street = address.street || "";
+    S.customer.number = address.number || "";
+    S.customer.complement = address.complement || "";
+    S.customer.reference = address.reference || "";
+    S.neighborhood = address.neighborhood || "";
+    S.addressId = address.id || null;
+    S.addressLabel = address.label || "Outro";
+    S.addressMakePrimary = address.isPrimary === true;
+    const areas = S.store.areas || [];
+    if (address.zone && areas.some((a) => a.zone === address.zone)) {
+      S.zone = address.zone;
+      askCoupon();
+    } else askZone();
+  }
+  async function startCheckout() {
     const state = storeState();
     if (!S.cart.length) { backToMenu("Sua sacola está vazia. Escolha um item do cardápio primeiro."); return; }
     if (!state.canOrderNow && !state.canSchedule) {
@@ -333,6 +393,29 @@
     }
     if (state.scheduleOnly) {
       bot(Chat.storeBlockMessage(state));
+    }
+    await loadSavedForChat();
+    const ownKeys = new Set(S.savedAddresses.map((a) =>
+      [a.street, a.number, a.neighborhood].join("|").toLowerCase()));
+    const suggested = S.suggestedAddresses.filter((a) =>
+      !ownKeys.has([a.street, a.number, a.neighborhood].join("|").toLowerCase()));
+    const choices = [
+      ...S.savedAddresses.map((a) => ({ address: a, tag: "guardado nesta loja" })),
+      ...suggested.map((a) => ({ address: a, tag: "sugerido pela Express, com sua permissão" })),
+    ];
+    if (choices.length && S.customer.name && Chat.validPhone(S.customer.phone)) {
+      S.step = "savedAddress";
+      ask("Você tem endereço guardado. Quer entregar em um deles? Dá para corrigir depois, e a taxa é recalculada pelo bairro confirmado.",
+        [...choices.map(({ address, tag }) => ({
+          label: `${Modo.addressSummary(address)}${address.isPrimary ? " · principal" : ""} (${tag})`,
+          primary: address.isPrimary === true,
+          onClick: () => useSavedAddress(address),
+        })),
+        { label: "Usar minha localização", onClick: useMyLocation },
+        { label: "Outro endereço", onClick: () => askName() },
+        ...abortChips()],
+        "Escolha um endereço ou outro…");
+      return;
     }
     const c = S.customer;
     if (c.name && Chat.validPhone(c.phone) && c.street && c.number && S.neighborhood && S.zone) {
@@ -358,8 +441,62 @@
   }
   function askAddress() {
     S.step = "address";
-    ask("Endereço de entrega: rua e número (ex.: Rua das Flores, 10).",
-      abortChips(), "Rua e número…");
+    ask("Endereço de entrega: rua e número (ex.: Rua das Flores, 10). Se quiser, toque em Usar minha localização: peço a permissão só agora e vira uma sugestão para você conferir — a coordenada não é guardada.",
+      [{ label: "Usar minha localização", onClick: useMyLocation },
+        ...abortChips()], "Rua e número…");
+  }
+  async function useMyLocation() {
+    if (!navigator.geolocation) {
+      bot("Localização indisponível neste aparelho. Me diga rua e número manualmente — funciona igual.");
+      askAddress(); return;
+    }
+    bot("Pedindo sua localização… você pode negar e preencher manualmente.");
+    let position;
+    try {
+      position = await new Promise((resolve, reject) =>
+        navigator.geolocation.getCurrentPosition(resolve, reject,
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }));
+    } catch (error) {
+      bot(error?.code === 1
+        ? "Você negou a localização — sem problema. Me diga rua e número manualmente."
+        : "Não consegui obter sua localização agora. Me diga rua e número manualmente.");
+      askAddress(); return;
+    }
+    try {
+      const { latitude, longitude } = position.coords;
+      const response = await fetch(
+        "https://nominatim.openstreetmap.org/reverse?format=jsonv2" +
+        `&lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}` +
+        "&zoom=18&addressdetails=1",
+        { headers: { Accept: "application/json" } });
+      if (!response.ok) throw new Error("reverse");
+      const suggestion = Modo.gpsSuggestionFromNominatim(await response.json());
+      if (!suggestion?.street || !suggestion?.neighborhood) {
+        throw new Error("sem sugestão");
+      }
+      S.step = "gpsConfirm";
+      ask(`Sugestão pela sua localização: ${suggestion.display} (© OpenStreetMap). O GPS pode errar — confira. Uso esse endereço? A coordenada não foi guardada e a taxa é recalculada pelo bairro confirmado.`,
+        [{ label: "Usar esta sugestão", primary: true, onClick: () => {
+            S.customer.street = suggestion.street;
+            S.customer.number = suggestion.number || "";
+            S.neighborhood = suggestion.neighborhood;
+            S.addressId = null;
+            if (!S.customer.number) { askAddressNumber(); return; }
+            const zone = Modo.matchZoneForNeighborhood(suggestion.neighborhood,
+              (S.store.areas || []).map((a) => a.zone));
+            if (zone) { S.zone = zone; askComplement(); } else askZone();
+          } },
+         { label: "Corrigir manualmente", onClick: () => askAddress() },
+         ...abortChips()],
+        "Usar ou corrigir…");
+    } catch {
+      bot("Obtive a localização, mas não consegui transformar em rua/bairro agora. Me diga manualmente — a coordenada não foi guardada.");
+      askAddress();
+    }
+  }
+  function askAddressNumber() {
+    S.step = "addressNumber";
+    ask(`Qual é o número em ${S.customer.street}?`, abortChips(), "Número…");
   }
   function askNeighborhood() {
     S.step = "neighborhood";
@@ -379,9 +516,46 @@
   function askComplement() {
     S.step = "complement";
     ask("Complemento ou referência? (apto, bloco, perto de…) Se não tiver, toque em Pular.",
-      [{ label: "Pular", onClick: () => { S.customer.complement = ""; askNotes(); } },
+      [{ label: "Pular", onClick: () => { S.customer.complement = ""; askAddressLabel(); } },
         ...abortChips()],
       "Complemento/referência…");
+  }
+  function askAddressLabel() {
+    if (S.addressId) { askNotes(); return; }
+    S.step = "addressLabel";
+    ask("Como você quer chamar este endereço, se permitir guardar? (Casa, Trabalho ou Outro — pode escrever outro nome)",
+      [...["Casa", "Trabalho", "Outro"].map((label) => ({
+        label, primary: label === S.addressLabel,
+        onClick: () => { S.addressLabel = label; askMakePrimary(); },
+      })), ...abortChips()],
+      "Casa, trabalho ou outro nome…");
+  }
+  function askMakePrimary() {
+    S.step = "makePrimary";
+    ask(`“${S.addressLabel}” deve ser seu endereço principal (o que vem preenchido)? Só vale se você permitir guardar.`,
+      [{ label: "Sim, principal", primary: true,
+          onClick: () => { S.addressMakePrimary = true; askNotes(); } },
+       { label: "Não", onClick: () => { S.addressMakePrimary = false; askNotes(); } },
+       ...abortChips()],
+      "Sim ou não…");
+  }
+  function askConsents() {
+    S.step = "consents";
+    const rows = [
+      ["reuse", "Guardar nesta loja"],
+      ["storeOffers", "Ofertas desta loja"],
+      ["expressOffers", "Ofertas da Express"],
+      ["crossStore", "Sugerir meu endereço em outra loja da Express"],
+    ];
+    ask("Guardar seus dados é opcional e cada escolha é separada (toque para marcar/desmarcar). Sem marcar, o pedido funciona igual e nada entra na base. Desmarcar “outra loja” depois de já ter permitido revoga esse reaproveitamento.",
+      [...rows.map(([name, label]) => ({
+        label: `${S.consent[name] ? "✓ " : ""}${label}`,
+        selected: S.consent[name],
+        onClick: () => { S.consent[name] = !S.consent[name]; askConsents(); },
+      })),
+      { label: "Continuar", primary: true, onClick: () => doQuote() },
+      ...abortChips()],
+      "Toque nas opções ou em Continuar…");
   }
   function askNotes() {
     S.step = "notes";
@@ -403,7 +577,7 @@
     const chips = [];
     if (state.canOrderNow) {
       chips.push({ label: "O quanto antes", primary: true, onClick: () => {
-        S.scheduledFor = null; doQuote();
+        S.scheduledFor = null; askConsents();
       } });
     }
     if (state.canSchedule) {
@@ -453,7 +627,7 @@
     bot(`Escolha a data e a hora (pelo menos ${lead} minutos de antecedência, ` +
       "dentro dos horários da loja), ou escreva “amanhã 19h”.");
     datetimeCard("Data e hora da entrega", (ms) => {
-      S.scheduledFor = ms; doQuote();
+      S.scheduledFor = ms; askConsents();
     });
     setChips(abortChips());
     inputEl.placeholder = "Ex.: amanhã 19h";
@@ -509,6 +683,10 @@
       slug: S.store.slug, requestId: "", cart: S.cart, customer: S.customer,
       neighborhood: S.neighborhood, zone: S.zone, couponCode: S.coupon,
       scheduledFor: S.scheduledFor, notes: S.notes,
+      addressId: S.addressId, addressLabel: S.addressLabel,
+      addressMakePrimary: S.addressMakePrimary,
+      consent: { ...S.consent,
+        crossStoreRevoke: S.crossWasGranted && !S.consent.crossStore },
     });
     S.lastRequest = Modo.requestIdFor(sansId, S.lastRequest,
       () => (bridge().newRequestId ? bridge().newRequestId() : `chat-${Date.now()}`));
@@ -519,6 +697,21 @@
       if (!order?.code) throw new Error(order?.message || "O pedido não pôde ser criado agora.");
       S.order = { code: order.code, phone: S.customer.phone.replace(/\D/g, "") };
       rememberOrder();
+      try {
+        if (order.customerProfile?.customerToken) {
+          localStorage.setItem(`express-delivery-cliente-${S.store.slug}`,
+            order.customerProfile.customerToken);
+        }
+        if (order.customerProfile?.crossStore?.expressToken) {
+          localStorage.setItem("express-delivery-cliente-express",
+            order.customerProfile.crossStore.expressToken);
+          S.crossWasGranted = true;
+        }
+        if (order.customerProfile?.crossStore?.revoked) {
+          localStorage.removeItem("express-delivery-cliente-express");
+          S.crossWasGranted = false;
+        }
+      } catch { /* sem storage: código+telefone continua valendo */ }
       S.cart = [];
       S.step = "menu";
       bot(`Pedido criado: ${order.code} ✓\n${order.summaryMessage || ""}`);
@@ -891,19 +1084,37 @@
         S.zone = area.zone; askComplement(); return;
       }
       case "complement":
-        S.customer.complement = Chat.isSkip(text) ? "" : text; askNotes(); return;
+        S.customer.complement = Chat.isSkip(text) ? "" : text; askAddressLabel(); return;
+      case "addressNumber":
+        S.customer.number = text;
+        if (Modo.matchZoneForNeighborhood(S.neighborhood,
+            (S.store.areas || []).map((a) => a.zone))) {
+          S.zone = Modo.matchZoneForNeighborhood(S.neighborhood,
+            (S.store.areas || []).map((a) => a.zone));
+          askComplement();
+        } else askZone();
+        return;
+      case "addressLabel":
+        S.addressLabel = text.slice(0, 30); askMakePrimary(); return;
+      case "makePrimary":
+        S.addressMakePrimary = Chat.isYes(text); askNotes(); return;
+      case "consents":
+        askConsents(); return;
+      case "savedAddress":
+      case "gpsConfirm":
+        bot("Toque numa das opções acima para continuar."); return;
       case "notes":
         S.notes = Chat.isSkip(text) ? "" : text; askCoupon(); return;
       case "coupon":
         S.coupon = Chat.isSkip(text) ? "" : text.toUpperCase(); askWhen(); return;
       case "when":
         if (/\bagendar|depois\b/.test(Chat.normalize(text))) { askScheduleTime(); return; }
-        if (storeState().canOrderNow) { S.scheduledFor = null; doQuote(); return; }
+        if (storeState().canOrderNow) { S.scheduledFor = null; askConsents(); return; }
         askScheduleTime(); return;
       case "scheduleTime": {
         const ms = Chat.parseScheduleText(text);
         if (!ms) { bot("Não entendi o horário. Use o seletor acima ou escreva “amanhã 19h”."); return; }
-        S.scheduledFor = ms; doQuote(); return;
+        S.scheduledFor = ms; askConsents(); return;
       }
       case "rescheduleTime": {
         const ms = Chat.parseScheduleText(text);

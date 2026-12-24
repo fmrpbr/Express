@@ -309,13 +309,61 @@
       ...((form.cupom || "").trim() ? { couponCode: form.cupom.trim().toUpperCase() } : {}),
       selectedZone: form.zona,
       notes: (form.observacao || "").trim(),
+      ...(form.addressId ? { addressId: String(form.addressId) } : {}),
+      ...((form.addressLabel || "").trim()
+        ? { addressLabel: form.addressLabel.trim().slice(0, 30) } : {}),
+      ...(form.addressMakePrimary === true
+        ? { addressMakePrimary: true } : {}),
       ...(form.consent ? { customerConsent: {
         explicit: true,
         reuse: form.consent.reuse === true,
         storeOffers: form.consent.storeOffers === true,
         expressOffers: form.consent.expressOffers === true,
+        crossStore: form.consent.crossStore === true,
+        ...(form.consent.crossStoreRevoke === true
+          ? { crossStoreRevoke: true } : {}),
       } } : {}),
     };
+  }
+
+  /* GPS -> sugestão editável (nunca endereço confirmado sozinho).
+   * A coordenada fica no aparelho: a página consulta o OpenStreetMap
+   * (Nominatim, gratuito) só quando o cliente toca em "Usar minha
+   * localização", e só rua/número/bairro conferidos por ele vão ao
+   * pedido. Sem serviço pago; se falhar, preenchimento manual. */
+  function gpsSuggestionFromNominatim(payload) {
+    const a = payload?.address || {};
+    const neighborhood = String(a.suburb || a.neighbourhood ||
+      a.city_district || a.quarter || "").trim();
+    const street = String(a.road || a.pedestrian || a.residential || "").trim();
+    const number = String(a.house_number || "").trim();
+    const city = String(a.city || a.town || a.municipality || "").trim();
+    if (!neighborhood && !street) return null;
+    return { street, number, neighborhood, city,
+      display: [street, number, neighborhood].filter(Boolean).join(", ") };
+  }
+  const normPlace = (v) => String(v || "").normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ").trim();
+  /* Região correspondente ao bairro sugerido, só quando o nome do
+   * bairro casa com uma zona vigente do servidor (mesma regra do
+   * backend). Sem casamento, null: o cliente confirma a região e o
+   * servidor recalcula/valida a taxa pelo bairro confirmado. */
+  function matchZoneForNeighborhood(neighborhood, zones) {
+    const target = normPlace(neighborhood);
+    if (!target) return null;
+    const list = (Array.isArray(zones) ? zones : [])
+      .map((z) => (typeof z === "string" ? z : z?.zone)).filter(Boolean);
+    return list.find((zone) => normPlace(zone) === target) ||
+      list.find((zone) =>
+        normPlace(zone.replace(/\s*\([^)]*\)\s*$/, "")) === target) || null;
+  }
+  const ADDRESS_LABELS = ["Casa", "Trabalho", "Outro"];
+  function addressSummary(address) {
+    if (!address) return "";
+    return [address.label || "Outro",
+      [address.street, address.number].filter(Boolean).join(", "),
+      address.neighborhood].filter(Boolean).join(" · ");
   }
 
   /* requestId idempotente: retry do MESMO payload reusa o id (o servidor
@@ -794,6 +842,8 @@
     approvalStatusLabel, acceptingLabel, openNowAt, ownerPreviewStore,
     customerPreviewKind,
     mapCatalog, buildCreateOrderInput, requestIdFor, statusStep,
+    gpsSuggestionFromNominatim, matchZoneForNeighborhood,
+    ADDRESS_LABELS, addressSummary,
     isTerminal, trackingUrlOf, deliveryStatusLabel, canSendTracking, customerNoticeLabel, hoursSummary,
     isHttpsUrl, parseMoneyToCents, centsToInput, storeLink, originFromUrl, originLink, slugifyName,
     museInstruction, originLabel, museAppTarget, MUSE_APP_TARGETS,

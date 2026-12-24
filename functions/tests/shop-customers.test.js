@@ -81,6 +81,7 @@ function seed() {
     profiles: { stores: {
       loja1: { name: "Loja Exemplo", accessStatus: "approved", city: "Aracruz" },
       loja2: { name: "Outra Loja", accessStatus: "approved", city: "Aracruz" },
+      loja3: { name: "Loja Vizinha", accessStatus: "approved", city: "Aracruz" },
       pendente: { name: "Loja Pendente", accessStatus: "pending", city: "Aracruz" },
     } },
     config: {},
@@ -98,12 +99,21 @@ function seed() {
         paused: false, areas: [Tariffs.SEDE], cityId: "aracruz",
         approvalStatus: "pending", createdAt: NOW, updatedAt: NOW,
       },
+      loja3: {
+        slug: "loja-vizinha", name: "Loja Vizinha", hours: allWeek,
+        paused: false, prepMinutes: 30, minOrderCents: 0,
+        areas: [Tariffs.SEDE], cityId: "aracruz",
+        approvalStatus: "approved", createdAt: NOW, updatedAt: NOW,
+      },
     },
     storefrontPix: {
       loja1: { key: PIX_KEY, receiverName: "Loja Exemplo LTDA", city: "Aracruz",
         updatedAt: NOW, updatedBy: "loja1" },
+      loja3: { key: PIX_KEY, receiverName: "Loja Vizinha LTDA", city: "Aracruz",
+        updatedAt: NOW, updatedBy: "loja3" },
     },
-    shopSlugs: { "loja-exemplo": "loja1", "loja-pendente": "loja2" },
+    shopSlugs: { "loja-exemplo": "loja1", "loja-pendente": "loja2",
+      "loja-vizinha": "loja3" },
     catalogs: { loja1: {
       categories: {
         cat1: { name: "Lanches", order: 1, active: true },
@@ -116,6 +126,12 @@ function seed() {
           priceCents: 1000, photoUrl: "", available: false, order: 2 },
         prod3: { categoryId: "catOff", name: "Oculto", description: "",
           priceCents: 1000, photoUrl: "", available: true, order: 1 },
+      },
+    }, loja3: {
+      categories: { cat1: { name: "Lanches", order: 1, active: true } },
+      products: {
+        prod1: { categoryId: "cat1", name: "X-Vizinha", description: "",
+          priceCents: 2000, photoUrl: "", available: true, order: 1 },
       },
     } },
   };
@@ -285,4 +301,115 @@ test("consentimento de ofertas expira em 12 meses e perfil em 24", async () => {
     slug: "loja-exemplo", orderCode: order.code, phone: customer.phone,
   } });
   assert.equal(profile.profile, null);
+});
+
+test("endereços nomeados com principal, editar e apagar", async () => {
+  const { shop } = setup();
+  const first = await shop(null, { action: "createOrder", input: orderInput({
+    addressLabel: "Casa", addressMakePrimary: true,
+    customerConsent: consent(),
+  }) });
+  const proof = { slug: "loja-exemplo",
+    customerToken: first.customerProfile.customerToken };
+  await shop(null, { action: "createOrder", input: orderInput({
+    requestId: "req-trabalho",
+    customer: { ...customer, street: "Av. Central", number: "900" },
+    addressLabel: "Trabalho", customerConsent: consent(),
+  }) });
+  let profile = (await shop(null,
+    { action: "customerProfile", input: proof })).profile;
+  assert.equal(profile.addresses.length, 2);
+  assert.equal(profile.addresses[0].label, "Casa");
+  assert.equal(profile.addresses[0].isPrimary, true);
+  const trabalho = profile.addresses.find(a => a.label === "Trabalho");
+  assert.ok(trabalho.id);
+  // Editar (rótulo/rua), tornar principal e apagar o outro.
+  const updated = await shop(null, { action: "updateCustomerProfile",
+    input: { ...proof, addresses: [
+      { ...trabalho, label: "Trabalho", street: "Av. Central",
+        isPrimary: true },
+    ] } });
+  profile = updated.profile;
+  assert.equal(profile.addresses.length, 1);
+  assert.equal(profile.addresses[0].label, "Trabalho");
+  assert.equal(profile.addresses[0].isPrimary, true);
+  // Mais de 5 endereços é recusado.
+  await assert.rejects(shop(null, { action: "updateCustomerProfile",
+    input: { ...proof, addresses: Array.from({ length: 6 }, (_, i) => ({
+      label: "Outro", street: `Rua ${i}`, number: "1",
+      neighborhood: "Guanabara", zone: Tariffs.SEDE })) } }),
+  /Endereços inválidos/);
+});
+
+test("outra loja só sugere com consentimento entre lojas e prova segura", async () => {
+  const { data, shop } = setup();
+  // Sem crossStore: nenhum cofre é criado.
+  const semCross = await shop(null, { action: "createOrder",
+    input: orderWithConsent() });
+  assert.equal(data.shopExpressReuse, undefined);
+  const generic = await shop(null, { action: "crossStoreSuggestion",
+    input: { slug: "loja-vizinha", orderCode: semCross.code,
+      phone: customer.phone } });
+  assert.equal(generic.available, false);
+  assert.equal(generic.name, undefined);
+  assert.deepEqual(generic.crossStore.addresses, []);
+
+  // Com crossStore: token Express do aparelho e sugestão na outra loja.
+  const comCross = await shop(null, { action: "createOrder", input: orderInput({
+    requestId: "req-cross", addressLabel: "Casa",
+    addressMakePrimary: true,
+    customerConsent: consent({ crossStore: true }),
+  }) });
+  const expressToken = comCross.customerProfile.crossStore.expressToken;
+  assert.ok(expressToken);
+  assert.ok(!JSON.stringify(data.shopExpressReuse).includes(expressToken));
+  const suggestion = await shop(null, { action: "crossStoreSuggestion",
+    input: { slug: "loja-vizinha", expressToken } });
+  assert.equal(suggestion.available, true);
+  assert.equal(suggestion.lastAddress.label, "Casa");
+  assert.equal(suggestion.lastAddress.street, "Rua das Flores");
+  // Telefone sozinho nunca libera.
+  await assert.rejects(shop(null, { action: "crossStoreSuggestion",
+    input: { slug: "loja-vizinha", phone: customer.phone } }),
+  /Telefone sozinho/);
+  // Lojista da outra loja não vê o cofre nem endereços de outra loja.
+  const merchant = await shop({ uid: "loja3" },
+    { action: "listCustomers", input: {} });
+  assert.equal(merchant.customers.length, 0);
+  assert.doesNotMatch(JSON.stringify(merchant), /Rua das Flores/);
+  // Pedido na outra loja com o endereço sugerido atualiza o último usado.
+  await shop(null, { action: "createOrder", input: {
+    slug: "loja-vizinha", requestId: "req-vizinha",
+    items: [{ productId: "prod1", qty: 1 }],
+    customer: { ...customer, street: "Rua do Trabalho", number: "50" },
+    neighborhood: "Guanabara", addressLabel: "Trabalho",
+    customerConsent: consent({ crossStore: true }),
+  } });
+  const again = await shop(null, { action: "crossStoreSuggestion",
+    input: { slug: "loja-exemplo", expressToken } });
+  assert.equal(again.lastAddress.label, "Trabalho");
+  // Desmarcar sem revogar não apaga consentimento de outro aparelho...
+  await shop(null, { action: "createOrder", input: orderInput({
+    requestId: "req-sem-marcar", customerConsent: consent(),
+  }) });
+  assert.ok(data.shopExpressReuse);
+  // ...mas revogar apaga endereços e tokens.
+  const revoked = await shop(null, { action: "revokeCrossStore",
+    input: { slug: "loja-vizinha", expressToken } });
+  assert.equal(revoked.revoked, true);
+  assert.deepEqual(data.shopExpressReuse, {});
+  await assert.rejects(shop(null, { action: "crossStoreSuggestion",
+    input: { slug: "loja-vizinha", expressToken } }), /Sessão expirada/);
+});
+
+test("coordenada de GPS nunca é guardada no pedido nem no perfil", async () => {
+  const { data, shop } = setup();
+  await shop(null, { action: "createOrder", input: orderInput({
+    addressLabel: "Casa",
+    customer: { ...customer, lat: -19.820123, lng: -40.273456,
+      latitude: -19.820123, longitude: -40.273456 },
+    customerConsent: consent({ crossStore: true }),
+  }) });
+  const dump = JSON.stringify(data);
+  assert.doesNotMatch(dump, /19\.820123|40\.273456|latitude|longitude/);
 });

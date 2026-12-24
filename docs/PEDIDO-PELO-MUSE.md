@@ -83,6 +83,9 @@ Resposta: `{"result": {…}}`. Erro:
 | `orderUpdates` | `{code, phone, channel:"muse", since?, ackEventIds?}` | Só eventos novos desde `since` (cursor opaco de `nextSince`; ms numérico também aceito): `order_received`, `payment_reported`, `pix_confirmed`, `preparing`, `ready`, `courier_called`, `courier_accepted`, `picked_up`, `courier_arrived` (só chegada registrada ao destino), `delivered`, `rejected`/`expired`/`cancelled`. Cada evento: `id`, `type`, `at`, `label`, `message` pronta em português e `trackingUrl` quando há corrida ativa; motoboy só pelo primeiro nome e só depois do aceite; sem endereço/telefone. Devolve `nextSince`, `terminal`, `polling {intervalSeconds:20, active}`, `pushAutomatic:false` e registra consulta/avisos vistos (`ackEventIds`) para o dashboard do lojista. |
 | `reportPaid` | `{code, phone}` | "Já paguei": aguarda o lojista conferir o Pix. |
 | `rescheduleOrder` / `cancelScheduled` | `{code, phone, scheduledFor?}` | Só pedidos agendados, nas regras existentes. |
+| `customerProfile` | `{slug, orderCode, phone}` | Perfil guardado **nesta loja** (endereços nomeados com principal, favoritos, último pedido, consentimentos incl. `crossStore`), só com código+telefone daquela loja. |
+| `crossStoreSuggestion` | `{slug, orderCode, phone}` | Só se o cliente tiver consentimento Express separado para reaproveitar entre lojas: sugere o último endereço guardado para conferir/corrigir. Sem consentimento, resposta genérica sem nome/endereço. Telefone sozinho nunca libera. |
+| `updateCustomerProfile` / `revokeCrossStore` / `deleteCustomerProfile` | `{slug, orderCode, phone, addresses?, consent?}` | Editar/apagar/tornar principal endereços desta loja, conceder/revogar consentimentos (revogar entre lojas apaga o cofre Express) e apagar os dados guardados. |
 
 Regras que o Muse do cliente deve seguir:
 
@@ -94,13 +97,22 @@ Regras que o Muse do cliente deve seguir:
   taxa, total, agendamento) e esperar o "sim" antes de `createOrder`.
 - Base de clientes: perguntar separadamente se ele quer (1) guardar
   dados nesta loja para próximos pedidos, (2) receber ofertas desta
-  loja e (3) receber ofertas da Express Delivery. Só enviar
-  `customerConsent {explicit:true, reuse, storeOffers, expressOffers}`
-  no `createOrder` com as respostas dele; sem perguntar, omitir o campo
-  e nada entra na base. Perfil salvo pode ser consultado com
-  `customerProfile {slug, orderCode, phone}` para preencher endereço,
-  repetir último pedido/favoritos, baixar dados ou apagar. Ver
-  `docs/BASE-DE-CLIENTES.md`.
+  loja, (3) receber ofertas da Express Delivery e (4) guardar
+  nome/telefone/endereços na Express para sugerir o último endereço
+  em outra loja. Só enviar `customerConsent {explicit:true, reuse,
+  storeOffers, expressOffers, crossStore}` no `createOrder` com as
+  respostas dele; sem perguntar, omitir o campo e nada entra na base.
+  Endereço pode ir nomeado (`addressLabel` Casa/Trabalho/Outro,
+  `addressId` de um guardado, `addressMakePrimary`). Perfil salvo
+  pode ser consultado com `customerProfile {slug, orderCode, phone}`
+  para escolher entre os endereços guardados, repetir último
+  pedido/favoritos, baixar dados ou apagar. Em outra loja, só sugerir
+  endereço com `crossStoreSuggestion {slug, orderCode, phone}` de um
+  pedido anterior do próprio cliente e consentimento vigente —
+  nunca presumir pelo telefone. GPS/localização do aparelho é
+  sugestão para o cliente conferir e corrigir; coordenada precisa
+  nunca é guardada e zona/taxa vêm do servidor pelo bairro
+  confirmado. Ver `docs/BASE-DE-CLIENTES.md`.
 - Depois de criar, guardar código do pedido + telefone e o marco
   `updates.nextSince` para os avisos; ao verificar novidades, mostrar
   só os eventos novos, confirmar os vistos com `ackEventIds` e parar

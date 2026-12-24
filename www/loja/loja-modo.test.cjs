@@ -764,5 +764,47 @@ test("base de clientes: consentimentos separados e aba Clientes", () => {
   });
   assert.deepEqual(input.customerConsent, {
     explicit: true, reuse: true, storeOffers: false, expressOffers: false,
+    crossStore: false,
   });
+});
+
+test("endereços nomeados, GPS como sugestão e consentimento entre lojas", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  // Quarta escolha separada, desmarcada por padrão.
+  assert.match(html, /type="checkbox" name="consentCrossStore"(?! checked)/);
+  assert.match(html, /outra loja da Express/);
+  // GPS só no toque do botão, nunca ao abrir a página/checkout.
+  assert.match(html, /id="gps-btn"[^>]*>Usar minha localização/);
+  assert.equal((js.match(/getCurrentPosition/g) || []).length, 1);
+  assert.match(js, /gps-btn.*addEventListener\("click"/s);
+  assert.doesNotMatch(js, /watchPosition/);
+  // Sugestão do OpenStreetMap é editável e sem coordenada no payload.
+  const suggestion = Modo.gpsSuggestionFromNominatim({ address: {
+    road: "Rua das Flores", house_number: "10", suburb: "Guanabara",
+    city: "Aracruz" } });
+  assert.deepEqual(suggestion, { street: "Rua das Flores", number: "10",
+    neighborhood: "Guanabara", city: "Aracruz",
+    display: "Rua das Flores, 10, Guanabara" });
+  assert.equal(Modo.gpsSuggestionFromNominatim({ address: {} }), null);
+  assert.equal(Modo.matchZoneForNeighborhood("Coqueiral",
+    [{ zone: "Sede e Bairros (Padrão)" }, { zone: "Coqueiral (Bairros)" }]),
+    "Coqueiral (Bairros)");
+  assert.equal(Modo.matchZoneForNeighborhood("Guanabara",
+    [{ zone: "Sede e Bairros (Padrão)" }]), null);
+  const input = Modo.buildCreateOrderInput({
+    slug: "loja", requestId: "r2", cart: [{ productId: "p1", qty: 1 }],
+    form: { nome: "Maria", telefone: "27999990001", rua: "Rua A",
+      numero: "1", bairroNome: "Centro", zona: "Sede",
+      addressId: "addr_1", addressLabel: "Casa", addressMakePrimary: true,
+      consent: { reuse: true, crossStore: true } },
+  });
+  assert.equal(input.addressLabel, "Casa");
+  assert.equal(input.addressMakePrimary, true);
+  assert.equal(input.customerConsent.crossStore, true);
+  assert.doesNotMatch(JSON.stringify(input), /lat|lng|latitude/);
+  assert.equal(Modo.addressSummary({ label: "Casa", street: "Rua A",
+    number: "1", neighborhood: "Centro" }), "Casa · Rua A, 1 · Centro");
 });

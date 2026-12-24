@@ -195,6 +195,11 @@
       <h3>Entrega</h3>
       <label>Seu nome<input name="nome" required autocomplete="name" placeholder="Nome e sobrenome"></label>
       <label>WhatsApp<input name="telefone" required inputmode="tel" autocomplete="tel" pattern="[0-9()\- ]{10,16}" title="Informe o WhatsApp com DDD" placeholder="(27) 99999-0000"></label>
+      <div id="address-choices" class="saved-customer" hidden></div>
+      <div class="btn-row">
+        <button class="btn-ghost" type="button" id="gps-btn">Usar minha localização</button>
+      </div>
+      <p class="fine" id="gps-status">Opcional: só pedimos a localização se você tocar no botão. Ela vira uma sugestão de rua/bairro para você conferir e corrigir — a coordenada não é guardada pela Express e a taxa é recalculada pelo bairro confirmado.</p>
       <div class="form-row">
         <label class="grow">Rua<input name="rua" required placeholder="Rua / avenida"></label>
         <label class="small">Número<input name="numero" required placeholder="123"></label>
@@ -204,6 +209,16 @@
         <select name="bairro" id="bairro" required><option value="">Carregando regiões e taxas…</option></select>
       </label>
       <p class="fine" id="bairro-fine">Regiões e taxas vigentes buscadas do servidor da Express. Informe o nome do bairro e escolha a região correspondente.</p>
+      <div class="form-row">
+        <label class="grow">Nome deste endereço
+          <select name="addressLabel" id="address-label">
+            <option value="Casa">Casa</option>
+            <option value="Trabalho">Trabalho</option>
+            <option value="Outro">Outro</option>
+          </select></label>
+        <label class="grow">Ou nomeie (opcional)<input name="addressLabelCustom" maxlength="30" placeholder="Ex.: Casa da mãe"></label>
+      </div>
+      <label class="radio-row"><input type="checkbox" name="addressMakePrimary"> Tornar este meu endereço principal (só vale se eu permitir guardar)</label>
       <label>Complemento (opcional)<input name="complemento" placeholder="Apto, bloco, casa…"></label>
       <label>Referência (opcional)<input name="referencia" placeholder="Perto de… / casa de muro…"></label>
       <label>Observação do pedido (opcional)<input name="observacao" placeholder="Ex.: sem cebola, ponto da carne…"></label>
@@ -214,7 +229,8 @@
         <label class="radio-row"><input type="checkbox" name="consentReuse"> Guardar meu nome, telefone e endereço <strong>nesta loja</strong> para preencher meus próximos pedidos mais rápido.</label>
         <label class="radio-row"><input type="checkbox" name="consentStoreOffers"> Receber ofertas e novidades <strong>desta loja</strong> no meu WhatsApp. Posso sair quando quiser.</label>
         <label class="radio-row"><input type="checkbox" name="consentExpressOffers"> Receber ofertas e novidades da <strong>Express Delivery</strong> no meu WhatsApp. Posso sair quando quiser.</label>
-        <small class="fine">Cada escolha é separada e desmarcada por padrão. Sem marcar, o pedido funciona igual e você não entra na base de publicidade. Ofertas valem por 12 meses; dados guardados são apagados após 24 meses sem uso ou quando você pedir.</small>
+        <label class="radio-row"><input type="checkbox" name="consentCrossStore"> Guardar meu nome, telefone e endereços na <strong>Express Delivery</strong> para sugerir meu último endereço quando eu pedir em <strong>outra loja da Express</strong>. Posso revogar quando quiser; nenhuma loja vê os endereços que usei em outras lojas.</label>
+        <small class="fine">Cada escolha é separada e desmarcada por padrão. Sem marcar, o pedido funciona igual, você não entra na base de publicidade e seus dados ficam isolados nesta loja. Ofertas valem por 12 meses; dados guardados são apagados após 24 meses sem uso ou quando você pedir. Desmarcar a última opção depois de já ter permitido revoga o reaproveitamento entre lojas.</small>
       </fieldset>
       <fieldset class="schedule-box" id="schedule-box">
         <legend>Quando entregar?</legend>

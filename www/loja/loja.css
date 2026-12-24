@@ -479,3 +479,6 @@ body.shop-login-open{overflow:hidden}
 .consent-box .radio-row{align-items:flex-start;line-height:1.35}
 .consent-box input{margin-top:3px;flex:0 0 auto}
 .customer-item{align-items:flex-start;gap:10px}
+
+.address-choice{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.address-choice .grow{flex:1;min-width:180px}
