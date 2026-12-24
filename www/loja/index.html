@@ -7,7 +7,7 @@
 <meta name="description" content="Express Delivery: sua loja, seu cliente, seu Pix. Entrega pela Express Entregas.">
 <link rel="icon" type="image/svg+xml" href="./express-delivery-logo.svg">
 <link rel="stylesheet" href="../login.css">
-<link rel="stylesheet" href="./loja.css?v=20261223-dashboard">
+<link rel="stylesheet" href="./loja.css?v=20261223-clientes">
 </head>
 <body>
 <div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração — loja, produtos, Pix e pedidos são exemplos. Entre como lojista ou abra o link de uma loja para ver a loja real.</div>
@@ -208,6 +208,14 @@
       <label>Referência (opcional)<input name="referencia" placeholder="Perto de… / casa de muro…"></label>
       <label>Observação do pedido (opcional)<input name="observacao" placeholder="Ex.: sem cebola, ponto da carne…"></label>
       <label>Cupom de desconto (opcional)<input name="cupom" placeholder="Ex.: BEMVINDO10" autocomplete="off" style="text-transform:uppercase"></label>
+      <div id="saved-customer" class="saved-customer" hidden></div>
+      <fieldset class="schedule-box consent-box" id="consent-box">
+        <legend>Guardar meus dados (opcional)</legend>
+        <label class="radio-row"><input type="checkbox" name="consentReuse"> Guardar meu nome, telefone e endereço <strong>nesta loja</strong> para preencher meus próximos pedidos mais rápido.</label>
+        <label class="radio-row"><input type="checkbox" name="consentStoreOffers"> Receber ofertas e novidades <strong>desta loja</strong> no meu WhatsApp. Posso sair quando quiser.</label>
+        <label class="radio-row"><input type="checkbox" name="consentExpressOffers"> Receber ofertas e novidades da <strong>Express Delivery</strong> no meu WhatsApp. Posso sair quando quiser.</label>
+        <small class="fine">Cada escolha é separada e desmarcada por padrão. Sem marcar, o pedido funciona igual e você não entra na base de publicidade. Ofertas valem por 12 meses; dados guardados são apagados após 24 meses sem uso ou quando você pedir.</small>
+      </fieldset>
       <fieldset class="schedule-box" id="schedule-box">
         <legend>Quando entregar?</legend>
         <label class="radio-row"><input type="radio" name="quando" value="agora" checked> O quanto antes</label>
@@ -323,6 +331,7 @@
   <div class="dash-wrap">
     <section class="dash-section" data-panel="visao" aria-label="Visão geral"></section>
     <section class="dash-section" data-panel="pedidos" aria-label="Pedidos" hidden></section>
+    <section class="dash-section" data-panel="clientes" aria-label="Clientes" hidden></section>
     <section class="dash-section" data-panel="loja" aria-label="Loja" hidden></section>
     <section class="dash-section" data-panel="horarios" aria-label="Horários" hidden></section>
     <section class="dash-section" data-panel="catalogo" aria-label="Catálogo" hidden></section>
@@ -350,7 +359,7 @@
 <script src="../vendor/firebase.bundle.js"></script>
 <script src="./loja-modo.js?v=20261223-cliente-real"></script>
 <script src="./qr.js?v=20261223-avisos"></script>
-<script src="./loja.js?v=20261223-dashboard"></script>
+<script src="./loja.js?v=20261223-clientes"></script>
 <script src="./chat-loja.js?v=20261223-avisos"></script>
 <script src="./chat-loja-ui.js?v=20261223-avisos"></script>
 </body>

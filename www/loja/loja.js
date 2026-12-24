@@ -62,6 +62,7 @@ let realStore = null;
 let realOrder = null; // { code, phone } do pedido real criado
 let lastSeenNoticeId = null; // último aviso de status mostrado na tela
 let lastRequest = null; // { fingerprint, requestId } p/ retry idempotente
+let savedCustomer = null; // perfil consentido desta loja (token do aparelho)
 let trackTimer = null;
 let activeCat = "Tudo";
 let storeOpen = true;
@@ -364,6 +365,122 @@ function renderTimeline() {
   }
 }
 
+
+/* Base de clientes consentida: token aleatório por loja no aparelho;
+ * servidor guarda só hash. Sem token, telefone sozinho não libera dados. */
+const customerTokenKey = (slug) => `express-delivery-cliente-${slug}`;
+function renderSavedCustomer() {
+  const box = $("#saved-customer");
+  if (!box) return;
+  const profile = savedCustomer?.profile;
+  box.hidden = !profile;
+  if (!profile) { box.innerHTML = ""; return; }
+  const favorites = (profile.favorites || []).slice(0, 5);
+  box.innerHTML = `<strong>Olá, ${esc(profile.name.split(" ")[0])}!</strong>
+    <p class="fine">Dados guardados nesta loja com sua permissão. Confira antes de pedir.</p>
+    <div class="btn-row">
+      ${profile.lastOrder?.items?.length ? `<button class="btn-soft" type="button" id="repeat-last-order">Repetir último pedido</button>` : ""}
+      ${favorites.length ? `<button class="btn-ghost" type="button" id="add-favorites">Adicionar favoritos</button>` : ""}
+      <button class="btn-ghost" type="button" id="customer-export">Meus dados</button>
+      <button class="btn-ghost" type="button" id="customer-delete">Apagar meus dados</button>
+    </div>
+    ${favorites.length ? `<p class="fine">Favoritos: ${favorites.map((f) => esc(f.name)).join(" · ")}</p>` : ""}`;
+  $("#repeat-last-order")?.addEventListener("click", () => {
+    addSavedItems(profile.lastOrder.items);
+  });
+  $("#add-favorites")?.addEventListener("click", () => {
+    addSavedItems(favorites.map((f) => ({ productId: f.productId, qty: 1 })));
+  });
+  $("#customer-export")?.addEventListener("click", exportSavedCustomer);
+  $("#customer-delete")?.addEventListener("click", deleteSavedCustomer);
+}
+function addSavedItems(items) {
+  let added = 0;
+  for (const item of items || []) {
+    const product = productById(item.productId);
+    if (!product?.available) continue;
+    cart.push({ lineId: nextLineId++, productId: product.id,
+      qty: Math.max(1, Math.min(99, item.qty || 1)),
+      options: (item.options || []).map((o) => ({
+        groupId: o.groupId, optionId: o.optionId })),
+      note: item.note || "" });
+    added += 1;
+  }
+  renderCatalog(); renderCart();
+  toast(added ? "Itens adicionados à sacola. Confira preços e montagem antes de confirmar."
+    : "Os itens salvos não estão disponíveis agora.");
+}
+async function loadSavedCustomer(slug) {
+  savedCustomer = null; renderSavedCustomer();
+  if (!slug || !callShop) return;
+  let token = "";
+  try { token = localStorage.getItem(customerTokenKey(slug)) || ""; } catch { /* sem storage */ }
+  if (!token) return;
+  try {
+    const result = await callShop("customerProfile",
+      { slug, customerToken: token });
+    if (!result?.profile) {
+      try { localStorage.removeItem(customerTokenKey(slug)); } catch { /* ok */ }
+      return;
+    }
+    savedCustomer = result;
+    const form = $("#delivery-form");
+    const profile = result.profile;
+    const address = profile.addresses?.[0] || {};
+    const set = (name, value) => {
+      const input = form?.elements?.[name];
+      if (input && value) input.value = value;
+    };
+    set("nome", profile.name); set("telefone", profile.phone);
+    set("rua", address.street); set("numero", address.number);
+    set("complemento", address.complement); set("referencia", address.reference);
+    set("bairroNome", address.neighborhood);
+    if (address.zone && $("#bairro")) $("#bairro").value = address.zone;
+    const check = (name, value) => {
+      const input = form?.elements?.[name];
+      if (input) input.checked = value === true;
+    };
+    check("consentReuse", profile.consents?.reuse?.granted);
+    check("consentStoreOffers", profile.consents?.storeOffers?.granted);
+    check("consentExpressOffers", result.expressOffers?.granted);
+    renderSavedCustomer(); renderCart();
+  } catch {
+    try { localStorage.removeItem(customerTokenKey(slug)); } catch { /* ok */ }
+  }
+}
+async function exportSavedCustomer() {
+  const slug = realStore?.slug;
+  let token = "";
+  try { token = localStorage.getItem(customerTokenKey(slug)) || ""; } catch { /* ok */ }
+  if (!slug || !token || !callShop) return;
+  try {
+    const data = await callShop("exportCustomerData",
+      { slug, customerToken: token });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(
+      [JSON.stringify(data, null, 2)], { type: "application/json" }));
+    a.download = "meus-dados-express-delivery.json";
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  } catch (error) { toast(error?.message || "Não foi possível baixar seus dados."); }
+}
+async function deleteSavedCustomer() {
+  const slug = realStore?.slug;
+  let token = "";
+  try { token = localStorage.getItem(customerTokenKey(slug)) || ""; } catch { /* ok */ }
+  if (!slug || !token || !callShop) return;
+  if (!window.confirm("Apagar seus dados guardados nesta loja e sair das ofertas? Pedidos encerrados ficam anonimizados.")) return;
+  try {
+    await callShop("deleteCustomerProfile", { slug, customerToken: token });
+    try { localStorage.removeItem(customerTokenKey(slug)); } catch { /* ok */ }
+    savedCustomer = null; renderSavedCustomer();
+    ["consentReuse", "consentStoreOffers", "consentExpressOffers"].forEach((name) => {
+      const input = $("#delivery-form")?.elements?.[name];
+      if (input) input.checked = false;
+    });
+    toast("Seus dados guardados foram apagados.");
+  } catch (error) { toast(error?.message || "Não foi possível apagar agora."); }
+}
+
 /* ---------- Dashboard do lojista ----------
  * Sem slug e sem sessão: primeiro a tela de login igual à do painel
  * Express (mesma conta Firebase Auth, sem seletor de perfil); a
@@ -373,7 +490,7 @@ function renderTimeline() {
  * permissão mostra aviso claro e não mistura exemplos com a conta.
  * Link público (?loja=) nunca pede login. Taxas sempre do servidor. */
 const DASH_SECTIONS = [
-  ["visao", "Visão geral"], ["pedidos", "Pedidos"], ["loja", "Loja"],
+  ["visao", "Visão geral"], ["pedidos", "Pedidos"], ["clientes", "Clientes"], ["loja", "Loja"],
   ["horarios", "Horários"], ["catalogo", "Catálogo"], ["pix", "Pix"],
   ["entrega", "Entrega"], ["cupons", "Cupons"], ["relatorios", "Relatórios"],
   ["divulgacao", "Divulgação"],
@@ -529,6 +646,7 @@ function demoDashState() {
     ],
     zones: [], orders: demoOrders, stats: demoStats(7), statsDays: 7,
     orderFilter: "todos", orderSearch: "", orderLimit: 50, expandedOrders: new Set(["demo-ord-1043"]),
+    customers: null, customersLoading: false, customerSearch: "", customerSegment: "all",
     trackingByOrder: {}, openTracking: new Set(),
     productDraft: null, categoryDraft: null, couponDraft: null,
     importDraft: null, productSearch: "", pixTest: null, alert: null,
@@ -1680,6 +1798,81 @@ function renderDivulgacao() {
     : `<div class="empty-state"><strong>Defina o endereço da loja</strong>Na aba Loja, salve nome e endereço (slug) para gerar o QR e os links.</div>`}`;
 }
 
+
+function demoCustomers() {
+  const now = Date.now();
+  return { customers: [
+    { id: "demo-cust-1", name: "Juliana (exemplo)", phone: "27999990001",
+      addresses: [{ neighborhood: "Centro" }], summary: { orders: 4, totalCents: 14800, lastOrderAt: now - 86400000 },
+      consents: { reuse: { granted: true }, storeOffers: { granted: true } },
+      canReceiveOffers: true, origin: "instagram", lastSeenAt: now - 86400000 },
+    { id: "demo-cust-2", name: "Carlos (exemplo)", phone: "27999990003",
+      addresses: [{ neighborhood: "Jequitibá" }], summary: { orders: 1, totalCents: 3900, lastOrderAt: now - 40 * 86400000 },
+      consents: { reuse: { granted: true }, storeOffers: { granted: false } },
+      canReceiveOffers: false, origin: "direto", lastSeenAt: now - 40 * 86400000 },
+  ], totals: { all: 2, offers: 1, reuse: 2 } };
+}
+async function loadCustomers() {
+  if (isDemoDash()) { dash.customers = demoCustomers(); return; }
+  if (dash.mode !== "real" || dash.adminOnly || !callShop) return;
+  dash.customersLoading = true; renderSection("clientes");
+  try {
+    dash.customers = await callShop("listCustomers", {
+      search: dash.customerSearch || "", segment: dash.customerSegment || "all",
+    });
+  } catch (error) {
+    dashError(error, "Não foi possível buscar os clientes.");
+  } finally {
+    dash.customersLoading = false; renderSection("clientes");
+  }
+}
+function renderClientes() {
+  const panel = dashPanel("clientes");
+  if (!panel) return;
+  if (dash.mode === "real" && !dash.customers && !dash.customersLoading) {
+    loadCustomers();
+  }
+  const data = isDemoDash() ? (dash.customers || demoCustomers()) : dash.customers;
+  const customers = data?.customers || [];
+  const segments = [["all", "Todos"], ["offers", "Aceitam ofertas"],
+    ["reuse", "Dados guardados"], ["recent30", "Últimos 30 dias"],
+    ["inactive60", "Sem pedir há 60 dias"], ["frequent", "Frequentes (3+)"]];
+  panel.innerHTML = `
+    <h2 class="sec-title">Clientes</h2>
+    <p class="sec-sub">Base da sua loja, só com permissão do cliente. Reaproveitar dados e receber ofertas são escolhas separadas; sem aceitar ofertas, o cliente nunca entra em exportação ou publicidade.</p>
+    <div class="dash-grid">
+      <div class="stat-card highlight"><span>Clientes guardados</span><strong>${data?.totals?.all ?? "—"}</strong></div>
+      <div class="stat-card"><span>Aceitam ofertas</span><strong>${data?.totals?.offers ?? "—"}</strong><small>consentimento válido</small></div>
+      <div class="stat-card"><span>Dados reaproveitáveis</span><strong>${data?.totals?.reuse ?? "—"}</strong></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>Base consentida</h2>
+        <div class="btn-row">
+          <button class="btn-ghost" type="button" data-action="customers-refresh">Atualizar</button>
+          <button class="btn-soft" type="button" data-action="customers-export">Exportar contatos consentidos</button>
+        </div></div>
+      <label class="search-box"><span class="sr-only">Buscar cliente</span>
+        <input type="search" data-input="customer-search" value="${esc(dash.customerSearch || "")}"
+          placeholder="Buscar por nome ou telefone…" autocomplete="off"></label>
+      <div class="filter-chips" role="group" aria-label="Segmentos de clientes">
+        ${segments.map(([id, label]) => `<button type="button" class="chip ${dash.customerSegment === id ? "active" : ""}"
+          data-action="customers-segment" data-segment="${id}" aria-pressed="${dash.customerSegment === id}">${label}</button>`).join("")}
+      </div>
+      <p class="fine">Publicidade responsável: exportação só de quem aceitou ofertas desta loja, consentimento por 12 meses, no máximo 1 campanha registrada a cada 7 dias por cliente e nada é enviado automaticamente. Ao enviar por fora, inclua como sair da lista.</p>
+      ${dash.customersLoading ? `<p class="fine">Buscando clientes…</p>`
+        : customers.length ? customers.map((c) => `
+        <article class="merchant-item customer-item">
+          <span class="grow"><strong>${esc(c.name)}</strong>
+            <small>${esc(c.phone)}${c.addresses?.[0]?.neighborhood ? ` · ${esc(c.addresses[0].neighborhood)}` : ""} · origem ${esc(Modo.originLabel(c.origin || "direto"))}</small>
+            <small>${c.summary?.orders || 0} pedido(s) guardado(s) · ${centsMoney(c.summary?.totalCents || 0)} · último ${c.summary?.lastOrderAt ? fmtDate(c.summary.lastOrderAt) : "—"}</small>
+            <small>Dados: ${c.consents?.reuse?.granted ? "guardados" : "não guardar"} · Ofertas: ${c.canReceiveOffers ? "aceita" : "não aceita"}${c.lastOutreachAt ? ` · última campanha ${fmtDate(c.lastOutreachAt)}` : ""}</small>
+          </span>
+          ${c.canReceiveOffers ? `<button class="btn-ghost" type="button" data-action="customer-outreach" data-id="${esc(c.id)}">Registrar envio</button>` : ""}
+        </article>`).join("")
+        : `<p class="fine">Nenhum cliente neste segmento ainda. Quando um cliente marcar a permissão no pedido, ele aparece aqui.</p>`}
+    </div>`;
+}
+
 function renderRelatorios() {
   const stats = dash.stats;
   dashPanel("relatorios").innerHTML = `
@@ -1840,7 +2033,7 @@ function renderAprovacoes() {
 }
 
 const DASH_RENDERERS = {
-  visao: renderVisao, pedidos: renderPedidos, loja: renderLoja,
+  visao: renderVisao, pedidos: renderPedidos, clientes: renderClientes, loja: renderLoja,
   horarios: renderHorarios, catalogo: renderCatalogo, pix: renderPix,
   entrega: renderEntrega, cupons: renderCupons, relatorios: renderRelatorios,
   divulgacao: renderDivulgacao,
@@ -2617,6 +2810,40 @@ const dashActions = {
       renderSection("cupons");
     } catch (error) { dashError(error); }
   },
+  "customers-refresh": async () => { await loadCustomers(); },
+  "customers-segment": async (btn) => {
+    dash.customerSegment = btn.dataset.segment;
+    if (isDemoDash()) { renderSection("clientes"); return; }
+    await loadCustomers();
+  },
+  "customers-export": async (btn) => {
+    if (isDemoDash()) { demoToast("Exportação de exemplo: só contatos que aceitam ofertas."); return; }
+    btn.disabled = true;
+    try {
+      const result = await callShop("exportCustomers", {});
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(["\ufeff" + (result.csv || "")],
+        { type: "text/csv;charset=utf-8" }));
+      a.download = result.filename || "clientes-consentidos.csv";
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast(`${result.count || 0} contato(s) consentido(s) exportado(s).`);
+    } catch (error) { dashError(error, "Não foi possível exportar agora."); }
+    finally { btn.disabled = false; }
+  },
+  "customer-outreach": async (btn) => {
+    const campaign = window.prompt(
+      "Nome da campanha que você enviou por fora (a Express não envia automaticamente):",
+      "Oferta da loja");
+    if (!campaign) return;
+    if (isDemoDash()) { demoToast("Envio de exemplo registrado."); return; }
+    try {
+      const result = await callShop("recordCustomerOutreach",
+        { campaign, customerIds: [btn.dataset.id] });
+      toast(result.recorded ? "Envio registrado para controle de frequência."
+        : `Não registrado: ${result.skipped?.[0]?.reason || "cliente não elegível"}.`);
+      await loadCustomers();
+    } catch (error) { dashError(error, "Não foi possível registrar o envio."); }
+  },
   "report-days": async (btn) => {
     dash.statsDays = +btn.dataset.days;
     if (isDemoDash()) {
@@ -2910,6 +3137,13 @@ function bindDashboard() {
       if (again) { again.focus(); again.setSelectionRange(pos, pos); }
       return;
     }
+    const customerSearch = event.target.closest("[data-input=customer-search]");
+    if (customerSearch) {
+      dash.customerSearch = customerSearch.value;
+      clearTimeout(dash.customerSearchTimer);
+      dash.customerSearchTimer = setTimeout(() => loadCustomers(), 350);
+      return;
+    }
     const search = event.target.closest("[data-input=product-search]");
     if (search) {
       dash.productSearch = search.value;
@@ -3184,7 +3418,7 @@ function emptyRealDashState() {
     settings: { notifyNewOrder: true, notifyPix: true, notifyDelivery: true } };
   state.pix = { configured: false, keyMasked: "", receiverName: "", city: "" };
   state.categories = []; state.products = []; state.coupons = [];
-  state.orders = []; state.stats = null;
+  state.orders = []; state.stats = null; state.customers = null;
   state.expandedOrders = new Set();
   state.hasStorefront = false;
   return state;
@@ -3764,6 +3998,7 @@ async function loadRealStore(slug) {
     const store = await callShop("getStorefront", { slug });
     if (!store?.name) throw Object.assign(new Error("vazia"), { code: "functions/not-found" });
     applyRealStore(store);
+    loadSavedCustomer(store.slug).catch(() => {});
     // Visita agregada por origem (hash no servidor, sem dado pessoal).
     let visitorId = "";
     try {
@@ -3808,6 +4043,11 @@ async function createRealOrder(formEl) {
     scheduledFor: String(data.get("quando") || "") === "agendar"
       ? new Date(String(data.get("agendadoPara") || "")).getTime() : null,
     origin: Modo.originFromUrl(location.search),
+    consent: {
+      reuse: data.get("consentReuse") === "on",
+      storeOffers: data.get("consentStoreOffers") === "on",
+      expressOffers: data.get("consentExpressOffers") === "on",
+    },
   };
   if (form.scheduledFor && !Number.isFinite(form.scheduledFor)) {
     toast("Escolha uma data e hora válidas para o agendamento."); return;
@@ -3826,6 +4066,13 @@ async function createRealOrder(formEl) {
       return;
     }
     realOrder = { code: order.code, phone: input.customer.phone };
+    if (order.customerProfile?.customerToken && slug) {
+      try {
+        localStorage.setItem(customerTokenKey(slug),
+          order.customerProfile.customerToken);
+      } catch { /* aparelho sem storage: código+telefone continua valendo */ }
+      loadSavedCustomer(slug).catch(() => {});
+    }
     $("#pix-receiver").textContent = order.pix.receiverName || realStore.name;
     $("#pix-intro").firstChild.textContent = "Pague direto para ";
     $("#qr-demo").hidden = true; // sem lib de QR no projeto: copia-e-cola, sem CDN

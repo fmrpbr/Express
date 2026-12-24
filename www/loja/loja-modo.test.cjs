@@ -540,7 +540,7 @@ test("rastreio visível: link oficial, rótulos da corrida e botão do lojista",
   assert.match(ui, /showTracking\(order\)/);
   assert.match(ui, /Acompanhar entrega no rastreio/);
   // Cache velho não segura a página sem rastreio.
-  assert.match(html, /loja\.js\?v=20261223-dashboard/);
+  assert.match(html, /loja\.js\?v=20261223-clientes/);
 });
 
 test("dashboard mostra consulta e último aviso visto pelo cliente", () => {
@@ -587,8 +587,8 @@ test("dashboard logado tem atalho Entregas Express — Pedir motoboy (nova aba)"
   assert.match(css, /\.express-link-card\{/);
   assert.match(css, /\.btn-express\{/);
   // Cache velho não segura a página sem o atalho.
-  assert.match(html, /loja\.css\?v=20261223-dashboard/);
-  assert.match(html, /loja\.js\?v=20261223-dashboard/);
+  assert.match(html, /loja\.css\?v=20261223-clientes/);
+  assert.match(html, /loja\.js\?v=20261223-clientes/);
 });
 
 
@@ -721,7 +721,7 @@ test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => 
   assert.match(js, /visibilitychange/);
   assert.match(js, /Pedidos e status atualizam automaticamente a cada 15 segundos/);
   assert.match(js, /ordersUpdatedAt = Date\.now\(\)/);
-  assert.match(html, /loja\.js\?v=20261223-dashboard/);
+  assert.match(html, /loja\.js\?v=20261223-clientes/);
 });
 
 test("identidade Express Delivery com sacola; entregas seguem Express Entregas", () => {
@@ -740,4 +740,29 @@ test("identidade Express Delivery com sacola; entregas seguem Express Entregas",
   assert.doesNotMatch(html, /ENTREGAS · ARACRUZ/);
   assert.match(js, /Express Delivery — sua loja/);
   assert.match(cadastro, /Express Delivery é a loja e os pedidos; Express Entregas é a entrega/);
+});
+
+
+test("base de clientes: consentimentos separados e aba Clientes", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  for (const name of ["consentReuse", "consentStoreOffers", "consentExpressOffers"]) {
+    assert.match(html, new RegExp(`type="checkbox" name="${name}"(?! checked)`));
+  }
+  assert.match(html, /Cada escolha é separada e desmarcada por padrão/);
+  assert.match(html, /data-panel="clientes"/);
+  assert.match(js, /\["clientes", "Clientes"\]/);
+  assert.match(js, /Exportar contatos consentidos/);
+  assert.match(js, /customerProfile/);
+  assert.match(js, /Repetir último pedido/);
+  const input = Modo.buildCreateOrderInput({
+    slug: "loja", requestId: "r1", cart: [{ productId: "p1", qty: 1 }],
+    form: { nome: "Maria", telefone: "27999990001", rua: "Rua A", numero: "1",
+      bairroNome: "Centro", zona: "Sede", consent: { reuse: true } },
+  });
+  assert.deepEqual(input.customerConsent, {
+    explicit: true, reuse: true, storeOffers: false, expressOffers: false,
+  });
 });

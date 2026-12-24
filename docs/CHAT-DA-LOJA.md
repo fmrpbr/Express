@@ -89,7 +89,7 @@ Mesma Function callable `shop`, sem ação nova:
 |---|---|
 | `getStorefront` | Loja aprovada, catálogo com grupos de montagem, áreas/taxas do servidor, `acceptingOrders` e bloco `chat {channel, origin, label}`. |
 | `quoteCart` | Cotação da sacola (opções, cupom, taxa vigente, agendamento) sem criar pedido; avisos estruturados quando não dá para fechar. |
-| `createOrder` | `channel:"loja-chat"`, `confirmed:true` obrigatório (sem isso o servidor recusa com `needsConfirmation`), origem forçada, preço/taxa recalculados no servidor, idempotente por `requestId`. |
+| `createOrder` | `channel:"loja-chat"`, `confirmed:true` obrigatório (sem isso o servidor recusa com `needsConfirmation`), origem forçada, preço/taxa recalculados no servidor, idempotente por `requestId`. Base de clientes só com `customerConsent` explícito e separado (reaproveitar × ofertas da loja × ofertas Express); sem isso, nada é guardado para publicidade. Ver `docs/BASE-DE-CLIENTES.md`. |
 | `reportPaid` / `orderStatus` | "Já paguei" e acompanhamento por código+telefone, com link de rastreio clicável quando há corrida. |
 | `orderUpdates` | Novidades desde `since` (cursor opaco; devolve `nextSince`, `events[]` com mensagem pronta e link de rastreio quando há corrida, `terminal` e `polling {intervalSeconds:20, active}`). `channel:"loja-chat"` e `ackEventIds` registram a consulta e os avisos vistos para o dashboard. |
 | `rescheduleOrder` / `cancelScheduled` | Remarcar/cancelar agendamento nas regras existentes. |

@@ -309,6 +309,12 @@
       ...((form.cupom || "").trim() ? { couponCode: form.cupom.trim().toUpperCase() } : {}),
       selectedZone: form.zona,
       notes: (form.observacao || "").trim(),
+      ...(form.consent ? { customerConsent: {
+        explicit: true,
+        reuse: form.consent.reuse === true,
+        storeOffers: form.consent.storeOffers === true,
+        expressOffers: form.consent.expressOffers === true,
+      } } : {}),
     };
   }
 

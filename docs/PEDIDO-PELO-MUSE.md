@@ -92,8 +92,15 @@ Regras que o Muse do cliente deve seguir:
   nunca fingir pedido criado.
 - Mostrar resumo completo (itens com montagem, endereço, bairro,
   taxa, total, agendamento) e esperar o "sim" antes de `createOrder`.
-- Guardar nome/telefone/endereço do cliente só com o consentimento
-  dele, no Muse dele; o backend não cria conta do cliente.
+- Base de clientes: perguntar separadamente se ele quer (1) guardar
+  dados nesta loja para próximos pedidos, (2) receber ofertas desta
+  loja e (3) receber ofertas da Express Delivery. Só enviar
+  `customerConsent {explicit:true, reuse, storeOffers, expressOffers}`
+  no `createOrder` com as respostas dele; sem perguntar, omitir o campo
+  e nada entra na base. Perfil salvo pode ser consultado com
+  `customerProfile {slug, orderCode, phone}` para preencher endereço,
+  repetir último pedido/favoritos, baixar dados ou apagar. Ver
+  `docs/BASE-DE-CLIENTES.md`.
 - Depois de criar, guardar código do pedido + telefone e o marco
   `updates.nextSince` para os avisos; ao verificar novidades, mostrar
   só os eventos novos, confirmar os vistos com `ackEventIds` e parar
