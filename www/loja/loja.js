@@ -3415,8 +3415,45 @@ function bindDashboard() {
  * a loja de exemplo só aparece sem login e com escolha explícita da
  * demonstração. Link público (?loja=) é dono da própria tela. */
 let previewIdentity = null;
+/* Bloco "Horários e entrega": linhas limpas dentro do card, recolhido.
+ * Antes era um parágrafo único com áreas, os sete dias e avisos
+ * misturados — embolado e coberto pelo botão do chat. */
+function storeInfoHtml({ areas = [], hours = null, note = "" } = {}) {
+  const sections = [];
+  const hourRows = Modo.hoursGroupedRows(hours);
+  if (hourRows.length) {
+    sections.push(`<h3>Horários</h3><dl class="info-rows">${hourRows.map((r) =>
+      `<div><dt>${esc(r.label)}</dt><dd>${esc(r.value)}</dd></div>`).join("")}</dl>`);
+  }
+  const areaRows = (areas || []).filter((a) => a && a.zone);
+  if (areaRows.length) {
+    sections.push(`<h3>Entrega</h3><dl class="info-rows">${areaRows.map((a) =>
+      `<div><dt>${esc(a.zone)}</dt><dd>${money((a.deliveryFeeCents || 0) / 100)}</dd></div>`).join("")}</dl>`);
+  }
+  if (note) sections.push(`<p class="info-note">${esc(note)}</p>`);
+  return sections.join("");
+}
+function setStoreInfo(html) {
+  const box = $("#store-info");
+  if (!box) return;
+  $("#store-info-body").innerHTML = html || "";
+  box.hidden = !html;
+  if (!html) box.open = false;
+}
+function setHeroCover(coverUrl) {
+  const cover = document.querySelector(".hero-cover");
+  if (!cover) return;
+  if (Modo.isHttpsUrl(coverUrl) || /^data:image\//.test(coverUrl || "")) {
+    cover.style.setProperty("--hero-cover-image",
+      `url("${String(coverUrl).replace(/"/g, "")}")`);
+    cover.classList.add("has-image");
+  } else {
+    cover.style.removeProperty("--hero-cover-image");
+    cover.classList.remove("has-image");
+  }
+}
 function renderCustomerHero({ name, sub, badge, badgeClosed, logoUrl = "",
-    coverUrl = "", factsHtml, heroNote, howNote }) {
+    coverUrl = "", factsHtml, infoHtml, howNote }) {
   $("#store-name").textContent = name;
   $("#store-sub").textContent = sub;
   const badgeEl = $("#store-status");
@@ -3428,13 +3465,9 @@ function renderCustomerHero({ name, sub, badge, badgeClosed, logoUrl = "",
   } else {
     logo.textContent = String(name || "LO").slice(0, 2).toUpperCase();
   }
-  const cover = document.querySelector(".hero-cover");
-  if (Modo.isHttpsUrl(coverUrl) || /^data:image\//.test(coverUrl || "")) {
-    cover.style.backgroundImage = `url("${coverUrl.replace(/"/g, "")}")`;
-    cover.style.backgroundSize = "cover"; cover.style.backgroundPosition = "center";
-  } else { cover.style.backgroundImage = ""; }
+  setHeroCover(coverUrl);
   if (factsHtml) $("#store-facts").innerHTML = factsHtml;
-  if (heroNote !== undefined) $("#hero-note").textContent = heroNote;
+  if (infoHtml !== undefined) setStoreInfo(infoHtml);
   if (howNote !== undefined) $("#how-note").textContent = howNote;
 }
 const DEMO_FACTS_HTML = `<li><strong>30–45 min</strong><span>tempo estimado</span></li>
@@ -3496,7 +3529,7 @@ function syncCustomerPreview() {
       badgeClosed: !storeOpen,
       logoUrl: dash.store.logoUrl, coverUrl: dash.store.coverUrl,
       factsHtml: DEMO_FACTS_HTML,
-      heroNote: "* Taxas vigentes da Express em Aracruz, buscadas do servidor. A loja e os produtos são de exemplo; o valor final aparece antes do pagamento, conforme a região.",
+      infoHtml: storeInfoHtml({ note: "* Taxas vigentes da Express em Aracruz, buscadas do servidor. A loja e os produtos são de exemplo; o valor final aparece antes do pagamento, conforme a região." }),
       howNote: "Você compra direto da loja. A Express cuida da entrega. Participação gratuita durante a fase de testes em Aracruz.",
     });
     $("#pix-receiver").textContent = "Sabor da Lú (exemplo)";
@@ -3527,9 +3560,6 @@ function syncCustomerPreview() {
       if (fees.length) facts.push(`<li><strong>a partir de ${money(Math.min(...fees) / 100)}</strong><span>entrega, conforme a área</span></li>`);
       if (store.minOrderCents > 0) facts.push(`<li><strong>${money(store.minOrderCents / 100)}</strong><span>pedido mínimo (produtos)</span></li>`);
       facts.push("<li><strong>Pix direto</strong><span>para a loja</span></li>");
-      const hours = Modo.hoursSummary(store.hours);
-      const areasText = store.areas
-        .map((a) => `${a.zone}: ${money((a.deliveryFeeCents || 0) / 100)}`).join(" · ");
       renderCustomerHero({
         name: store.name,
         sub: store.description || "Peça direto da loja, com entrega Express.",
@@ -3537,11 +3567,8 @@ function syncCustomerPreview() {
         badgeClosed: !store.acceptingOrders,
         logoUrl: store.logoUrl, coverUrl: store.coverUrl,
         factsHtml: facts.join(""),
-        heroNote: [
-          "Prévia do lojista: é assim que o cliente vê a sua loja no link público.",
-          areasText ? `Entrega — ${areasText}.` : "",
-          hours ? `Horários: ${hours}.` : "",
-        ].filter(Boolean).join(" "),
+        infoHtml: storeInfoHtml({ areas: store.areas, hours: store.hours,
+          note: "Prévia do lojista: é assim que o cliente vê a sua loja no link público." }),
         howNote: `Você compra direto de ${store.name}: quem vende e recebe o Pix é a loja. A Express organiza a entrega.`,
       });
       $("#pix-receiver").textContent = store.name;
@@ -3603,7 +3630,7 @@ function syncCustomerPreview() {
   const state = states[kind] || states.empty;
   renderCustomerHero({
     name: state.name, sub: state.sub, badge: state.badge, badgeClosed: true,
-    factsHtml: EMPTY_FACTS_HTML, heroNote: "", howNote:
+    factsHtml: EMPTY_FACTS_HTML, infoHtml: "", howNote:
       "Você compra direto da loja. A Express cuida da entrega. Participação gratuita durante a fase de testes em Aracruz.",
   });
   document.title = "Express Delivery — sua loja, seu cliente, seu Pix";
@@ -4098,12 +4125,7 @@ function applyRealStore(store) {
   badge.textContent = Modo.acceptingLabel(store);
   badge.classList.toggle("closed", !storeOpen);
   $("#store-sub").textContent = store.description || "Peça direto da loja, com entrega Express.";
-  if (/^https:\/\//.test(store.coverUrl || "")) {
-    const cover = document.querySelector(".hero-cover");
-    cover.style.backgroundImage = `url("${store.coverUrl.replace(/"/g, "")}")`;
-    cover.style.backgroundSize = "cover";
-    cover.style.backgroundPosition = "center";
-  }
+  setHeroCover(store.coverUrl);
   const logo = $("#store-logo");
   if (/^https:\/\//.test(store.logoUrl || "")) {
     logo.innerHTML = `<img src="${esc(store.logoUrl)}" alt="">`;
@@ -4117,14 +4139,8 @@ function applyRealStore(store) {
   if (store.minOrderCents > 0) facts.push(`<li><strong>${money(store.minOrderCents / 100)}</strong><span>pedido mínimo (produtos)</span></li>`);
   facts.push("<li><strong>Pix direto</strong><span>para a loja</span></li>");
   $("#store-facts").innerHTML = facts.join("");
-  const hours = Modo.hoursSummary(store.hours);
-  const areasText = (store.areas || [])
-    .map((a) => `${a.zone}: ${money((a.deliveryFeeCents || 0) / 100)}`).join(" · ");
-  $("#hero-note").textContent = [
-    areasText ? `Entrega — ${areasText}.` : "",
-    hours ? `Horários: ${hours}.` : "",
-    "Valores exibidos são prévia; o total que vale é o confirmado ao criar o pedido.",
-  ].filter(Boolean).join(" ");
+  setStoreInfo(storeInfoHtml({ areas: store.areas, hours: store.hours,
+    note: "Valores exibidos são prévia; o total que vale é o confirmado ao criar o pedido." }));
   $("#how-note").textContent =
     `Você compra direto de ${store.name}: quem vende e recebe o Pix é a loja. A Express organiza a entrega.`;
   const museBox = $("#muse-box");

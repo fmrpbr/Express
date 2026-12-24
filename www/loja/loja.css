@@ -13,26 +13,53 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .switch-btn{border:0;background:transparent;padding:9px 16px;border-radius:999px;cursor:pointer;font-weight:600;color:var(--muted);min-height:44px}
 .switch-btn.active{background:var(--navy);color:#fff}
 /* Cliente */
-.store-hero{max-width:1080px;margin:0 auto;padding:0 clamp(16px,4vw,40px)}
-.hero-cover{height:190px;flex:none;border-radius:0 0 28px 28px;background:linear-gradient(120deg,#8f0f1c,var(--red) 45%,#ff6a3d);background-size:cover;background-position:center;background-repeat:no-repeat;position:relative;overflow:hidden}
-.hero-pattern{position:absolute;inset:0;background:radial-gradient(circle at 85% 20%,rgba(255,255,255,.35),transparent 34%),radial-gradient(circle at 12% 90%,rgba(6,29,39,.35),transparent 40%)}
-.hero-card{display:flex;gap:18px;align-items:flex-end;margin:-52px 18px 0;background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);padding:22px;position:relative}
-.store-logo{display:grid;place-items:center;width:88px;height:88px;aspect-ratio:1/1;flex:0 0 88px;overflow:hidden;position:relative;border-radius:22px;background:var(--navy);color:#fff;font-size:1.7rem;font-weight:900;border:4px solid #fff;margin-top:-58px}
-.store-meta h1{margin:0 0 4px;font-size:clamp(1.5rem,4vw,2.1rem);letter-spacing:-.02em;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.badge-open{background:#e6f6ef;color:var(--green);font-size:.78rem;font-weight:800;padding:5px 10px;border-radius:999px}
+/* Topo da loja pública — revisão visual profissional (2026-12-24):
+ * capa como fundo ambiente tratado (nunca compete com a logo nem
+ * corta letras gigantes), card em grade com hierarquia clara, fatos
+ * em blocos escaneáveis e horários/entrega em linhas recolhidas. */
+.store-hero{max-width:1080px;margin:0 auto;padding:18px clamp(14px,4vw,40px) 0}
+.hero-cover{height:148px;border-radius:24px;background:linear-gradient(120deg,#8f0f1c,var(--red) 48%,#ff6a3d);position:relative;overflow:hidden;box-shadow:inset 0 -60px 70px rgba(6,29,39,.28)}
+.hero-cover::before{content:"";position:absolute;inset:-24px;background-image:var(--hero-cover-image,none);background-size:cover;background-position:center 38%;filter:blur(3px) saturate(1.05) brightness(.92);transform:scale(1.04)}
+.hero-cover::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(6,29,39,.06),rgba(6,29,39,.34))}
+.hero-pattern{position:absolute;inset:0;z-index:1;background:radial-gradient(circle at 88% 12%,rgba(255,255,255,.28),transparent 36%)}
+.hero-card{display:grid;grid-template-columns:84px minmax(0,1fr);column-gap:16px;row-gap:16px;align-items:center;margin:-40px 14px 0;background:#fff;border:1px solid rgba(6,29,39,.06);border-radius:22px;box-shadow:0 18px 44px rgba(6,29,39,.13);padding:20px;position:relative;z-index:2}
+.store-logo{display:grid;place-items:center;width:84px;height:84px;aspect-ratio:1/1;overflow:hidden;position:relative;border-radius:20px;background:var(--navy);color:#fff;font-size:1.55rem;font-weight:900;border:3px solid #fff;box-shadow:0 10px 24px rgba(6,29,39,.18)}
+.store-meta{min-width:0}
+.store-meta h1{margin:0;font-size:clamp(1.55rem,5vw,2.15rem);line-height:1.08;letter-spacing:-.025em;overflow-wrap:anywhere}
+.badge-open{display:inline-flex;align-items:center;gap:7px;margin-top:9px;background:#e7f6ef;color:var(--green);font-size:.8rem;font-weight:850;padding:6px 11px;border-radius:999px}
+.badge-open::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;box-shadow:0 0 0 4px rgba(18,128,92,.14)}
 .badge-open.closed{background:#fdecec;color:var(--red-dark)}
-.store-sub{margin:0;color:var(--muted)}
-.store-facts{display:flex;flex-wrap:wrap;gap:10px 28px;list-style:none;margin:14px 0 0;padding:0}
-.store-facts li{display:flex;flex-direction:column}.store-facts span{color:var(--muted);font-size:.8rem}
-.hero-note{color:var(--muted);font-size:.82rem;margin:10px 18px 0}
-.catalog-wrap{max-width:1080px;margin:0 auto;padding:18px clamp(16px,4vw,40px) 8px}
-.search-box input{width:100%;padding:15px 18px;border:1px solid var(--line);border-radius:14px;background:#fff;font-size:1rem}
+.badge-open.closed::before{box-shadow:0 0 0 4px rgba(199,12,29,.12)}
+.store-sub{margin:5px 0 0;color:var(--muted);font-size:.98rem}
+.store-facts{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;list-style:none;margin:0;padding:0}
+.store-facts li{display:flex;flex-direction:column;gap:2px;background:#f7f8f6;border:1px solid #edf0ec;border-radius:15px;padding:12px 14px;min-width:0}
+.store-facts strong{font-size:1rem;line-height:1.2;overflow-wrap:anywhere}
+.store-facts span{color:var(--muted);font-size:.78rem;line-height:1.3}
+.store-info{grid-column:1/-1;border-top:1px solid var(--line);padding-top:4px}
+.store-info summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:46px;cursor:pointer;font-weight:850;list-style:none}
+.store-info summary::-webkit-details-marker{display:none}
+.store-info summary::after{content:"›";font-size:1.45rem;line-height:1;color:var(--muted);transform:rotate(90deg);transition:transform .18s ease}
+.store-info[open] summary::after{transform:rotate(-90deg)}
+.store-info-body{padding:2px 0 6px}
+.store-info-body h3{margin:14px 0 6px;font-size:.78rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.info-rows{margin:0}
+.info-rows>div{display:flex;justify-content:space-between;gap:18px;padding:9px 0;border-bottom:1px solid #eef1ee}
+.info-rows>div:last-child{border-bottom:0}
+.info-rows dt{color:var(--ink)}
+.info-rows dd{margin:0;font-weight:800;text-align:right;white-space:nowrap}
+.info-note{margin:12px 0 2px;color:var(--muted);font-size:.84rem;line-height:1.5}
+.catalog-wrap{max-width:1080px;margin:0 auto;padding:22px clamp(14px,4vw,40px) 8px}
+.search-box{position:relative;display:block}
+.search-box::before{content:"";position:absolute;left:17px;top:50%;width:17px;height:17px;transform:translateY(-54%);border:2.4px solid #8a979d;border-radius:50%;pointer-events:none}
+.search-box::after{content:"";position:absolute;left:33px;top:calc(50% + 8px);width:9px;height:2.4px;background:#8a979d;border-radius:99px;transform:rotate(45deg);pointer-events:none}
+.search-box input{width:100%;min-height:56px;padding:15px 18px 15px 50px;border:1px solid #dfe4e0;border-radius:17px;background:#fff;font-size:1rem;box-shadow:0 8px 24px rgba(6,29,39,.06)}
+.search-box input:focus{border-color:#f3a6ad;box-shadow:0 0 0 4px rgba(237,23,38,.1);outline:none}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:14px 2px;position:sticky;top:65px;background:var(--paper);z-index:20;scrollbar-width:none}
 .chip{flex:0 0 auto;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:999px;padding:10px 18px;font-weight:700;cursor:pointer;min-height:44px}
 .chip.active{background:var(--red);border-color:var(--red);color:#fff}
 .cat-title{font-size:1.25rem;margin:22px 0 12px;letter-spacing:-.01em}
 .product-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
-.product{display:flex;gap:14px;background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:16px;align-items:stretch}
+.product{display:flex;gap:14px;background:#fff;border:1px solid #e7ebe7;border-radius:20px;padding:16px;align-items:stretch;box-shadow:0 8px 26px rgba(6,29,39,.05)}
 .product.unavailable{opacity:.55}
 .product-info{flex:1;display:flex;flex-direction:column}
 .product-info h3{margin:0 0 4px;font-size:1.02rem}
@@ -44,7 +71,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .qty{display:inline-flex;align-items:center;gap:12px;margin-top:8px;align-self:flex-end}
 .qty button{width:40px;height:40px;border-radius:12px;border:1px solid var(--line);background:#fff;font-size:1.15rem;cursor:pointer;font-weight:800}
 .empty{color:var(--muted);text-align:center;padding:32px 0}
-.how{max-width:1080px;margin:0 auto;padding:26px clamp(16px,4vw,40px) 110px}
+.how{max-width:1080px;margin:0 auto;padding:26px clamp(14px,4vw,40px) 128px}
 .how ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;list-style:none;padding:0;counter-reset:step}
 .how li{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:18px;display:flex;flex-direction:column;gap:4px}
 .how li::before{counter-increment:step;content:counter(step);width:32px;height:32px;display:grid;place-items:center;border-radius:50%;background:var(--red);color:#fff;font-weight:900;margin-bottom:6px}
@@ -129,8 +156,13 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:92px;z-index:60;background:var(--navy);color:#fff;padding:13px 20px;border-radius:999px;box-shadow:var(--shadow);max-width:calc(100% - 32px);text-align:center}
 @media(max-width:640px){
   .topbar{flex-direction:column;align-items:stretch}.topbar-actions{justify-content:stretch}.view-switch{flex:1;justify-content:center}.switch-btn{flex:1}.dashboard-store-btn{flex:1}
-  .hero-card{flex-direction:column;align-items:flex-start;margin:-44px 4px 0}
-  .store-logo{margin-top:-64px}
+  .store-hero{padding-top:12px}
+  .hero-cover{height:128px;border-radius:20px}
+  .hero-card{grid-template-columns:72px minmax(0,1fr);column-gap:13px;margin:-34px 6px 0;padding:17px 16px;border-radius:20px}
+  .store-logo{width:72px;height:72px;border-radius:18px;font-size:1.3rem}
+  .store-facts{gap:8px}
+  .store-facts li{padding:10px 11px;border-radius:13px}
+  .store-facts strong{font-size:.92rem}
   .product-grid{grid-template-columns:1fr}
   .chips{top:118px}
   .sheet{border-radius:22px 22px 0 0}
@@ -409,15 +441,15 @@ body.shop-login-open{overflow:hidden}
  * Botão flutuante circular com o avatar aprovado; painel mobile-first.
  * Não cobre a sacola: sobe acima da barra (.above-cart) e some com
  * checkout/montagem/login abertos (chat-loja-ui.js). */
-.chat-fab{position:fixed;right:16px;bottom:18px;z-index:45;display:flex;flex-direction:column;
-  align-items:center;gap:2px;border:0;background:transparent;cursor:pointer;padding:0;
-  filter:drop-shadow(0 10px 24px rgba(6,29,39,.35))}
-.chat-fab.above-cart{bottom:92px}
-.chat-fab img{width:64px;height:64px;border-radius:50%;object-fit:cover;background:#fff;
-  border:3px solid var(--red)}
-.chat-fab-label{background:var(--red);color:#fff;font-weight:900;font-size:.72rem;
-  padding:3px 10px;border-radius:999px;margin-top:-12px;position:relative}
-.chat-fab:hover img{border-color:var(--red-dark)}
+.chat-fab{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:45;
+  display:flex;align-items:center;gap:9px;border:1px solid rgba(255,255,255,.65);
+  background:var(--red);color:#fff;cursor:pointer;padding:6px 16px 6px 6px;border-radius:999px;
+  box-shadow:0 16px 36px rgba(199,12,29,.34);min-height:56px}
+.chat-fab.above-cart{bottom:calc(90px + env(safe-area-inset-bottom))}
+.chat-fab img{width:44px;height:44px;border-radius:50%;object-fit:cover;background:#fff;
+  border:2px solid #fff;flex:0 0 auto}
+.chat-fab-label{font-weight:900;font-size:.88rem;white-space:nowrap}
+.chat-fab:hover{background:var(--red-dark)}
 .chat-panel{position:fixed;right:16px;bottom:18px;z-index:55;width:min(400px,calc(100vw - 32px));
   height:min(640px,calc(100dvh - 36px));display:flex;flex-direction:column;background:#fff;
   border:1px solid var(--line);border-radius:22px;box-shadow:0 24px 60px rgba(6,29,39,.3);
@@ -457,8 +489,9 @@ body.shop-login-open{overflow:hidden}
 @media(max-width:640px){
   .chat-panel{right:8px;left:8px;width:auto;bottom:8px;height:min(640px,calc(100dvh - 16px))}
   .chat-panel.above-cart{bottom:84px;height:min(640px,calc(100dvh - 92px))}
-  .chat-fab{right:12px}
-  .chat-fab img{width:58px;height:58px}
+  .chat-fab{right:12px;bottom:calc(12px + env(safe-area-inset-bottom));padding-right:14px}
+  .chat-fab.above-cart{bottom:calc(86px + env(safe-area-inset-bottom))}
+  .chat-fab img{width:42px;height:42px}
 }
 @media(prefers-reduced-motion:reduce){.chat-fab{filter:none}}
 
@@ -482,3 +515,10 @@ body.shop-login-open{overflow:hidden}
 
 .address-choice{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
 .address-choice .grow{flex:1;min-width:180px}
+
+@media(min-width:900px){
+  .hero-cover{height:190px;border-radius:28px}
+  .hero-card{margin:-52px 28px 0;padding:26px 28px;grid-template-columns:96px minmax(0,1fr)}
+  .store-logo{width:96px;height:96px;border-radius:24px}
+  .store-facts li{padding:14px 16px}
+}
