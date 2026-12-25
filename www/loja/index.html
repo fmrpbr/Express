@@ -7,7 +7,7 @@
 <meta name="description" content="Express Delivery: sua loja, seu cliente, seu pagamento. Entrega pela Express Entregas ou retirada no local.">
 <link rel="icon" type="image/svg+xml" href="./express-delivery-logo.svg">
 <link rel="stylesheet" href="../login.css">
-<link rel="stylesheet" href="./loja.css?v=20261225-navegacao-simples">
+<link rel="stylesheet" href="./loja.css?v=20261225-sacola-enxuta">
 </head>
 <body>
 <div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração — loja, produtos, pagamentos e pedidos são exemplos. Entre como lojista ou abra o link de uma loja para ver a loja real.</div>
@@ -201,6 +201,21 @@
 
   <div id="step-cart">
     <ul class="cart-items" id="cart-items"></ul>
+    <button class="link-btn cart-add-more" type="button" id="cart-add-more">+ Adicionar mais itens</button>
+    <dl class="totals cart-summary" aria-label="Resumo da sacola">
+      <div><dt>Subtotal</dt><dd id="sum-products">R$ 0,00</dd></div>
+      <div id="sum-discount-row" hidden><dt>Descontos</dt><dd id="sum-discount">—</dd></div>
+      <div><dt id="sum-delivery-label">Entrega</dt><dd id="sum-delivery">—</dd></div>
+      <div class="grand"><dt>Total</dt><dd id="sum-total">R$ 0,00</dd></div>
+    </dl>
+    <p class="fine cart-summary-note" id="sum-note" hidden></p>
+    <div class="sheet-foot">
+      <button class="btn-primary" type="button" id="cart-continue">Continuar</button>
+    </div>
+  </div>
+
+  <div id="step-checkout" hidden>
+    <button class="link-btn checkout-back" type="button" id="checkout-back">‹ Voltar para a sacola</button>
     <form id="delivery-form" class="form">
       <fieldset class="schedule-box" id="fulfillment-box">
         <legend>Como você quer receber?</legend>
@@ -216,7 +231,7 @@
       <div class="btn-row">
         <button class="btn-ghost" type="button" id="gps-btn">Usar minha localização</button>
       </div>
-      <p class="fine" id="gps-status">Opcional: sugere rua/bairro para você conferir. A coordenada não é guardada.</p>
+      <p class="fine" id="gps-status" hidden></p>
       <div class="form-row">
         <label class="grow">Rua<input name="rua" required placeholder="Rua / avenida"></label>
         <label class="small">Número<input name="numero" required placeholder="123"></label>
@@ -225,7 +240,7 @@
       <label><span id="bairro-label">Bairro</span>
         <select name="bairro" id="bairro" required><option value="">Carregando regiões e taxas…</option></select>
       </label>
-      <p class="fine" id="bairro-fine">Regiões e taxas vigentes buscadas do servidor da Express. Informe o nome do bairro e escolha a região correspondente.</p>
+      <p class="fine" id="bairro-fine">Escolha a região do seu bairro; a taxa vem do servidor.</p>
       <details class="checkout-options">
         <summary>Complemento, referência e nome do endereço (opcional)</summary>
       <div class="form-row">
@@ -266,7 +281,7 @@
       </fieldset>
       <fieldset class="schedule-box consent-box" id="consent-box">
         <legend><span class="consent-shield" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg></span> Guardar meus dados (opcional) <span class="consent-tag">Opcional</span></legend>
-        <p class="fine consent-intro">Você escolhe o que quer manter para pedir mais rápido na próxima vez. Escolhe uma única vez — depois, só muda no seu perfil.</p>
+        <p class="fine consent-intro">Escolha uma única vez — depois, só muda no seu perfil.</p>
         <label class="radio-row"><input type="checkbox" name="consentReuse"><span class="consent-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg></span> Guardar meus dados nesta loja para pedir mais rápido.</label>
         <label class="radio-row"><input type="checkbox" name="consentStoreOffers"><span class="consent-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-13.2 8L3 21l1.1-4.6A9 9 0 1 1 21 12Z"/><path d="M9 9.5c.5 2.5 3 5 5.5 5.5l1.5-1.5 3 1c-.3 1.7-1.6 2.5-3.2 2.3C11 16.2 7.8 13 7.2 8.2 7 6.6 7.8 5.3 9.5 5l1 3Z"/></svg></span> Receber ofertas desta loja no WhatsApp.</label>
         <label class="radio-row"><input type="checkbox" name="consentExpressOffers"><span class="consent-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7h11v10H3zM14 10h4l3 3v4h-7z"/><circle cx="7" cy="19" r="1.8"/><circle cx="17" cy="19" r="1.8"/></svg></span> Receber ofertas da Express Delivery no WhatsApp.</label>
@@ -304,7 +319,9 @@
         <div class="grand"><dt id="tot-grand-label">Total</dt><dd id="tot-grand">R$ 0,00</dd></div>
       </dl>
       <p class="fine" id="totals-note" hidden></p>
-      <button class="btn-primary" type="submit" id="checkout-submit">Continuar</button>
+      <div class="sheet-foot">
+        <button class="btn-primary" type="submit" id="checkout-submit">Continuar</button>
+      </div>
     </form>
   </div>
 
@@ -468,11 +485,11 @@
      para a demonstração identificada (ver loja.js). -->
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
-<script src="./loja-modo.js?v=20261225-navegacao-simples"></script>
-<script src="./qr.js?v=20261225-navegacao-simples"></script>
-<script src="./avaliacao.js?v=20261225-navegacao-simples"></script>
-<script src="./loja.js?v=20261225-navegacao-simples"></script>
-<script src="./chat-loja.js?v=20261225-navegacao-simples"></script>
-<script src="./chat-loja-ui.js?v=20261225-navegacao-simples"></script>
+<script src="./loja-modo.js?v=20261225-sacola-enxuta"></script>
+<script src="./qr.js?v=20261225-sacola-enxuta"></script>
+<script src="./avaliacao.js?v=20261225-sacola-enxuta"></script>
+<script src="./loja.js?v=20261225-sacola-enxuta"></script>
+<script src="./chat-loja.js?v=20261225-sacola-enxuta"></script>
+<script src="./chat-loja-ui.js?v=20261225-sacola-enxuta"></script>
 </body>
 </html>
