@@ -179,3 +179,11 @@ encerrados).
   pedido + telefone ou novo pedido consentido.
 - Revisão jurídica dos textos/termos e canal formal do encarregado
   continuam recomendados antes de escalar publicidade.
+
+## Fidelidade e consentimento
+
+A fidelidade da loja (`docs/FIDELIDADE.md`) só conta pedidos
+concluídos de cliente com o consentimento de guardar dados naquela
+loja (`reuse`). Sem ele, nenhum progresso é guardado. Revogar esse
+consentimento ou excluir o perfil apaga progresso e benefícios da
+loja. O Meu perfil mostra progresso/benefício na seção Fidelidade.

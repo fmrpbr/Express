@@ -598,6 +598,14 @@
       ".read": false,
       ".write": false
     },
+    "shopLoyalty": {
+      ".read": false,
+      ".write": false
+    },
+    "shopLoyaltyCodes": {
+      ".read": false,
+      ".write": false
+    },
     "shopReviews": {
       ".read": false,
       ".write": false

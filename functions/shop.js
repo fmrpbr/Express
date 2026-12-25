@@ -94,6 +94,13 @@
 // motoboy só interna (lojista/admin); moderação oculta comentário
 // mantendo a nota na média, com registro.
 //
+// Fidelidade simples (shop-loyalty.js, docs/FIDELIDADE.md): a cada X
+// pedidos concluídos/entregues/retirados, cliente com consentimento
+// de guardar dados nesta loja ganha benefício de uso único
+// (desconto nos produtos, entrega grátis ou brinde), custo da loja,
+// sem acumular com cupom nem com promoção (benefício fica
+// guardado) e sem reduzir o valor cheio do motoboy.
+//
 // Chat da loja (assistente dentro da página pública ?loja=<slug>): o
 // mesmo contrato, com channel:"loja-chat" — também exige confirmed:true
 // e força origin:"loja-chat", para o dashboard/comanda/relatórios
@@ -108,6 +115,7 @@ const defaultRates = require("./default-rates.json");
 const { buildPixBrCode } = require("./pix-brcode");
 const { createShopImages } = require("./shop-images");
 const { createCustomerBase } = require("./shop-customers");
+const { createLoyalty } = require("./shop-loyalty");
 const Promotions = require("./shop-promotions");
 const { createShopReviews } = require("./shop-reviews");
 
@@ -605,9 +613,15 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return { uid, profile };
   }
 
+  // Fidelidade é criada depois do brl (abaixo); os hooks do perfil
+  // referenciam a variável, preenchida antes de qualquer chamada.
+  let loyalty = null;
   const customers = createCustomerBase({
     db, clock, read, transact, approvedStore, storefrontBySlug,
     orderByCode, normalizePhone, text, fail, sha256,
+    loyaltyView: args => loyalty.profileView(args),
+    purgeLoyalty: (storeUid, customerId) =>
+      loyalty.purgeCustomer(storeUid, customerId),
   });
   const reviews = createShopReviews({
     clock, read, transact, approvedStore, orderByCode,
@@ -770,6 +784,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit",
     hour: "2-digit", minute: "2-digit",
   }).format(new Date(ms));
+  loyalty = createLoyalty({
+    db, clock, read, transact, fail, text, intIn, sha256,
+    customers, brl, MAX_TOTAL_CENTS,
+  });
 
   // Vínculo cliente-loja pelo Muse: código = slug da loja aprovada.
   // Sem senha/token: catálogo e pedido são públicos como no link; o
@@ -789,6 +807,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         "com você). Pergunte entrega ou retirada e a forma de " +
         "pagamento (Pix direto, dinheiro ou cartão na entrega/" +
         "retirada, conforme a loja aceitar, com troco se dinheiro). " +
+        "Se a loja tiver fidelidade e o cliente tiver um código de " +
+        "benefício (FID-...), passe loyaltyCode na cotação/pedido; " +
+        "não prometa benefício que a cotação do servidor não confirmar. " +
         "Os avisos de status " +
         "aparecem na conversa quando o Muse verificar as novidades; " +
         "não há push automático com a conversa fechada. " +
@@ -847,6 +868,15 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const pickup = order.fulfillment === "pickup";
     const payment = order.payment || { method: "pix", label: "Pix" };
     const deliveryLine = deliveryFeeLine(order);
+    const loyaltyLine = order.loyalty
+      ? (order.loyalty.type === "gift"
+          ? `\nFidelidade: brinde ${order.loyalty.giftDescription} (custo da loja, entregue junto do pedido)`
+          : order.loyaltyDeliveryDiscountCents
+            ? `\nFidelidade na entrega: - ${brl(order.loyaltyDeliveryDiscountCents)} (custo da loja; o motoboy recebe o valor cheio)`
+            : order.loyaltyProductDiscountCents
+              ? `\nDesconto de fidelidade nos produtos: - ${brl(order.loyaltyProductDiscountCents)} (custo da loja)`
+              : "")
+      : "";
     const fulfillmentLine = pickup
       ? `\nRetirada no local: sem taxa de entrega` +
         (order.pickupInstructions ? ` (${order.pickupInstructions})` : "")
@@ -872,7 +902,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
             ? ` (${order.promotionsApplied.map(p => p.name).join(", ")})` : ""}: - ${brl(order.promotionDiscountCents)} (custo da loja)` : "") +
       ((order.couponProductDiscountCents ?? order.discountCents)
         ? `\nDesconto (cupom nos produtos): - ${brl(order.couponProductDiscountCents ?? order.discountCents)}` : "") +
-      fulfillmentLine + paymentLine +
+      fulfillmentLine + loyaltyLine + paymentLine +
       `\nTotal${payment.method === "pix" ? " no Pix" : ""}: ${brl(order.totalCents)}${scheduled}`;
     const pixMessage = payment.method === "pix" &&
         AWAITING.includes(order.status) && order.pix?.brCode
@@ -930,6 +960,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       prepMinutes: storefront.prepMinutes ?? null,
       minOrderCents: storefront.minOrderCents || 0,
       deliveryDiscount: discountConfig,
+      loyalty: loyalty.publicConfig(storefront),
       pickup: pickupOf(storefront),
       paymentConfig: paymentConfigOf(storefront),
       paymentMethods: paymentMethodsView(storefront, Boolean(pix?.key)),
@@ -1009,6 +1040,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           minCourierBaseFeeCents: areas.length
             ? Math.min(...areas.map(a => a.courierBaseFeeCents)) : null,
           deliveryDiscount: discountConfig,
+          loyalty: loyalty.publicConfig(st),
           pickup: pickupOf(st),
           pickupEnabled: pickupOf(st).enabled,
           paymentMethods: paymentMethodsView(st, true)
@@ -1394,6 +1426,15 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
 
   async function publicOrderView(order, noticeInput = null) {
     const delivery = await deliveryView(order, { ensureTrackingLink: true });
+    // Fidelidade: entregue/retirado conta aqui também (idempotente),
+    // para o benefício nascer mesmo sem abrir o Meu perfil.
+    let loyaltyGenerated = [];
+    if (!order.loyaltyCountedAt &&
+        (order.status === "completed" || delivery?.done)) {
+      const synced = await loyalty.syncOrder(order,
+        { deliveryDone: delivery?.done === true }).catch(() => null);
+      loyaltyGenerated = synced?.generated || [];
+    }
     const messages = orderMessages({ ...order, delivery });
     const review = await reviews.reviewState(order, delivery);
     if (review.canReview && review.prompt) {
@@ -1402,6 +1443,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     // Avisos: sempre calculados; a consulta só é registrada nas
     // leituras do cliente (orderStatus/orderUpdates), nunca na
     // criação do pedido nem na listagem do lojista.
+    if (loyaltyGenerated.length) {
+      messages.statusMessage += ` Você ganhou um benefício de ` +
+        `fidelidade (${loyaltyGenerated[0].benefitLabel}), código ` +
+        `${loyaltyGenerated[0].code}, válido até ` +
+        `${dateTimeSP(loyaltyGenerated[0].expiresAt)}. Ele é aplicado ` +
+        "automaticamente no próximo fechamento nesta loja.";
+    }
     let notice = noticeView(order, delivery, noticeInput || {});
     if (noticeInput?.recordCheck) {
       const saved = await recordNoticeCheck(order, notice.all, {
@@ -1456,6 +1504,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       couponProductDiscountCents:
         order.couponProductDiscountCents ?? (order.discountCents || 0),
       couponDeliveryDiscountCents: order.couponDeliveryDiscountCents || 0,
+      loyalty: order.loyalty || null,
+      loyaltyDiscountCents: order.loyaltyDiscountCents || 0,
+      loyaltyProductDiscountCents: order.loyaltyProductDiscountCents || 0,
+      loyaltyDeliveryDiscountCents: order.loyaltyDeliveryDiscountCents || 0,
+      loyaltyGenerated: loyaltyGenerated.map(b => ({
+        code: b.code, benefitLabel: b.benefitLabel, expiresAt: b.expiresAt,
+      })),
       totalCents: order.totalCents,
       neighborhood: order.neighborhood, zone: order.zone,
       scheduledFor: order.scheduledFor || null,
@@ -1485,7 +1540,12 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         expiredAt: now, expiresAt: null, updatedAt: now,
       };
     });
-    return value || await read(`shopOrders/${order.id}`) || order;
+    const saved = value || await read(`shopOrders/${order.id}`) || order;
+    if (saved.status === "expired" && order.status !== "expired") {
+      // Benefício consumido volta (se ainda na validade).
+      await loyalty.releaseBenefit(saved).catch(() => {});
+    }
+    return saved;
   }
 
   async function orderByCode(code, phone) {
@@ -1591,7 +1651,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
             (!current.payment || current.payment.method === "pix")
           ? "Pix já confirmado: a loja devolve direto ao cliente." : null };
     });
-    return publicOrderView(value || await read(`shopOrders/${order.id}`) || order);
+    const saved = value || await read(`shopOrders/${order.id}`) || order;
+    if (saved.status === "cancelled") {
+      await loyalty.releaseBenefit(saved).catch(() => {});
+    }
+    return publicOrderView(saved);
   }
 
   async function rescheduleOrder(input = {}) {
@@ -1683,7 +1747,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   // neighborhood vazio = cotação só de produtos (sem taxa/total final).
   async function priceCart({ storeUid, storefront, requestedItems,
       neighborhood, selectedZone, couponCode, now, promoAt = null,
-      fulfillment = "delivery", paymentMethod = "pix" }) {
+      fulfillment = "delivery", paymentMethod = "pix",
+      loyaltyInput = null }) {
     // Promoção vale no horário do pedido: agendado usa o horário
     // agendado; imediato usa agora. Sempre conferido no servidor.
     const promotionAt = promoAt || now;
@@ -1771,6 +1836,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     // cobrada do cliente. Nos dois casos é custo da loja: o motoboy
     // recebe a tarifa cheia, nunca sobre promoção/cupom.
     let coupon = null, discountCents = 0, couponProductDiscountCents = 0;
+    // Código de fidelidade digitado no campo de cupom (chat/Muse/
+    // manual) é tratado como benefício, não como cupom da loja.
+    let loyaltyCode = text(loyaltyInput?.code, 40).toUpperCase();
+    if (!loyaltyCode && couponCode && couponCode.startsWith("FID-")) {
+      loyaltyCode = couponCode;
+      couponCode = "";
+    }
+    fail(!(loyaltyCode && couponCode),
+      "Benefício de fidelidade não acumula com cupom. Escolha um dos dois.",
+      "failed-precondition");
     if (couponCode) {
       const coupons = await read(`shopCoupons/${storeUid}`);
       const entry = Object.entries(coupons || {})
@@ -1836,12 +1911,71 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         discountCents = couponDeliveryDiscountCents;
       }
     }
-    // Taxa de pagamento (maquininha etc.): sobre produtos - cupom +
-    // entrega cobrada do cliente. Acréscimo ao cliente ou custo da
-    // loja, conforme config; nunca reduz o motoboy/piso da tabela.
+    // Fidelidade: benefício resolvido no servidor (código gerado ou
+    // automático pelo token do aparelho). Não acumula com cupom nem
+    // com promoção (decisão da integração 2026-12-25, mesma exclusão
+    // do cupom): cupom digitado tem prioridade; com promoção vigente
+    // aplicada, o benefício — automático ou por código — não entra
+    // neste pedido e fica guardado para outro, com o motivo claro no
+    // resumo (loyaltyNotAppliedReason). Desconto é custo da loja;
+    // courierFee (valor cheio/piso do motoboy) nunca é reduzido aqui.
+    const promotionApplied = promotionsApplied.length > 0;
+    let loyaltyPriced = null;
+    let loyaltyNotAppliedReason = null;
+    if (loyaltyCode || (loyaltyInput?.customerToken &&
+        loyaltyInput?.useLoyalty !== false && !coupon)) {
+      const resolved = await loyalty.resolveBenefit({
+        storeUid, storefront, code: loyaltyCode,
+        customerToken: loyaltyInput?.customerToken,
+        useLoyalty: loyaltyInput?.useLoyalty,
+        phone: loyaltyInput?.phone || null,
+        slug: storefront.slug,
+      });
+      if (resolved?.notAppliedReason) {
+        loyaltyNotAppliedReason = resolved.notAppliedReason;
+      } else if (resolved?.benefit && promotionApplied) {
+        // Código explícito já foi validado acima (inválido/vencido
+        // continua erro claro); válido, fica guardado sem consumir.
+        loyaltyNotAppliedReason =
+          "Promoção aplicada neste pedido: o benefício de fidelidade " +
+          "não acumula com promoção e fica guardado para outro pedido.";
+      } else if (resolved?.benefit) {
+        const pricedBenefit = loyalty.priceBenefit(resolved, {
+          itemsTotalCents, deliveryFeeCents: deliveryFee, pickup,
+        });
+        if (pricedBenefit?.applied) {
+          loyaltyPriced = pricedBenefit;
+          deliveryFee -= pricedBenefit.deliveryDiscountCents;
+        } else if (pricedBenefit?.pendingDelivery) {
+          loyaltyNotAppliedReason =
+            "Informe o bairro para aplicar a entrega grátis da fidelidade.";
+          loyaltyPriced = { pendingDelivery: true,
+            benefit: pricedBenefit.benefit,
+            customerId: resolved.customerId, explicit: resolved.explicit,
+            productDiscountCents: 0, deliveryDiscountCents: 0,
+            discountCents: 0 };
+        } else if (pricedBenefit?.notAppliedReason) {
+          loyaltyNotAppliedReason = pricedBenefit.notAppliedReason;
+        }
+      }
+    } else if (coupon && loyaltyInput?.customerToken &&
+        loyaltyInput?.useLoyalty !== false) {
+      loyaltyNotAppliedReason =
+        "Cupom aplicado: o benefício de fidelidade não acumula com " +
+        "cupom e fica guardado para outro pedido.";
+    }
+    const loyaltyDiscountCents = loyaltyPriced?.discountCents || 0;
+    const loyaltyProductDiscountCents =
+      loyaltyPriced?.productDiscountCents || 0;
+    const loyaltyDeliveryDiscountCents =
+      loyaltyPriced?.deliveryDiscountCents || 0;
+    // Taxa de pagamento (maquininha etc.): sobre produtos - cupom -
+    // fidelidade + entrega cobrada do cliente. Acréscimo ao cliente
+    // ou custo da loja, conforme config; nunca reduz o motoboy/piso.
     const paymentBaseCents = deliveryFee === null ? null
       : itemsTotalCents - promotionDiscountCents -
-        couponProductDiscountCents + deliveryFee;
+        couponProductDiscountCents - loyaltyProductDiscountCents +
+        deliveryFee;
     const paymentFee = paymentBaseCents === null
       ? { feeCents: null, storeFeeCostCents: null }
       : paymentFeeFor(paymentEntry, paymentBaseCents);
@@ -1852,7 +1986,29 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     }
     return { items, itemsTotalCents, promotionDiscountCents,
       promotionsApplied, coupon, discountCents,
-      couponProductDiscountCents, couponDeliveryDiscountCents, areas,
+      couponProductDiscountCents, couponDeliveryDiscountCents,
+      loyalty: loyaltyPriced?.applied || loyaltyPriced?.pendingDelivery
+        ? {
+            applied: loyaltyPriced.applied === true,
+            pendingDelivery: loyaltyPriced.pendingDelivery === true,
+            benefitId: loyaltyPriced.benefit.id,
+            customerId: loyaltyPriced.customerId,
+            code: loyaltyPriced.benefit.code,
+            type: loyaltyPriced.benefit.type,
+            value: loyaltyPriced.benefit.value,
+            giftDescription: loyaltyPriced.benefit.giftDescription || "",
+            benefitLabel: loyaltyPriced.benefit.benefitLabel,
+            minOrderCents: loyaltyPriced.benefit.minOrderCents || 0,
+            expiresAt: loyaltyPriced.benefit.expiresAt,
+            discountCents: loyaltyDiscountCents,
+            productDiscountCents: loyaltyProductDiscountCents,
+            deliveryDiscountCents: loyaltyDeliveryDiscountCents,
+          }
+        : null,
+      loyaltyDiscountCents, loyaltyProductDiscountCents,
+      loyaltyDeliveryDiscountCents, loyaltyNotAppliedReason,
+      loyaltyConfig: loyalty.publicConfig(storefront),
+      areas,
       zone, deliveryFeeCents: deliveryFee, courierFeeCents: courierFee,
       courierBaseFeeCents: courierBaseFee, courierExtraCents: courierExtra,
       deliveryDiscountCents: deliveryDiscount,
@@ -1870,6 +2026,30 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   // (canOrder:false) em vez de erro, para a conversa orientar o
   // cliente; item/opção/cupom/zona inválidos continuam erro, igual ao
   // createOrder.
+  // Entrada de fidelidade da cotação/pedido: código gerado (FID-...)
+  // ou reconhecimento pelo token do aparelho com uso automático
+  // (useLoyalty:false guarda o benefício para depois).
+  function loyaltyInputOf(input, phone = null) {
+    return {
+      code: text(input.loyaltyCode, 40).toUpperCase(),
+      customerToken: typeof input.customerToken === "string"
+        ? text(input.customerToken, 200) : "",
+      useLoyalty: input.useLoyalty !== false,
+      phone,
+    };
+  }
+  function loyaltySummaryLine(priced) {
+    if (priced.loyalty?.applied) {
+      return priced.loyalty.type === "gift"
+        ? `\nFidelidade: brinde ${priced.loyalty.giftDescription} (custo da loja)`
+        : priced.loyaltyDeliveryDiscountCents
+          ? `\nFidelidade na entrega: - ${brl(priced.loyaltyDeliveryDiscountCents)} (custo da loja; o motoboy recebe o valor cheio)`
+          : `\nDesconto de fidelidade nos produtos: - ${brl(priced.loyaltyProductDiscountCents)} (custo da loja)`;
+    }
+    return priced.loyaltyNotAppliedReason
+      ? `\nFidelidade: ${priced.loyaltyNotAppliedReason}` : "";
+  }
+
   async function quoteCart(input = {}) {
     const slug = slugFromInput(input);
     const { storeUid, storefront } = await storefrontBySlug(slug);
@@ -1886,6 +2066,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       couponCode: text(input.couponCode, 40).toUpperCase(), now,
       promoAt: scheduledFor || now,
       fulfillment, paymentMethod,
+      loyaltyInput: loyaltyInputOf(input),
     });
     const changeForCents = input.changeForCents !== undefined && input.changeForCents !== null
       ? intIn(input.changeForCents, 0, MAX_TOTAL_CENTS, "Troco para") : null;
@@ -1923,6 +2104,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
             ? ` (${priced.promotionsApplied.map(p => p.name).join(", ")})` : ""}: - ${brl(priced.promotionDiscountCents)} (custo da loja)` : "") +
       (priced.couponProductDiscountCents
         ? `\nDesconto (cupom nos produtos): - ${brl(priced.couponProductDiscountCents)}` : "") +
+      loyaltySummaryLine(priced) +
       (priced.deliveryFeeCents === null ? ""
         : (fulfillment === "pickup"
             ? `\nRetirada no local: sem taxa de entrega` +
@@ -1959,6 +2141,12 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       deliveryAdjustmentCents: priced.deliveryAdjustmentCents,
       couponProductDiscountCents: priced.couponProductDiscountCents,
       couponDeliveryDiscountCents: priced.couponDeliveryDiscountCents,
+      loyalty: priced.loyalty,
+      loyaltyDiscountCents: priced.loyaltyDiscountCents,
+      loyaltyProductDiscountCents: priced.loyaltyProductDiscountCents,
+      loyaltyDeliveryDiscountCents: priced.loyaltyDeliveryDiscountCents,
+      loyaltyNotAppliedReason: priced.loyaltyNotAppliedReason,
+      loyaltyConfig: priced.loyaltyConfig,
       deliveryDiscount: priced.deliveryDiscount,
       fulfillment, pickup: priced.pickup,
       paymentMethod, paymentLabel: priced.paymentLabel,
@@ -2054,11 +2242,24 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       label: text(input.addressLabel, 30) || undefined,
       makePrimary: input.addressMakePrimary === true,
     };
+    const loyaltyInput = loyaltyInputOf(input, customer.phone);
+    // Resgatar benefício e revogar o consentimento que o sustenta no
+    // mesmo pedido é contraditório: o cliente escolhe um caminho.
+    fail(!(customerConsent?.explicit && !customerConsent.reuse &&
+        (loyaltyInput.code ||
+          (loyaltyInput.customerToken && loyaltyInput.useLoyalty))),
+      "Para usar o benefício de fidelidade é preciso manter o " +
+      "consentimento de guardar seus dados nesta loja. " +
+      "Guarde o benefício ou ajuste no Meu perfil.",
+      "failed-precondition");
     const fingerprint = sha256(JSON.stringify({
       slug, requestedItems, customer, neighborhood, couponCode, origin, channel, scheduledFor,
       selectedZone: fulfillment === "pickup" ? "" : text(input.selectedZone, 120),
       notes, customerConsent, addressInput,
       fulfillment, paymentMethod, changeForCents,
+      // Token não entra (pode rotacionar no retry); código/uso sim.
+      loyaltyCode: loyaltyInput.code, useLoyalty: loyaltyInput.useLoyalty,
+      hasCustomerToken: Boolean(loyaltyInput.customerToken),
     }));
     const orderId = `shop_${sha256(`${storeUid}:${requestId}`).slice(0, 32)}`;
     const existing = await read(`shopOrders/${orderId}`);
@@ -2100,7 +2301,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       storeUid, storefront, requestedItems, neighborhood,
       selectedZone: fulfillment === "pickup" ? "" : text(input.selectedZone, 120),
       couponCode, now, promoAt: scheduledFor || now,
-      fulfillment, paymentMethod,
+      fulfillment, paymentMethod, loyaltyInput,
     });
     const { items, itemsTotalCents, promotionDiscountCents,
       promotionsApplied, coupon, discountCents,
@@ -2108,8 +2309,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       courierBaseFeeCents, courierExtraCents,
       deliveryDiscountCents, deliveryAdjustmentCents, deliveryDiscount,
       couponProductDiscountCents, couponDeliveryDiscountCents,
+      loyalty: loyaltyApplied, loyaltyDiscountCents,
+      loyaltyProductDiscountCents, loyaltyDeliveryDiscountCents,
       paymentFeeCents, storeFeeCostCents,
       totalCents } = priced;
+    fail(!loyaltyApplied?.pendingDelivery,
+      "Informe o bairro para aplicar a entrega grátis da fidelidade.",
+      "failed-precondition");
     fail(!changeForCents || changeForCents >= totalCents,
       "O valor do troco precisa ser maior ou igual ao total.", "invalid-argument");
     fail(itemsTotalCents >= (storefront.minOrderCents || 0),
@@ -2178,6 +2384,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       coupon: coupon ? { id: coupon.id, code: coupon.code, discountCents,
         scope: coupon.scope || "products" } : null,
       couponProductDiscountCents, couponDeliveryDiscountCents,
+      // Fidelidade: fotografia do benefício + desconto bancado pela
+      // loja, separado do cupom. customerId liga ao ledger (sem dado
+      // pessoal novo no pedido além do cliente já informado).
+      loyalty: loyaltyApplied?.applied ? loyaltyApplied : null,
+      loyaltyDiscountCents: loyaltyApplied?.applied
+        ? loyaltyDiscountCents : 0,
+      loyaltyProductDiscountCents: loyaltyApplied?.applied
+        ? loyaltyProductDiscountCents : 0,
+      loyaltyDeliveryDiscountCents: loyaltyApplied?.applied
+        ? loyaltyDeliveryDiscountCents : 0,
       // deliveryFeeCents = cliente (com desconto da loja);
       // courierFeeCents = valor cheio que o motoboy vê e recebe.
       deliveryFeeCents: feeCents, courierFeeCents,
@@ -2207,10 +2423,27 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
               scheduledFor - Math.max(15, storefront.prepMinutes ?? 30) * 60000)
           : now + PAYMENT_WINDOW_MS,
     };
+    // Benefício de uso único: consome ligado a este pedido antes de
+    // gravar (corrida entre dois pedidos: um ganha, o outro recebe
+    // erro claro sem criar pedido). Retry do mesmo pedido é
+    // idempotente no claim.
+    if (order.loyalty) {
+      await loyalty.claimBenefit({
+        storeUid, customerId: order.loyalty.customerId,
+        benefitId: order.loyalty.benefitId, orderId, orderCode: code,
+        discountCents: order.loyaltyDiscountCents,
+      });
+    }
     // Idempotência: o id determinístico + transação fazem um retry com o
     // mesmo requestId devolver o mesmo pedido, sem duplicar.
-    const created = await transact(`shopOrders/${orderId}`,
-      current => (current === null ? order : undefined));
+    let created;
+    try {
+      created = await transact(`shopOrders/${orderId}`,
+        current => (current === null ? order : undefined));
+    } catch (error) {
+      if (order.loyalty) await loyalty.releaseBenefit(order).catch(() => {});
+      throw error;
+    }
     const saved = created.value || await read(`shopOrders/${orderId}`);
     fail(saved, "Não foi possível registrar o pedido. Tente novamente.", "internal");
     fail(saved.fingerprint === fingerprint,
@@ -2229,6 +2462,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     };
     const rejectForLimit = async message => {
       await rollbackPromotions();
+      if (order.loyalty) await loyalty.releaseBenefit(order).catch(() => {});
       await transact(`shopOrders/${orderId}`, current =>
         current && ["awaiting_payment", "confirmed"].includes(current.status)
           ? { ...current, status: "rejected", pixStatus: "rejected",
@@ -2309,6 +2543,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const { rates, config } = await ratesFor(
       storefront?.cityId || City.cityForProfile(profile), now);
     return {
+      loyalty: loyalty.publicConfig(storefront),
+      loyaltyUsage: await loyalty.usageStats(uid),
       rating: await reviews.publicSummary(uid),
       coupons: Object.entries(coupons || {})
         .map(([id, coupon]) => ({ id, ...coupon }))
@@ -2322,6 +2558,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         .filter(combo => combo.available),
       zones: zonesView(Object.keys(rates.zones || {}), rates, config, now),
       storefront: storefront ? { storeUid: uid, ...storefront,
+        loyalty: loyalty.publicConfig(storefront),
         pickup: pickupOf(storefront),
         paymentConfig: paymentConfigOf(storefront),
         paymentMethods: paymentMethodsView(storefront, Boolean(pix?.key)),
@@ -2404,6 +2641,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       paymentConfig: input.paymentConfig !== undefined
         ? validPaymentConfig(input.paymentConfig)
         : paymentConfigOf(existing),
+      loyalty: input.loyalty !== undefined
+        ? loyalty.validConfig(input.loyalty, existing?.loyalty, now)
+        : loyalty.loyaltyOf(existing),
       areas,
       areasConfigured: areasExplicit ? true : existing?.areasConfigured === true,
       schedulingEnabled: input.schedulingEnabled !== undefined
@@ -2746,6 +2986,12 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     view.couponProductDiscountCents =
       order.couponProductDiscountCents ?? (order.discountCents || 0);
     view.couponDeliveryDiscountCents = order.couponDeliveryDiscountCents || 0;
+    view.loyalty = order.loyalty || null;
+    view.loyaltyDiscountCents = order.loyaltyDiscountCents || 0;
+    view.loyaltyProductDiscountCents =
+      order.loyaltyProductDiscountCents || 0;
+    view.loyaltyDeliveryDiscountCents =
+      order.loyaltyDeliveryDiscountCents || 0;
     view.promotionDiscountCents = order.promotionDiscountCents || 0;
     view.promotionsApplied = order.promotionsApplied || [];
     view.fulfillment = order.fulfillment || "delivery";
@@ -2762,6 +3008,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       amountCents: pix.amountCents } : null;
     const delivery = await deliveryView(order);
     const delivered = delivery?.done === true;
+    if (!order.loyaltyCountedAt && (delivered || order.status === "completed")) {
+      await loyalty.syncOrder(order, { deliveryDone: delivered })
+        .catch(() => {});
+    }
     return { ...view, delivery, delivered,
       statusLabel: delivered ? "Entregue"
         : view.fulfillment === "pickup" && order.status === "ready"
@@ -2829,6 +3079,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       return { ...current, status: "rejected", pixStatus: "rejected",
         rejectedAt: now, rejectedBy: uid, rejectReason: reason, expiresAt: null };
     });
+    if (order.status === "rejected") {
+      await loyalty.releaseBenefit(order).catch(() => {});
+    }
     return ownerOrderView(order);
   }
 
@@ -2894,6 +3147,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
               ? `, troco para ${brl(order.payment.changeForCents)} (troco ${brl(order.payment.changeCents || 0)})` : "") +
             ` e repassar à loja. Corrida separada: ${brl(order.courierFeeCents ?? order.deliveryFeeCents)}.`
           : "") +
+        (order.loyalty?.type === "gift"
+          ? ` | BRINDE FIDELIDADE: ${order.loyalty.giftDescription} (loja entrega junto)` : "") +
         `${order.notes ? ` | ${order.notes}` : ""}`).slice(0, 500),
       manualOrigin: "loja-propria",
     };
@@ -2998,6 +3253,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
               confirmedAt: now, confirmedBy: uid }
           : current.payment };
     });
+    // Retirada concluída conta para a fidelidade (idempotente).
+    await loyalty.syncOrder(order).catch(() => {});
     return ownerOrderView(order);
   }
 
@@ -3311,6 +3568,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       }), { courierFeesCents: 0, courierBaseFeesCents: 0, courierExtraCents: 0,
         deliveryDiscountCents: 0,
         deliveryAdjustmentCents: 0, customerDeliveryFeesCents: 0 });
+    const loyaltySums = list => list.filter(({ order }) => paid(order))
+      .reduce((acc, { order }) => ({
+        loyaltyOrders: acc.loyaltyOrders + (order.loyalty ? 1 : 0),
+        loyaltyDiscountCents: acc.loyaltyDiscountCents +
+          (order.loyaltyDiscountCents || 0),
+        loyaltyGiftOrders: acc.loyaltyGiftOrders +
+          (order.loyalty?.type === "gift" ? 1 : 0),
+      }), { loyaltyOrders: 0, loyaltyDiscountCents: 0, loyaltyGiftOrders: 0 });
     // Desconto promocional (combos/promoções) bancado pela loja.
     const promotionSums = list => list.filter(({ order }) => paid(order))
       .reduce((acc, { order }) => ({
@@ -3370,6 +3635,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         paymentMethods: paymentSums(today),
         ...fulfillmentCounts(today),
         ...deliverySums(today),
+        ...loyaltySums(today),
         ...promotionSums(today),
       },
       period: {
@@ -3380,6 +3646,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         paymentMethods: paymentSums(period),
         ...fulfillmentCounts(period),
         ...deliverySums(period),
+        ...loyaltySums(period),
         ...promotionSums(period),
         topProducts: [...productTotals.values()]
           .sort((a, b) => b.qty - a.qty || b.revenueCents - a.revenueCents).slice(0, 10),
@@ -3464,6 +3731,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     }
   };
   handler.expireDue = expireDue;
+  // Faxina da fidelidade (mesmo agendamento da expiração): conta
+  // entregues/retirados que nenhuma tela sincronizou ainda.
+  handler.syncLoyaltyDue = limit => loyalty.syncDue(limit);
   // Leitura pública das imagens (Function shopImage no index.js).
   handler.images = images;
   return handler;

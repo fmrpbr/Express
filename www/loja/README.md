@@ -83,6 +83,12 @@ Fluxo, contrato e limites: `docs/CHAT-DA-LOJA.md`. Testes:
 `node --test www/loja/chat-loja.test.cjs` e
 `node --test functions/tests/shop-chat.test.js`.
 
+Fidelidade simples: dashboard (Mais → Fidelidade), caixa no
+fechamento com resgate automático/código e Meu perfil na vitrine.
+Não acumula com cupom nem com promoção (com promoção no pedido, o
+benefício fica guardado, com o motivo no fechamento). Regras em
+`docs/FIDELIDADE.md`.
+
 ## Avaliação pós-entrega/retirada
 
 Pedido entregue ou retirado pode ser avaliado uma única vez

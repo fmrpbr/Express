@@ -255,6 +255,102 @@
     } };
   }
 
+  /* Fidelidade simples (espelho do servidor, shop-loyalty.js): a
+   * cada X pedidos concluídos, benefício de uso único (desconto nos
+   * produtos, entrega grátis ou brinde), custo da loja, sem acumular
+   * com cupom e sem reduzir o valor do motoboy. Só conta com o
+   * consentimento de guardar dados nesta loja. */
+  const LOYALTY_TYPES = ["percent", "fixed", "free_delivery", "gift"];
+  function normalizeLoyalty(cfg) {
+    const benefitType = LOYALTY_TYPES.includes(cfg?.benefitType)
+      ? cfg.benefitType : "percent";
+    return {
+      enabled: cfg?.enabled === true,
+      ordersRequired: Math.min(50, Math.max(2,
+        Math.round(Number(cfg?.ordersRequired) || 5))),
+      benefitType,
+      value: Math.max(0, Math.round(Number(cfg?.value) || 0)),
+      giftDescription: String(cfg?.giftDescription || "").trim().slice(0, 120),
+      benefitValidityDays: Math.min(365, Math.max(1,
+        Math.round(Number(cfg?.benefitValidityDays) || 30))),
+      minOrderCents: Math.max(0,
+        Math.round(Number(cfg?.minOrderCents) || 0)),
+      benefitLabel: String(cfg?.benefitLabel || ""),
+      description: String(cfg?.description || ""),
+    };
+  }
+  function loyaltyBenefitLabel(cfg, moneyFn) {
+    const c = normalizeLoyalty(cfg);
+    if (c.benefitLabel) return c.benefitLabel;
+    return c.benefitType === "percent"
+      ? `${c.value}% de desconto nos produtos`
+      : c.benefitType === "fixed"
+        ? `${moneyFn(c.value / 100)} de desconto nos produtos`
+        : c.benefitType === "free_delivery" ? "entrega grátis"
+          : `brinde: ${c.giftDescription}`;
+  }
+  function loyaltyLabel(cfg, moneyFn) {
+    const c = normalizeLoyalty(cfg);
+    if (!c.enabled) return "";
+    if (c.description) return c.description;
+    return `A cada ${c.ordersRequired} pedidos concluídos nesta loja, ` +
+      `você ganha ${loyaltyBenefitLabel(c, moneyFn)}` +
+      (c.minOrderCents
+        ? ` (a partir de ${moneyFn(c.minOrderCents / 100)} em produtos)` : "") +
+      `. Vale por ${c.benefitValidityDays} dia(s), uso único, não ` +
+      "acumula com cupom nem com promoção (com promoção no pedido, ele fica guardado). Para contar, aceite guardar seus dados nesta loja.";
+  }
+  /* Formulário do dashboard -> loyalty do saveStore. */
+  function buildLoyaltyInput(form) {
+    const benefitType = LOYALTY_TYPES.includes(form?.benefitType)
+      ? form.benefitType : "percent";
+    const ordersRequired = Math.round(Number(form?.ordersRequired) || 0);
+    if (ordersRequired < 2 || ordersRequired > 50) {
+      return { error: "Pedidos para ganhar o benefício: entre 2 e 50." };
+    }
+    const benefitValidityDays = Math.round(
+      Number(form?.benefitValidityDays) || 0);
+    if (benefitValidityDays < 1 || benefitValidityDays > 365) {
+      return { error: "Validade do benefício: entre 1 e 365 dias." };
+    }
+    const minOrderCents = form?.minOrder ? parseMoneyToCents(form.minOrder) : 0;
+    if (minOrderCents === null || minOrderCents < 0) {
+      return { error: "Pedido mínimo do benefício inválido." };
+    }
+    let value = 0;
+    if (benefitType === "percent") {
+      value = Math.round(Number(String(form?.value || "").replace(",", ".")) || 0);
+      if (value < 1 || value > 90) {
+        return { error: "Desconto de fidelidade entre 1% e 90%." };
+      }
+    } else if (benefitType === "fixed") {
+      value = parseMoneyToCents(form?.value);
+      if (!value || value < 1) {
+        return { error: "Informe o valor do desconto de fidelidade em reais." };
+      }
+    }
+    const giftDescription = String(form?.giftDescription || "").trim().slice(0, 120);
+    if (benefitType === "gift" && !giftDescription) {
+      return { error: "Descreva o item/brinde da fidelidade (ex.: 1 pudim)." };
+    }
+    return { input: {
+      enabled: form?.enabled === true, ordersRequired, benefitType,
+      value, giftDescription, benefitValidityDays, minOrderCents,
+    } };
+  }
+  /* Texto de progresso do Meu perfil/checkout a partir da visão do
+   * servidor (customerProfile.loyalty). */
+  function loyaltyProgressText(loyalty, moneyFn) {
+    if (!loyalty) return "";
+    if (loyalty.message) return loyalty.message;
+    if (!loyalty.enabled && !(loyalty.benefits || []).length) return "";
+    if ((loyalty.benefits || []).length) {
+      return "Você tem benefício de fidelidade disponível nesta loja.";
+    }
+    return `${loyalty.progress || 0} de ${loyalty.ordersRequired || 5} ` +
+      `pedidos concluídos para ganhar ${loyaltyBenefitLabel(loyalty, moneyFn)}.`;
+  }
+
   /* O que falta configurar antes de vender (aviso do lojista pendente). */
   function missingSetup({ productCount = 0, pixConfigured = false, hours = null,
       paymentConfigured = false } = {}) {
@@ -418,6 +514,7 @@
       minOrderCents: sf.minOrderCents || 0,
       rating: sf.rating || data.rating || undefined,
       deliveryDiscount: normalizeDeliveryDiscount(sf.deliveryDiscount),
+      loyalty: normalizeLoyalty(sf.loyalty || data.loyalty),
       pixConfigured, pickup, paymentConfig, paymentMethods,
       scheduling: {
         enabled: sf.schedulingEnabled !== false,
@@ -593,6 +690,10 @@
       ...(form.scheduledFor ? { scheduledFor: form.scheduledFor } : {}),
       ...(form.origin ? { origin: form.origin } : {}),
       ...((form.cupom || "").trim() ? { couponCode: form.cupom.trim().toUpperCase() } : {}),
+      ...((form.loyaltyCode || "").trim()
+        ? { loyaltyCode: form.loyaltyCode.trim().toUpperCase() } : {}),
+      ...(form.customerToken ? { customerToken: String(form.customerToken) } : {}),
+      ...(form.useLoyalty === false ? { useLoyalty: false } : {}),
       ...(form.fulfillment === "pickup" ? {} : { selectedZone: form.zona }),
       notes: (form.observacao || "").trim(),
       ...(form.fulfillment !== "pickup" && form.addressId
@@ -1401,5 +1502,7 @@
     paymentFeePreviewCents, paymentSummaryText, isPickupOrder,
     fulfillmentLabel, orderPayment, paymentIsPaid,
     customerPaymentInstruction, buildPaymentConfigInput, buildPickupInput,
+    LOYALTY_TYPES, normalizeLoyalty, loyaltyBenefitLabel, loyaltyLabel,
+    buildLoyaltyInput, loyaltyProgressText,
   };
 });

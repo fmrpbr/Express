@@ -426,8 +426,20 @@
       : {}),
   }));
 
+  /* Código digitado no passo do cupom: FID-... é benefício de
+   * fidelidade, o resto é cupom da loja (não acumulam). */
+  function splitCouponLoyalty(couponCode, loyaltyCode) {
+    const coupon = String(couponCode || "").trim().toUpperCase();
+    const loyalty = String(loyaltyCode || "").trim().toUpperCase();
+    if (loyalty) return { couponCode: coupon, loyaltyCode: loyalty };
+    return coupon.startsWith("FID-")
+      ? { couponCode: "", loyaltyCode: coupon }
+      : { couponCode: coupon, loyaltyCode: "" };
+  }
   function buildQuoteInput({ slug, cart, neighborhood, zone, couponCode,
+      loyaltyCode, customerToken, useLoyalty,
       scheduledFor, fulfillment, paymentMethod, changeForCents }) {
+    const codes = splitCouponLoyalty(couponCode, loyaltyCode);
     const pickup = fulfillment === "pickup";
     return {
       slug,
@@ -438,8 +450,10 @@
         ? { changeForCents: Math.round(Number(changeForCents)) } : {}),
       ...(!pickup && neighborhood ? { neighborhood } : {}),
       ...(!pickup && zone ? { selectedZone: zone } : {}),
-      ...((couponCode || "").trim()
-        ? { couponCode: couponCode.trim().toUpperCase() } : {}),
+      ...(codes.couponCode ? { couponCode: codes.couponCode } : {}),
+      ...(codes.loyaltyCode ? { loyaltyCode: codes.loyaltyCode } : {}),
+      ...(customerToken ? { customerToken: String(customerToken) } : {}),
+      ...(useLoyalty === false ? { useLoyalty: false } : {}),
       ...(scheduledFor ? { scheduledFor } : {}),
     };
   }
@@ -447,10 +461,12 @@
   /* Pedido pelo chat da loja: canal/origem próprios, confirmação
    * explícita obrigatória no servidor e nenhum preço vindo do cliente. */
   function buildCreateInput({ slug, requestId, cart, customer, neighborhood,
-      zone, couponCode, scheduledFor, notes, consent, addressId,
+      zone, couponCode, loyaltyCode, customerToken, useLoyalty,
+      scheduledFor, notes, consent, addressId,
       addressLabel, addressMakePrimary, fulfillment, paymentMethod,
       changeForCents }) {
     const pickup = fulfillment === "pickup";
+    const codes = splitCouponLoyalty(couponCode, loyaltyCode);
     return {
       slug, requestId,
       channel: CHANNEL, origin: ORIGIN, confirmed: true,
@@ -469,8 +485,10 @@
       },
       ...(pickup ? {} : { neighborhood: String(neighborhood || "").trim() }),
       ...(!pickup && zone ? { selectedZone: zone } : {}),
-      ...((couponCode || "").trim()
-        ? { couponCode: couponCode.trim().toUpperCase() } : {}),
+      ...(codes.couponCode ? { couponCode: codes.couponCode } : {}),
+      ...(codes.loyaltyCode ? { loyaltyCode: codes.loyaltyCode } : {}),
+      ...(customerToken ? { customerToken: String(customerToken) } : {}),
+      ...(useLoyalty === false ? { useLoyalty: false } : {}),
       ...(scheduledFor ? { scheduledFor } : {}),
       notes: String(notes || "").trim(),
       ...(!pickup && addressId ? { addressId: String(addressId) } : {}),
@@ -544,6 +562,6 @@
     PAYMENT_LABELS, pickupOf, paymentMethodsOf, paymentFeeText,
     parseFulfillment, parsePaymentMethod, parseMoneyText,
     customerPaymentInstruction,
-    buildQuoteInput, buildCreateInput,
+    buildQuoteInput, buildCreateInput, splitCouponLoyalty,
   };
 });

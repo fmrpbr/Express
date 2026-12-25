@@ -85,3 +85,12 @@ test("vitrine: selo de retirada e pagamentos resumidos", () => {
   assert.match(js, /Cartão na maquininha/);
   assert.match(css, /\.pickup-badge/);
 });
+
+
+test("vitrine: Meu perfil mostra fidelidade com progresso e código", () => {
+  assert.match(js, /Fidelidade/);
+  assert.match(js, /pedidos concluídos para ganhar/);
+  assert.match(js, /Benefício disponível/);
+  assert.match(js, /válido até/);
+  assert.match(js, /não acumula com cupom/);
+});

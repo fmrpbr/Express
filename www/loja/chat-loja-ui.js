@@ -344,6 +344,8 @@
         const result = await callShop("customerProfile",
           { slug, customerToken: token });
         if (result?.profile) {
+          S.customerToken = token;
+          S.loyalty = result.loyalty || null;
           S.customer.name = result.profile.name || S.customer.name;
           S.customer.phone = result.profile.phone || S.customer.phone;
           S.savedAddresses = result.profile.addresses || [];
@@ -645,7 +647,12 @@
   }
   function askCoupon() {
     S.step = "coupon";
-    ask("Tem cupom de desconto? Escreva o código ou toque em Pular.",
+    const loyaltyNote = S.loyalty?.benefits?.length
+      ? " Você tem benefício de fidelidade nesta loja: ele entra automaticamente no fechamento (não acumula com cupom nem com promoção; com promoção no pedido, fica guardado)."
+      : S.store?.loyalty?.enabled
+        ? " Se tiver código de fidelidade (FID-...), pode escrever aqui também."
+        : "";
+    ask(`Tem cupom de desconto? Escreva o código ou toque em Pular.${loyaltyNote}`,
       [{ label: "Pular", primary: true, onClick: () => { S.coupon = ""; askWhen(); } },
         ...abortChips()],
       "Cupom… ex.: BEMVINDO10");
@@ -726,6 +733,7 @@
       const quote = await callShop("quoteCart", Chat.buildQuoteInput({
         slug: S.store.slug, cart: S.cart, neighborhood: S.neighborhood,
         zone: S.zone, couponCode: S.coupon, scheduledFor: S.scheduledFor,
+        customerToken: S.customerToken || "",
         fulfillment: S.fulfillment, paymentMethod: S.paymentMethod,
         changeForCents: S.changeForCents,
       }));
@@ -778,6 +786,7 @@
     const sansId = Chat.buildCreateInput({
       slug: S.store.slug, requestId: "", cart: S.cart, customer: S.customer,
       neighborhood: S.neighborhood, zone: S.zone, couponCode: S.coupon,
+      customerToken: S.customerToken || "",
       scheduledFor: S.scheduledFor, notes: S.notes,
       fulfillment: S.fulfillment, paymentMethod: S.paymentMethod,
       changeForCents: S.changeForCents,

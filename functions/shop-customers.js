@@ -42,7 +42,7 @@ const CONSENT_TEXTS = {
   crossStore: "Usar meu último endereço em outras lojas da Express.",
 };
 const CONSENT_FULL_TEXT = [
-  "Guardar meus dados nesta loja: nome, telefone e até 5 endereços ficam guardados só nesta loja para preencher os próximos pedidos. Sem marcar, nada é guardado para reaproveitar.",
+  "Guardar meus dados nesta loja: nome, telefone e até 5 endereços ficam guardados só nesta loja para preencher os próximos pedidos. É também esse consentimento que permite contar seus pedidos concluídos na fidelidade da loja (progresso e benefícios), quando ela tiver fidelidade ativa. Sem marcar, nada é guardado para reaproveitar nem para fidelidade; desmarcar depois apaga endereços, histórico guardado e o progresso/benefícios de fidelidade desta loja.",
   "Ofertas desta loja: a loja pode enviar ofertas e novidades no seu WhatsApp por até 12 meses. Sem marcar, você não entra na base de publicidade da loja. Você pode sair quando quiser no Meu perfil.",
   "Ofertas da Express Delivery: a Express pode enviar ofertas no seu WhatsApp por até 12 meses, em base separada que nenhuma loja acessa. A Express não vende nem compartilha sua base.",
   "Último endereço em outras lojas: nome, telefone e endereços ficam guardados na Express para sugerir seu último endereço ao pedir em outra loja. Nenhuma loja vê os endereços usados em outras lojas. Revogar apaga esse cofre.",
@@ -60,7 +60,10 @@ const MAX_AUDIT = 50;
 
 function createCustomerBase(deps) {
   const { db, clock, read, transact, approvedStore, storefrontBySlug,
-    orderByCode, normalizePhone, text, fail, sha256 } = deps;
+    orderByCode, normalizePhone, text, fail, sha256,
+    // Fidelidade (shop-loyalty.js): visão no Meu perfil e faxina ao
+    // revogar/excluir. Hooks opcionais para não acoplar os módulos.
+    loyaltyView, purgeLoyalty } = deps;
 
   const customerIdFor = (storeUid, phone) =>
     `cust_${sha256(`${storeUid}:${phone}`).slice(0, 32)}`;
@@ -460,6 +463,9 @@ function createCustomerBase(deps) {
       source, reuse: consent.reuse, storeOffers: consent.storeOffers,
       expressOffers: consent.expressOffers, crossStore: consent.crossStore,
     });
+    if (!consent.reuse && purgeLoyalty) {
+      await purgeLoyalty(storeUid, id).catch(() => {});
+    }
     return {
       saved: Boolean(profile),
       crossStore: cross,
@@ -521,6 +527,11 @@ function createCustomerBase(deps) {
         endsAt: coupon.endsAt || null }));
     return {
       coupons,
+      // Fidelidade desta loja para este cliente (progresso só com
+      // consentimento de guardar dados; ver shop-loyalty.js).
+      loyalty: loyaltyView
+        ? await loyaltyView({ storeUid, storefront, profile }).catch(() => null)
+        : null,
       store: { slug: storefront.slug, name: storefront.name },
       profile: publicProfile(profile, now),
       expressOffers: {
@@ -618,6 +629,9 @@ function createCustomerBase(deps) {
         makePrimary: primary?.isPrimary === true, channel: "profile",
       });
     }
+    if (consent?.explicit && !consent.reuse && purgeLoyalty) {
+      await purgeLoyalty(storeUid, profile.id).catch(() => {});
+    }
     await audit(storeUid, profile.id, "profile-updated", {});
     return customerProfile(input);
   }
@@ -644,6 +658,7 @@ function createCustomerBase(deps) {
       updates[`shopOrders/${order.id}/notes`] = "";
     }
     await db.ref().update(updates);
+    if (purgeLoyalty) await purgeLoyalty(storeUid, profile.id).catch(() => {});
     await audit(storeUid, profile.id, "profile-deleted", { reason });
   }
 
@@ -863,6 +878,7 @@ function createCustomerBase(deps) {
 
   return {
     CONSENT_TEXTS, CONSENT_VERSION, parseConsent, recordOrderCustomer,
+    profileByProof, customerIdFor,
     customerProfile, updateCustomerProfile, deleteCustomerProfile,
     exportCustomerData, crossStoreSuggestion, revokeCrossStore,
     listCustomers, exportCustomers,

@@ -245,6 +245,21 @@ Contrato e fluxo completos em `docs/PEDIDO-PELO-MUSE.md`. Resumo:
   `pickupOrders`/`deliveryOrders`. Testes:
   `functions/tests/shop-pickup-payment.test.js`.
 
+## Fidelidade simples
+
+Ver `docs/FIDELIDADE.md`: configuração em `storefronts/{uid}.loyalty`
+(via `saveStore`), progresso/benefícios em `shopLoyalty/…` e índice
+`shopLoyaltyCodes/…` (escrita só servidor, leitura de cliente negada).
+`getStorefront`/`marketplace`/`myStore` expõem `loyalty` público;
+`myStore` também `loyaltyUsage`. `quoteCart`/`createOrder` aceitam
+`loyaltyCode`, `customerToken` (resgate automático) e `useLoyalty`;
+o pedido grava `loyalty` + `loyaltyDiscountCents` separados do cupom,
+sem reduzir `courierFeeCents` (piso do motoboy). Fidelidade não
+acumula com cupom nem com promoção (integração 2026-12-25): com
+promoção aplicada, o benefício fica guardado e o motivo vai em
+`loyaltyNotAppliedReason`; cupom incide depois da promoção. A faxina agendada
+`expireShopOrders` também sincroniza contagens (`syncLoyaltyDue`).
+
 ## Combos e promoções programadas — 2026-12-25
 
 - Nó `shopPromotions/{storeUid}/{id}` (regras: sem leitura/escrita de
