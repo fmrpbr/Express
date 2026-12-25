@@ -710,5 +710,5 @@ document.addEventListener("submit", async (e) => {
 });
 
 const aba = new URLSearchParams(location.search).get("aba");
-if (aba === "perfil" || aba === "pedidos") showView(aba);
+if (aba === "perfil" || aba === "pedidos" || aba === "lojas") showView(aba);
 load();

@@ -164,3 +164,11 @@ h2{font-size:21px;letter-spacing:-.02em;margin:28px 0 14px}
 .rv-error{color:#b3261e;font-weight:700}
 .rv-box .btn-primary{border:0;background:var(--red,#ed1726);color:#fff;font-weight:900;border-radius:14px;padding:14px;cursor:pointer;width:100%;min-height:50px}
 .rv-box .btn-primary:disabled{background:#c9cfcb;cursor:wait}
+
+/* Secundário recolhido: lojas primeiro na vitrine (2026-12-25) */
+.more-info{margin:22px 0 8px;border:1px solid var(--line);border-radius:16px;padding:2px 16px 10px;background:#fff}
+.more-info>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:50px;cursor:pointer;font-weight:800;list-style:none}
+.more-info>summary::-webkit-details-marker{display:none}
+.more-info>summary::after{content:"›";font-size:1.4rem;line-height:1;color:var(--muted);transform:rotate(90deg);transition:transform .18s ease}
+.more-info[open]>summary::after{transform:rotate(-90deg)}
+.more-info h2{margin-top:18px}

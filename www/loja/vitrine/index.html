@@ -6,7 +6,7 @@
 <title>Express Delivery — lojas de Aracruz</title>
 <meta name="description" content="Peça das lojas de Aracruz na Express Delivery: Pix direto para a loja.">
 <link rel="icon" href="../express-delivery-logo.svg">
-<link rel="stylesheet" href="vitrine.css?v=20261225-avaliacao-combos-fidelidade">
+<link rel="stylesheet" href="vitrine.css?v=20261225-navegacao-simples">
 </head>
 <body>
 <header class="top">
@@ -30,20 +30,8 @@
       <nav id="atalhos" class="chips" aria-label="Atalhos de categorias"></nav>
     </div>
 
-    <section aria-labelledby="titulo-categorias">
-      <h2 id="titulo-categorias">Categorias</h2>
-      <div id="categorias" class="cats"></div>
-    </section>
 
-    <section aria-labelledby="titulo-top">
-      <h2 id="titulo-top">Top lojas</h2>
-      <div id="top" class="rail"></div>
-    </section>
 
-    <section id="ultimas-sec" hidden aria-labelledby="titulo-ultimas">
-      <h2 id="titulo-ultimas">Suas últimas lojas</h2>
-      <div id="ultimas" class="rail"></div>
-    </section>
 
     <section id="lojas" aria-labelledby="titulo-lojas">
       <div class="row">
@@ -64,8 +52,22 @@
       <div id="lista" class="list"><p class="muted">Carregando lojas reais aprovadas…</p></div>
     </section>
 
-    <p class="note">Vitrine em fase de testes: aparecem somente lojas reais aprovadas. A loja de demonstração fica separada e identificada.</p>
-    <p class="links"><a href="../">Entrar como lojista</a> · <a href="/cadastro/">Cadastrar minha loja</a></p>
+    <details class="more-info">
+      <summary>Categorias, top lojas e suas últimas lojas</summary>
+    <section aria-labelledby="titulo-categorias">
+      <h2 id="titulo-categorias">Categorias</h2>
+      <div id="categorias" class="cats"></div>
+    </section>
+    <section aria-labelledby="titulo-top">
+      <h2 id="titulo-top">Top lojas</h2>
+      <div id="top" class="rail"></div>
+    </section>
+    <section id="ultimas-sec" hidden aria-labelledby="titulo-ultimas">
+      <h2 id="titulo-ultimas">Suas últimas lojas</h2>
+      <div id="ultimas" class="rail"></div>
+    </section>
+    </details>
+
   </section>
 
   <section id="view-pedidos" class="view" hidden aria-labelledby="titulo-pedidos">
@@ -84,6 +86,11 @@
   <section id="view-perfil" class="view" hidden aria-labelledby="titulo-perfil">
     <h2 id="titulo-perfil" class="view-title">Meu perfil</h2>
     <div id="perfil-conteudo"></div>
+    <details class="more-info">
+      <summary>Sobre a Express Delivery e área do lojista</summary>
+      <p class="note">Vitrine em fase de testes: aparecem somente lojas reais aprovadas. A loja de demonstração fica separada e identificada.</p>
+      <p class="links"><a href="../">Entrar como lojista</a> · <a href="/cadastro/">Cadastrar minha loja</a></p>
+    </details>
   </section>
 </main>
 
@@ -106,7 +113,7 @@
   </button>
 </nav>
 
-<script src="../avaliacao.js?v=20261225-avaliacao-combos-fidelidade"></script>
-<script src="vitrine.js?v=20261225-avaliacao-combos-fidelidade"></script>
+<script src="../avaliacao.js?v=20261225-navegacao-simples"></script>
+<script src="vitrine.js?v=20261225-navegacao-simples"></script>
 </body>
 </html>

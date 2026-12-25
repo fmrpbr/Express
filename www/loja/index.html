@@ -7,7 +7,7 @@
 <meta name="description" content="Express Delivery: sua loja, seu cliente, seu pagamento. Entrega pela Express Entregas ou retirada no local.">
 <link rel="icon" type="image/svg+xml" href="./express-delivery-logo.svg">
 <link rel="stylesheet" href="../login.css">
-<link rel="stylesheet" href="./loja.css?v=20261225-avaliacao-combos-fidelidade">
+<link rel="stylesheet" href="./loja.css?v=20261225-navegacao-simples">
 </head>
 <body>
 <div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração — loja, produtos, pagamentos e pedidos são exemplos. Entre como lojista ou abra o link de uma loja para ver a loja real.</div>
@@ -99,7 +99,7 @@
 </div>
 
 <header class="topbar">
-  <a class="brand" href="#" aria-label="Express Delivery">
+  <a class="brand" href="vitrine/" aria-label="Express Delivery — ver todas as lojas">
     <span class="brand-mark" aria-hidden="true"><img src="./express-delivery-logo.svg" alt="" width="40" height="40"></span>
     <span class="brand-text"><strong>EXPRESS DELIVERY</strong><small>LOJA E PEDIDOS · ARACRUZ</small></span>
   </a>
@@ -124,6 +124,7 @@
   <p id="store-state-message"></p>
   <p class="fine" id="store-state-slug"></p>
   <div class="btn-row">
+    <a class="btn-primary" href="vitrine/">Ver outras lojas</a>
     <a class="btn-soft" href="./">Entrar no painel da loja</a>
     <a class="btn-ghost" href="https://wa.me/5527997042327" target="_blank" rel="noopener">Suporte no WhatsApp (27) 99704-2327</a>
   </div>
@@ -162,6 +163,8 @@
     <p class="empty" id="catalog-empty" hidden>Nenhum item encontrado. Tente outra busca.</p>
   </section>
 
+  <details class="more-info">
+    <summary>Como funciona, avaliações e pedir pelo Muse</summary>
   <section class="store-reviews" id="store-reviews" hidden></section>
 
   <section class="how">
@@ -182,6 +185,7 @@
       <p class="fine" id="muse-status" role="status" aria-live="polite"></p>
     </div>
   </section>
+  </details>
 </main>
 
 <button id="cart-bar" class="cart-bar" type="button" hidden>
@@ -212,7 +216,7 @@
       <div class="btn-row">
         <button class="btn-ghost" type="button" id="gps-btn">Usar minha localização</button>
       </div>
-      <p class="fine" id="gps-status">Opcional: só pedimos a localização se você tocar no botão. Ela vira uma sugestão de rua/bairro para você conferir e corrigir — a coordenada não é guardada pela Express e a taxa é recalculada pelo bairro confirmado.</p>
+      <p class="fine" id="gps-status">Opcional: sugere rua/bairro para você conferir. A coordenada não é guardada.</p>
       <div class="form-row">
         <label class="grow">Rua<input name="rua" required placeholder="Rua / avenida"></label>
         <label class="small">Número<input name="numero" required placeholder="123"></label>
@@ -222,6 +226,8 @@
         <select name="bairro" id="bairro" required><option value="">Carregando regiões e taxas…</option></select>
       </label>
       <p class="fine" id="bairro-fine">Regiões e taxas vigentes buscadas do servidor da Express. Informe o nome do bairro e escolha a região correspondente.</p>
+      <details class="checkout-options">
+        <summary>Complemento, referência e nome do endereço (opcional)</summary>
       <div class="form-row">
         <label class="grow">Nome deste endereço
           <select name="addressLabel" id="address-label">
@@ -234,7 +240,10 @@
       <label class="radio-row"><input type="checkbox" name="addressMakePrimary"> Tornar este meu endereço principal (só vale se eu permitir guardar)</label>
       <label>Complemento (opcional)<input name="complemento" placeholder="Apto, bloco, casa…"></label>
       <label>Referência (opcional)<input name="referencia" placeholder="Perto de… / casa de muro…"></label>
+      </details>
       </div>
+      <details class="checkout-options">
+        <summary>Cupom, fidelidade e observação (opcional)</summary>
       <label>Observação do pedido (opcional)<input name="observacao" placeholder="Ex.: sem cebola, ponto da carne…"></label>
       <label>Cupom de desconto (opcional)<input name="cupom" placeholder="Ex.: BEMVINDO10" autocomplete="off" style="text-transform:uppercase"></label>
       <fieldset class="schedule-box" id="loyalty-box" hidden>
@@ -244,6 +253,7 @@
         <label>Código de fidelidade (opcional)<input name="fidelidadeCodigo" placeholder="Ex.: FID-XXXXXX-XXXX" autocomplete="off" style="text-transform:uppercase">
         <small class="fine">Se você já está reconhecido neste aparelho, o benefício entra automaticamente; o código serve para chat/Muse ou outro aparelho. O servidor confirma tudo ao fechar.</small></label>
       </fieldset>
+      </details>
       <div id="saved-customer" class="saved-customer" hidden></div>
       <fieldset class="schedule-box" id="payment-box">
         <legend>Forma de pagamento</legend>
@@ -272,6 +282,8 @@
         </details>
       </fieldset>
       <p class="fine consent-saved" id="consent-saved-note" hidden>Suas escolhas de dados já estão salvas e valem para este pedido. Para mudar ou apagar, entre no <a href="vitrine/?aba=perfil">Meu perfil</a>.</p>
+      <details class="checkout-options">
+        <summary>Agendar para depois (opcional)</summary>
       <fieldset class="schedule-box" id="schedule-box">
         <legend id="schedule-legend">Quando entregar?</legend>
         <label class="radio-row"><input type="radio" name="quando" value="agora" checked> O quanto antes</label>
@@ -281,6 +293,7 @@
           <small class="fine" id="schedule-hint">A loja prepara perto do horário e o motoboy é chamado no momento certo.</small>
         </label>
       </fieldset>
+      </details>
       <dl class="totals">
         <div><dt>Produtos</dt><dd id="tot-products">R$ 0,00</dd></div>
         <div id="tot-promo-row" hidden><dt>Promoções</dt><dd id="tot-promo">—</dd></div>
@@ -327,6 +340,11 @@
     </div>
     <div id="track-review" hidden></div>
     <button class="btn-ghost wide" id="track-advance" type="button">Simular próximo passo</button>
+    <nav class="track-actions" aria-label="Continuar">
+      <button class="btn-soft" type="button" id="track-reorder">Pedir de novo</button>
+      <a class="btn-ghost" href="vitrine/">Ver outras lojas</a>
+      <a class="btn-ghost" href="vitrine/?aba=pedidos">Meus pedidos</a>
+    </nav>
     <div id="track-schedule" hidden>
       <p class="fine" id="track-schedule-text"></p>
       <label>Remarcar para<input type="datetime-local" id="track-reschedule-when"></label>
@@ -437,6 +455,12 @@
   <p>Participação gratuita durante a fase de testes. Quem vende e recebe é a loja; a Express organiza a entrega quando você escolhe entrega.</p>
 </footer>
 
+<nav class="customer-nav" aria-label="Navegação da Express Delivery">
+  <a href="vitrine/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 11 8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1Z"/></svg><span>Início</span></a>
+  <a href="vitrine/?aba=lojas"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Lojas</span></a>
+  <a href="vitrine/?aba=pedidos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8h12l-1 12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2Z"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/></svg><span>Pedidos</span></a>
+  <a href="vitrine/?aba=perfil"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg><span>Perfil</span></a>
+</nav>
 <div class="toast" id="toast" role="status" hidden></div>
 <!-- Modo loja real (?loja=<slug>): mesma config pública e mesmo bundle do
      painel (www/index.html). Sem slug, nada é inicializado e a página é só
@@ -444,11 +468,11 @@
      para a demonstração identificada (ver loja.js). -->
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
-<script src="./loja-modo.js?v=20261225-avaliacao-combos-fidelidade"></script>
-<script src="./qr.js?v=20261225-avaliacao-combos-fidelidade"></script>
-<script src="./avaliacao.js?v=20261225-avaliacao-combos-fidelidade"></script>
-<script src="./loja.js?v=20261225-avaliacao-combos-fidelidade"></script>
-<script src="./chat-loja.js?v=20261225-avaliacao-combos-fidelidade"></script>
-<script src="./chat-loja-ui.js?v=20261225-avaliacao-combos-fidelidade"></script>
+<script src="./loja-modo.js?v=20261225-navegacao-simples"></script>
+<script src="./qr.js?v=20261225-navegacao-simples"></script>
+<script src="./avaliacao.js?v=20261225-navegacao-simples"></script>
+<script src="./loja.js?v=20261225-navegacao-simples"></script>
+<script src="./chat-loja.js?v=20261225-navegacao-simples"></script>
+<script src="./chat-loja-ui.js?v=20261225-navegacao-simples"></script>
 </body>
 </html>

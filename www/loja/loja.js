@@ -5346,6 +5346,10 @@ $("#dashboard-store-btn")?.addEventListener("click", () => {
 $("#search").addEventListener("input", renderCatalog);
 $("#cart-bar").addEventListener("click", () => openSheet("cart"));
 $("#sheet-close").addEventListener("click", closeSheet);
+$("#track-reorder")?.addEventListener("click", () => {
+  closeSheet();
+  document.querySelector(".catalog-wrap")?.scrollIntoView({ behavior: "smooth" });
+});
 $("#sheet-backdrop").addEventListener("click", closeSheet);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && (!$("#checkout").hidden || !$("#builder").hidden)) closeSheet(); });
 $("#bairro").addEventListener("change", renderCart);
