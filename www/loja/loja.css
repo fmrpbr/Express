@@ -655,3 +655,12 @@ body.dash-open .chat-fab{display:none}
 .consent-full summary{color:var(--red,#e30613);font-weight:700;cursor:pointer;padding:6px 0}
 .consent-full p{font-size:.86rem;line-height:1.5;color:#475467;margin:6px 0}
 .consent-saved{border:1px solid var(--line,#eee);border-radius:12px;padding:10px 12px;background:#fff}
+
+/* Retirada no local + pagamento na entrega/retirada */
+.payment-methods{display:grid;gap:4px}
+.payment-row{align-items:flex-start;padding:9px 0;border-top:1px solid var(--line)}
+.payment-row:first-child{border-top:0}
+.payment-row small{display:block;color:var(--muted);font-weight:550;margin-top:2px}
+#fulfillment-box .radio-row{padding:6px 0}
+#pickup-instructions{margin:4px 0 0}
+#saved-customer.pickup-hidden{display:none!important}

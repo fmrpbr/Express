@@ -67,6 +67,13 @@ let trackTimer = null;
 let activeCat = "Tudo";
 let storeOpen = true;
 let storeDeliveryDiscount = { type: "none", value: 0, minOrderCents: 0 };
+/* Retirada/pagamento escolhidos no fechamento + última cotação do
+ * servidor (quoteCart) para cupom/taxa exatos antes de fechar. */
+let checkoutFulfillment = "delivery";
+let checkoutPaymentMethod = "pix";
+let lastQuote = null; // { key, quote }
+let quoteTimer = null;
+let quotePendingKey = "";
 
 
 function toast(msg) {
@@ -158,22 +165,226 @@ function changeQty(id, delta) {
   if (!$("#checkout").hidden && !$("#step-cart").hidden) renderCart();
 }
 
+/* Configuração vigente da loja na tela: demonstração usa a config de
+ * exemplo do dashboard demo (identificada); loja real/prévia usa a do
+ * servidor. Sem config (backend antigo): só Pix + entrega. */
+function checkoutStoreConfig() {
+  if (mode === "demo") return dash?.store || null;
+  return realStore;
+}
+function checkoutPickup() {
+  return window.LojaModo.normalizePickup(checkoutStoreConfig()?.pickup);
+}
+function checkoutMethods() {
+  return window.LojaModo.enabledPaymentMethods(checkoutStoreConfig() || {});
+}
+function selectedPaymentMethod() {
+  const methods = checkoutMethods();
+  return methods.find((m) => m.method === checkoutPaymentMethod) ||
+    methods[0] || { method: "pix", label: "Pix", feePercentBps: 0,
+      feeFixedCents: 0, feePayer: "customer", feeText: "" };
+}
+function changeForCents() {
+  if (checkoutPaymentMethod !== "cash") return 0;
+  const raw = document.querySelector("#change-for")?.value || "";
+  const cents = window.LojaModo.parseMoneyToCents(raw);
+  return cents > 0 ? cents : 0;
+}
+function couponCodeTyped() {
+  return String(document.querySelector('#delivery-form [name="cupom"]')
+    ?.value || "").trim().toUpperCase();
+}
+/* Desconto de cupom na prévia: só na demonstração (cupons de exemplo
+ * conhecidos). Na loja real quem diz é a cotação do servidor. */
+function demoCouponDiscountCents(subtotalCents, deliveryCents) {
+  if (mode !== "demo") return { products: 0, delivery: 0 };
+  const code = couponCodeTyped();
+  const coupon = (dash?.coupons || []).find((c) =>
+    c.active !== false && String(c.code).toUpperCase() === code);
+  if (!coupon || subtotalCents < (coupon.minOrderCents || 0)) {
+    return { products: 0, delivery: 0 };
+  }
+  const base = coupon.scope === "delivery" ? deliveryCents : subtotalCents;
+  const value = coupon.type === "fixed"
+    ? Math.min(coupon.value, base)
+    : Math.round(base * coupon.value / 100);
+  return coupon.scope === "delivery"
+    ? { products: 0, delivery: value } : { products: value, delivery: 0 };
+}
+function quoteKey() {
+  const form = document.querySelector("#delivery-form");
+  const scheduled = form?.querySelector('input[name="quando"]:checked')
+    ?.value === "agendar"
+    ? form.querySelector("#schedule-when")?.value || "" : "";
+  return JSON.stringify({
+    cart: cart.map((l) => [l.productId, l.qty, l.options, l.note]),
+    fulfillment: checkoutFulfillment, payment: checkoutPaymentMethod,
+    change: changeForCents(), coupon: couponCodeTyped(),
+    zone: checkoutFulfillment === "pickup" ? ""
+      : document.querySelector("#bairro")?.value || "",
+    neighborhood: checkoutFulfillment === "pickup" ? ""
+      : document.querySelector("#bairro-nome")?.value || "",
+    scheduled,
+  });
+}
+/* Cotação real (quoteCart) com debounce: cupom, taxa da forma de
+ * pagamento e total exatos do servidor antes de fechar. Falha mantém
+ * a prévia local e avisa que o servidor confirma na criação. */
+function scheduleQuote() {
+  if (mode !== "real" || !callShop || !cart.length) return;
+  if (document.querySelector("#checkout")?.hidden) return;
+  if (checkoutFulfillment === "delivery" &&
+      !document.querySelector("#bairro")?.value) return;
+  const key = quoteKey();
+  if (lastQuote?.key === key || quotePendingKey === key) return;
+  clearTimeout(quoteTimer);
+  quoteTimer = setTimeout(async () => {
+    quotePendingKey = key;
+    try {
+      const formEl = document.querySelector("#delivery-form");
+      const data = new FormData(formEl);
+      const quote = await callShop("quoteCart",
+        window.LojaModo.buildQuoteCartInput({
+          slug: realStore.slug, cart,
+          form: {
+            fulfillment: checkoutFulfillment,
+            paymentMethod: checkoutPaymentMethod,
+            changeForCents: changeForCents(),
+            bairroNome: String(data.get("bairroNome") || ""),
+            zona: document.querySelector("#bairro").value,
+            cupom: couponCodeTyped(),
+            scheduledFor: String(data.get("quando") || "") === "agendar"
+              ? new Date(String(data.get("agendadoPara") || "")).getTime()
+              : null,
+          },
+        }));
+      if (quoteKey() === key) {
+        lastQuote = { key, quote };
+        renderCart();
+      }
+    } catch (error) {
+      console.warn("quoteCart falhou.", error?.code || error);
+    } finally {
+      if (quotePendingKey === key) quotePendingKey = "";
+    }
+  }, 350);
+}
+
 function cartTotals() {
   let count = 0, subtotal = 0;
   cart.forEach((line) => { count += line.qty; subtotal += line.qty * lineUnitPrice(line); });
+  const pickup = checkoutFulfillment === "pickup" && checkoutPickup().enabled;
   const area = $("#bairro").selectedOptions[0];
   // Valor cheio sempre vindo do servidor (data-courier-fee-cents),
   // nunca de lista fixa. Cliente paga com o desconto/preço da loja
   // (prévia; servidor recalcula). Motoboy recebe o valor cheio.
-  const courierFee = area?.dataset.courierFeeCents !== undefined
-    ? Number(area.dataset.courierFeeCents) : null;
-  const deliveryCents = courierFee === null ? 0
+  // Retirada: entrega zero, sem motoboy.
+  const courierFee = pickup ? 0
+    : area?.dataset.courierFeeCents !== undefined
+      ? Number(area.dataset.courierFeeCents) : null;
+  const subtotalCents = Math.round(subtotal * 100);
+  let deliveryCents = pickup ? 0 : courierFee === null ? 0
     : Modo.customerDeliveryFeeCents(storeDeliveryDiscount, courierFee,
-        Math.round(subtotal * 100));
-  const delivery = deliveryCents / 100;
-  return { count, subtotal, delivery, courierFeeCents: courierFee,
-    deliveryDiscountCents: courierFee === null ? 0 : courierFee - deliveryCents,
-    total: subtotal + delivery };
+        subtotalCents);
+  const coupon = demoCouponDiscountCents(subtotalCents, deliveryCents);
+  deliveryCents = Math.max(0, deliveryCents - coupon.delivery);
+  let discountCents = coupon.products;
+  const method = selectedPaymentMethod();
+  let paymentFeeCents = window.LojaModo.paymentFeePreviewCents(method,
+    Math.max(0, subtotalCents - coupon.products) + deliveryCents);
+  let totalCents = Math.max(0, subtotalCents - coupon.products) +
+    deliveryCents + paymentFeeCents;
+  let quoted = false;
+  if (mode === "real" && lastQuote?.key === quoteKey() && lastQuote.quote) {
+    const q = lastQuote.quote;
+    if (q.totalCents != null && Number.isFinite(Number(q.totalCents))) {
+      quoted = true;
+      totalCents = Number(q.totalCents);
+      paymentFeeCents = Number(q.paymentFeeCents ??
+        q.payment?.feeCents ?? paymentFeeCents) || 0;
+      if (Number.isFinite(Number(q.deliveryFeeCents))) {
+        deliveryCents = Number(q.deliveryFeeCents);
+      }
+      const quoteDiscount = Number(q.couponProductDiscountCents ??
+        q.discountCents);
+      if (Number.isFinite(quoteDiscount)) discountCents = quoteDiscount;
+    }
+  }
+  return { count, subtotal, subtotalCents, pickup,
+    delivery: deliveryCents / 100, deliveryCents,
+    courierFeeCents: courierFee,
+    deliveryDiscountCents: courierFee === null || pickup ? 0
+      : courierFee - deliveryCents,
+    discountCents, paymentFeeCents, method, quoted,
+    totalCents, total: totalCents / 100 };
+}
+
+/* Entrega/retirada + formas de pagamento do fechamento, conforme a
+ * loja: retirada só aparece se ativada; endereço/GPS/salvos somem na
+ * retirada; taxa de cada forma aparece antes de fechar. */
+function syncCheckoutOptions() {
+  const pickup = checkoutPickup();
+  const methods = checkoutMethods();
+  if (!pickup.enabled && checkoutFulfillment === "pickup") {
+    checkoutFulfillment = "delivery";
+  }
+  if (methods.length &&
+      !methods.some((m) => m.method === checkoutPaymentMethod)) {
+    checkoutPaymentMethod = methods[0].method;
+  }
+  const pickupRow = $("#fulfillment-pickup-row");
+  if (pickupRow) pickupRow.hidden = !pickup.enabled;
+  document.querySelectorAll('input[name="fulfillment"]').forEach((radio) => {
+    radio.checked = radio.value === checkoutFulfillment;
+  });
+  const isPickup = checkoutFulfillment === "pickup";
+  const pickupNote = $("#fulfillment-pickup-note");
+  if (pickupNote) {
+    pickupNote.textContent = pickup.enabled
+      ? `· sem taxa de entrega${pickup.minutes
+          ? ` · pronto em ~${pickup.minutes} min` : ""}` : "";
+  }
+  const instructions = $("#pickup-instructions");
+  if (instructions) {
+    instructions.hidden = !(isPickup && pickup.instructions);
+    instructions.textContent = pickup.instructions;
+  }
+  const addressFields = $("#delivery-address-fields");
+  if (addressFields) addressFields.hidden = isPickup;
+  $("#saved-customer")?.classList.toggle("pickup-hidden", isPickup);
+  const form = $("#delivery-form");
+  if (form) {
+    for (const name of ["rua", "numero", "bairroNome", "bairro"]) {
+      const el = form.elements[name];
+      if (el) el.required = !isPickup;
+    }
+  }
+  const title = $("#checkout-contact-title");
+  if (title) title.textContent = isPickup ? "Retirada no local" : "Entrega";
+  const legend = $("#schedule-legend");
+  if (legend) legend.textContent = isPickup ? "Quando retirar?" : "Quando entregar?";
+  const box = $("#payment-methods");
+  if (box) {
+    box.innerHTML = methods.length ? methods.map((m) => {
+      const fee = m.feeText || window.LojaModo.paymentFeeText(m, money);
+      const when = m.method === "pix" ? "pague agora, direto para a loja"
+        : `pague ${isPickup ? "na retirada" : "na entrega"}`;
+      return `<label class="radio-row payment-row">
+        <input type="radio" name="paymentMethod" value="${esc(m.method)}"
+          ${m.method === checkoutPaymentMethod ? "checked" : ""}>
+        <span><strong>${esc(m.label)}</strong>
+        <small>${esc(when)} · ${esc(fee)}</small></span></label>`;
+    }).join("")
+      : `<p class="fine">Nenhuma forma de pagamento ativada nesta loja agora.</p>`;
+  }
+  const changeWrap = $("#change-for-wrap");
+  if (changeWrap) changeWrap.hidden = checkoutPaymentMethod !== "cash";
+  const submit = $("#checkout-submit");
+  if (submit && !submit.disabled) {
+    submit.textContent = checkoutPaymentMethod === "pix"
+      ? "Continuar para o Pix"
+      : `Confirmar pedido · pagar ${isPickup ? "na retirada" : "na entrega"}`;
+  }
 }
 
 function renderCartBar() {
@@ -213,9 +424,46 @@ function renderCart() {
   }));
   const t = cartTotals();
   $("#tot-products").textContent = money(t.subtotal);
-  $("#tot-delivery").textContent = t.courierFeeCents && t.delivery === 0
-    ? "Grátis" : money(t.delivery);
+  const discountRow = $("#tot-discount-row");
+  if (discountRow) {
+    discountRow.hidden = !t.discountCents;
+    $("#tot-discount").textContent = `− ${money(t.discountCents / 100)}`;
+  }
+  $("#tot-delivery-label").textContent = t.pickup ? "Retirada no local" : "Entrega";
+  $("#tot-delivery").textContent = t.pickup ? "Grátis (retirada)"
+    : t.courierFeeCents && t.delivery === 0
+      ? "Grátis" : money(t.delivery);
+  const feeRow = $("#tot-payment-fee-row");
+  if (feeRow) {
+    const storePays = t.method.feePayer === "store" &&
+      (t.method.feePercentBps || t.method.feeFixedCents);
+    feeRow.hidden = !t.paymentFeeCents && !storePays;
+    $("#tot-payment-fee-label").textContent =
+      `Taxa · ${t.method.label}`;
+    $("#tot-payment-fee").textContent = storePays && !t.paymentFeeCents
+      ? "por conta da loja" : money(t.paymentFeeCents / 100);
+  }
+  $("#tot-grand-label").textContent = checkoutPaymentMethod === "pix"
+    ? "Total no Pix"
+    : `Total · pagar ${t.pickup ? "na retirada" : "na entrega"}`;
   $("#tot-grand").textContent = money(t.total);
+  const note = $("#totals-note");
+  if (note) {
+    const coupon = couponCodeTyped();
+    note.hidden = !(mode === "real" && coupon && !t.quoted);
+    note.textContent = note.hidden ? ""
+      : "Cupom e taxa final são confirmados pelo servidor ao cotar/fechar; o total acima é prévia.";
+  }
+  const changeHint = $("#change-for-hint");
+  if (changeHint && checkoutPaymentMethod === "cash") {
+    const changeFor = changeForCents();
+    changeHint.textContent = changeFor > t.totalCents
+      ? `Troco de ${money((changeFor - t.totalCents) / 100)} para você.`
+      : changeFor > 0 && changeFor < t.totalCents
+        ? "O valor do troco precisa ser maior que o total."
+        : "Informe só se precisar de troco em dinheiro.";
+  }
+  scheduleQuote();
 }
 
 function changeLineQty(lineId, delta) {
@@ -345,7 +593,7 @@ function openSheet(step) {
   $("#sheet-backdrop").hidden = false; $("#checkout").hidden = false;
   ["cart", "pix", "track"].forEach((s) => { $("#step-" + s).hidden = s !== step; });
   $("#sheet-title").textContent = step === "cart" ? "Sua sacola" : step === "pix" ? "Pagar com Pix" : "Acompanhar pedido";
-  if (step === "cart") renderCart();
+  if (step === "cart") { syncCheckoutOptions(); renderCart(); }
   $("#sheet-close").focus();
 }
 function closeSheet() {
@@ -364,14 +612,54 @@ function closeSheet() {
 })();
 
 let trackStep = 0;
+let trackOrderView = null; // {fulfillment, payment, pickupInstructions}
 function renderTimeline() {
+  const pickup = trackOrderView?.fulfillment === "pickup";
+  const payMethod = trackOrderView?.payment?.method || "pix";
+  const steps = pickup
+    ? [["Pedido recebido", "A loja foi avisada."],
+       [payMethod === "pix" ? "Pix confirmado pela loja" : "Pedido confirmado",
+        payMethod === "pix" ? "Preparo liberado."
+          : "Você paga na retirada."],
+       ["Em preparo", "Quase lá."],
+       ["Pronto para retirada", "Pode buscar na loja."],
+       ["Retirado", "Bom apetite!"]]
+    : [["Pedido recebido", "A loja foi avisada."],
+       [payMethod === "pix" ? "Pix confirmado pela loja" : "Pedido confirmado",
+        payMethod === "pix" ? "Preparo liberado."
+          : "Você paga na entrega."],
+       ["Em preparo", "Quase lá."],
+       ["Saiu para entrega", "Motoboy Express a caminho, com rastreio."],
+       ["Entregue", "Bom apetite!"]];
+  const timeline = $("#timeline");
+  if (timeline) {
+    timeline.innerHTML = steps.map(([title, sub], i) =>
+      `<li data-step="${i}"><strong>${esc(title)}</strong><span>${esc(sub)}</span></li>`
+    ).join("");
+  }
   document.querySelectorAll("#timeline li").forEach((li) => {
-    const s = +li.dataset.step;
-    li.className = s < trackStep ? "done" : s === trackStep ? "current" : "";
+    const step = +li.dataset.step;
+    li.className = step < trackStep ? "done" : step === trackStep ? "current" : "";
   });
+  const paymentBox = $("#track-payment");
+  if (paymentBox && trackOrderView) {
+    const instruction = window.LojaModo.customerPaymentInstruction(
+      trackOrderView, money);
+    const pickupText = pickup
+      ? (trackOrderView.pickupInstructions ||
+          checkoutPickup().instructions || "") : "";
+    paymentBox.hidden = !instruction && !pickupText;
+    $("#track-payment-text").textContent = instruction;
+    const pickupEl = $("#track-pickup-text");
+    pickupEl.hidden = !pickupText;
+    pickupEl.textContent = pickupText
+      ? `Retirada: ${pickupText}` : "";
+  }
   if (mode !== "real") {
     $("#track-advance").disabled = trackStep >= 4;
-    $("#track-advance").textContent = trackStep >= 4 ? "Pedido entregue (exemplo)" : "Simular próximo passo";
+    $("#track-advance").textContent = trackStep >= 4
+      ? (pickup ? "Pedido retirado (exemplo)" : "Pedido entregue (exemplo)")
+      : "Simular próximo passo";
   }
 }
 
@@ -795,8 +1083,8 @@ async function deleteSavedCustomer() {
  * Link público (?loja=) nunca pede login. Taxas sempre do servidor. */
 const DASH_SECTIONS = [
   ["visao", "Visão geral"], ["pedidos", "Pedidos"], ["clientes", "Clientes"], ["loja", "Loja"],
-  ["horarios", "Horários"], ["catalogo", "Cardápio"], ["pix", "Pix"],
-  ["entrega", "Entrega"], ["cupons", "Cupons"], ["relatorios", "Relatórios"],
+  ["horarios", "Horários"], ["catalogo", "Cardápio"], ["pix", "Pagamentos"],
+  ["entrega", "Entrega e retirada"], ["cupons", "Cupons"], ["relatorios", "Relatórios"],
   ["divulgacao", "Divulgação"],
   ["config", "Configurações"], ["aprovacoes", "Lojas e aprovações"],
 ];
@@ -874,10 +1162,30 @@ function demoStats(days) {
       { origin: "balcao", visits: 40, orders: 9, paidOrders: 9, revenueCents: 35600, conversionPercent: 22.5 },
       { origin: "direto", visits: 58, orders: 6, paidOrders: 5, revenueCents: 21030, conversionPercent: 10.3 },
     ],
-    today: { orders: 12, awaitingPix: 2, preparing: 3, delivered: 7, revenueCents: 48650 },
+    today: { orders: 12, awaitingPix: 2, preparing: 3, delivered: 7, revenueCents: 48650,
+      pickupOrders: 4, deliveryOrders: 8,
+      paymentMethods: [
+        { method: "pix", label: "Pix", orders: 7, revenueCents: 30250, feesChargedCents: 0, storeFeeCostCents: 0 },
+        { method: "cash", label: "Dinheiro", orders: 3, revenueCents: 11400, feesChargedCents: 0, storeFeeCostCents: 0 },
+        { method: "credit", label: "Cartão de crédito na maquininha", orders: 2, revenueCents: 7000, feesChargedCents: 209, storeFeeCostCents: 0 },
+      ] },
     period: days === 30
-      ? { days: 30, orders: 264, revenueCents: 1120840, avgTicketCents: 4245, topProducts }
-      : { days: 7, orders: 68, revenueCents: 289430, avgTicketCents: 4256, topProducts },
+      ? { days: 30, orders: 264, revenueCents: 1120840, avgTicketCents: 4245, topProducts,
+          pickupOrders: 82, deliveryOrders: 182,
+          paymentMethods: [
+            { method: "pix", label: "Pix", orders: 170, revenueCents: 720000, feesChargedCents: 0, storeFeeCostCents: 0 },
+            { method: "cash", label: "Dinheiro", orders: 54, revenueCents: 228000, feesChargedCents: 0, storeFeeCostCents: 0 },
+            { method: "debit", label: "Cartão de débito na maquininha", orders: 18, revenueCents: 76000, feesChargedCents: 1512, storeFeeCostCents: 0 },
+            { method: "credit", label: "Cartão de crédito na maquininha", orders: 22, revenueCents: 96840, feesChargedCents: 2895, storeFeeCostCents: 0 },
+          ] }
+      : { days: 7, orders: 68, revenueCents: 289430, avgTicketCents: 4256, topProducts,
+          pickupOrders: 21, deliveryOrders: 47,
+          paymentMethods: [
+            { method: "pix", label: "Pix", orders: 44, revenueCents: 186000, feesChargedCents: 0, storeFeeCostCents: 0 },
+            { method: "cash", label: "Dinheiro", orders: 14, revenueCents: 59000, feesChargedCents: 0, storeFeeCostCents: 0 },
+            { method: "debit", label: "Cartão de débito na maquininha", orders: 4, revenueCents: 17000, feesChargedCents: 338, storeFeeCostCents: 0 },
+            { method: "credit", label: "Cartão de crédito na maquininha", orders: 6, revenueCents: 27430, feesChargedCents: 820, storeFeeCostCents: 0 },
+          ] },
   };
 }
 
@@ -939,7 +1247,25 @@ function demoDashState() {
       ],
       itemsTotalCents: 3680, deliveryFeeCents: 700, discountCents: 0, totalCents: 4380,
       origin: "instagram", scheduledFor: now + 3 * 3600000,
+      fulfillment: "delivery",
+      payment: { method: "credit", label: "Cartão de crédito na maquininha",
+        feeCents: 131, storeFeeCostCents: 0, feePayer: "customer",
+        changeForCents: 0, changeCents: 0, collectBy: "courier", status: "pending_on_delivery" },
+      paymentFeeCents: 131, courierFeeCents: 700,
       delivery: { orderCode: "EXP-EXEMPLO", status: "run", picked: true, done: false } },
+    { id: "demo-ord-1044", code: "EXP-LOJA-1044", status: "ready",
+      createdAt: now - 12 * 60000, neighborhood: "", zone: "",
+      customer: { name: "Rafael (exemplo)", phone: "27999990005", street: "", number: "", complement: "", reference: "" },
+      notes: "",
+      items: [{ name: "Marmita executiva", qty: 1, options: [], lineTotalCents: 2290 }],
+      itemsTotalCents: 2290, deliveryFeeCents: 0, courierFeeCents: 0,
+      discountCents: 0, totalCents: 2290, delivery: null,
+      fulfillment: "pickup",
+      pickupInstructions: "Retire no balcão e informe o código do pedido (exemplo).",
+      payment: { method: "cash", label: "Dinheiro", feeCents: 0,
+        storeFeeCostCents: 0, feePayer: "customer",
+        changeForCents: 5000, changeCents: 2710, collectBy: "store", status: "pending_on_delivery" },
+      paymentFeeCents: 0 },
   ];
   return {
     mode: "demo", user: null, authAvailable: false, section: "pedidos",
@@ -954,6 +1280,14 @@ function demoDashState() {
         5: { open: "10:30", close: "22:00" }, 6: { open: "10:30", close: "22:00" } },
       prepMinutes: 35, minOrderCents: 1500, areas: [], areasConfigured: true, paused: false, pauseUntil: null,
       deliveryDiscount: { type: "none", value: 0, minOrderCents: 0 },
+      pickup: { enabled: true, minutes: 20,
+        instructions: "Retire no balcão e informe o código do pedido (exemplo)." },
+      paymentConfig: {
+        pix: { enabled: true, feePercentBps: 0, feeFixedCents: 0, feePayer: "customer" },
+        cash: { enabled: true, feePercentBps: 0, feeFixedCents: 0, feePayer: "customer" },
+        debit: { enabled: true, feePercentBps: 199, feeFixedCents: 0, feePayer: "customer" },
+        credit: { enabled: true, feePercentBps: 299, feeFixedCents: 0, feePayer: "customer" },
+      },
       approvalStatus: "approved",
       schedulingEnabled: true, scheduleLeadMinutes: 60, scheduleMaxDays: 7,
       settings: { notifyNewOrder: true, notifyPix: true, notifyDelivery: true, soundAlert: true },
@@ -993,6 +1327,11 @@ function applyMyStore(data) {
     prepMinutes: sf?.prepMinutes ?? 30,
     minOrderCents: sf?.minOrderCents || 0,
     deliveryDiscount: Modo.normalizeDeliveryDiscount(sf?.deliveryDiscount),
+    pickup: Modo.normalizePickup(sf?.pickup || data?.pickup),
+    paymentConfig: Modo.normalizePaymentConfig(
+      sf?.paymentConfig || data?.paymentConfig),
+    paymentMethods: Array.isArray(sf?.paymentMethods || data?.paymentMethods)
+      ? (sf?.paymentMethods || data?.paymentMethods) : null,
     areas: Array.isArray(sf?.areas) ? sf.areas : [],
     areasConfigured: sf?.areasConfigured === true,
     paused: sf?.paused === true,
@@ -1033,6 +1372,8 @@ function buildStorePayload(overrides = {}) {
     prepMinutes: Number(s.prepMinutes) || 0,
     minOrderCents: Number(s.minOrderCents) || 0,
     deliveryDiscount: Modo.normalizeDeliveryDiscount(s.deliveryDiscount),
+    pickup: Modo.normalizePickup(s.pickup),
+    paymentConfig: Modo.normalizePaymentConfig(s.paymentConfig),
     pauseUntil: s.pauseUntil || null,
     settings: { ...dash.store.settings, ...(overrides.settings || {}) },
     schedulingEnabled: s.schedulingEnabled !== false,
@@ -1052,6 +1393,7 @@ async function dashSaveStore(overrides, successMsg) {
   if (isDemoDash()) {
     const { settings, ...rest } = overrides;
     Object.assign(dash.store, rest);
+    if (rest.paymentConfig) dash.store.paymentMethods = null;
     if (settings) dash.store.settings = { ...dash.store.settings, ...settings };
     syncCustomerPreview();
     demoToast(successMsg);
@@ -1100,8 +1442,10 @@ function storeStatusInfo() {
 }
 
 const dashStoreLink = () => Modo.storeLink(dash.store.slug, location.origin);
-const awaitingCount = () => (dash?.orders || []).filter((o) =>
-  ["awaiting_payment", "awaiting_confirmation"].includes(o.status)).length;
+const needsAttentionOrder = (o) =>
+  ["awaiting_payment", "awaiting_confirmation"].includes(o.status) ||
+  (o.status === "confirmed" && Modo.orderPayment(o).method !== "pix");
+const awaitingCount = () => (dash?.orders || []).filter(needsAttentionOrder).length;
 /* Botão de retorno ao dashboard: só conta real logada, sem slug público.
  * Na visão do cliente ele fica visível no topo; o contador mostra pedidos
  * aguardando confirmação, atualizados pela verificação periódica. */
@@ -1233,6 +1577,9 @@ function renderDashAlert() {
       ...Modo.setupChecklist({
         productCount: dash.products.length,
         pixConfigured: dash.pix.configured, hours: dash.store.hours,
+        paymentConfigured: Modo.enabledPaymentMethods(dash.store)
+          .some((m) => m.method !== "pix"),
+        pickupEnabled: Modo.normalizePickup(dash.store.pickup).enabled,
         areas: dash.store.areas,
       }),
     ];
@@ -1251,6 +1598,8 @@ function renderDashAlert() {
     const missing = Modo.missingSetup({
       productCount: dash.products.length,
       pixConfigured: dash.pix.configured, hours: dash.store.hours,
+      paymentConfigured: Modo.enabledPaymentMethods(dash.store)
+        .some((m) => m.method !== "pix"),
     });
     notes.push(`<div class="dash-notice warn"><p><strong>Loja própria aguardando aprovação.</strong>
       ${missing.length
@@ -1323,20 +1672,47 @@ function topProductsHtml(topProducts) {
       <div class="bar" aria-hidden="true"><i style="width:${Math.round(((p.qty || 0) / max) * 100)}%"></i></div></li>`).join("")}</ul>`;
 }
 
+/* Relatório por forma de pagamento + retirada x entrega (dashboard
+ * period/today do servidor). Taxa cobrada do cliente e custo da loja
+ * em linhas separadas — nunca misturados com a tarifa do motoboy. */
+function paymentReportHtml(bucket) {
+  const rows = bucket?.paymentMethods || [];
+  const pickup = bucket?.pickupOrders;
+  const delivery = bucket?.deliveryOrders;
+  if (!rows.length && pickup == null && delivery == null) {
+    return `<p class="fine">Sem dados de pagamento/retirada neste período ainda.</p>`;
+  }
+  return `${pickup != null || delivery != null ? `<div class="dash-grid">
+      <div class="stat-card"><span>Retirada no local</span><strong>${pickup || 0}</strong><small>pedido(s)</small></div>
+      <div class="stat-card"><span>Entrega</span><strong>${delivery || 0}</strong><small>pedido(s)</small></div>
+    </div>` : ""}
+    ${rows.length ? `<ul class="top-list">${rows.map((r) => `
+      <li><div class="top-row"><span><strong>${esc(r.label || Modo.paymentLabel(r.method))}</strong>
+        <small>${r.orders || 0} pedido(s)${r.feesChargedCents ? ` · taxa cobrada do cliente ${centsMoney(r.feesChargedCents)}` : ""}${r.storeFeeCostCents ? ` · custo de taxa da loja ${centsMoney(r.storeFeeCostCents)}` : ""}</small></span>
+        <strong>${centsMoney(r.revenueCents)}</strong></div></li>`).join("")}</ul>` : ""}`;
+}
+
 function renderVisao() {
   const stats = dash.stats;
   const status = storeStatusInfo();
-  const awaiting = dash.orders.filter((o) =>
-    ["awaiting_payment", "awaiting_confirmation"].includes(o.status));
+  const awaiting = dash.orders.filter(needsAttentionOrder);
   const checklist = [
     { done: Boolean(dash.store.name && dash.store.slug), title: "Nome e endereço da loja",
       hint: dash.store.slug ? dashStoreLink().replace(/^https?:\/\//, "") : "Defina como o cliente encontra você", section: "loja" },
     { done: dash.products.length > 0, title: "Catálogo com produtos",
       hint: `${dash.products.length} produto(s) cadastrado(s)`, section: "catalogo" },
-    { done: dash.pix.configured, title: "Pix de recebimento",
-      hint: dash.pix.configured ? `Chave ${dash.pix.keyMasked}` : "Sem Pix a loja não recebe pedidos", section: "pix" },
-    { done: dash.store.areasConfigured && dash.store.areas.length > 0, title: "Áreas de entrega",
-      hint: dash.store.areas.length ? dash.store.areas.join(" · ") : "Escolha as regiões atendidas", section: "entrega" },
+    { done: dash.pix.configured ||
+        Modo.enabledPaymentMethods(dash.store).some((m) => m.method !== "pix"),
+      title: "Formas de pagamento",
+      hint: Modo.paymentSummaryText(dash.store) || "Ative Pix, dinheiro ou cartão na maquininha",
+      section: "pix" },
+    { done: (dash.store.areasConfigured && dash.store.areas.length > 0) ||
+        Modo.normalizePickup(dash.store.pickup).enabled,
+      title: "Entrega ou retirada",
+      hint: [dash.store.areas.length ? dash.store.areas.join(" · ") : "",
+        Modo.normalizePickup(dash.store.pickup).enabled ? "Retirada no local" : ""]
+        .filter(Boolean).join(" · ") || "Escolha regiões ou ative a retirada",
+      section: "entrega" },
     { done: Boolean(dash.store.hours && Object.keys(dash.store.hours).length),
       title: "Horários de funcionamento",
       hint: Modo.hoursSummary(dash.store.hours) || "Defina quando a loja abre", section: "horarios" },
@@ -1346,7 +1722,7 @@ function renderVisao() {
     <p class="sec-sub"><span class="order-status ${status.tone}">${esc(status.label)}</span>
       ${dash.store.prepMinutes ? ` · preparo estimado de ${dash.store.prepMinutes} min` : ""}</p>
     ${stats ? `<div class="dash-grid">
-      <div class="stat-card highlight"><span>Faturamento hoje</span><strong>${centsMoney(stats.today.revenueCents)}</strong><small>Pix direto na sua conta</small></div>
+      <div class="stat-card highlight"><span>Faturamento hoje</span><strong>${centsMoney(stats.today.revenueCents)}</strong><small>direto para a loja</small></div>
       <div class="stat-card"><span>Pedidos hoje</span><strong>${stats.today.orders}</strong></div>
       <div class="stat-card"><span>Aguardando Pix</span><strong>${stats.today.awaitingPix}</strong><small>precisam da sua conferência</small></div>
       <div class="stat-card"><span>Em preparo</span><strong>${stats.today.preparing}</strong></div>
@@ -1359,7 +1735,7 @@ function renderVisao() {
           <div class="merchant-item"><span class="grow"><strong>${esc(o.code)}</strong>
             <small>${esc(o.customer?.name || "Cliente")} · ${centsMoney(o.totalCents)} · ${fmtDateTime(o.createdAt)}</small></span>
             <span class="order-status warn">${esc(Modo.orderStatusMeta(o).label)}</span></div>`).join("")
-          : `<p class="fine">Nenhum pedido aguardando confirmação de Pix agora.</p>`}
+          : `<p class="fine">Nenhum pedido aguardando Pix ou confirmação agora.</p>`}
       </div>
       <div class="panel"><div class="panel-head"><h2>Configuração da loja</h2></div>
         <ul class="check-list">${checklist.map((item) => `
@@ -1367,6 +1743,8 @@ function renderVisao() {
             <span class="grow"><strong>${item.title}</strong><small>${esc(item.hint)}</small></span>
             <button class="btn-ghost" type="button" data-action="section" data-section="${item.section}">${item.done ? "Editar" : "Configurar"}</button></li>`).join("")}
         </ul></div>
+      ${stats?.today?.paymentMethods?.length ? `<div class="panel"><div class="panel-head"><h2>Hoje por pagamento e recebimento</h2></div>
+        ${paymentReportHtml(stats.today)}</div>` : ""}
       ${stats ? `<div class="panel"><div class="panel-head"><h2>Últimos ${stats.period.days} dias</h2>
         <button class="btn-ghost" type="button" data-action="section" data-section="relatorios">Relatórios</button></div>
         <div class="dash-grid">
@@ -1423,6 +1801,36 @@ const ORDER_PRIMARY_ACTION = {
   awaiting_payment: "confirmPix", awaiting_confirmation: "confirmPix",
   confirmed: "markReady", preparing: "markReady", ready: "callCourier",
 };
+function primaryActionFor(order, meta) {
+  if (order.status === "ready" && Modo.isPickupOrder(order)) return "markPickedUp";
+  if (["completed", "delivered"].includes(order.status) || order.delivery?.done) {
+    return meta.actions.includes("confirmOnDeliveryPayment")
+      ? "confirmOnDeliveryPayment" : null;
+  }
+  const wanted = ORDER_PRIMARY_ACTION[order.status];
+  return meta.actions.includes(wanted) ? wanted : null;
+}
+function orderPaymentLine(order) {
+  const pay = Modo.orderPayment(order);
+  const pickup = Modo.isPickupOrder(order);
+  const parts = [pickup ? "Retirada no local" : "Entrega",
+    pay.method === "pix" ? "Pix" : `${pay.label} · pagar ${pickup ? "na retirada" : "na entrega"}`];
+  if (pay.feeCents) parts.push(`taxa ${centsMoney(pay.feeCents)}`);
+  if (pay.storeFeeCostCents) {
+    parts.push(`custo de taxa da loja ${centsMoney(pay.storeFeeCostCents)}`);
+  }
+  if (pay.method === "cash" && pay.changeForCents) {
+    parts.push(`troco para ${centsMoney(pay.changeForCents)}` +
+      (pay.changeCents ? ` (troco ${centsMoney(pay.changeCents)})` : ""));
+  }
+  if (pay.method !== "pix") {
+    parts.push(Modo.paymentIsPaid(order) ? "recebimento confirmado"
+      : pay.collectBy === "courier"
+        ? `motoboy coleta ${centsMoney(order.totalCents)} do cliente e repassa à loja`
+        : `receber ${centsMoney(order.totalCents)} do cliente na retirada`);
+  }
+  return parts.join(" · ");
+}
 function orderCardHtml(order) {
   const meta = Modo.orderStatusMeta(order);
   const expanded = dash.expandedOrders.has(order.id);
@@ -1430,8 +1838,7 @@ function orderCardHtml(order) {
   const itemsTotal = order.itemsTotalCents ??
     ((order.totalCents || 0) - (order.deliveryFeeCents || 0) + (order.discountCents || 0));
   const phoneDigits = String(customer.phone || "").replace(/\D/g, "");
-  const primary = meta.actions.includes(ORDER_PRIMARY_ACTION[order.status])
-    ? ORDER_PRIMARY_ACTION[order.status] : null;
+  const primary = primaryActionFor(order, meta);
   const secondary = meta.actions.filter((a) => a !== primary);
   const place = [order.neighborhood, order.zone].filter(Boolean).join(" · ");
   return `<article class="order-card">
@@ -1451,13 +1858,14 @@ function orderCardHtml(order) {
       <span class="order-items-text">${(order.items || []).map((i) => `${i.qty}× ${esc(i.name)}`).join(", ")}</span>
       <span class="order-total"><small>Total</small><strong>${centsMoney(order.totalCents)}</strong></span>
     </div>
-    ${order.delivery ? `<p class="fine">Corrida Express: <strong>${esc(order.delivery.orderCode || "—")}</strong> · ${esc(Modo.deliveryStatusLabel(order.delivery))}</p>` : ""}
+    <p class="fine"><strong>${esc(Modo.fulfillmentLabel(order))}</strong> · ${esc(orderPaymentLine(order))}</p>
+    ${order.delivery && !Modo.isPickupOrder(order) ? `<p class="fine">Corrida Express: <strong>${esc(order.delivery.orderCode || "—")}</strong> · ${esc(Modo.deliveryStatusLabel(order.delivery))}</p>` : ""}
     ${order.customerNotice ? `<p class="fine">Avisos ao cliente: ${esc(Modo.customerNoticeLabel(order, fmtDateTime))}.</p>` : ""}
     ${trackingPanelHtml(order)}
     ${primary ? `<button type="button" class="btn-primary order-primary"
         data-action="order-action" data-order-action="${primary}" data-id="${esc(order.id)}">
         ${primary === "callCourier" || primary === "markReady" ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="17" r="3.2"/><circle cx="18.5" cy="17" r="3.2"/><path d="M5.5 17 9 10h4l2.5 7M13 10l2-3h2.5M9 10H6.5"/></svg>` : ""}
-        ${Modo.ORDER_ACTION_LABELS[primary]}</button>` : ""}
+        ${Modo.orderActionLabel(primary, order)}</button>` : ""}
     <div class="order-actions">
       <button type="button" class="btn-ghost" data-action="order-print" data-id="${esc(order.id)}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 8V3.5h10V8"/><rect x="4" y="8" width="16" height="8" rx="2"/><path d="M7 13h10v7.5H7z"/></svg>
@@ -1467,11 +1875,11 @@ function orderCardHtml(order) {
       ${secondary.map((action) => `
         <button type="button" class="${action === "rejectOrder" ? "btn-danger" : "btn-soft"}"
           data-action="order-action" data-order-action="${action}" data-id="${esc(order.id)}">
-          ${Modo.ORDER_ACTION_LABELS[action]}</button>`).join("")}
+          ${Modo.orderActionLabel(action, order)}</button>`).join("")}
       ${Modo.canSendTracking(order) ? `<button type="button" class="btn-soft"
           data-action="order-tracking" data-id="${esc(order.id)}"
           aria-expanded="${Boolean(dash.openTracking?.has(String(order.id)))}">Enviar rastreio ao cliente</button>` : ""}
-      ${["awaiting_payment", "awaiting_confirmation"].includes(order.status)
+      ${needsAttentionOrder(order)
         ? `<button type="button" class="btn-ghost" data-action="order-silence" data-id="${esc(order.id)}">Silenciar alerta</button>` : ""}
     </div>
     ${expanded ? `<div class="order-detail">
@@ -1482,22 +1890,30 @@ function orderCardHtml(order) {
           ${item.note ? `<p class="choices">Obs.: ${esc(item.note)}</p>` : ""}</li>`).join("")}</ul>
       <p><strong>Cliente:</strong> ${esc(customer.name || "—")}
         ${phoneDigits ? ` · <a href="https://wa.me/55${esc(phoneDigits)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}</p>
-      <p><strong>Entrega:</strong> ${esc([customer.street, customer.number].filter(Boolean).join(", ") || "—")}
+      ${Modo.isPickupOrder(order)
+        ? `<p><strong>Retirada no local</strong>${order.pickupInstructions ? ` · ${esc(order.pickupInstructions)}` : ""}</p>`
+        : `<p><strong>Entrega:</strong> ${esc([customer.street, customer.number].filter(Boolean).join(", ") || "—")}
         ${customer.complement ? ` · ${esc(customer.complement)}` : ""}
         ${order.neighborhood ? ` · ${esc(order.neighborhood)}` : ""}
-        ${customer.reference ? `<br><span class="fine">Referência: ${esc(customer.reference)}</span>` : ""}</p>
+        ${customer.reference ? `<br><span class="fine">Referência: ${esc(customer.reference)}</span>` : ""}</p>`}
+      <p><strong>Pagamento:</strong> ${esc(orderPaymentLine(order))}</p>
       ${order.notes ? `<p><strong>Observação:</strong> ${esc(order.notes)}</p>` : ""}
       ${order.rejectReason ? `<p><strong>Motivo da recusa:</strong> ${esc(order.rejectReason)}</p>` : ""}
       <dl class="totals">
         <div><dt>Produtos</dt><dd>${centsMoney(itemsTotal)}</dd></div>
         ${(order.couponProductDiscountCents ?? order.discountCents) ? `<div><dt>Desconto (cupom nos produtos)</dt><dd>− ${centsMoney(order.couponProductDiscountCents ?? order.discountCents)}</dd></div>` : ""}
-        <div><dt>Entrega cobrada do cliente</dt><dd>${order.deliveryFeeCents === 0 ? "Grátis" : centsMoney(order.deliveryFeeCents)}</dd></div>
+        ${Modo.isPickupOrder(order)
+          ? `<div><dt>Retirada no local</dt><dd>Grátis</dd></div>`
+          : `<div><dt>Entrega cobrada do cliente</dt><dd>${order.deliveryFeeCents === 0 ? "Grátis" : centsMoney(order.deliveryFeeCents)}</dd></div>
         ${order.couponDeliveryDiscountCents ? `<div><dt>Cupom na entrega (custo da loja)</dt><dd>− ${centsMoney(order.couponDeliveryDiscountCents)}</dd></div>` : ""}
         <div><dt>Motoboy: tabela (base)</dt><dd>${centsMoney(order.courierBaseFeeCents ?? order.courierFeeCents ?? order.deliveryFeeCents)}</dd></div>
         ${order.courierExtraCents ? `<div><dt>Extra repassado ao motoboy</dt><dd>+ ${centsMoney(order.courierExtraCents)}</dd></div>` : ""}
         <div><dt>Motoboy recebe (total)</dt><dd>${centsMoney(order.courierFeeCents ?? order.deliveryFeeCents)}</dd></div>
-        ${(order.deliveryAdjustmentCents ?? order.deliveryDiscountCents) ? `<div><dt>${(order.deliveryAdjustmentCents ?? 0) < 0 ? "Diferença da entrega que fica com a loja" : "Desconto de entrega bancado pela loja"}</dt><dd>${centsMoney(Math.abs(order.deliveryAdjustmentCents ?? order.deliveryDiscountCents))}</dd></div>` : ""}
-        <div class="grand"><dt>Total no Pix</dt><dd>${centsMoney(order.totalCents)}</dd></div>
+        ${(order.deliveryAdjustmentCents ?? order.deliveryDiscountCents) ? `<div><dt>${(order.deliveryAdjustmentCents ?? 0) < 0 ? "Diferença da entrega que fica com a loja" : "Desconto de entrega da loja"}</dt><dd>${centsMoney(Math.abs(order.deliveryAdjustmentCents ?? order.deliveryDiscountCents))}</dd></div>` : ""}`}
+        ${(order.paymentFeeCents ?? Modo.orderPayment(order).feeCents) ? `<div><dt>Taxa da forma de pagamento (cliente)</dt><dd>${centsMoney(order.paymentFeeCents ?? Modo.orderPayment(order).feeCents)}</dd></div>` : ""}
+        ${Modo.orderPayment(order).storeFeeCostCents ? `<div><dt>Custo de taxa da maquininha (loja)</dt><dd>${centsMoney(Modo.orderPayment(order).storeFeeCostCents)}</dd></div>` : ""}
+        ${Modo.orderPayment(order).method === "cash" && Modo.orderPayment(order).changeForCents ? `<div><dt>Troco para / troco</dt><dd>${centsMoney(Modo.orderPayment(order).changeForCents)} / ${centsMoney(Modo.orderPayment(order).changeCents)}</dd></div>` : ""}
+        <div class="grand"><dt>${Modo.orderPayment(order).method === "pix" ? "Total no Pix" : `Total · ${esc(Modo.orderPayment(order).label)}`}</dt><dd>${centsMoney(order.totalCents)}</dd></div>
       </dl></div>` : ""}
   </article>`;
 }
@@ -1505,7 +1921,8 @@ function orderCardHtml(order) {
 function renderPedidos() {
   const term = norm((dash.orderSearch || "").trim());
   const visible = dash.orders.filter((o) => Modo.orderMatchesFilter(o, dash.orderFilter) &&
-    (!term || norm([o.code, o.customer?.name, o.customer?.phone, o.neighborhood]
+    (!term || norm([o.code, o.customer?.name, o.customer?.phone, o.neighborhood,
+      Modo.fulfillmentLabel(o), Modo.orderPayment(o).label]
       .filter(Boolean).join(" ")).includes(term)));
   const count = (statuses) => dash.orders.filter((o) =>
     statuses.includes(o.status) && !o.delivery?.done).length;
@@ -1517,7 +1934,7 @@ function renderPedidos() {
   dashPanel("pedidos").innerHTML = `
     <div class="orders-head"><h2 class="sec-title">Pedidos</h2>
       <button type="button" class="orders-refresh" data-action="refresh-orders">Hoje <span aria-hidden="true">›</span></button></div>
-    <p class="sec-sub">Acompanhe e gerencie seus pedidos. Confira o Pix na sua conta antes de confirmar.</p>
+    <p class="sec-sub">Acompanhe e gerencie seus pedidos. Confira o Pix na sua conta antes de confirmar; dinheiro/cartão você recebe na entrega ou retirada.</p>
     ${dash.mode === "real" ? `<p class="orders-live-note" role="status"><span class="orders-live-dot" aria-hidden="true"></span>
       Pedidos e status atualizam automaticamente a cada 15 segundos${ordersUpdatedAt
         ? ` · última atualização às ${new Date(ordersUpdatedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`
@@ -1730,7 +2147,7 @@ function renderLoja() {
         ${(s.paused || (s.pauseUntil && s.pauseUntil > Date.now()))
           ? `<div class="btn-row"><button class="btn-primary" type="button" data-action="resume-store">Reabrir agora</button></div>` : ""}
         <h3 class="sub">Link da loja</h3>
-        <p class="fine">Divulgue no Instagram, no WhatsApp e na embalagem. É por ele que o cliente pede e paga Pix direto para você.</p>
+        <p class="fine">Divulgue no Instagram, no WhatsApp e na embalagem. É por ele que o cliente pede e paga direto para você.</p>
         <div class="copy-row"><input readonly value="${esc(link || "Defina o endereço abaixo")}" aria-label="Link da loja">
           <button class="btn-ghost" type="button" data-action="copy-link">Copiar</button>
           <button class="btn-ghost" type="button" data-action="share-link">Compartilhar</button></div>
@@ -2030,18 +2447,51 @@ function renderCatalogo() {
     ${productFormHtml()}`;
 }
 
+function paymentConfigFormHtml() {
+  const config = Modo.normalizePaymentConfig(dash.store.paymentConfig);
+  const row = (method) => {
+    const cfg = config[method];
+    const percent = cfg.feePercentBps
+      ? (cfg.feePercentBps / 100).toFixed(2).replace(".", ",") : "";
+    return `<fieldset class="dash-fieldset"><legend>${esc(Modo.paymentLabel(method))}</legend>
+      <label class="toggle-row"><span><strong>Aceitar ${esc(Modo.paymentLabel(method))}</strong>
+        <small>${method === "pix" ? "Cliente paga agora, direto na sua conta."
+          : method === "cash" ? "Cliente paga em dinheiro na entrega ou retirada."
+          : "Cliente paga na sua maquininha, na entrega ou retirada. O motoboy precisa levar a maquininha na entrega."}</small></span>
+        <input type="checkbox" name="${method}-enabled" ${cfg.enabled ? "checked" : ""}>
+        <span class="toggle" aria-hidden="true"></span></label>
+      <div class="form-grid">
+        <label>Taxa percentual (%)<input name="${method}-percent" inputmode="decimal"
+          value="${percent}" placeholder="0,00">
+          <small>Ex.: 2,99 = 2,99% sobre o pedido.</small></label>
+        <label>Taxa fixa (R$)<input name="${method}-fixed" inputmode="decimal"
+          value="${Modo.centsToInput(cfg.feeFixedCents)}" placeholder="0,00"></label>
+        <label>Quem paga a taxa<select name="${method}-feePayer">
+          <option value="customer" ${cfg.feePayer === "customer" ? "selected" : ""}>Cliente (entra no total, aparece antes de fechar)</option>
+          <option value="store" ${cfg.feePayer === "store" ? "selected" : ""}>Loja (custo seu, não entra no total)</option>
+        </select></label>
+      </div></fieldset>`;
+  };
+  return `<div class="panel"><div class="panel-head"><h2>Formas de pagamento e taxas</h2></div>
+    <p class="fine">Ative o que a loja aceita. A taxa da maquininha é a que a sua operadora cobra de você: escolha se repassa ao cliente (aparece no fechamento, antes de confirmar) ou se fica como custo da loja. A tarifa do motoboy não muda.</p>
+    <form class="dash-form" data-form="payment-config">
+      ${Modo.PAYMENT_METHOD_IDS.map(row).join("")}
+      <div class="btn-row"><button class="btn-primary" type="submit">Salvar formas de pagamento</button></div>
+    </form></div>`;
+}
 function renderPix() {
   const pix = dash.pix;
   dashPanel("pix").innerHTML = `
-    <h2 class="sec-title">Pix de recebimento</h2>
-    <p class="sec-sub">O cliente paga direto na sua conta. A Express não recebe nem segura o valor; você confirma o recebimento no seu banco antes de preparar.</p>
+    <h2 class="sec-title">Pagamentos</h2>
+    <p class="sec-sub">O cliente paga direto para a loja: Pix agora, ou dinheiro/cartão na maquininha na entrega ou retirada. A Express não recebe nem segura o valor.</p>
+    ${paymentConfigFormHtml()}
     <div class="dash-cols">
       <div class="panel"><div class="panel-head"><h2>Chave cadastrada</h2>
         <span class="order-status ${pix.configured ? "ok" : "warn"}">${pix.configured ? "Configurado" : "Não configurado"}</span></div>
         ${pix.configured ? `<p>Chave: <strong>${esc(pix.keyMasked)}</strong></p>
           <p>Recebedor: <strong>${esc(pix.receiverName)}</strong> · ${esc(pix.city)}</p>
           <p class="fine">Por segurança a chave completa nunca é exibida aqui; ela só aparece dentro do código Pix de cada pedido.</p>`
-          : `<p class="fine">Sem Pix configurado a loja não recebe pedidos pelo link.</p>`}
+          : `<p class="fine">Sem chave Pix, o Pix fica indisponível; dinheiro e cartão na maquininha continuam valendo se ativados acima.</p>`}
         <h3 class="sub">Testar recebimento</h3>
         <p class="fine">Gere um Pix de R$ 0,01 para a sua própria chave e pague com outra conta para conferir se cai na conta certa.</p>
         <div class="btn-row"><button class="btn-soft" type="button" data-action="pix-test">Gerar teste de R$ 0,01</button></div>
@@ -2064,8 +2514,24 @@ function renderPix() {
 
 function renderEntrega() {
   const s = dash.store;
+  const pickup = Modo.normalizePickup(s.pickup);
   dashPanel("entrega").innerHTML = `
-    <h2 class="sec-title">Entrega</h2>
+    <h2 class="sec-title">Entrega e retirada</h2>
+    <div class="panel"><div class="panel-head"><h2>Retirada no local</h2>
+      <span class="order-status ${pickup.enabled ? "ok" : "warn"}">${pickup.enabled ? "Ativada" : "Desativada"}</span></div>
+      <p class="fine">Cliente pede pelo link e busca na loja, sem taxa de entrega e sem motoboy. Ele vê as instruções e o tempo estimado antes de fechar.</p>
+      <form class="dash-form" data-form="pickup-config">
+        <label class="toggle-row"><span><strong>Aceitar retirada no local</strong>
+          <small>Aparece como opção no fechamento e na vitrine.</small></span>
+          <input type="checkbox" name="pickupEnabled" ${pickup.enabled ? "checked" : ""}>
+          <span class="toggle" aria-hidden="true"></span></label>
+        <label>Instruções para o cliente
+          <textarea name="pickupInstructions" maxlength="500" placeholder="Ex.: retire no balcão e informe o código do pedido. Endereço: Rua…, nº…">${esc(pickup.instructions)}</textarea></label>
+        <label>Tempo estimado até ficar pronto (minutos)
+          <input name="pickupMinutes" type="number" min="0" max="480" value="${pickup.minutes || ""}" placeholder="20"></label>
+        <div class="btn-row"><button class="btn-primary" type="submit">Salvar retirada</button></div>
+      </form></div>
+    <h3 class="sub">Entrega com motoboy Express</h3>
     <p class="sec-sub">Escolha as regiões que a loja atende. As taxas ao lado são o <strong>valor cheio que o motoboy recebe</strong>, vigente no servidor. Você pode cobrar menos do cliente, dar desconto ou entrega grátis — a diferença é custo da loja, o motoboy nunca recebe sobre promoção.</p>
     <div class="panel">
       <form class="dash-form" data-form="delivery">
@@ -2101,7 +2567,7 @@ function renderEntrega() {
             <small>Se cobrar do cliente acima da tarifa, escolha quanto do excedente vai para o motoboy (0 = nada, 100 = tudo). A tabela é o piso: ele nunca recebe menos que o valor base.</small></label>
           ${Modo.deliveryDiscountLabel(s.deliveryDiscount, money) ? `<p class="fine">Hoje o cliente vê: <strong>${esc(Modo.deliveryDiscountLabel(s.deliveryDiscount, money))}</strong>.</p>` : ""}
         </fieldset>
-        <div class="btn-row"><button class="btn-primary" type="submit" ${dash.zones.length ? "" : "disabled"}>Salvar entrega</button></div>
+        <div class="btn-row"><button class="btn-primary" type="submit" ${dash.zones.length || pickup.enabled ? "" : "disabled"}>Salvar entrega</button></div>
       </form>
     </div>`;
 }
@@ -2217,11 +2683,11 @@ function renderDivulgacao() {
         <p class="fine">Use um link em cada lugar: o relatório separa visitas, pedidos e valor por origem.</p>
       </div>
       <div class="panel"><div class="panel-head"><h2>Chat da loja</h2></div>
-        <p>Na página pública da sua loja há um botão flutuante com o assistente da loja: o cliente pede conversando ali mesmo, sem instalar nada — cardápio, montagem do item, Pix direto para você e acompanhamento. O pedido cai aqui em Pedidos identificado como <strong>Chat da loja</strong> (alerta sonoro, comanda e agendamento iguais) e entra nos Relatórios nessa origem.</p>
+        <p>Na página pública da sua loja há um botão flutuante com o assistente da loja: o cliente pede conversando ali mesmo, sem instalar nada — cardápio, montagem do item, entrega ou retirada, pagamento e acompanhamento. O pedido cai aqui em Pedidos identificado como <strong>Chat da loja</strong> (alerta sonoro, comanda e agendamento iguais) e entra nos Relatórios nessa origem.</p>
         <p class="fine">Divulgue o link da loja normalmente: quem abrir a página vê o botão do chat. O link com origem Chat da loja (ao lado) serve para medir uma divulgação específica desse canal.</p>
       </div>
       <div class="panel"><div class="panel-head"><h2>Pedir pelo Muse</h2></div>
-        <p>Cliente com o Muse instalado pode pedir conversando, sem abrir o link toda vez. Ele cola uma vez no Muse dele a instrução abaixo (código da sua loja: <strong>${esc(slug)}</strong>) e depois pede por texto, áudio ou foto. O Muse monta com seu catálogo e preços reais, confirma itens, endereço e total com o cliente, passa o Pix direto da loja e o pedido cai aqui em Pedidos, identificado como <strong>Muse (conversa)</strong> — alerta sonoro, comanda e agendamento funcionam igual.</p>
+        <p>Cliente com o Muse instalado pode pedir conversando, sem abrir o link toda vez. Ele cola uma vez no Muse dele a instrução abaixo (código da sua loja: <strong>${esc(slug)}</strong>) e depois pede por texto, áudio ou foto. O Muse monta com seu catálogo e preços reais, confirma itens, entrega ou retirada, pagamento e total com o cliente e o pedido cai aqui em Pedidos, identificado como <strong>Muse (conversa)</strong> — alerta sonoro, comanda e agendamento funcionam igual.</p>
         <p class="promo-link">${esc(Modo.museInstruction(slug, dash.store.name, location.origin))}</p>
         <div class="btn-row">
           <button class="btn-soft" type="button" data-action="promo-copy-muse">Copiar instrução para o cliente</button>
@@ -2311,7 +2777,7 @@ function renderRelatorios() {
   const stats = dash.stats;
   dashPanel("relatorios").innerHTML = `
     <h2 class="sec-title">Relatórios</h2>
-    <p class="sec-sub">Vendas da loja pelo link próprio, com Pix direto na sua conta.</p>
+    <p class="sec-sub">Vendas da loja pelo link próprio, pagas direto para a loja (Pix, dinheiro ou cartão na maquininha).</p>
     <div class="period-toggle" role="group" aria-label="Período do relatório" style="margin:12px 0">
       ${[7, 30].map((days) => `<button type="button" class="${dash.statsDays === days ? "active" : ""}"
         data-action="report-days" data-days="${days}" aria-pressed="${dash.statsDays === days}">Últimos ${days} dias</button>`).join("")}
@@ -2324,6 +2790,8 @@ function renderRelatorios() {
         <div class="stat-card"><span>Entrega: motoboys (valor cheio)</span><strong>${centsMoney(stats.period.courierFeesCents || 0)}</strong><small>tabela ${centsMoney(stats.period.courierBaseFeesCents || 0)} + extra repassado ${centsMoney(stats.period.courierExtraCents || 0)} · cliente pagou ${centsMoney(stats.period.customerDeliveryFeesCents || 0)}</small></div>
         <div class="stat-card"><span>Desconto de entrega da loja</span><strong>${centsMoney(stats.period.deliveryDiscountCents || 0)}</strong><small>desconto/preço/cupom bancado pela loja no período</small></div>
       </div>
+      <div class="panel"><div class="panel-head"><h2>Por forma de pagamento · retirada x entrega</h2></div>
+        ${paymentReportHtml(stats.period)}</div>
       <div class="panel"><div class="panel-head"><h2>Mais pedidos no período</h2></div>
         ${topProductsHtml(stats.period.topProducts)}</div>
       <div class="panel"><div class="panel-head"><h2>De onde vêm os clientes</h2></div>
@@ -2486,7 +2954,7 @@ function syncModeChrome() {
       "<strong>Express Delivery</strong> · Aracruz, ES · demonstração da loja, sem valor comercial. Entrega pela Express Entregas.";
   } else if (mode !== "real") {
     $("#footer-line").innerHTML =
-      "<strong>Express Delivery</strong> · Aracruz, ES · sua loja, seu cliente, seu Pix. Entrega pela Express Entregas.";
+      "<strong>Express Delivery</strong> · Aracruz, ES · sua loja, seu cliente, seu pagamento. Entrega pela Express Entregas ou retirada no local.";
   }
 }
 function renderDashboard() {
@@ -2523,7 +2991,7 @@ async function shareStoreLink() {
   if (navigator.share) {
     try {
       await navigator.share({ title: dash.store.name || "Minha loja",
-        text: `Peça pelo link da ${dash.store.name || "loja"} e pague Pix direto para a loja:`, url: link });
+        text: `Peça pelo link da ${dash.store.name || "loja"} e pague direto para a loja:`, url: link });
       return;
     } catch { /* usuário cancelou ou sem suporte: cai para copiar */ }
   }
@@ -2556,8 +3024,7 @@ function notifyNewOrders(orders) {
   const ids = new Set((orders || []).map((o) => String(o.id)));
   if (shopKnownOrderIds) {
     const fresh = (orders || []).filter((o) =>
-      !shopKnownOrderIds.has(String(o.id)) &&
-      ["awaiting_payment", "awaiting_confirmation"].includes(o.status));
+      !shopKnownOrderIds.has(String(o.id)) && needsAttentionOrder(o));
     if (fresh.length && dash.store.settings?.notifyNewOrder !== false) {
       const message = fresh.length === 1
         ? `Novo pedido ${fresh[0].code} na loja própria.`
@@ -2583,8 +3050,7 @@ function soundEnabled() {
 }
 function alertingOrders() {
   return (dash?.orders || []).filter((o) =>
-    ["awaiting_payment", "awaiting_confirmation"].includes(o.status) &&
-    !silencedOrders.has(String(o.id)));
+    needsAttentionOrder(o) && !silencedOrders.has(String(o.id)));
 }
 function beep() {
   if (!soundCtx) return;
@@ -2655,21 +3121,30 @@ function printOrder(order, format = "80mm") {
     ${fmtDateTime(order.createdAt)}${order.scheduledFor ? `<br><strong>AGENDADO: ${fmtDateTime(order.scheduledFor)}</strong>` : ""}${order.origin && order.origin !== "direto" ? `<br>Origem: ${esc(Modo.originLabel(order.origin))}` : ""}</div>
     <hr><div><strong>Cliente:</strong> ${esc(customer.name || "—")}<br>
     <strong>WhatsApp:</strong> ${esc(customer.phone || "—")}<br>
-    <strong>Entrega:</strong> ${esc([customer.street, customer.number, customer.complement].filter(Boolean).join(", "))}<br>
+    ${Modo.isPickupOrder(order)
+      ? `<strong>RETIRADA NO LOCAL</strong>${order.pickupInstructions ? `<br>${esc(order.pickupInstructions)}` : ""}`
+      : `<strong>Entrega:</strong> ${esc([customer.street, customer.number, customer.complement].filter(Boolean).join(", "))}<br>
     ${esc([order.neighborhood, order.zone].filter(Boolean).join(" · "))}
-    ${customer.reference ? `<br>Referência: ${esc(customer.reference)}` : ""}</div>
+    ${customer.reference ? `<br>Referência: ${esc(customer.reference)}` : ""}`}
+    <br><strong>Pagamento:</strong> ${esc(orderPaymentLine(order))}</div>
     <hr>${lines}<hr>
     <div class="row"><span>Produtos</span><span>${centsMoney(itemsTotal)}</span></div>
     ${(order.couponProductDiscountCents ?? order.discountCents) ? `<div class="row"><span>Desconto (cupom produtos)</span><span>− ${centsMoney(order.couponProductDiscountCents ?? order.discountCents)}</span></div>` : ""}
-    <div class="row"><span>Entrega (cliente)</span><span>${order.deliveryFeeCents === 0 ? "Grátis" : centsMoney(order.deliveryFeeCents)}</span></div>
+    ${Modo.isPickupOrder(order)
+      ? `<div class="row"><span>Retirada no local</span><span>Grátis</span></div>`
+      : `<div class="row"><span>Entrega (cliente)</span><span>${order.deliveryFeeCents === 0 ? "Grátis" : centsMoney(order.deliveryFeeCents)}</span></div>
     ${order.couponDeliveryDiscountCents ? `<div class="row"><span>Cupom na entrega (loja)</span><span>− ${centsMoney(order.couponDeliveryDiscountCents)}</span></div>` : ""}
     <div class="row"><span>Motoboy: tabela (base)</span><span>${centsMoney(order.courierBaseFeeCents ?? order.courierFeeCents ?? order.deliveryFeeCents)}</span></div>
     ${order.courierExtraCents ? `<div class="row"><span>Extra repassado ao motoboy</span><span>+ ${centsMoney(order.courierExtraCents)}</span></div>` : ""}
     <div class="row"><span>Motoboy recebe (total)</span><span>${centsMoney(order.courierFeeCents ?? order.deliveryFeeCents)}</span></div>
-    ${(order.deliveryAdjustmentCents ?? order.deliveryDiscountCents) ? `<div class="row"><span>${(order.deliveryAdjustmentCents ?? 0) < 0 ? "Diferença que fica com a loja" : "Desconto de entrega da loja"}</span><span>${centsMoney(Math.abs(order.deliveryAdjustmentCents ?? order.deliveryDiscountCents))}</span></div>` : ""}
-    <div class="row grand"><span>Total no Pix</span><span>${centsMoney(order.totalCents)}</span></div>
+    ${(order.deliveryAdjustmentCents ?? order.deliveryDiscountCents) ? `<div class="row"><span>${(order.deliveryAdjustmentCents ?? 0) < 0 ? "Diferença que fica com a loja" : "Desconto de entrega da loja"}</span><span>${centsMoney(Math.abs(order.deliveryAdjustmentCents ?? order.deliveryDiscountCents))}</span></div>` : ""}`}
+    ${(order.paymentFeeCents ?? Modo.orderPayment(order).feeCents) ? `<div class="row"><span>Taxa da forma de pagamento (cliente)</span><span>${centsMoney(order.paymentFeeCents ?? Modo.orderPayment(order).feeCents)}</span></div>` : ""}
+    ${Modo.orderPayment(order).storeFeeCostCents ? `<div class="row"><span>Custo de taxa da maquininha (loja)</span><span>${centsMoney(Modo.orderPayment(order).storeFeeCostCents)}</span></div>` : ""}
+    ${Modo.orderPayment(order).method === "cash" && Modo.orderPayment(order).changeForCents ? `<div class="row"><span>Troco para / troco</span><span>${centsMoney(Modo.orderPayment(order).changeForCents)} / ${centsMoney(Modo.orderPayment(order).changeCents)}</span></div>` : ""}
+    ${Modo.orderPayment(order).method !== "pix" && !Modo.paymentIsPaid(order) ? `<div class="row"><span>${Modo.orderPayment(order).collectBy === "courier" ? "Motoboy coleta do cliente" : "Receber do cliente"}</span><span>${centsMoney(order.totalCents)}</span></div>` : ""}
+    <div class="row grand"><span>${Modo.orderPayment(order).method === "pix" ? "Total no Pix" : `Total · ${esc(Modo.orderPayment(order).label)}`}</span><span>${centsMoney(order.totalCents)}</span></div>
     ${order.notes ? `<hr><div><strong>Observação:</strong> ${esc(order.notes)}</div>` : ""}
-    <hr><div class="center">Express Delivery · Pix direto para a loja · entrega pela Express Entregas</div>
+    <hr><div class="center">Express Delivery · pagamento direto para a loja · entrega pela Express Entregas ou retirada no local</div>
     <script>window.onload = () => window.print();<\/script></body></html>`;
   const win = window.open("", "_blank", "width=420,height=640");
   if (!win) { toast("Permita janelas pop-up para imprimir a comanda."); return; }
@@ -2709,13 +3184,15 @@ async function refreshRealData() {
 const DEMO_ORDER_NEXT = {
   confirmPix: "confirmed", markPreparing: "preparing",
   markReady: "dispatched", callCourier: "dispatched", rejectOrder: "rejected",
+  markPickedUp: "completed",
 };
 async function handleOrderAction(action, orderId, btn) {
   const order = dash.orders.find((o) => String(o.id) === String(orderId));
   if (!order) return;
   let reason = "";
   if (action === "rejectOrder") {
-    const paid = ["confirmed", "preparing", "ready"].includes(order.status);
+    const paid = ["confirmed", "preparing", "ready"].includes(order.status) &&
+      Modo.orderPayment(order).method === "pix";
     reason = window.prompt(paid
       ? "Este pedido já teve o Pix confirmado: ao recusar, devolva o valor ao cliente pelo seu banco. Motivo da recusa (o cliente recebe esse aviso):"
       : "Motivo da recusa (o cliente recebe esse aviso):",
@@ -2723,13 +3200,24 @@ async function handleOrderAction(action, orderId, btn) {
     if (reason === null) return;
   }
   if (isDemoDash()) {
-    order.status = DEMO_ORDER_NEXT[action] || order.status;
-    if (action === "rejectOrder") order.rejectReason = reason;
-    if (action === "markReady" || action === "callCourier") {
-      order.delivery = { orderCode: "EXP-EXEMPLO", status: "open", picked: false, done: false };
-      demoToast("Motoboy chamado: oferta enviada aos motoboys online.");
+    if (action === "markReady" && Modo.isPickupOrder(order)) {
+      order.status = "ready";
+      demoToast("Pedido pronto para retirada: o cliente é avisado (exemplo).");
+    } else if (action === "confirmOnDeliveryPayment") {
+      order.payment = { ...Modo.orderPayment(order), status: "paid" };
+      demoToast(`Recebimento confirmado no pedido ${order.code}.`);
     } else {
-      demoToast(`Pedido ${order.code}: ${Modo.orderStatusMeta(order).label}.`);
+      order.status = DEMO_ORDER_NEXT[action] || order.status;
+      if (action === "markPickedUp" && order.payment) {
+        order.payment = { ...order.payment, status: "confirmed" };
+      }
+      if (action === "rejectOrder") order.rejectReason = reason;
+      if (action === "markReady" || action === "callCourier") {
+        order.delivery = { orderCode: "EXP-EXEMPLO", status: "open", picked: false, done: false };
+        demoToast("Motoboy chamado: oferta enviada aos motoboys online.");
+      } else {
+        demoToast(`Pedido ${order.code}: ${Modo.orderStatusMeta(order).label}.`);
+      }
     }
     silencedOrders.add(String(order.id)); updateSoundAlert();
     renderDashNav(); renderSection("pedidos"); renderSection("visao");
@@ -2743,7 +3231,8 @@ async function handleOrderAction(action, orderId, btn) {
         { orderId, ...(action === "rejectOrder" ? { reason } : {}) });
     } catch (error) {
       // Tarifa mudou desde o pedido: o lojista decide chamar mesmo assim.
-      const feeChanged = (action === "markReady" || action === "callCourier") &&
+      const feeChanged = !Modo.isPickupOrder(order) &&
+        (action === "markReady" || action === "callCourier") &&
         /tarifa|taxa de entrega/i.test(String(error?.message || ""));
       const tooEarly = /cedo para/.test(String(error?.message || ""));
       if (tooEarly && window.confirm(`${error.message}\n\nFazer mesmo assim agora?`)) {
@@ -2754,11 +3243,16 @@ async function handleOrderAction(action, orderId, btn) {
 Chamar o motoboy mesmo assim, pela tarifa atual?`)) throw error;
       updated = await callShop(action, { orderId, acceptFeeChange: true });
     }
-    if (updated?.id) {
-      dash.orders = dash.orders.map((o) => (String(o.id) === String(updated.id) ? updated : o));
+    const updatedOrder = updated?.order || updated;
+    if (updatedOrder?.id) {
+      dash.orders = dash.orders.map((o) => (String(o.id) === String(updatedOrder.id) ? updatedOrder : o));
     }
-    toast(action === "markReady" || action === "callCourier"
-      ? "Motoboy chamado pela Express." : `Pedido ${order.code} atualizado.`);
+    toast(action === "markReady" && Modo.isPickupOrder(order)
+      ? "Pedido pronto para retirada."
+      : action === "markPickedUp" ? "Pedido marcado como retirado."
+      : action === "confirmOnDeliveryPayment" ? "Recebimento confirmado."
+      : action === "markReady" || action === "callCourier"
+        ? "Motoboy chamado pela Express." : `Pedido ${order.code} atualizado.`);
     renderDashNav(); renderSection("pedidos"); renderSection("visao");
     refreshRealData();
   } catch (error) {
@@ -3018,7 +3512,7 @@ const dashActions = {
     if (!win || !svg) { toast("Permita pop-ups para imprimir o QR."); return; }
     win.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>QR ${esc(dash.store.name)}</title>
       <style>body{font-family:Arial,sans-serif;text-align:center;margin:24px}h1{font-size:26px}p{font-size:15px}</style></head>
-      <body><h1>${esc(dash.store.name || "Minha loja")}</h1><p>Escaneie e peça pelo link da loja.<br>Pague Pix direto para a loja.</p>
+      <body><h1>${esc(dash.store.name || "Minha loja")}</h1><p>Escaneie e peça pelo link da loja.<br>Pague direto para a loja.</p>
       ${svg}<p>${esc(link)}</p><script>window.onload=()=>window.print();<\/script></body></html>`);
     win.document.close();
   },
@@ -3418,10 +3912,45 @@ const dashForms = {
     renderSection("pix"); renderSection("visao");
     toast("Pix salvo. Faça o teste de R$ 0,01 para conferir a conta.");
   },
+  "pickup-config": async (form) => {
+    const data = new FormData(form);
+    const { input, error } = Modo.buildPickupInput({
+      enabled: data.get("pickupEnabled") === "on",
+      instructions: data.get("pickupInstructions"),
+      minutes: data.get("pickupMinutes"),
+    });
+    if (error) { toast(error); return; }
+    await dashSaveStore({ pickup: input },
+      input.enabled ? "Retirada no local ativada." : "Retirada no local desativada.");
+    renderDashboard();
+  },
+  "payment-config": async (form) => {
+    const data = new FormData(form);
+    const rows = {};
+    for (const method of Modo.PAYMENT_METHOD_IDS) {
+      rows[method] = {
+        enabled: data.get(`${method}-enabled`) === "on",
+        percent: data.get(`${method}-percent`),
+        fixed: data.get(`${method}-fixed`),
+        feePayer: data.get(`${method}-feePayer`),
+      };
+    }
+    const { input, error } = Modo.buildPaymentConfigInput(rows);
+    if (error) { toast(error); return; }
+    if (input.pix.enabled && !dash.pix.configured && !isDemoDash()) {
+      toast("Pix ativado, mas falta cadastrar a chave Pix abaixo.");
+    }
+    await dashSaveStore({ paymentConfig: input },
+      "Formas de pagamento salvas.");
+    renderDashboard();
+  },
   delivery: async (form) => {
     const data = new FormData(form);
     const areas = data.getAll("zone").map(String);
-    if (!areas.length) { toast("Escolha pelo menos uma região de entrega."); return; }
+    if (!areas.length && !Modo.normalizePickup(dash.store.pickup).enabled) {
+      toast("Escolha pelo menos uma região de entrega ou ative a retirada no local.");
+      return;
+    }
     const minOrderRaw = String(data.get("minOrder") || "").trim();
     const minOrderCents = minOrderRaw ? Modo.parseMoneyToCents(minOrderRaw) : 0;
     if (minOrderCents === null) { toast("Pedido mínimo inválido."); return; }
@@ -3633,7 +4162,7 @@ let previewIdentity = null;
 /* Bloco "Horários e entrega": linhas limpas dentro do card, recolhido.
  * Antes era um parágrafo único com áreas, os sete dias e avisos
  * misturados — embolado e coberto pelo botão do chat. */
-function storeInfoHtml({ areas = [], hours = null, note = "" } = {}) {
+function storeInfoHtml({ areas = [], hours = null, note = "", store = null } = {}) {
   const sections = [];
   const hourRows = Modo.hoursGroupedRows(hours);
   if (hourRows.length) {
@@ -3644,6 +4173,22 @@ function storeInfoHtml({ areas = [], hours = null, note = "" } = {}) {
   if (areaRows.length) {
     sections.push(`<h3>Entrega</h3><dl class="info-rows">${areaRows.map((a) =>
       `<div><dt>${esc(a.zone)}</dt><dd>${a.deliveryFeeCents === 0 ? "Grátis" : money((a.deliveryFeeCents || 0) / 100)}</dd></div>`).join("")}</dl>`);
+  }
+  const pickup = store ? Modo.normalizePickup(store.pickup) : null;
+  if (pickup?.enabled) {
+    sections.push(`<h3>Retirada no local</h3><dl class="info-rows">
+      <div><dt>Retirada</dt><dd>Sem taxa de entrega${pickup.minutes ? ` · pronto em ~${pickup.minutes} min` : ""}</dd></div>
+      ${pickup.instructions ? `<div><dt>Instruções</dt><dd>${esc(pickup.instructions)}</dd></div>` : ""}
+      </dl>`);
+  }
+  const paySummary = store ? Modo.paymentSummaryText(store) : "";
+  if (paySummary) {
+    const feeLines = Modo.enabledPaymentMethods(store)
+      .filter((m) => m.feePercentBps || m.feeFixedCents)
+      .map((m) => `<div><dt>${esc(m.label)}</dt><dd>${esc(m.feeText || Modo.paymentFeeText(m, money))}</dd></div>`)
+      .join("");
+    sections.push(`<h3>Pagamento</h3><dl class="info-rows">
+      <div><dt>Formas aceitas</dt><dd>${esc(paySummary)}</dd></div>${feeLines}</dl>`);
   }
   if (note) sections.push(`<p class="info-note">${esc(note)}</p>`);
   return sections.join("");
@@ -3707,17 +4252,24 @@ function storeFactsHtml(store) {
   else if (fees.length) facts.push(factLine("bike",
     Math.min(...fees) === 0 ? "Entrega <strong>grátis</strong>"
       : `Entrega <strong>a partir de ${money(Math.min(...fees) / 100)}</strong>`));
+  const pickup = Modo.normalizePickup(store.pickup);
+  if (pickup.enabled) facts.push(factLine("bag",
+    `Retirada no local: <strong>sem taxa${pickup.minutes ? ` · ~${pickup.minutes} min` : ""}</strong>`));
   if (store.minOrderCents > 0) facts.push(factLine("bag",
     `Pedido mínimo: <strong>${money(store.minOrderCents / 100)}</strong> em produtos`));
-  facts.push(factLine("pix", "Pagamento: <strong>Pix direto para a loja</strong>"));
+  const paySummary = Modo.paymentSummaryText(store);
+  facts.push(factLine("pix",
+    `Pagamento: <strong>${esc(paySummary || "direto para a loja")}</strong>`));
   return facts.join("");
 }
-const DEMO_FACTS_HTML = [
+const demoFactsHtml = () => [
   factLine("clock", "Tempo estimado: <strong>30–45 min</strong>"),
   factLine("bike", 'Entrega na sede*: <strong id="hero-delivery-fee">…</strong>'),
-  factLine("pix", "Pagamento: <strong>Pix direto para a loja</strong>"),
+  ...(Modo.normalizePickup(dash?.store?.pickup).enabled
+    ? [factLine("bag", `Retirada no local: <strong>sem taxa · ~${Modo.normalizePickup(dash.store.pickup).minutes || 20} min (exemplo)</strong>`)] : []),
+  factLine("pix", `Pagamento: <strong>${esc(Modo.paymentSummaryText(dash?.store || {}) || "direto para a loja")} (exemplo)</strong>`),
 ].join("");
-const EMPTY_FACTS_HTML = factLine("pix", "Pagamento: <strong>Pix direto para a loja</strong>");
+const EMPTY_FACTS_HTML = factLine("pix", "Pagamento: <strong>direto para a loja</strong>");
 
 function syncCustomerPreview() {
   if (!dash) return;
@@ -3772,13 +4324,14 @@ function syncCustomerPreview() {
       badge: storeOpen ? "Aberta agora" : storeStatusInfo().label,
       badgeClosed: !storeOpen,
       logoUrl: dash.store.logoUrl, coverUrl: dash.store.coverUrl,
-      factsHtml: DEMO_FACTS_HTML,
-      infoHtml: storeInfoHtml({ note: "* Taxas vigentes da Express em Aracruz, buscadas do servidor. A loja e os produtos são de exemplo; o valor final aparece antes do pagamento, conforme a região." }),
+      factsHtml: demoFactsHtml(),
+      infoHtml: storeInfoHtml({ store: dash.store, note: "* Taxas vigentes da Express em Aracruz, buscadas do servidor. A loja, os produtos e as formas de pagamento são de exemplo; o valor final aparece antes de fechar, conforme a região e a forma escolhida." }),
       howNote: "Você compra direto da loja. A Express cuida da entrega. Participação gratuita durante a fase de testes em Aracruz.",
     });
     $("#pix-receiver").textContent = "Sabor da Lú (exemplo)";
     document.title = "Express Delivery — demonstração";
     renderChips(); renderCatalog();
+    syncCheckoutOptions();
     if (dash.zones?.length) {
       storeDeliveryDiscount = Modo.normalizeDeliveryDiscount(dash.store.deliveryDiscount);
       applyZones(dash.zones);
@@ -3794,9 +4347,11 @@ function syncCustomerPreview() {
       mode = "preview"; realStore = store;
       products = Modo.mapCatalog(store);
       if (!categories().includes(activeCat)) activeCat = "Tudo";
-      const canSchedule = store.scheduling.enabled && store.pixConfigured &&
-        store.areas.length > 0 && !store.paused &&
-        store.approvalStatus === "approved";
+      const canSchedule = store.scheduling.enabled && !store.paused &&
+        store.approvalStatus === "approved" &&
+        (store.pixConfigured ||
+          Modo.enabledPaymentMethods(store).some((m) => m.method !== "pix")) &&
+        (store.areas.length > 0 || Modo.normalizePickup(store.pickup).enabled);
       storeOpen = store.acceptingOrders || canSchedule;
       $("#schedule-box").hidden = !store.scheduling.enabled;
       const factsHtml = storeFactsHtml(store);
@@ -3807,9 +4362,9 @@ function syncCustomerPreview() {
         badgeClosed: !store.acceptingOrders,
         logoUrl: store.logoUrl, coverUrl: store.coverUrl,
         factsHtml,
-        infoHtml: storeInfoHtml({ areas: store.areas, hours: store.hours,
+        infoHtml: storeInfoHtml({ areas: store.areas, hours: store.hours, store,
           note: "Prévia do lojista: é assim que o cliente vê a sua loja no link público." }),
-        howNote: `Você compra direto de ${store.name}: quem vende e recebe o Pix é a loja. A Express organiza a entrega.`,
+        howNote: `Você compra direto de ${store.name}: quem vende e recebe é a loja. A Express organiza a entrega.`,
       });
       $("#pix-receiver").textContent = store.name;
       document.title = `${store.name} — prévia da sua loja`;
@@ -3827,6 +4382,7 @@ function syncCustomerPreview() {
         empty.textContent = "Sua loja ainda não tem produtos disponíveis no cardápio. Cadastre na visão do lojista, aba Catálogo.";
       }
       storeDeliveryDiscount = Modo.normalizeDeliveryDiscount(store.deliveryDiscount);
+      syncCheckoutOptions();
       applyZones(store.areas);
       $("#bairro-fine").textContent =
         "Informe o nome do bairro e a região correspondente. Na prévia do lojista nenhum pedido é criado.";
@@ -3874,7 +4430,7 @@ function syncCustomerPreview() {
     factsHtml: EMPTY_FACTS_HTML, infoHtml: "", howNote:
       "Você compra direto da loja. A Express cuida da entrega. Participação gratuita durante a fase de testes em Aracruz.",
   });
-  document.title = "Express Delivery — sua loja, seu cliente, seu Pix";
+  document.title = "Express Delivery — sua loja, seu cliente, seu pagamento";
   showNotice(state.notice);
   renderChips(); renderCatalog();
   const empty = $("#catalog-empty");
@@ -3922,6 +4478,8 @@ function emptyRealDashState() {
     logoUrl: "", coverUrl: "", whatsapp: "", phone: "", pickupAddress: "",
     hours: null, prepMinutes: 30, minOrderCents: 0, areas: [],
     deliveryDiscount: { type: "none", value: 0, minOrderCents: 0 },
+    pickup: { enabled: false, instructions: "", minutes: 0 },
+    paymentConfig: Modo.normalizePaymentConfig(null), paymentMethods: null,
     areasConfigured: false, paused: false, pauseUntil: null,
     approvalStatus: null,
     settings: { notifyNewOrder: true, notifyPix: true, notifyDelivery: true } };
@@ -4216,6 +4774,25 @@ $("#sheet-close").addEventListener("click", closeSheet);
 $("#sheet-backdrop").addEventListener("click", closeSheet);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && (!$("#checkout").hidden || !$("#builder").hidden)) closeSheet(); });
 $("#bairro").addEventListener("change", renderCart);
+document.querySelectorAll('input[name="fulfillment"]').forEach((radio) =>
+  radio.addEventListener("change", () => {
+    checkoutFulfillment = radio.value === "pickup" ? "pickup" : "delivery";
+    lastQuote = null;
+    syncCheckoutOptions(); renderCart();
+  }));
+$("#payment-methods")?.addEventListener("change", (event) => {
+  const radio = event.target.closest('input[name="paymentMethod"]');
+  if (!radio) return;
+  checkoutPaymentMethod = radio.value;
+  lastQuote = null;
+  syncCheckoutOptions(); renderCart();
+});
+document.querySelector('#delivery-form [name="cupom"]')
+  ?.addEventListener("input", () => { lastQuote = null; renderCart(); });
+$("#change-for")?.addEventListener("input", () => {
+  lastQuote = null; renderCart();
+});
+$("#bairro-nome")?.addEventListener("input", () => { lastQuote = null; });
 $("#gps-btn")?.addEventListener("click", useMyLocation);
 document.querySelectorAll('input[name="quando"]').forEach((radio) =>
   radio.addEventListener("change", () => {
@@ -4238,14 +4815,49 @@ $("#delivery-form").addEventListener("submit", (e) => {
   }
   if (querAgendar && !$("#schedule-when").value) { toast("Escolha a data e a hora do agendamento."); return; }
   if (cartTotals().count === 0) { toast("Adicione pelo menos um item."); return; }
-  if (!$("#bairro").value) { toast("Escolha a região de entrega. Se as taxas não carregarem, tente de novo em instantes."); return; }
+  if (!checkoutMethods().length) { toast("Nenhuma forma de pagamento ativada nesta loja agora."); return; }
+  if (checkoutFulfillment === "delivery" && !$("#bairro").value) { toast("Escolha a região de entrega. Se as taxas não carregarem, tente de novo em instantes."); return; }
+  const totalsNow = cartTotals();
+  const changeFor = changeForCents();
+  if (checkoutPaymentMethod === "cash" && changeFor > 0 &&
+      changeFor < totalsNow.totalCents) {
+    toast("O valor para troco precisa ser maior que o total do pedido.");
+    $("#change-for")?.focus(); return;
+  }
   if (mode === "preview") {
     toast("Esta é a prévia do lojista: nenhum pedido é criado aqui. Para pedir de verdade, abra o link público da loja.");
     return;
   }
   if (mode === "real") { createRealOrder(e.target); return; }
-  $("#pix-amount").textContent = money(cartTotals().total);
-  openSheet("pix");
+  // Demonstração identificada: mesmo fluxo, sem pedido/pagamento real.
+  const t = cartTotals();
+  const method = selectedPaymentMethod();
+  trackOrderView = {
+    fulfillment: checkoutFulfillment, totalCents: t.totalCents,
+    pickupInstructions: checkoutPickup().instructions,
+    payment: { method: method.method, label: method.label,
+      feeCents: t.paymentFeeCents, feePayer: method.feePayer,
+      changeForCents: changeForCents(),
+      changeCents: Math.max(0, changeForCents() - t.totalCents),
+      collectBy: method.method === "pix" ? "pix"
+        : checkoutFulfillment === "pickup" ? "store" : "courier",
+      status: method.method === "pix" ? "pending" : "pending" },
+  };
+  $("#order-code").textContent = "EXP-LOJA-0001";
+  $("#order-code-suffix").textContent = " · exemplo";
+  if (method.method === "pix") {
+    $("#pix-amount").textContent = money(t.total);
+    openSheet("pix");
+  } else {
+    trackStep = 1;
+    $("#track-message").textContent =
+      "Pedido de exemplo confirmado. Nenhum pagamento é feito na demonstração.";
+    $("#track-message").hidden = false;
+    $("#track-delivery").hidden = true;
+    $("#track-schedule").hidden = true;
+    renderTimeline();
+    openSheet("track");
+  }
 });
 $("#pix-copy-btn").addEventListener("click", async () => {
   const label = mode === "real" ? "Pix copia-e-cola" : "Código de demonstração";
@@ -4254,7 +4866,7 @@ $("#pix-copy-btn").addEventListener("click", async () => {
 });
 $("#paid-btn").addEventListener("click", () => {
   if (mode === "real") { reportRealPaid(); return; }
-  trackStep = 0; renderTimeline(); openSheet("track");
+  trackStep = 1; renderTimeline(); openSheet("track");
   toast("A loja foi avisada para conferir o Pix (simulação).");
 });
 $("#track-reschedule").addEventListener("click", async () => {
@@ -4349,8 +4961,10 @@ function applyRealStore(store) {
   realStore = store;
   storeOpen = store.acceptingOrders === true;
   // Fechada agora mas com Pix/áreas: ainda aceita agendamento.
-  const canSchedule = store.scheduling?.enabled !== false && store.pixConfigured &&
-    (store.areas || []).length > 0 && !store.paused;
+  const canSchedule = store.scheduling?.enabled !== false && !store.paused &&
+    (store.pixConfigured ||
+      Modo.enabledPaymentMethods(store).some((m) => m.method !== "pix")) &&
+    ((store.areas || []).length > 0 || Modo.normalizePickup(store.pickup).enabled);
   if (!storeOpen && canSchedule) storeOpen = true;
   $("#schedule-box").hidden = store.scheduling?.enabled === false;
   products = Modo.mapCatalog(store);
@@ -4376,10 +4990,10 @@ function applyRealStore(store) {
     logo.textContent = String(store.name || "LO").slice(0, 2).toUpperCase();
   }
   $("#store-facts").innerHTML = storeFactsHtml(store);
-  setStoreInfo(storeInfoHtml({ areas: store.areas, hours: store.hours,
+  setStoreInfo(storeInfoHtml({ areas: store.areas, hours: store.hours, store,
     note: "Valores exibidos são prévia; o total que vale é o confirmado ao criar o pedido." }));
   $("#how-note").textContent =
-    `Você compra direto de ${store.name}: quem vende e recebe o Pix é a loja. A Express organiza a entrega.`;
+    `Você compra direto de ${store.name}: quem vende e recebe é a loja. A Express organiza a entrega.`;
   const museBox = $("#muse-box");
   if (museBox && store.slug) {
     museBox.hidden = false;
@@ -4414,6 +5028,7 @@ function applyRealStore(store) {
   renderChips(); renderCatalog();
   // Chat da loja: entregar a loja real aprovada (mesmo incompleta, ele
   // explica o que falta). Sem isto o botão flutuante nunca aparecia.
+  syncCheckoutOptions();
   if (window.ExpressLojaChat) window.ExpressLojaChat.setStore(store);
 }
 
@@ -4542,6 +5157,9 @@ async function createRealOrder(formEl) {
     rua: String(data.get("rua") || ""), numero: String(data.get("numero") || ""),
     complemento: String(data.get("complemento") || ""), referencia: String(data.get("referencia") || ""),
     bairroNome: String(data.get("bairroNome") || ""), zona: $("#bairro").value,
+    fulfillment: checkoutFulfillment,
+    paymentMethod: checkoutPaymentMethod,
+    changeForCents: changeForCents(),
     cupom: String(data.get("cupom") || ""),
     observacao: String(data.get("observacao") || ""),
     scheduledFor: String(data.get("quando") || "") === "agendar"
@@ -4564,7 +5182,7 @@ async function createRealOrder(formEl) {
   if (form.scheduledFor && !Number.isFinite(form.scheduledFor)) {
     toast("Escolha uma data e hora válidas para o agendamento."); return;
   }
-  if (!form.bairroNome.trim()) { toast("Informe o nome do bairro."); $("#bairro-nome").focus(); return; }
+  if (form.fulfillment === "delivery" && !form.bairroNome.trim()) { toast("Informe o nome do bairro."); $("#bairro-nome").focus(); return; }
   const slug = Modo.slugFromUrl(location.search, location.pathname);
   const sansId = Modo.buildCreateOrderInput({ slug, requestId: "", cart, form });
   lastRequest = Modo.requestIdFor(sansId, lastRequest, newRequestId);
@@ -4573,7 +5191,8 @@ async function createRealOrder(formEl) {
   submit.disabled = true; submit.textContent = "Criando pedido…";
   try {
     const order = await callShop("createOrder", input);
-    if (!order?.code || !order?.pix?.brCode) {
+    const isPix = (order?.payment?.method || form.paymentMethod) === "pix";
+    if (!order?.code || (isPix && !order?.pix?.brCode)) {
       toast(order?.message || "O pedido não pôde ser criado agora. Nada foi cobrado.");
       return;
     }
@@ -4599,6 +5218,12 @@ async function createRealOrder(formEl) {
         order.customerProfile?.crossStore?.expressToken)) {
       loadSavedCustomer(slug).catch(() => {});
     }
+    if (!isPix) {
+      // Pagamento na entrega/retirada: sem Pix, sem "já paguei" —
+      // direto para o acompanhamento com a instrução de pagamento.
+      showRealTrack(order);
+      return;
+    }
     $("#pix-receiver").textContent = order.pix.receiverName || realStore.name;
     $("#pix-intro").firstChild.textContent = "Pague direto para ";
     $("#qr-demo").hidden = true; // sem lib de QR no projeto: copia-e-cola, sem CDN
@@ -4613,11 +5238,13 @@ async function createRealOrder(formEl) {
     console.warn("createOrder falhou.", error?.code || error);
     toast(error?.message || "Não foi possível criar o pedido agora. Confira os dados e tente de novo — nada foi cobrado.");
   } finally {
-    submit.disabled = false; submit.textContent = "Continuar para o Pix";
+    submit.disabled = false;
+    syncCheckoutOptions();
   }
 }
 
 function showRealTrack(order) {
+  trackOrderView = order;
   trackStep = Modo.statusStep(order);
   $("#order-code").textContent = order.code;
   $("#order-code-suffix").textContent = "";
@@ -4629,7 +5256,7 @@ function showRealTrack(order) {
   const deliveryBox = $("#track-delivery");
   if (deliveryBox) {
     const url = Modo.trackingUrlOf(order);
-    deliveryBox.hidden = !order.delivery;
+    deliveryBox.hidden = !order.delivery || Modo.isPickupOrder(order);
     if (order.delivery) {
       $("#track-delivery-text").textContent =
         `Corrida ${order.delivery.orderCode || ""} · ${Modo.deliveryStatusLabel(order.delivery)}`;
@@ -4644,8 +5271,13 @@ function showRealTrack(order) {
   if (order.scheduledFor && !Modo.isTerminal(order)) {
     scheduleBox.hidden = false;
     $("#track-schedule-text").textContent =
-      `Entrega agendada para ${fmtDateTime(order.scheduledFor)}. A loja prepara perto do horário.`;
+      `${Modo.isPickupOrder(order) ? "Retirada agendada" : "Entrega agendada"} para ${fmtDateTime(order.scheduledFor)}. A loja prepara perto do horário.`;
     const input = $("#track-reschedule-when");
+    const label = scheduleBox.querySelector("label");
+    if (label?.firstChild) {
+      label.firstChild.textContent = Modo.isPickupOrder(order)
+        ? "Remarcar retirada para" : "Remarcar para";
+    }
     input.min = toLocalInput(Date.now() + (realStore?.scheduling?.leadMinutes ?? 60) * 60000);
     if (!input.value) input.value = toLocalInput(order.scheduledFor);
   } else scheduleBox.hidden = true;
@@ -4677,6 +5309,8 @@ async function refreshRealStatus() {
 
 async function reportRealPaid() {
   if (!realOrder || !callShop) return;
+  if (trackOrderView?.payment?.method &&
+      trackOrderView.payment.method !== "pix") return;
   const btn = $("#paid-btn");
   btn.disabled = true;
   try {

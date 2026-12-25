@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Express Delivery — sua loja, seu cliente, seu Pix</title>
-<meta name="description" content="Express Delivery: sua loja, seu cliente, seu Pix. Entrega pela Express Entregas.">
+<title>Express Delivery — sua loja, seu cliente, seu pagamento</title>
+<meta name="description" content="Express Delivery: sua loja, seu cliente, seu pagamento. Entrega pela Express Entregas ou retirada no local.">
 <link rel="icon" type="image/svg+xml" href="./express-delivery-logo.svg">
 <link rel="stylesheet" href="../login.css">
-<link rel="stylesheet" href="./loja.css?v=20261225-desconto-entrega">
+<link rel="stylesheet" href="./loja.css?v=20261225-retirada-pagamento">
 </head>
 <body>
-<div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração — loja, produtos, Pix e pedidos são exemplos. Entre como lojista ou abra o link de uma loja para ver a loja real.</div>
+<div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração — loja, produtos, pagamentos e pedidos são exemplos. Entre como lojista ou abra o link de uma loja para ver a loja real.</div>
 
 
 <!-- Login igual ao painel Express Entregas (mesma conta Firebase Auth,
@@ -23,7 +23,7 @@
   <div class="login-layout">
     <aside class="login-visual" aria-label="Express Delivery">
       <h1 class="login-wordmark">Express <span>Delivery</span></h1>
-      <p>Sua loja.<span>Seu cliente. Seu Pix.</span></p>
+      <p>Sua loja.<span>Seu cliente. Seu pagamento.</span></p>
     </aside>
     <div class="login-card">
       <div class="login-panel">
@@ -143,7 +143,7 @@
       <ul class="store-facts" id="store-facts">
         <li><span class="fact-icon fact-clock" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span><span class="fact-text">Tempo estimado: <strong>30–45 min</strong></span></li>
         <li><span class="fact-icon fact-bike" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17" r="3.2"/><circle cx="18.5" cy="17" r="3.2"/><path d="M5.5 17 9 10h4l2.5 7M13 10l2-3h2.5M9 10H6.5"/></svg></span><span class="fact-text">Entrega na sede*: <strong id="hero-delivery-fee">…</strong></span></li>
-        <li><span class="fact-icon fact-pix" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.5 20.5 12 12 20.5 3.5 12Z"/><path d="M8.2 8.2 12 12l3.8-3.8M8.2 15.8 12 12l3.8 3.8"/></svg></span><span class="fact-text">Pagamento: <strong>Pix direto para a loja</strong></span></li>
+        <li><span class="fact-icon fact-pix" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.5 20.5 12 12 20.5 3.5 12Z"/><path d="M8.2 8.2 12 12l3.8-3.8M8.2 15.8 12 12l3.8 3.8"/></svg></span><span class="fact-text">Pagamento: <strong>direto para a loja</strong></span></li>
       </ul>
       <details class="store-info" id="store-info" hidden>
         <summary>Horários e entrega</summary>
@@ -165,14 +165,14 @@
   <section class="how">
     <h2>Como funciona</h2>
     <ol>
-      <li><strong>Monte o pedido</strong><span>Escolha os itens e informe o endereço.</span></li>
-      <li><strong>Pague Pix para a loja</strong><span>QR Code ou copia-e-cola, valor exato com a entrega.</span></li>
-      <li><strong>Acompanhe</strong><span>A loja confirma, prepara e o motoboy Express leva até você.</span></li>
+      <li><strong>Monte o pedido</strong><span>Escolha os itens e entrega ou retirada no local (quando a loja oferece).</span></li>
+      <li><strong>Pague para a loja</strong><span>Pix direto, ou dinheiro/cartão na maquininha na entrega ou retirada, conforme a loja aceita. Taxa, se houver, aparece antes de fechar.</span></li>
+      <li><strong>Acompanhe</strong><span>A loja confirma e prepara; o motoboy Express leva até você ou você retira no local.</span></li>
     </ol>
     <p class="how-note" id="how-note">Você compra direto da loja. A Express cuida da entrega. Participação gratuita durante a fase de testes em Aracruz.</p>
     <div class="muse-box" id="muse-box" hidden>
       <h3>Pedir pelo Muse</h3>
-      <p>Toque no botão: ele copia a instrução desta loja (código <strong id="muse-code"></strong>) e abre o Muse — ou a loja de apps para baixar, se você ainda não tiver. Depois é só <strong>colar na conversa</strong> e pedir conversando, por texto, áudio ou foto. Ele confirma itens, endereço e total com você antes de criar o pedido e te passa o Pix direto da loja.</p>
+      <p>Toque no botão: ele copia a instrução desta loja (código <strong id="muse-code"></strong>) e abre o Muse — ou a loja de apps para baixar, se você ainda não tiver. Depois é só <strong>colar na conversa</strong> e pedir conversando, por texto, áudio ou foto. Ele confirma itens, entrega ou retirada, forma de pagamento e total com você antes de criar o pedido.</p>
       <div class="btn-row">
         <button class="btn-primary muse-open" type="button" id="muse-open">Pedir pelo Muse</button>
         <button class="btn-ghost" type="button" id="muse-copy">Só copiar a instrução</button>
@@ -196,9 +196,16 @@
   <div id="step-cart">
     <ul class="cart-items" id="cart-items"></ul>
     <form id="delivery-form" class="form">
-      <h3>Entrega</h3>
+      <fieldset class="schedule-box" id="fulfillment-box">
+        <legend>Como você quer receber?</legend>
+        <label class="radio-row"><input type="radio" name="fulfillment" value="delivery" checked> Entrega <span class="fine" id="fulfillment-delivery-note"></span></label>
+        <label class="radio-row" id="fulfillment-pickup-row" hidden><input type="radio" name="fulfillment" value="pickup"> Retirada no local <span class="fine" id="fulfillment-pickup-note"></span></label>
+        <p class="fine" id="pickup-instructions" hidden></p>
+      </fieldset>
+      <h3 id="checkout-contact-title">Entrega</h3>
       <label>Seu nome<input name="nome" required autocomplete="name" placeholder="Nome e sobrenome"></label>
       <label>WhatsApp<input name="telefone" required inputmode="tel" autocomplete="tel" pattern="[0-9()\- ]{10,16}" title="Informe o WhatsApp com DDD" placeholder="(27) 99999-0000"></label>
+      <div id="delivery-address-fields">
       <div id="address-choices" class="saved-customer" hidden></div>
       <div class="btn-row">
         <button class="btn-ghost" type="button" id="gps-btn">Usar minha localização</button>
@@ -225,9 +232,19 @@
       <label class="radio-row"><input type="checkbox" name="addressMakePrimary"> Tornar este meu endereço principal (só vale se eu permitir guardar)</label>
       <label>Complemento (opcional)<input name="complemento" placeholder="Apto, bloco, casa…"></label>
       <label>Referência (opcional)<input name="referencia" placeholder="Perto de… / casa de muro…"></label>
+      </div>
       <label>Observação do pedido (opcional)<input name="observacao" placeholder="Ex.: sem cebola, ponto da carne…"></label>
       <label>Cupom de desconto (opcional)<input name="cupom" placeholder="Ex.: BEMVINDO10" autocomplete="off" style="text-transform:uppercase"></label>
       <div id="saved-customer" class="saved-customer" hidden></div>
+      <fieldset class="schedule-box" id="payment-box">
+        <legend>Forma de pagamento</legend>
+        <div id="payment-methods" class="payment-methods"></div>
+        <label id="change-for-wrap" hidden>Troco para quanto? (opcional)
+          <input name="trocoPara" id="change-for" inputmode="decimal" placeholder="Ex.: 50,00">
+          <small class="fine" id="change-for-hint">Informe só se precisar de troco em dinheiro.</small>
+        </label>
+        <p class="fine" id="payment-fine"></p>
+      </fieldset>
       <fieldset class="schedule-box consent-box" id="consent-box">
         <legend><span class="consent-shield" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg></span> Guardar meus dados (opcional) <span class="consent-tag">Opcional</span></legend>
         <p class="fine consent-intro">Você escolhe o que quer manter para pedir mais rápido na próxima vez. Escolhe uma única vez — depois, só muda no seu perfil.</p>
@@ -247,7 +264,7 @@
       </fieldset>
       <p class="fine consent-saved" id="consent-saved-note" hidden>Suas escolhas de dados já estão salvas e valem para este pedido. Para mudar ou apagar, entre no <a href="vitrine/?aba=perfil">Meu perfil</a>.</p>
       <fieldset class="schedule-box" id="schedule-box">
-        <legend>Quando entregar?</legend>
+        <legend id="schedule-legend">Quando entregar?</legend>
         <label class="radio-row"><input type="radio" name="quando" value="agora" checked> O quanto antes</label>
         <label class="radio-row"><input type="radio" name="quando" value="agendar"> Agendar para depois</label>
         <label id="schedule-when-wrap" hidden>Data e hora da entrega
@@ -257,10 +274,13 @@
       </fieldset>
       <dl class="totals">
         <div><dt>Produtos</dt><dd id="tot-products">R$ 0,00</dd></div>
-        <div><dt>Entrega</dt><dd id="tot-delivery">—</dd></div>
-        <div class="grand"><dt>Total no Pix</dt><dd id="tot-grand">R$ 0,00</dd></div>
+        <div id="tot-discount-row" hidden><dt>Desconto (cupom)</dt><dd id="tot-discount">—</dd></div>
+        <div><dt id="tot-delivery-label">Entrega</dt><dd id="tot-delivery">—</dd></div>
+        <div id="tot-payment-fee-row" hidden><dt id="tot-payment-fee-label">Taxa da forma de pagamento</dt><dd id="tot-payment-fee">—</dd></div>
+        <div class="grand"><dt id="tot-grand-label">Total</dt><dd id="tot-grand">R$ 0,00</dd></div>
       </dl>
-      <button class="btn-primary" type="submit" id="checkout-submit">Continuar para o Pix</button>
+      <p class="fine" id="totals-note" hidden></p>
+      <button class="btn-primary" type="submit" id="checkout-submit">Continuar</button>
     </form>
   </div>
 
@@ -278,9 +298,13 @@
   <div id="step-track" hidden>
     <p class="order-code">Pedido <strong id="order-code">EXP-LOJA-0001</strong><span id="order-code-suffix"> · exemplo</span></p>
     <p class="fine" id="track-message" role="status" hidden></p>
+    <div id="track-payment" class="track-delivery" hidden>
+      <p id="track-payment-text"></p>
+      <p class="fine" id="track-pickup-text" hidden></p>
+    </div>
     <ol class="timeline" id="timeline">
       <li data-step="0"><strong>Pedido recebido</strong><span>A loja foi avisada.</span></li>
-      <li data-step="1"><strong>Pix confirmado pela loja</strong><span>Preparo liberado.</span></li>
+      <li data-step="1"><strong>Pedido confirmado pela loja</strong><span>Preparo liberado.</span></li>
       <li data-step="2"><strong>Em preparo</strong><span>Quase lá.</span></li>
       <li data-step="3"><strong>Saiu para entrega</strong><span>Motoboy Express a caminho, com rastreio.</span></li>
       <li data-step="4"><strong>Entregue</strong><span>Bom apetite!</span></li>
@@ -395,8 +419,8 @@
 </main>
 
 <footer class="footer">
-  <p id="footer-line"><strong>Express Delivery</strong> · Aracruz, ES · sua loja, seu cliente, seu Pix. Entrega pela <strong>Express Entregas</strong>.</p>
-  <p>Participação gratuita durante a fase de testes. Quem vende e recebe é a loja; a Express organiza a entrega.</p>
+  <p id="footer-line"><strong>Express Delivery</strong> · Aracruz, ES · sua loja, seu cliente, seu pagamento. Entrega pela <strong>Express Entregas</strong> ou retirada no local.</p>
+  <p>Participação gratuita durante a fase de testes. Quem vende e recebe é a loja; a Express organiza a entrega quando você escolhe entrega.</p>
 </footer>
 
 <div class="toast" id="toast" role="status" hidden></div>
@@ -408,8 +432,8 @@
 <script src="../vendor/firebase.bundle.js"></script>
 <script src="./loja-modo.js?v=20261224-visual"></script>
 <script src="./qr.js?v=20261223-avisos"></script>
-<script src="./loja.js?v=20261225-desconto-entrega"></script>
-<script src="./chat-loja.js?v=20261225-desconto-entrega"></script>
-<script src="./chat-loja-ui.js?v=20261225-desconto-entrega"></script>
+<script src="./loja.js?v=20261225-retirada-pagamento"></script>
+<script src="./chat-loja.js?v=20261225-retirada-pagamento"></script>
+<script src="./chat-loja-ui.js?v=20261225-retirada-pagamento"></script>
 </body>
 </html>

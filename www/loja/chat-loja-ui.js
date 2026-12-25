@@ -4,7 +4,7 @@
  * texto livre conferido contra o catálogo real (chat-loja.js).
  *
  * Não é o Muse completo do aplicativo: é o assistente desta loja,
- * para ver o cardápio, montar o pedido, pagar o Pix direto da loja e
+ * para ver o cardápio, montar o pedido, escolher entrega ou retirada e pagamento, e
  * acompanhar. O botão "Pedir pelo Muse" continua na página.
  *
  * Só aparece em loja real aprovada (ponte em loja.js): na demonstração
@@ -27,6 +27,8 @@
     customer: { name: "", phone: "", street: "", number: "",
       complement: "", reference: "" },
     neighborhood: "", zone: "", coupon: "", notes: "",
+    fulfillment: "delivery", paymentMethod: "pix", changeForCents: 0,
+    lastPaymentMethod: null,
     addressId: null, addressLabel: "Casa", addressMakePrimary: false,
     consent: { reuse: false, storeOffers: false, expressOffers: false,
       crossStore: false },
@@ -59,7 +61,7 @@
     '<div class="chat-head">' +
       '<img src="' + AVATAR + '" alt="" width="44" height="44" class="chat-head-avatar">' +
       '<div class="chat-head-text"><strong id="chat-loja-title">Assistente da loja</strong>' +
-      '<small id="chat-loja-subtitle">Peça conversando, com Pix direto para a loja</small></div>' +
+      '<small id="chat-loja-subtitle">Peça conversando, pagando direto para a loja</small></div>' +
       '<button type="button" class="icon-btn chat-close" aria-label="Fechar o chat">×</button>' +
     "</div>" +
     '<div class="chat-messages" id="chat-loja-messages" role="log" aria-live="polite" aria-label="Conversa com o assistente da loja"></div>' +
@@ -70,7 +72,7 @@
       '<button type="submit" class="chat-send">Enviar</button>' +
     "</form>" +
     '<p class="chat-fine">Assistente desta loja na Express: monta seu pedido com o ' +
-    "cardápio real, confirma tudo com você e passa o Pix direto da loja. " +
+    "cardápio real, confirma entrega ou retirada, pagamento e total com você. " +
     "Com o chat aberto, aviso aqui quando o pedido mudar de status. " +
     "Para pedir pelo Muse do aplicativo, use o botão “Pedir pelo Muse” na página.</p>";
 
@@ -146,8 +148,9 @@
         `${names.length ? ` (${names.join(", ")})` : ""} — ${price}`;
     });
     return `Sua sacola:\n${lines.join("\n")}\nProdutos (prévia): ` +
-      `${Chat.money(cartPreviewCents())}. A taxa de entrega e o total ` +
-      "que valem eu confirmo com o servidor antes de fechar.";
+      `${Chat.money(cartPreviewCents())}. Entrega ou retirada, forma de ` +
+      "pagamento, taxa e total que valem eu confirmo com o servidor " +
+      "antes de fechar.";
   }
   const menuChips = () => {
     const state = storeState();
@@ -409,6 +412,29 @@
       bot(Chat.storeBlockMessage(state));
     }
     await loadSavedForChat();
+    if (Chat.pickupOf(S.store).enabled) { askFulfillment(); return; }
+    S.fulfillment = "delivery";
+    continueDeliveryCheckout();
+  }
+  function askFulfillment() {
+    const pickup = Chat.pickupOf(S.store);
+    S.step = "fulfillment";
+    ask("Você quer entrega ou retirada no local?" +
+      (pickup.instructions ? `\nRetirada: ${pickup.instructions}` : "") +
+      (pickup.minutes ? ` Fica pronto em ~${pickup.minutes} min.` : ""),
+      [{ label: "Entrega", primary: S.fulfillment !== "pickup", onClick: () => {
+          S.fulfillment = "delivery"; continueDeliveryCheckout();
+        } },
+       { label: "Retirada no local", primary: S.fulfillment === "pickup",
+         onClick: () => {
+           S.fulfillment = "pickup";
+           if (S.customer.name && Chat.validPhone(S.customer.phone)) askNotes();
+           else askName();
+         } },
+       ...abortChips()],
+      "Entrega ou retirada…");
+  }
+  function continueDeliveryCheckout() {
     const ownKeys = new Set(S.savedAddresses.map((a) =>
       [a.street, a.number, a.neighborhood].join("|").toLowerCase()));
     const suggested = S.suggestedAddresses.filter((a) =>
@@ -553,6 +579,43 @@
        ...abortChips()],
       "Sim ou não…");
   }
+  function askPayment() {
+    const methods = Chat.paymentMethodsOf(S.store);
+    if (!methods.length) {
+      backToMenu("Esta loja ainda não ativou nenhuma forma de pagamento.");
+      return;
+    }
+    if (!methods.some((m) => m.method === S.paymentMethod)) {
+      S.paymentMethod = methods[0].method;
+    }
+    S.step = "payment";
+    const when = S.fulfillment === "pickup" ? "na retirada" : "na entrega";
+    ask("Como você quer pagar? A taxa, se houver, já aparece aqui e " +
+      "entra no resumo antes de confirmar.",
+      [...methods.map((m) => ({
+        label: `${m.label} — ${m.method === "pix" ? "pagar agora" : `pagar ${when}`} · ${Chat.paymentFeeText(m)}`,
+        primary: m.method === S.paymentMethod,
+        onClick: () => {
+          S.paymentMethod = m.method;
+          if (m.method === "cash") askChange(); else askConsents();
+        },
+      })), ...abortChips()],
+      "Pix, dinheiro, débito ou crédito…");
+  }
+  function askChange() {
+    S.step = "change";
+    ask("Precisa de troco? Toque numa opção ou escreva o valor " +
+      "(ex.: troco para 50).",
+      [{ label: "Sem troco", primary: true, onClick: () => {
+          S.changeForCents = 0; askConsents();
+        } },
+       ...[5000, 10000].map((cents) => ({
+         label: `Troco para ${Chat.money(cents)}`,
+         onClick: () => { S.changeForCents = cents; askConsents(); },
+       })),
+       ...abortChips()],
+      "Troco para quanto?…", "decimal");
+  }
   function askConsents() {
     // Escolha única: quem já escolheu não repete; alterar é no perfil.
     if (S.consentChosen) { doQuote(); return; }
@@ -593,7 +656,7 @@
     const chips = [];
     if (state.canOrderNow) {
       chips.push({ label: "O quanto antes", primary: true, onClick: () => {
-        S.scheduledFor = null; askConsents();
+        S.scheduledFor = null; askPayment();
       } });
     }
     if (state.canSchedule) {
@@ -603,6 +666,7 @@
     chips.push(...abortChips());
     ask(state.scheduleOnly
       ? "Como a loja está fechada agora, escolha o horário do agendamento:"
+      : S.fulfillment === "pickup" ? "Quando você quer retirar?"
       : "Quando você quer receber?", chips, "Agora ou agendar…");
   }
   function datetimeCard(label, onConfirm) {
@@ -642,8 +706,9 @@
     const lead = S.store?.scheduling?.leadMinutes ?? 60;
     bot(`Escolha a data e a hora (pelo menos ${lead} minutos de antecedência, ` +
       "dentro dos horários da loja), ou escreva “amanhã 19h”.");
-    datetimeCard("Data e hora da entrega", (ms) => {
-      S.scheduledFor = ms; askConsents();
+    datetimeCard(S.fulfillment === "pickup"
+      ? "Data e hora da retirada" : "Data e hora da entrega", (ms) => {
+      S.scheduledFor = ms; askPayment();
     });
     setChips(abortChips());
     inputEl.placeholder = "Ex.: amanhã 19h";
@@ -661,6 +726,8 @@
       const quote = await callShop("quoteCart", Chat.buildQuoteInput({
         slug: S.store.slug, cart: S.cart, neighborhood: S.neighborhood,
         zone: S.zone, couponCode: S.coupon, scheduledFor: S.scheduledFor,
+        fulfillment: S.fulfillment, paymentMethod: S.paymentMethod,
+        changeForCents: S.changeForCents,
       }));
       S.quote = quote;
       setBusy(false);
@@ -675,10 +742,23 @@
       }
       S.step = "confirm";
       const c = S.customer;
-      ask(`${quote.summaryMessage}\nEntregar para: ${c.name}, ${c.street}, ` +
-        `${c.number}${c.complement ? ` — ${c.complement}` : ""}, ` +
-        `${S.neighborhood} (${S.zone}).\nPosso confirmar o pedido assim? ` +
-        "Só crio depois do seu “sim”.",
+      const method = Chat.paymentMethodsOf(S.store)
+        .find((m) => m.method === S.paymentMethod);
+      const payLine = `Pagamento: ${method?.label || S.paymentMethod}` +
+        ` (${Chat.paymentFeeText(method || {})})` +
+        (S.paymentMethod === "cash" && S.changeForCents
+          ? ` · troco para ${Chat.money(S.changeForCents)}` : "") +
+        (quote.paymentFeeCents
+          ? ` · taxa ${Chat.money(quote.paymentFeeCents)}` : "");
+      const whereLine = S.fulfillment === "pickup"
+        ? `Retirada no local para: ${c.name}.` +
+          (Chat.pickupOf(S.store).instructions
+            ? ` ${Chat.pickupOf(S.store).instructions}` : "")
+        : `Entregar para: ${c.name}, ${c.street}, ` +
+          `${c.number}${c.complement ? ` — ${c.complement}` : ""}, ` +
+          `${S.neighborhood} (${S.zone}).`;
+      ask(`${quote.summaryMessage}\n${whereLine}\n${payLine}` +
+        `\nPosso confirmar o pedido assim? Só crio depois do seu “sim”.`,
         [{ label: "Sim, confirmar pedido", primary: true, onClick: doCreate },
          { label: "Não, quero mudar", onClick: () => showCart() }],
         "Responda sim para confirmar…");
@@ -699,6 +779,8 @@
       slug: S.store.slug, requestId: "", cart: S.cart, customer: S.customer,
       neighborhood: S.neighborhood, zone: S.zone, couponCode: S.coupon,
       scheduledFor: S.scheduledFor, notes: S.notes,
+      fulfillment: S.fulfillment, paymentMethod: S.paymentMethod,
+      changeForCents: S.changeForCents,
       addressId: S.addressId, addressLabel: S.addressLabel,
       addressMakePrimary: S.addressMakePrimary,
       consent: { ...S.consent,
@@ -736,14 +818,21 @@
       } catch { /* sem storage: código+telefone continua valendo */ }
       S.cart = [];
       S.step = "menu";
+      S.lastPaymentMethod = order.payment?.method || S.paymentMethod;
       bot(`Pedido criado: ${order.code} ✓\n${order.summaryMessage || ""}`);
       syncNotice(order);
       bot("Enquanto este chat estiver aberto, eu aviso aqui quando o " +
-        "pedido mudar: Pix confirmado, preparo, pronto, motoboy " +
-        "aceitou, coletou, chegou e entregou. Se fechar a página, " +
-        "volte e toque em Acompanhar pedido.");
-      if (order.pix?.brCode) showPix(order);
-      else afterOrderChips(order);
+        "pedido mudar de status. Se fechar a página, volte e toque " +
+        "em Acompanhar pedido.");
+      if (order.pix?.brCode && S.lastPaymentMethod === "pix") showPix(order);
+      else {
+        const instruction = Chat.customerPaymentInstruction(order);
+        if (instruction) bot(instruction);
+        if (order.fulfillment === "pickup" && order.pickupInstructions) {
+          bot(`Retirada: ${order.pickupInstructions}`);
+        }
+        afterOrderChips(order, false);
+      }
     } catch (error) {
       setBusy(false);
       // Retry reusa o mesmo requestId: não duplica o pedido.
@@ -796,7 +885,8 @@
     }
     chips.push({ label: "Fazer novo pedido", onClick: showCategories });
     setChips(chips);
-    inputEl.placeholder = "Escreva aqui… ex.: já paguei";
+    inputEl.placeholder = awaitingPix
+      ? "Escreva aqui… ex.: já paguei" : "Escreva aqui…";
   }
 
   /* Link de rastreio clicável na conversa quando já há corrida: o
@@ -987,7 +1077,18 @@
       setBusy(false);
       S.step = "menu";
       syncNotice(order);
+      S.lastPaymentMethod = order.payment?.method || S.lastPaymentMethod;
       bot(order.statusMessage || order.message || `Pedido ${order.code}: ${order.status}`);
+      if (order.payment?.method && order.payment.method !== "pix" &&
+          !["paid", "confirmed", "received"].includes(order.payment.status) &&
+          order.status !== "completed") {
+        const instruction = Chat.customerPaymentInstruction(order);
+        if (instruction) bot(instruction);
+      }
+      if (order.fulfillment === "pickup" && order.pickupInstructions &&
+          order.status === "ready") {
+        bot(`Retirada: ${order.pickupInstructions}`);
+      }
       showTracking(order);
       const awaiting = ["awaiting_payment", "awaiting_confirmation"].includes(order.status);
       if (awaiting && order.pix?.brCode && order.status === "awaiting_payment") {
@@ -1005,6 +1106,12 @@
   async function reportPaid() {
     const known = recallOrder();
     if (!known) { startTrack(); return; }
+    if (S.lastPaymentMethod && S.lastPaymentMethod !== "pix") {
+      bot("Este pedido é pago na entrega ou retirada — não precisa " +
+        "avisar pagamento por aqui. A loja confirma o recebimento lá.");
+      afterOrderChips(null, false);
+      return;
+    }
     setBusy(true);
     try {
       const order = await callShop("reportPaid", known);
@@ -1085,7 +1192,9 @@
         if (!Chat.validPhone(text)) {
           bot("Confira o WhatsApp com DDD (10 ou 11 dígitos)."); askPhone(); return;
         }
-        S.customer.phone = text.replace(/\D/g, ""); askAddress(); return;
+        S.customer.phone = text.replace(/\D/g, "");
+        if (S.fulfillment === "pickup") askNotes(); else askAddress();
+        return;
       case "address": {
         const parsed = Chat.parseAddress(text);
         if (!parsed) {
@@ -1129,14 +1238,50 @@
         S.notes = Chat.isSkip(text) ? "" : text; askCoupon(); return;
       case "coupon":
         S.coupon = Chat.isSkip(text) ? "" : text.toUpperCase(); askWhen(); return;
+      case "fulfillment": {
+        const found = Chat.parseFulfillment(text, S.store);
+        if (found === "pickup") {
+          S.fulfillment = "pickup";
+          if (S.customer.name && Chat.validPhone(S.customer.phone)) askNotes();
+          else askName();
+          return;
+        }
+        if (found === "delivery") {
+          S.fulfillment = "delivery"; continueDeliveryCheckout(); return;
+        }
+        bot("Toque em Entrega ou Retirada no local para continuar.");
+        askFulfillment(); return;
+      }
+      case "payment": {
+        const found = Chat.parsePaymentMethod(text, S.store);
+        if (!found) {
+          bot("Escolha uma forma de pagamento tocando num botão: " +
+            Chat.paymentMethodsOf(S.store).map((m) => m.label).join(", ") + ".");
+          askPayment(); return;
+        }
+        S.paymentMethod = found;
+        if (found === "cash") askChange(); else askConsents();
+        return;
+      }
+      case "change": {
+        if (Chat.isSkip(text) || /sem troco/.test(Chat.normalize(text))) {
+          S.changeForCents = 0; askConsents(); return;
+        }
+        const cents = Chat.parseMoneyText(text);
+        if (!cents) {
+          bot("Me diga o valor do troco, ex.: 50, ou toque em Sem troco.");
+          askChange(); return;
+        }
+        S.changeForCents = cents; askConsents(); return;
+      }
       case "when":
         if (/\bagendar|depois\b/.test(Chat.normalize(text))) { askScheduleTime(); return; }
-        if (storeState().canOrderNow) { S.scheduledFor = null; askConsents(); return; }
+        if (storeState().canOrderNow) { S.scheduledFor = null; askPayment(); return; }
         askScheduleTime(); return;
       case "scheduleTime": {
         const ms = Chat.parseScheduleText(text);
         if (!ms) { bot("Não entendi o horário. Use o seletor acima ou escreva “amanhã 19h”."); return; }
-        S.scheduledFor = ms; askConsents(); return;
+        S.scheduledFor = ms; askPayment(); return;
       }
       case "rescheduleTime": {
         const ms = Chat.parseScheduleText(text);
@@ -1221,9 +1366,16 @@
     if (intent === "delivery") {
       const areas = (S.store.areas || [])
         .map((a) => `${a.zone}: ${a.deliveryFeeCents === 0 ? "grátis" : Chat.money(a.deliveryFeeCents)}`).join(" · ");
-      backToMenu(areas
-        ? `Entrega (taxas vigentes do servidor): ${areas}. O valor final eu confirmo na cotação, pelo seu bairro.`
-        : "A loja ainda não configurou as áreas de entrega.");
+      const pickup = Chat.pickupOf(S.store);
+      const payments = Chat.paymentMethodsOf(S.store)
+        .map((m) => `${m.label} (${Chat.paymentFeeText(m)})`).join(" · ");
+      backToMenu([
+        areas ? `Entrega (taxas vigentes do servidor): ${areas}.` : "",
+        pickup.enabled
+          ? `Retirada no local sem taxa${pickup.minutes ? `, pronto em ~${pickup.minutes} min` : ""}.` : "",
+        payments ? `Pagamento: ${payments}.` : "",
+        "O total que vale eu confirmo na cotação, antes de fechar.",
+      ].filter(Boolean).join("\n"));
       return;
     }
     if (intent === "help" || intent === "greeting") { greet(false); return; }
@@ -1248,8 +1400,9 @@
     const block = Chat.storeBlockMessage(state);
     const intro = first
       ? `Oi! Sou o assistente de ${S.store.name} aqui na Express. ` +
-        "Posso mostrar o cardápio, montar seu pedido conversando, " +
-        "passar o Pix direto da loja e acompanhar a entrega."
+        "Posso mostrar o cardápio, montar seu pedido conversando " +
+        "(entrega ou retirada, quando a loja oferece), confirmar o " +
+        "pagamento e acompanhar o pedido."
       : `Oi! Aqui é o assistente de ${S.store.name}. ` +
         "Escreva o que você quer pedir ou toque numa opção.";
     backToMenu(block ? `${intro}\n${block}` : intro);
@@ -1320,10 +1473,10 @@
       `Assistente · ${store.name}`;
     const state = storeState();
     panel.querySelector("#chat-loja-subtitle").textContent = state.canOrderNow
-      ? "Loja aberta · peça conversando, Pix direto para a loja"
+      ? "Loja aberta · peça conversando, pagando direto para a loja"
       : state.scheduleOnly
         ? "Loja fechada agora · dá para agendar pelo chat"
-        : "Peça conversando, com Pix direto para a loja";
+        : "Peça conversando, pagando direto para a loja";
     fab.setAttribute("aria-label",
       `Abrir o chat de ${store.name} para pedir conversando`);
     syncVisibility();

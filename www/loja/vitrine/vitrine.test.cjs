@@ -77,3 +77,11 @@ test("consentimento uma única vez: bloco some e alteração é no perfil", () =
   assert.match(lojaJs, /consentChosen/);
   assert.match(lojaJs, /vitrine\/\?aba=perfil/);
 });
+
+test("vitrine: selo de retirada e pagamentos resumidos", () => {
+  assert.match(js, /Retirada no local/);
+  assert.match(js, /pickup-badge/);
+  assert.match(js, /paymentSummary/);
+  assert.match(js, /Cartão na maquininha/);
+  assert.match(css, /\.pickup-badge/);
+});

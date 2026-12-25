@@ -75,11 +75,192 @@
     return "Não foi possível carregar a loja real agora. Você está vendo a demonstração — nenhum pedido real é feito aqui.";
   }
 
+
+  /* ---------- Retirada no local + pagamento na entrega/retirada ----------
+   * Contrato do backend: pickup {enabled,instructions,minutes},
+   * paymentConfig {pix|cash|debit|credit:{enabled,feePercentBps,
+   * feeFixedCents,feePayer:"customer"|"store"}} e paymentMethods
+   * (só habilitados, com label/feeText). Sem esses campos (backend
+   * antigo), o padrão seguro é o comportamento de hoje: só Pix,
+   * só entrega. Taxa exibida aqui é prévia; quem fecha é o servidor. */
+  const PAYMENT_METHOD_IDS = ["pix", "cash", "debit", "credit"];
+  const PAYMENT_LABELS = {
+    pix: "Pix", cash: "Dinheiro",
+    debit: "Cartão de débito na maquininha",
+    credit: "Cartão de crédito na maquininha",
+  };
+  const paymentLabel = (method) => PAYMENT_LABELS[method] || String(method || "");
+  function normalizePickup(cfg) {
+    return {
+      enabled: cfg?.enabled === true,
+      instructions: String(cfg?.instructions || "").trim().slice(0, 500),
+      minutes: Math.min(480, Math.max(0, Math.round(Number(cfg?.minutes) || 0))),
+    };
+  }
+  function normalizePaymentConfig(cfg) {
+    const out = {};
+    for (const method of PAYMENT_METHOD_IDS) {
+      const raw = cfg?.[method];
+      out[method] = {
+        enabled: raw ? raw.enabled === true : method === "pix",
+        feePercentBps: Math.min(10000,
+          Math.max(0, Math.round(Number(raw?.feePercentBps) || 0))),
+        feeFixedCents: Math.min(100000,
+          Math.max(0, Math.round(Number(raw?.feeFixedCents) || 0))),
+        feePayer: raw?.feePayer === "store" ? "store" : "customer",
+      };
+    }
+    return out;
+  }
+  const percentText = (bps) =>
+    `${(Number(bps) / 100).toFixed(2).replace(".", ",").replace(/,?0+$/, "")}%`;
+  /* Texto da taxa ANTES de fechar: quem paga e quanto. feeText do
+   * servidor manda quando vem; aqui é a reserva equivalente. */
+  function paymentFeeText(method, moneyFn) {
+    const bps = Number(method?.feePercentBps) || 0;
+    const fixed = Number(method?.feeFixedCents) || 0;
+    if (!bps && !fixed) return "sem taxa";
+    const parts = [];
+    if (bps) parts.push(percentText(bps));
+    if (fixed) parts.push(moneyFn ? moneyFn(fixed / 100) : `R$ ${(fixed / 100).toFixed(2).replace(".", ",")}`);
+    return method?.feePayer === "store"
+      ? `taxa de ${parts.join(" + ")} por conta da loja`
+      : `+ ${parts.join(" + ")} de taxa`;
+  }
+  /* Métodos habilitados da loja (paymentMethods do servidor manda;
+   * sem ele, deriva do paymentConfig). */
+  function enabledPaymentMethods(store) {
+    if (Array.isArray(store?.paymentMethods)) {
+      return store.paymentMethods
+        .filter((m) => PAYMENT_METHOD_IDS.includes(m?.method) && m.enabled !== false)
+        .map((m) => ({
+          method: m.method,
+          label: m.label || paymentLabel(m.method),
+          enabled: true,
+          feePercentBps: Math.max(0, Math.round(Number(m.feePercentBps) || 0)),
+          feeFixedCents: Math.max(0, Math.round(Number(m.feeFixedCents) || 0)),
+          feePayer: m.feePayer === "store" ? "store" : "customer",
+          feeText: String(m.feeText || ""),
+        }))
+        .sort((a, b) => PAYMENT_METHOD_IDS.indexOf(a.method) -
+          PAYMENT_METHOD_IDS.indexOf(b.method));
+    }
+    const config = normalizePaymentConfig(store?.paymentConfig);
+    return PAYMENT_METHOD_IDS.filter((method) => config[method].enabled)
+      .map((method) => ({ method, label: paymentLabel(method), feeText: "",
+        ...config[method] }));
+  }
+  /* Prévia da taxa cobrada do cliente sobre a base (produtos após
+   * cupom + entrega). Taxa por conta da loja não entra no total. */
+  function paymentFeePreviewCents(method, baseCents) {
+    if (!method || method.feePayer === "store") return 0;
+    const base = Math.max(0, Math.round(Number(baseCents) || 0));
+    return Math.round(base * (Number(method.feePercentBps) || 0) / 10000) +
+      Math.max(0, Math.round(Number(method.feeFixedCents) || 0));
+  }
+  /* Resumo curto p/ hero/vitrine: "Pix · Dinheiro · Cartão na maquininha". */
+  function paymentSummaryText(store) {
+    const methods = enabledPaymentMethods(store);
+    const parts = [];
+    for (const m of methods) {
+      const short = m.method === "pix" ? "Pix"
+        : m.method === "cash" ? "Dinheiro" : "Cartão na maquininha";
+      if (!parts.includes(short)) parts.push(short);
+    }
+    return parts.join(" · ");
+  }
+  const isPickupOrder = (order) => order?.fulfillment === "pickup";
+  const fulfillmentLabel = (order) =>
+    isPickupOrder(order) ? "Retirada no local" : "Entrega";
+  /* Pagamento do pedido normalizado; pedido antigo sem payment é Pix. */
+  function orderPayment(order) {
+    const raw = order?.payment || {};
+    const method = PAYMENT_METHOD_IDS.includes(raw.method) ? raw.method : "pix";
+    return {
+      method,
+      label: raw.label || paymentLabel(method),
+      feeCents: Math.max(0, Math.round(Number(raw.feeCents ??
+        order?.paymentFeeCents) || 0)),
+      storeFeeCostCents: Math.max(0,
+        Math.round(Number(raw.storeFeeCostCents) || 0)),
+      feePayer: raw.feePayer === "store" ? "store" : "customer",
+      changeForCents: Math.max(0, Math.round(Number(raw.changeForCents) || 0)),
+      changeCents: Math.max(0, Math.round(Number(raw.changeCents) || 0)),
+      collectBy: ["pix", "courier", "store"].includes(raw.collectBy)
+        ? raw.collectBy : (method === "pix" ? "pix"
+          : isPickupOrder(order) ? "store" : "courier"),
+      status: String(raw.status || (method === "pix" ? "" : "pending")),
+    };
+  }
+  const paymentIsPaid = (order) =>
+    ["paid", "confirmed", "received", "completed", "settled"]
+      .includes(String(order?.payment?.status || "").toLowerCase());
+  /* Instrução clara para o cliente que paga na entrega/retirada. */
+  function customerPaymentInstruction(order, moneyFn) {
+    const pay = orderPayment(order);
+    if (pay.method === "pix") return "";
+    const when = isPickupOrder(order) ? "na retirada" : "na entrega";
+    const what = pay.method === "cash" ? "em dinheiro"
+      : pay.method === "debit" ? "no cartão de débito na maquininha"
+      : "no cartão de crédito na maquininha";
+    let text = `Pague ${moneyFn((Number(order?.totalCents) || 0) / 100)} ` +
+      `${what} ${when}.`;
+    if (pay.method === "cash" && pay.changeForCents > 0) {
+      text += ` Troco para ${moneyFn(pay.changeForCents / 100)}` +
+        (pay.changeCents > 0
+          ? ` (troco de ${moneyFn(pay.changeCents / 100)}).` : ".");
+    }
+    return text;
+  }
+  /* Formulário do dashboard -> paymentConfig do saveStore.
+   * percent: "2,99" -> 299 bps; fixed: reais -> centavos. */
+  function buildPaymentConfigInput(rows) {
+    const config = {};
+    let enabledCount = 0;
+    for (const method of PAYMENT_METHOD_IDS) {
+      const row = rows?.[method] || {};
+      const percentRaw = String(row.percent ?? "").trim().replace("%", "")
+        .replace(",", ".");
+      const percent = percentRaw === "" ? 0 : Number(percentRaw);
+      if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+        return { error: `Taxa percentual de ${paymentLabel(method)} entre 0% e 100%.` };
+      }
+      const fixedRaw = String(row.fixed ?? "").trim();
+      const feeFixedCents = fixedRaw ? parseMoneyToCents(fixedRaw) : 0;
+      if (feeFixedCents === null || feeFixedCents < 0) {
+        return { error: `Taxa fixa de ${paymentLabel(method)} inválida (ex.: 0,50).` };
+      }
+      config[method] = {
+        enabled: row.enabled === true,
+        feePercentBps: Math.round(percent * 100),
+        feeFixedCents,
+        feePayer: row.feePayer === "store" ? "store" : "customer",
+      };
+      if (config[method].enabled) enabledCount += 1;
+    }
+    if (!enabledCount) {
+      return { error: "Deixe pelo menos uma forma de pagamento ativada." };
+    }
+    return { input: config };
+  }
+  function buildPickupInput(form) {
+    const minutes = Math.round(Number(form?.minutes) || 0);
+    if (minutes < 0 || minutes > 480) {
+      return { error: "Tempo de retirada entre 0 e 480 minutos." };
+    }
+    return { input: {
+      enabled: form?.enabled === true,
+      instructions: String(form?.instructions || "").trim().slice(0, 500),
+      minutes,
+    } };
+  }
+
   /* O que falta configurar antes de vender (aviso do lojista pendente). */
-  function missingSetup({ productCount = 0, pixConfigured = false, hours = null } = {}) {
+  function missingSetup({ productCount = 0, pixConfigured = false, hours = null,
+      paymentConfigured = false } = {}) {
     const missing = [];
     if (!productCount) missing.push("catálogo com produtos");
-    if (!pixConfigured) missing.push("Pix de recebimento");
+    if (!pixConfigured && !paymentConfigured) missing.push("forma de pagamento");
     if (!hours || !Object.keys(hours).length) missing.push("horários de funcionamento");
     return missing;
   }
@@ -88,27 +269,31 @@
    * falta para receber pedidos, com a aba de cada item. Loja aprovada
    * mas incompleta NÃO é protótipo — é loja real em configuração. */
   function setupChecklist({ productCount = 0, pixConfigured = false,
-      hours = null, areas = [] } = {}) {
+      hours = null, areas = [], paymentConfigured = false,
+      pickupEnabled = false } = {}) {
     return [
       { id: "produtos", section: "catalogo", done: productCount > 0,
         title: "Produtos no catálogo",
         hint: productCount > 0 ? `${productCount} produto(s) cadastrado(s)`
           : "Cadastre pelo menos um produto com preço" },
-      { id: "pix", section: "pix", done: pixConfigured === true,
-        title: "Pix de recebimento",
+      { id: "pix", section: "pix",
+        done: pixConfigured === true || paymentConfigured === true,
+        title: "Formas de pagamento",
         hint: pixConfigured ? "Chave Pix configurada"
-          : "Informe a chave Pix da loja e faça o teste de R$ 0,01" },
+          : paymentConfigured ? "Pagamento na entrega/retirada ativado"
+          : "Informe a chave Pix ou ative dinheiro/cartão na maquininha" },
       { id: "horarios", section: "horarios",
         done: Boolean(hours && Object.keys(hours).length),
         title: "Horários de funcionamento",
         hint: hours && Object.keys(hours).length ? "Horários definidos"
           : "Defina os dias e horários em que a loja abre" },
       { id: "entrega", section: "entrega",
-        done: Array.isArray(areas) && areas.length > 0,
-        title: "Áreas de entrega",
+        done: (Array.isArray(areas) && areas.length > 0) || pickupEnabled === true,
+        title: "Entrega ou retirada",
         hint: Array.isArray(areas) && areas.length
-          ? `${areas.length} área(s) atendida(s)`
-          : "Escolha as regiões atendidas (taxas da Express)" },
+          ? `${areas.length} área(s) atendida(s)${pickupEnabled ? " · retirada no local ativada" : ""}`
+          : pickupEnabled ? "Retirada no local ativada"
+          : "Escolha as regiões atendidas ou ative a retirada no local" },
     ];
   }
   const setupMissing = (input) =>
@@ -121,6 +306,9 @@
     const missing = setupMissing({
       productCount: Array.isArray(store.products) ? store.products.length : 0,
       pixConfigured: store.pixConfigured === true,
+      paymentConfigured: enabledPaymentMethods(store)
+        .some((m) => m.method !== "pix"),
+      pickupEnabled: normalizePickup(store.pickup).enabled,
       hours: store.hours || null,
       areas: store.areas || [],
     });
@@ -144,8 +332,12 @@
     }
     if (store.paused) return "Loja pausada";
     if (!store.openNow) return "Loja fechada";
-    if (!store.pixConfigured) return "Pix não configurado";
-    if (!Array.isArray(store.areas) || store.areas.length === 0) return "Sem área de entrega";
+    const methods = enabledPaymentMethods(store);
+    if (!store.pixConfigured && !methods.some((m) => m.method !== "pix")) {
+      return "Pagamento não configurado";
+    }
+    if ((!Array.isArray(store.areas) || store.areas.length === 0) &&
+        !normalizePickup(store.pickup).enabled) return "Sem área de entrega";
     return "Aberta agora";
   }
 
@@ -203,8 +395,16 @@
     const pixConfigured = data.pix?.configured === true;
     const paused = sf.paused === true || Number(sf.pauseUntil) > now;
     const openNow = openNowAt(sf.hours || null, now);
+    const pickup = normalizePickup(sf.pickup || data.pickup);
+    const paymentConfig = normalizePaymentConfig(
+      sf.paymentConfig || data.paymentConfig);
+    const paymentMethods = enabledPaymentMethods(
+      { paymentMethods: sf.paymentMethods || data.paymentMethods,
+        paymentConfig });
     const missing = setupMissing({
       productCount: products.length, pixConfigured,
+      paymentConfigured: paymentMethods.some((m) => m.method !== "pix"),
+      pickupEnabled: pickup.enabled,
       hours: sf.hours || null, areas,
     });
     return {
@@ -217,7 +417,7 @@
       prepMinutes: sf.prepMinutes ?? null,
       minOrderCents: sf.minOrderCents || 0,
       deliveryDiscount: normalizeDeliveryDiscount(sf.deliveryDiscount),
-      pixConfigured,
+      pixConfigured, pickup, paymentConfig, paymentMethods,
       scheduling: {
         enabled: sf.schedulingEnabled !== false,
         leadMinutes: Number.isSafeInteger(sf.scheduleLeadMinutes)
@@ -228,7 +428,7 @@
       // Só recebe pedido de verdade aprovada, aberta, com Pix, área e
       // catálogo — igual ao link público, sem fingir loja pronta.
       acceptingOrders: sf.approvalStatus === "approved" && openNow &&
-        !paused && pixConfigured && areas.length > 0 && !missing.length,
+        !paused && !missing.length,
       areas, categories, products,
     };
   }
@@ -296,24 +496,34 @@
       slug,
       requestId,
       items: lines,
+      fulfillment: form.fulfillment === "pickup" ? "pickup" : "delivery",
+      paymentMethod: PAYMENT_METHOD_IDS.includes(form.paymentMethod)
+        ? form.paymentMethod : "pix",
+      ...(form.paymentMethod === "cash" &&
+          Number(form.changeForCents) > 0
+        ? { changeForCents: Math.round(Number(form.changeForCents)) } : {}),
       customer: {
         name: form.nome.trim(),
         phone: form.telefone.replace(/\D/g, ""),
-        street: form.rua.trim(),
-        number: form.numero.trim(),
-        complement: (form.complemento || "").trim(),
-        reference: (form.referencia || "").trim(),
+        street: form.fulfillment === "pickup" ? "" : form.rua.trim(),
+        number: form.fulfillment === "pickup" ? "" : form.numero.trim(),
+        complement: form.fulfillment === "pickup" ? ""
+          : (form.complemento || "").trim(),
+        reference: form.fulfillment === "pickup" ? ""
+          : (form.referencia || "").trim(),
       },
-      neighborhood: form.bairroNome.trim(),
+      ...(form.fulfillment === "pickup" ? {}
+        : { neighborhood: form.bairroNome.trim() }),
       ...(form.scheduledFor ? { scheduledFor: form.scheduledFor } : {}),
       ...(form.origin ? { origin: form.origin } : {}),
       ...((form.cupom || "").trim() ? { couponCode: form.cupom.trim().toUpperCase() } : {}),
-      selectedZone: form.zona,
+      ...(form.fulfillment === "pickup" ? {} : { selectedZone: form.zona }),
       notes: (form.observacao || "").trim(),
-      ...(form.addressId ? { addressId: String(form.addressId) } : {}),
-      ...((form.addressLabel || "").trim()
+      ...(form.fulfillment !== "pickup" && form.addressId
+        ? { addressId: String(form.addressId) } : {}),
+      ...(form.fulfillment !== "pickup" && (form.addressLabel || "").trim()
         ? { addressLabel: form.addressLabel.trim().slice(0, 30) } : {}),
-      ...(form.addressMakePrimary === true
+      ...(form.fulfillment !== "pickup" && form.addressMakePrimary === true
         ? { addressMakePrimary: true } : {}),
       ...(form.consent ? { customerConsent: {
         explicit: true,
@@ -325,6 +535,15 @@
           ? { crossStoreRevoke: true } : {}),
       } } : {}),
     };
+  }
+
+  /* Cotação do servidor (quoteCart): mesmos campos de fechamento,
+   * sem cliente — itens, entrega/retirada, pagamento, troco, cupom. */
+  function buildQuoteCartInput({ slug, cart, form }) {
+    const full = buildCreateOrderInput({ slug, requestId: "", cart,
+      form: { nome: "", telefone: "", rua: "", numero: "", ...form } });
+    const { requestId, customer, notes, customerConsent, ...quote } = full;
+    return quote;
   }
 
   /* GPS -> sugestão editável (nunca endereço confirmado sozinho).
@@ -379,13 +598,16 @@
    * (0 recebido, 1 Pix confirmado, 2 preparo, 3 saiu, 4 entregue). */
   function statusStep(order) {
     if (!order) return 0;
-    if (order.delivery?.done) return 4;
+    if (order.delivery?.done || order.status === "completed" ||
+        order.status === "delivered") return 4;
     switch (order.status) {
       case "awaiting_payment":
       case "awaiting_confirmation": return 0;
       case "confirmed": return 1;
-      case "preparing":
-      case "ready": return 2;
+      case "preparing": return 2;
+      // Retirada: pronto é o passo 3 ("pronto para retirar");
+      // entrega: pronto ainda é preparo, saiu é o 3.
+      case "ready": return isPickupOrder(order) ? 3 : 2;
       case "dispatched": return 3;
       default: return 0; // rejected/expired: mensagem do servidor explica
     }
@@ -393,7 +615,8 @@
 
   function isTerminal(order) {
     return Boolean(order) && (order.delivery?.done ||
-      ["rejected", "expired", "cancelled"].includes(order.status));
+      ["rejected", "expired", "cancelled", "completed", "delivered"]
+        .includes(order.status));
   }
 
   /* Rastreio visível: link só é aceito no formato oficial da Express
@@ -475,7 +698,7 @@
     return `Quero pedir na ${storeName || "loja"} pelo Muse. ` +
       `Código da loja: ${clean} (${link}). Guarde esta loja para os ` +
       "próximos pedidos e monte meu pedido conversando comigo, " +
-      "confirmando itens, endereço e total antes de criar.";
+      "confirmando itens, entrega ou retirada, forma de pagamento e total antes de criar.";
   }
   /* Botão "Pedir pelo Muse": detecta o aparelho e aponta para a loja
    * oficial do Muse (verificado em 2026-12-23: Google Play
@@ -617,8 +840,23 @@
    * Ações são os nomes das actions do backend `shop`. */
   function orderStatusMeta(order) {
     const status = order?.status || "";
+    const pickup = isPickupOrder(order);
+    const pay = orderPayment(order);
+    const onDelivery = pay.method !== "pix";
+    const unpaid = onDelivery && !paymentIsPaid(order);
+    // Confirmar recebimento: retirada pronta/retirada, ou entrega já
+    // despachada/entregue (motoboy coletou e repassa à loja).
+    const canConfirmReceipt = unpaid &&
+      ((pickup && ["ready", "completed"].includes(status)) ||
+        (!pickup && (["dispatched", "delivered", "completed"].includes(status) ||
+          order?.delivery?.done)));
+    const receipt = canConfirmReceipt ? ["confirmOnDeliveryPayment"] : [];
+    if (status === "completed") {
+      return { label: pickup ? "Retirado" : "Concluído", tone: "ok",
+        actions: receipt };
+    }
     if (order?.delivery?.done || status === "delivered") {
-      return { label: "Entregue", tone: "ok", actions: [] };
+      return { label: "Entregue", tone: "ok", actions: receipt };
     }
     switch (status) {
       case "awaiting_payment":
@@ -626,13 +864,19 @@
       case "awaiting_confirmation":
         return { label: "Cliente informou pagamento", tone: "warn", actions: ["confirmPix", "rejectOrder"] };
       case "confirmed":
-        return { label: "Pix confirmado", tone: "ok", actions: ["markPreparing", "markReady", "rejectOrder"] };
+        return { label: onDelivery
+            ? `Confirmado · pagar ${pickup ? "na retirada" : "na entrega"}`
+            : "Pix confirmado",
+          tone: "ok", actions: ["markPreparing", "markReady", "rejectOrder"] };
       case "preparing":
         return { label: "Em preparo", tone: "info", actions: ["markReady", "rejectOrder"] };
       case "ready":
-        return { label: "Pronto", tone: "info", actions: ["callCourier"] };
+        return pickup
+          ? { label: "Pronto para retirada", tone: "info",
+              actions: ["markPickedUp", ...receipt, "rejectOrder"] }
+          : { label: "Pronto", tone: "info", actions: ["callCourier"] };
       case "dispatched":
-        return { label: "Saiu para entrega", tone: "info", actions: [] };
+        return { label: "Saiu para entrega", tone: "info", actions: receipt };
       case "rejected":
         return { label: "Recusado", tone: "bad", actions: [] };
       case "expired":
@@ -649,7 +893,22 @@
     markPreparing: "Começar preparo",
     markReady: "Pronto · chamar motoboy",
     callCourier: "Chamar motoboy Express",
+    markPickedUp: "Marcar retirado",
+    confirmOnDeliveryPayment: "Confirmar recebimento",
   };
+  /* Rótulo da ação no contexto do pedido: retirada pronta não chama
+   * motoboy; recebimento diz de quem a loja recebe. */
+  function orderActionLabel(action, order) {
+    if (action === "markReady" && isPickupOrder(order)) {
+      return "Pronto para retirada";
+    }
+    if (action === "confirmOnDeliveryPayment") {
+      const pay = orderPayment(order);
+      return pay.collectBy === "courier"
+        ? "Confirmar recebimento do motoboy" : "Confirmar recebimento";
+    }
+    return ORDER_ACTION_LABELS[action] || action;
+  }
   /* Filtro da lista de pedidos: grupos de status do servidor. */
   const ORDER_FILTERS = [
     { id: "todos", label: "Todos", statuses: null },
@@ -659,12 +918,12 @@
     { id: "preparo", label: "Em preparo", statuses: ["preparing"] },
     { id: "entrega", label: "Em entrega", statuses: ["dispatched"] },
     { id: "agendados", label: "Agendados", statuses: null, scheduled: true },
-    { id: "encerrados", label: "Entregues/recusados", statuses: ["rejected", "expired", "cancelled", "delivered"] },
+    { id: "encerrados", label: "Entregues/recusados", statuses: ["rejected", "expired", "cancelled", "delivered", "completed"] },
   ];
   function orderMatchesFilter(order, filterId) {
     const filter = ORDER_FILTERS.find((f) => f.id === filterId) || ORDER_FILTERS[0];
     if (filter.scheduled) return Boolean(order?.scheduledFor) &&
-      !["rejected", "expired", "cancelled"].includes(order?.status) && !order?.delivery?.done;
+      !["rejected", "expired", "cancelled", "completed"].includes(order?.status) && !order?.delivery?.done;
     if (!filter.statuses) return true;
     if (order?.delivery?.done) return filter.id === "encerrados";
     return filter.statuses.includes(order?.status);
@@ -938,17 +1197,22 @@
     missingSetup, setupChecklist, setupMissing, customerSetupNotice,
     approvalStatusLabel, acceptingLabel, openNowAt, ownerPreviewStore,
     customerPreviewKind,
-    mapCatalog, buildCreateOrderInput, requestIdFor, statusStep,
+    mapCatalog, buildCreateOrderInput, buildQuoteCartInput, requestIdFor, statusStep,
     gpsSuggestionFromNominatim, matchZoneForNeighborhood,
     ADDRESS_LABELS, addressSummary,
     isTerminal, trackingUrlOf, deliveryStatusLabel, canSendTracking, customerNoticeLabel, hoursSummary, hoursGroupedRows,
     isHttpsUrl, parseMoneyToCents, centsToInput, storeLink, originFromUrl, originLink, slugifyName,
     museInstruction, originLabel, museAppTarget, MUSE_APP_TARGETS,
-    hoursToRows, rowsToHours, WEEK_ORDER, WEEK_LABELS, orderStatusMeta, ORDER_ACTION_LABELS,
+    hoursToRows, rowsToHours, WEEK_ORDER, WEEK_LABELS, orderStatusMeta, ORDER_ACTION_LABELS, orderActionLabel,
     ORDER_FILTERS, orderMatchesFilter, parseCsvCatalog,
     couponLabel, buildCouponInput, pauseUntilFrom, imageUploadErrorMessage,
     normalizeDeliveryDiscount, deliveryDiscountLabel,
     customerDeliveryFeeCents, buildDeliveryDiscountInput,
     cleanErrorMessage, adminReviewErrorMessage,
+    PAYMENT_METHOD_IDS, PAYMENT_LABELS, paymentLabel, normalizePickup,
+    normalizePaymentConfig, paymentFeeText, enabledPaymentMethods,
+    paymentFeePreviewCents, paymentSummaryText, isPickupOrder,
+    fulfillmentLabel, orderPayment, paymentIsPaid,
+    customerPaymentInstruction, buildPaymentConfigInput, buildPickupInput,
   };
 });

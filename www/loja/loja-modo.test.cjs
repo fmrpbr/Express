@@ -74,12 +74,12 @@ test("erro de rede/serviço volta para demonstração identificada, nunca loja f
 
 test("lojista pendente: o que falta configurar antes de vender", () => {
   assert.deepEqual(Modo.missingSetup({}), [
-    "catálogo com produtos", "Pix de recebimento", "horários de funcionamento"]);
+    "catálogo com produtos", "forma de pagamento", "horários de funcionamento"]);
   assert.deepEqual(Modo.missingSetup({
     productCount: 3, pixConfigured: true, hours: { 1: { open: "10:00", close: "22:00" } },
   }), []);
   assert.deepEqual(Modo.missingSetup({ productCount: 1, pixConfigured: false, hours: null }),
-    ["Pix de recebimento", "horários de funcionamento"]);
+    ["forma de pagamento", "horários de funcionamento"]);
   assert.equal(Modo.approvalStatusLabel("pending"), "Aguardando aprovação");
   assert.equal(Modo.approvalStatusLabel("blocked"), "Bloqueada");
   assert.equal(Modo.approvalStatusLabel("approved"), "Aprovada");
@@ -90,7 +90,7 @@ test("rótulo de funcionamento reflete pausa/horário/Pix do servidor", () => {
   assert.equal(Modo.acceptingLabel(base), "Aberta agora");
   assert.equal(Modo.acceptingLabel({ ...base, paused: true }), "Loja pausada");
   assert.equal(Modo.acceptingLabel({ ...base, openNow: false }), "Loja fechada");
-  assert.equal(Modo.acceptingLabel({ ...base, pixConfigured: false }), "Pix não configurado");
+  assert.equal(Modo.acceptingLabel({ ...base, pixConfigured: false }), "Pagamento não configurado");
 });
 
 test("catálogo real: preço em centavos vira prévia, foto só https", () => {
@@ -412,7 +412,7 @@ test("logo/capa: quadro fixo contido e recorte central no upload", () => {
   assert.match(css, /\.store-facts li\{display:flex;align-items:center;gap:11px/);
   assert.doesNotMatch(css, /\.store-facts li\{[^}]*background:/);
   assert.match(js, /Entrega <strong>a partir de \$\{money\(Math\.min\(\.\.\.fees\) \/ 100\)\}<\/strong>/);
-  assert.match(js, /Pagamento: <strong>Pix direto para a loja<\/strong>/);
+  assert.match(js, /Pagamento: <strong>\$\{esc\(paySummary/);
   assert.match(js, /Preparo estimado: <strong>/);
   assert.doesNotMatch(js, /entrega, conforme a área/);
   assert.match(css, /\.info-rows>div\{display:flex;justify-content:space-between/);
@@ -469,7 +469,7 @@ test("pedir pelo Muse: instrução com código/link e rótulo de origem", () => 
     "rephone", "RePhone", "https://www.expressentregas.com.br");
   assert.match(instruction, /Código da loja: rephone/);
   assert.match(instruction, /loja=rephone&origem=muse/);
-  assert.match(instruction, /confirmando itens, endereço e total antes de criar/);
+  assert.match(instruction, /confirmando itens, entrega ou retirada, forma de pagamento e total antes de criar/);
   assert.equal(Modo.museInstruction("slug inválido!", "Loja"), "");
   assert.equal(Modo.originLabel("muse"), "Muse (conversa)");
   assert.equal(Modo.originLabel("loja-chat"), "Chat da loja");
@@ -574,7 +574,7 @@ test("rastreio visível: link oficial, rótulos da corrida e botão do lojista",
   assert.match(ui, /showTracking\(order\)/);
   assert.match(ui, /Acompanhar entrega no rastreio/);
   // Cache velho não segura a página sem rastreio.
-  assert.match(html, /loja\.js\?v=20261225-desconto-entrega/);
+  assert.match(html, /loja\.js\?v=20261225-retirada-pagamento/);
 });
 
 test("dashboard mostra consulta e último aviso visto pelo cliente", () => {
@@ -621,8 +621,8 @@ test("dashboard logado tem atalho Entregas Express — Pedir motoboy (nova aba)"
   assert.doesNotMatch(js, /Abrir o painel Express/);
   assert.match(css, /\.dash-head-btn\{/);
   // Cache velho não segura a página sem o atalho.
-  assert.match(html, /loja\.css\?v=20261225-desconto-entrega/);
-  assert.match(html, /loja\.js\?v=20261225-desconto-entrega/);
+  assert.match(html, /loja\.css\?v=20261225-retirada-pagamento/);
+  assert.match(html, /loja\.js\?v=20261225-retirada-pagamento/);
 });
 
 
@@ -755,7 +755,7 @@ test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => 
   assert.match(js, /visibilitychange/);
   assert.match(js, /Pedidos e status atualizam automaticamente a cada 15 segundos/);
   assert.match(js, /ordersUpdatedAt = Date\.now\(\)/);
-  assert.match(html, /loja\.js\?v=20261225-desconto-entrega/);
+  assert.match(html, /loja\.js\?v=20261225-retirada-pagamento/);
 });
 
 test("identidade Express Delivery com sacola; entregas seguem Express Entregas", () => {
@@ -870,8 +870,8 @@ test("dashboard app: Pedidos primeiro, barra inferior e Mais com link/conta/conf
   assert.match(js, /Imprimir comanda/);
   assert.equal(Modo.orderMatchesFilter({ status: "ready" }, "prontos"), true);
   assert.equal(Modo.orderMatchesFilter({ status: "ready" }, "preparo"), false);
-  assert.match(html, /loja\.css\?v=20261225-desconto-entrega/);
-  assert.match(html, /loja\.js\?v=20261225-desconto-entrega/);
+  assert.match(html, /loja\.css\?v=20261225-retirada-pagamento/);
+  assert.match(html, /loja\.js\?v=20261225-retirada-pagamento/);
 });
 
 test("desconto/preço de entrega da loja: prévia do cliente, motoboy cheio", () => {
@@ -900,4 +900,119 @@ test("desconto/preço de entrega da loja: prévia do cliente, motoboy cheio", ()
   assert.match(js, /Motoboy recebe \(total\)/);
   assert.match(js, /Preço de entrega para o cliente/);
   assert.match(js, /data-courier-fee-cents/);
+});
+
+test("retirada/pagamento: config normalizada, métodos e taxa clara", () => {
+  const money = (v) => `R$ ${v.toFixed(2).replace(".", ",")}`;
+  // Backend antigo sem campos: só Pix, sem retirada.
+  assert.deepEqual(Modo.enabledPaymentMethods({}).map((m) => m.method), ["pix"]);
+  assert.equal(Modo.normalizePickup(null).enabled, false);
+  const store = {
+    pickup: { enabled: true, instructions: "Retire no balcão", minutes: 20 },
+    paymentMethods: [
+      { method: "credit", label: "Cartão de crédito na maquininha", enabled: true,
+        feePercentBps: 299, feeFixedCents: 0, feePayer: "customer", feeText: "" },
+      { method: "cash", label: "Dinheiro", enabled: true,
+        feePercentBps: 0, feeFixedCents: 0, feePayer: "customer" },
+      { method: "pix", label: "Pix", enabled: true,
+        feePercentBps: 0, feeFixedCents: 0, feePayer: "customer" },
+    ],
+  };
+  assert.deepEqual(Modo.enabledPaymentMethods(store).map((m) => m.method),
+    ["pix", "cash", "credit"]);
+  assert.equal(Modo.paymentSummaryText(store),
+    "Pix · Dinheiro · Cartão na maquininha");
+  const credit = Modo.enabledPaymentMethods(store)[2];
+  assert.equal(Modo.paymentFeeText(credit, money), "+ 2,99% de taxa");
+  assert.equal(Modo.paymentFeePreviewCents(credit, 10000), 299);
+  assert.equal(Modo.paymentFeePreviewCents(
+    { ...credit, feePayer: "store" }, 10000), 0);
+  assert.match(Modo.paymentFeeText({ ...credit, feePayer: "store" }, money),
+    /por conta da loja/);
+  assert.equal(Modo.acceptingLabel({ openNow: true, paused: false,
+    pixConfigured: false, areas: [], pickup: store.pickup,
+    paymentMethods: store.paymentMethods }), "Aberta agora");
+});
+
+test("createOrder retirada/dinheiro: sem endereço, com troco; quote igual", () => {
+  const form = { nome: "Maria", telefone: "(27) 99999-0000", rua: "Rua A",
+    numero: "10", complemento: "", referencia: "", bairroNome: "Centro",
+    zona: "Sede", observacao: "", fulfillment: "pickup",
+    paymentMethod: "cash", changeForCents: 5000, cupom: "bemvindo10" };
+  const input = Modo.buildCreateOrderInput({ slug: "loja-x",
+    requestId: "r1", cart: [{ productId: "p1", qty: 1 }], form });
+  assert.equal(input.fulfillment, "pickup");
+  assert.equal(input.paymentMethod, "cash");
+  assert.equal(input.changeForCents, 5000);
+  assert.equal(input.neighborhood, undefined);
+  assert.equal(input.selectedZone, undefined);
+  assert.equal(input.customer.street, "");
+  const quote = Modo.buildQuoteCartInput({ slug: "loja-x",
+    cart: [{ productId: "p1", qty: 1 }], form });
+  assert.equal(quote.fulfillment, "pickup");
+  assert.equal(quote.changeForCents, 5000);
+  assert.equal(quote.customer, undefined);
+  // Troco só em dinheiro.
+  const card = Modo.buildCreateOrderInput({ slug: "loja-x", requestId: "r2",
+    cart: [{ productId: "p1", qty: 1 }],
+    form: { ...form, fulfillment: "delivery", paymentMethod: "credit" } });
+  assert.equal(card.changeForCents, undefined);
+  assert.equal(card.neighborhood, "Centro");
+});
+
+test("status retirada/pagamento na entrega: ações e rótulos sem Pix", () => {
+  const money = (v) => `R$ ${v.toFixed(2).replace(".", ",")}`;
+  const pickupReady = { status: "ready", fulfillment: "pickup",
+    totalCents: 3000, payment: { method: "cash", label: "Dinheiro",
+      feeCents: 0, changeForCents: 5000, changeCents: 2000,
+      collectBy: "store", status: "pending" } };
+  const meta = Modo.orderStatusMeta(pickupReady);
+  assert.equal(meta.label, "Pronto para retirada");
+  assert.deepEqual(meta.actions,
+    ["markPickedUp", "confirmOnDeliveryPayment", "rejectOrder"]);
+  assert.equal(Modo.orderActionLabel("markReady",
+    { fulfillment: "pickup" }), "Pronto para retirada");
+  assert.equal(Modo.customerPaymentInstruction(pickupReady, money),
+    "Pague R$ 30,00 em dinheiro na retirada. Troco para R$ 50,00 (troco de R$ 20,00).");
+  assert.equal(Modo.statusStep(pickupReady), 3);
+  assert.equal(Modo.orderStatusMeta({ status: "completed",
+    fulfillment: "pickup", payment: { method: "pix", status: "paid" } }).label,
+    "Retirado");
+  assert.equal(Modo.isTerminal({ status: "completed" }), true);
+  const confirmed = Modo.orderStatusMeta({ status: "confirmed",
+    fulfillment: "delivery",
+    payment: { method: "credit", status: "pending", collectBy: "courier" } });
+  assert.equal(confirmed.label, "Confirmado · pagar na entrega");
+  assert.doesNotMatch(confirmed.label, /Pix/);
+  const dispatched = Modo.orderStatusMeta({ status: "dispatched",
+    fulfillment: "delivery",
+    payment: { method: "cash", status: "pending", collectBy: "courier" } });
+  assert.deepEqual(dispatched.actions, ["confirmOnDeliveryPayment"]);
+  assert.equal(Modo.orderActionLabel("confirmOnDeliveryPayment",
+    { fulfillment: "delivery",
+      payment: { method: "cash", collectBy: "courier" } }),
+    "Confirmar recebimento do motoboy");
+  // Pago: sem botão de confirmar de novo.
+  assert.deepEqual(Modo.orderStatusMeta({ status: "completed",
+    fulfillment: "pickup",
+    payment: { method: "cash", status: "paid" } }).actions, []);
+});
+
+test("dashboard: payloads de retirada e taxas da maquininha", () => {
+  assert.deepEqual(Modo.buildPickupInput(
+    { enabled: true, instructions: " Balcão ", minutes: "25" }).input,
+    { enabled: true, instructions: "Balcão", minutes: 25 });
+  const built = Modo.buildPaymentConfigInput({
+    pix: { enabled: true, percent: "", fixed: "", feePayer: "customer" },
+    cash: { enabled: true, percent: "0", fixed: "", feePayer: "customer" },
+    debit: { enabled: true, percent: "1,99", fixed: "0,50", feePayer: "store" },
+    credit: { enabled: false, percent: "2,99", fixed: "", feePayer: "customer" },
+  });
+  assert.deepEqual(built.input.debit, { enabled: true, feePercentBps: 199,
+    feeFixedCents: 50, feePayer: "store" });
+  assert.ok(Modo.buildPaymentConfigInput({
+    pix: { enabled: false }, cash: { enabled: false },
+    debit: { enabled: false }, credit: { enabled: false } }).error);
+  assert.ok(Modo.buildPaymentConfigInput({
+    pix: { enabled: true, percent: "101" } }).error);
 });

@@ -203,6 +203,96 @@
       .filter(Boolean);
   }
 
+  /* Retirada/pagamento da loja (contrato do servidor; sem campos =
+   * só Pix + entrega, comportamento antigo). */
+  const PAYMENT_LABELS = { pix: "Pix", cash: "Dinheiro",
+    debit: "Cartão de débito na maquininha",
+    credit: "Cartão de crédito na maquininha" };
+  function pickupOf(store) {
+    const raw = store?.pickup || {};
+    return { enabled: raw.enabled === true,
+      instructions: String(raw.instructions || "").trim(),
+      minutes: Math.max(0, Math.round(Number(raw.minutes) || 0)) };
+  }
+  function paymentMethodsOf(store) {
+    if (Array.isArray(store?.paymentMethods)) {
+      return store.paymentMethods
+        .filter((m) => PAYMENT_LABELS[m?.method] && m.enabled !== false)
+        .map((m) => ({ method: m.method,
+          label: m.label || PAYMENT_LABELS[m.method],
+          feePercentBps: Math.max(0, Math.round(Number(m.feePercentBps) || 0)),
+          feeFixedCents: Math.max(0, Math.round(Number(m.feeFixedCents) || 0)),
+          feePayer: m.feePayer === "store" ? "store" : "customer",
+          feeText: String(m.feeText || "") }));
+    }
+    const config = store?.paymentConfig || {};
+    return Object.keys(PAYMENT_LABELS)
+      .filter((method) => config[method]
+        ? config[method].enabled === true : method === "pix")
+      .map((method) => ({ method, label: PAYMENT_LABELS[method],
+        feePercentBps: Math.max(0, Math.round(Number(config[method]?.feePercentBps) || 0)),
+        feeFixedCents: Math.max(0, Math.round(Number(config[method]?.feeFixedCents) || 0)),
+        feePayer: config[method]?.feePayer === "store" ? "store" : "customer",
+        feeText: "" }));
+  }
+  function paymentFeeText(method) {
+    if (method?.feeText) return method.feeText;
+    const bps = Number(method?.feePercentBps) || 0;
+    const fixed = Number(method?.feeFixedCents) || 0;
+    if (!bps && !fixed) return "sem taxa";
+    const parts = [];
+    if (bps) parts.push(`${(bps / 100).toFixed(2).replace(".", ",").replace(/,?0+$/, "")}%`);
+    if (fixed) parts.push(money(fixed));
+    return method.feePayer === "store"
+      ? `taxa de ${parts.join(" + ")} por conta da loja`
+      : `+ ${parts.join(" + ")} de taxa`;
+  }
+  function parseFulfillment(text, store) {
+    const t = normalize(text);
+    if (/\b(retirada|retirar|buscar|pegar na loja|vou buscar)\b/.test(t)) {
+      return pickupOf(store).enabled ? "pickup" : null;
+    }
+    if (/\b(entrega|entregar|motoboy|em casa)\b/.test(t)) return "delivery";
+    return null;
+  }
+  function parsePaymentMethod(text, store) {
+    const t = normalize(text);
+    const enabled = new Set(paymentMethodsOf(store).map((m) => m.method));
+    const found = /\bpix\b/.test(t) ? "pix"
+      : /\b(dinheiro|especie)\b/.test(t) ? "cash"
+      : /\bdebito\b/.test(t) ? "debit"
+      : /\b(credito|cartao|maquininha)\b/.test(t) ? "credit" : null;
+    return found && enabled.has(found) ? found : null;
+  }
+  /* "50", "R$ 50,00", "troco para 100" -> centavos ou null. */
+  function parseMoneyText(text) {
+    const raw = String(text || "").replace(/r\$/i, "")
+      .replace(/[^\d.,]/g, "").trim();
+    if (!raw) return null;
+    const normalized = raw.includes(",")
+      ? raw.replace(/\./g, "").replace(",", ".") : raw;
+    const value = Number(normalized);
+    if (!Number.isFinite(value) || value <= 0) return null;
+    return Math.round(value * 100);
+  }
+  function customerPaymentInstruction(order) {
+    const pay = order?.payment || {};
+    const method = pay.method || "pix";
+    if (method === "pix") return "";
+    const pickup = order?.fulfillment === "pickup";
+    const what = method === "cash" ? "em dinheiro"
+      : method === "debit" ? "no cartão de débito na maquininha"
+      : "no cartão de crédito na maquininha";
+    let text = `Pague ${money(order?.totalCents || 0)} ${what} ` +
+      `${pickup ? "na retirada" : "na entrega"}.`;
+    if (method === "cash" && Number(pay.changeForCents) > 0) {
+      text += ` Troco para ${money(pay.changeForCents)}` +
+        (Number(pay.changeCents) > 0
+          ? ` (troco de ${money(pay.changeCents)}).` : ".");
+    }
+    return text;
+  }
+
   /* Estado da loja para o chat: o que dá para fazer e o que falta.
    * Loja incompleta (sem produtos/Pix/horários/áreas), pausada ou
    * fechada não gera pedido fingido: explica e oferece o que existe
@@ -212,9 +302,12 @@
     const areas = Array.isArray(store?.areas) ? store.areas : [];
     const missing = [];
     if (!products.length) missing.push("produtos no cardápio");
-    if (!store?.pixConfigured) missing.push("Pix de recebimento");
+    if (!store?.pixConfigured &&
+        !paymentMethodsOf(store).some((m) => m.method !== "pix")) {
+      missing.push("forma de pagamento");
+    }
     if (!store?.hours || !Object.keys(store.hours).length) missing.push("horários de funcionamento");
-    if (!areas.length) missing.push("áreas de entrega");
+    if (!areas.length && !pickupOf(store).enabled) missing.push("áreas de entrega ou retirada");
     const paused = store?.paused === true;
     const openNow = store?.openNow === true;
     const schedulingEnabled = store?.scheduling?.enabled !== false;
@@ -290,12 +383,18 @@
       : {}),
   }));
 
-  function buildQuoteInput({ slug, cart, neighborhood, zone, couponCode, scheduledFor }) {
+  function buildQuoteInput({ slug, cart, neighborhood, zone, couponCode,
+      scheduledFor, fulfillment, paymentMethod, changeForCents }) {
+    const pickup = fulfillment === "pickup";
     return {
       slug,
       items: cartItemsPayload(cart),
-      ...(neighborhood ? { neighborhood } : {}),
-      ...(zone ? { selectedZone: zone } : {}),
+      fulfillment: pickup ? "pickup" : "delivery",
+      paymentMethod: PAYMENT_LABELS[paymentMethod] ? paymentMethod : "pix",
+      ...(paymentMethod === "cash" && Number(changeForCents) > 0
+        ? { changeForCents: Math.round(Number(changeForCents)) } : {}),
+      ...(!pickup && neighborhood ? { neighborhood } : {}),
+      ...(!pickup && zone ? { selectedZone: zone } : {}),
       ...((couponCode || "").trim()
         ? { couponCode: couponCode.trim().toUpperCase() } : {}),
       ...(scheduledFor ? { scheduledFor } : {}),
@@ -306,29 +405,36 @@
    * explícita obrigatória no servidor e nenhum preço vindo do cliente. */
   function buildCreateInput({ slug, requestId, cart, customer, neighborhood,
       zone, couponCode, scheduledFor, notes, consent, addressId,
-      addressLabel, addressMakePrimary }) {
+      addressLabel, addressMakePrimary, fulfillment, paymentMethod,
+      changeForCents }) {
+    const pickup = fulfillment === "pickup";
     return {
       slug, requestId,
       channel: CHANNEL, origin: ORIGIN, confirmed: true,
       items: cartItemsPayload(cart),
+      fulfillment: pickup ? "pickup" : "delivery",
+      paymentMethod: PAYMENT_LABELS[paymentMethod] ? paymentMethod : "pix",
+      ...(paymentMethod === "cash" && Number(changeForCents) > 0
+        ? { changeForCents: Math.round(Number(changeForCents)) } : {}),
       customer: {
         name: String(customer?.name || "").trim(),
         phone: digits(customer?.phone),
-        street: String(customer?.street || "").trim(),
-        number: String(customer?.number || "").trim(),
-        complement: String(customer?.complement || "").trim(),
-        reference: String(customer?.reference || "").trim(),
+        street: pickup ? "" : String(customer?.street || "").trim(),
+        number: pickup ? "" : String(customer?.number || "").trim(),
+        complement: pickup ? "" : String(customer?.complement || "").trim(),
+        reference: pickup ? "" : String(customer?.reference || "").trim(),
       },
-      neighborhood: String(neighborhood || "").trim(),
-      ...(zone ? { selectedZone: zone } : {}),
+      ...(pickup ? {} : { neighborhood: String(neighborhood || "").trim() }),
+      ...(!pickup && zone ? { selectedZone: zone } : {}),
       ...((couponCode || "").trim()
         ? { couponCode: couponCode.trim().toUpperCase() } : {}),
       ...(scheduledFor ? { scheduledFor } : {}),
       notes: String(notes || "").trim(),
-      ...(addressId ? { addressId: String(addressId) } : {}),
-      ...((addressLabel || "").trim()
+      ...(!pickup && addressId ? { addressId: String(addressId) } : {}),
+      ...(!pickup && (addressLabel || "").trim()
         ? { addressLabel: addressLabel.trim().slice(0, 30) } : {}),
-      ...(addressMakePrimary === true ? { addressMakePrimary: true } : {}),
+      ...(!pickup && addressMakePrimary === true
+        ? { addressMakePrimary: true } : {}),
       // Consentimentos só vão com as respostas do cliente no chat;
       // sem perguntar, o campo é omitido e nada é guardado.
       ...(consent ? { customerConsent: {
@@ -391,6 +497,9 @@
     linePreviewCents, optionNames,
     storeChatState, storeBlockMessage,
     validPhone, parseAddress, parseScheduleText,
+    PAYMENT_LABELS, pickupOf, paymentMethodsOf, paymentFeeText,
+    parseFulfillment, parsePaymentMethod, parseMoneyText,
+    customerPaymentInstruction,
     buildQuoteInput, buildCreateInput,
   };
 });

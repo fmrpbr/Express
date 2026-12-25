@@ -74,6 +74,24 @@ const logo = (st) => st.logoUrl
   ? `<img class="logo" src="${esc(st.logoUrl)}" alt="" loading="lazy">`
   : `<span class="avatar" aria-hidden="true">${esc((st.name || "?").slice(0, 2).toUpperCase())}</span>`;
 
+/* Retirada/pagamentos resumidos da loja (marketplace do servidor;
+ * sem os campos, nada é inventado). */
+function paymentSummary(st) {
+  const methods = Array.isArray(st.paymentMethods) ? st.paymentMethods
+    : st.paymentConfig
+      ? Object.entries(st.paymentConfig)
+          .filter(([, cfg]) => cfg?.enabled === true)
+          .map(([method]) => ({ method }))
+      : [];
+  const parts = [];
+  for (const m of methods) {
+    const short = m.method === "pix" ? "Pix"
+      : m.method === "cash" ? "Dinheiro"
+      : ["debit", "credit"].includes(m.method) ? "Cartão na maquininha" : "";
+    if (short && !parts.includes(short)) parts.push(short);
+  }
+  return parts.join(" · ");
+}
 function meta(st) {
   const state = st.acceptingOrders
     ? '<span class="open">Aberta agora</span>'
@@ -92,6 +110,11 @@ function meta(st) {
     parts.push(st.minDeliveryFeeCents === 0 ? "entrega grátis"
       : `entrega a partir de ${brl(st.minDeliveryFeeCents)}`);
   }
+  if (st.pickup?.enabled) {
+    parts.push(`<span class="pickup-badge">Retirada no local${st.pickup.minutes ? ` · ~${st.pickup.minutes} min` : ""}</span>`);
+  }
+  const payments = paymentSummary(st);
+  if (payments) parts.push(esc(payments));
   return parts.join(" · ");
 }
 
@@ -180,6 +203,8 @@ function orderCard({ slug, storeName, order, phone }) {
     <h3>${esc(storeName || slug)}</h3>
     <p><span class="status">${esc(order.code)}</span>${order.at || order.createdAt ? ` · ${esc(fmtDate(order.at || order.createdAt))}` : ""}${order.totalCents != null ? ` · ${brl(order.totalCents)}` : ""}</p>
     ${items ? `<p>${esc(items)}</p>` : ""}
+    ${order.fulfillment === "pickup" ? `<p><span class="pickup-badge">Retirada no local</span></p>` : ""}
+    ${order.payment?.label ? `<p class="muted">Pagamento: ${esc(order.payment.label)}</p>` : ""}
     <p class="order-status" aria-live="polite"></p>
     <div class="btn-row">
       <button type="button" class="btn-soft" data-track>Acompanhar</button>
@@ -212,7 +237,16 @@ async function trackInto(card, code, phone) {
   try {
     const view = await callShop("orderStatus", { code, phone, channel: "vitrine" });
     const tracking = view.delivery?.trackingUrl;
-    out.innerHTML = `<span class="status">${esc(view.message || view.status)}</span>` +
+    const pay = view.payment || {};
+    const instruction = pay.method && pay.method !== "pix" &&
+        !["paid", "confirmed", "received"].includes(pay.status) &&
+        view.status !== "completed"
+      ? ` Pague ${brl(view.totalCents)} ${pay.method === "cash" ? "em dinheiro" : "no cartão na maquininha"} ${view.fulfillment === "pickup" ? "na retirada" : "na entrega"}.` +
+        (pay.changeForCents ? ` Troco para ${brl(pay.changeForCents)}.` : "")
+      : "";
+    out.innerHTML = `<span class="status">${esc(view.message || view.status)}${esc(instruction)}</span>` +
+      (view.fulfillment === "pickup" && view.pickupInstructions
+        ? ` <span class="muted">Retirada: ${esc(view.pickupInstructions)}</span>` : "") +
       (tracking ? ` · <a href="${esc(tracking)}" target="_blank" rel="noopener">Abrir rastreio</a>` : "");
   } catch (error) {
     out.textContent = error.message || "Não foi possível consultar agora.";

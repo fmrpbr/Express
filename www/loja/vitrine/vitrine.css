@@ -142,3 +142,5 @@ h2{font-size:21px;letter-spacing:-.02em;margin:28px 0 14px}
 .delete-note{margin:0 0 12px}
 .last-title{margin:20px 0 10px}
 .danger{color:#b3261e}
+
+.pickup-badge{display:inline-block;background:#e7f6ef;color:#12805c;font-weight:800;border-radius:999px;padding:1px 8px;font-size:.78em}
