@@ -240,7 +240,7 @@ test("dashboard: CSV com ;, cabeçalho e preço pt-BR; linha ruim vira erro", ()
 test("dashboard: cupom percentual/fixo, datas e validações", () => {
   const pct = Modo.buildCouponInput({ code: " bemvindo10 ", type: "percent", value: "10",
     minOrder: "30,00", startsAt: "", endsAt: "", maxUses: "", active: true });
-  assert.deepEqual(pct.input, { code: "BEMVINDO10", type: "percent", value: 10,
+  assert.deepEqual(pct.input, { code: "BEMVINDO10", type: "percent", value: 10, scope: "products",
     minOrderCents: 3000, startsAt: null, endsAt: null, maxUses: null, active: true });
   const fixed = Modo.buildCouponInput({ code: "ENTREGA5", type: "fixed", value: "5,00",
     minOrder: "", maxUses: "50" });
@@ -248,7 +248,7 @@ test("dashboard: cupom percentual/fixo, datas e validações", () => {
   assert.equal(fixed.input.maxUses, 50);
   assert.match(Modo.buildCouponInput({ code: "x", type: "percent", value: "10" }).error, /Código/);
   assert.match(Modo.buildCouponInput({ code: "ABC", type: "percent", value: "95" }).error, /90%/);
-  assert.equal(Modo.couponLabel({ type: "percent", value: 10 }, (v) => `R$ ${v}`), "10% de desconto");
+  assert.equal(Modo.couponLabel({ type: "percent", value: 10 }, (v) => `R$ ${v}`), "10% de desconto nos produtos");
   assert.equal(Modo.pauseUntilFrom(30, 1000), 1000 + 30 * 60000);
 });
 
@@ -574,7 +574,7 @@ test("rastreio visível: link oficial, rótulos da corrida e botão do lojista",
   assert.match(ui, /showTracking\(order\)/);
   assert.match(ui, /Acompanhar entrega no rastreio/);
   // Cache velho não segura a página sem rastreio.
-  assert.match(html, /loja\.js\?v=20261225-perfil/);
+  assert.match(html, /loja\.js\?v=20261225-desconto-entrega/);
 });
 
 test("dashboard mostra consulta e último aviso visto pelo cliente", () => {
@@ -621,8 +621,8 @@ test("dashboard logado tem atalho Entregas Express — Pedir motoboy (nova aba)"
   assert.doesNotMatch(js, /Abrir o painel Express/);
   assert.match(css, /\.dash-head-btn\{/);
   // Cache velho não segura a página sem o atalho.
-  assert.match(html, /loja\.css\?v=20261225-perfil/);
-  assert.match(html, /loja\.js\?v=20261225-perfil/);
+  assert.match(html, /loja\.css\?v=20261225-desconto-entrega/);
+  assert.match(html, /loja\.js\?v=20261225-desconto-entrega/);
 });
 
 
@@ -755,7 +755,7 @@ test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => 
   assert.match(js, /visibilitychange/);
   assert.match(js, /Pedidos e status atualizam automaticamente a cada 15 segundos/);
   assert.match(js, /ordersUpdatedAt = Date\.now\(\)/);
-  assert.match(html, /loja\.js\?v=20261225-perfil/);
+  assert.match(html, /loja\.js\?v=20261225-desconto-entrega/);
 });
 
 test("identidade Express Delivery com sacola; entregas seguem Express Entregas", () => {
@@ -870,6 +870,34 @@ test("dashboard app: Pedidos primeiro, barra inferior e Mais com link/conta/conf
   assert.match(js, /Imprimir comanda/);
   assert.equal(Modo.orderMatchesFilter({ status: "ready" }, "prontos"), true);
   assert.equal(Modo.orderMatchesFilter({ status: "ready" }, "preparo"), false);
-  assert.match(html, /loja\.css\?v=20261225-perfil/);
-  assert.match(html, /loja\.js\?v=20261225-perfil/);
+  assert.match(html, /loja\.css\?v=20261225-desconto-entrega/);
+  assert.match(html, /loja\.js\?v=20261225-desconto-entrega/);
+});
+
+test("desconto/preço de entrega da loja: prévia do cliente, motoboy cheio", () => {
+  const money = (v) => `R$ ${v.toFixed(2).replace(".", ",")}`;
+  assert.equal(Modo.customerDeliveryFeeCents({ type: "free" }, 700, 1000), 0);
+  assert.equal(Modo.customerDeliveryFeeCents(
+    { type: "percent", value: 50, minOrderCents: 6000 }, 700, 5000), 700);
+  assert.equal(Modo.customerDeliveryFeeCents(
+    { type: "percent", value: 50, minOrderCents: 6000 }, 700, 6000), 350);
+  assert.equal(Modo.customerDeliveryFeeCents(
+    { type: "price", value: 1000 }, 700, 5000), 1000);
+  assert.equal(Modo.deliveryDiscountLabel(
+    { type: "free", minOrderCents: 5000 }, money),
+    "Entrega grátis em pedidos a partir de R$ 50,00 em produtos");
+  assert.deepEqual(Modo.buildDeliveryDiscountInput(
+    { type: "price", value: "5,00", minOrder: "" }).input,
+    { type: "price", value: 500, minOrderCents: 0, passExtraPercent: 0 });
+  assert.ok(Modo.buildDeliveryDiscountInput(
+    { type: "percent", value: "150" }).error);
+  assert.equal(Modo.couponLabel(
+    { type: "fixed", value: 300, scope: "delivery" }, money),
+    "R$ 3,00 de desconto na entrega");
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  assert.match(js, /Motoboy recebe \(total\)/);
+  assert.match(js, /Preço de entrega para o cliente/);
+  assert.match(js, /data-courier-fee-cents/);
 });

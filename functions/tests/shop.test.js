@@ -146,9 +146,9 @@ test("public storefront exposes catalog and fees, never Pix or personal data", a
   assert.equal(store.acceptingOrders, true);
   assert.deepEqual(store.products.map(product => product.id), ["prod1"]);
   assert.deepEqual(store.categories.map(category => category.id), ["cat1"]);
-  assert.deepEqual(store.areas, [
-    { zone: Tariffs.SEDE, deliveryFeeCents: 700 },
-    { zone: "Coqueiral (Bairros)", deliveryFeeCents: 5000 },
+  assert.deepEqual(store.areas.map(a => [a.zone, a.deliveryFeeCents, a.courierFeeCents]), [
+    [Tariffs.SEDE, 700, 700],
+    ["Coqueiral (Bairros)", 5000, 5000],
   ]);
   assert.equal(store.pixConfigured, true);
   assert.ok(!JSON.stringify(store).includes(PIX_KEY));
@@ -971,4 +971,103 @@ test("trackVisit dedupes visitor per day/origin and dashboard reports origins", 
   await assert.rejects(shop(null, { action: "trackVisit",
     input: { slug: "loja-exemplo", origin: "origem com espaço", visitorId: "v" } }),
     /Origem/);
+});
+
+test("entrega grátis/desconto/preço da loja: cliente paga menos, motoboy recebe cheio", async () => {
+  const calls = [];
+  const execute = async (auth, command) => {
+    calls.push(command);
+    return { orderId: `corrida-${calls.length}` };
+  };
+  const { data, shop } = setup(execute);
+  const auth = { uid: "loja1" };
+  // Grátis: cliente 0, motoboy 700, loja banca 700.
+  data.storefronts.loja1.deliveryDiscount = { type: "free", value: 0, minOrderCents: 0 };
+  const free = await shop(null, { action: "createOrder",
+    input: orderInput({ requestId: "req-gratis" }) });
+  assert.equal(free.deliveryFeeCents, 0);
+  assert.equal(free.courierFeeCents, 700);
+  assert.equal(free.deliveryDiscountCents, 700);
+  assert.equal(free.totalCents, 5000);
+  assert.match(free.summaryMessage, /Entrega \(Guanabara.*Grátis/);
+  const listed = await shop(auth, { action: "listOrders", input: {} });
+  await shop(auth, { action: "confirmPix", input: { orderId: listed.orders[0].id } });
+  await shop(auth, { action: "callCourier", input: { orderId: listed.orders[0].id } });
+  assert.equal(calls[0].input.expectedFee, 7); // valor cheio, nunca 0
+  const dash = await shop(auth, { action: "dashboard", input: { days: 7 } });
+  assert.equal(dash.period.courierFeesCents, 700);
+  assert.equal(dash.period.deliveryDiscountCents, 700);
+  assert.equal(dash.period.customerDeliveryFeesCents, 0);
+  // Percentual com pedido mínimo: abaixo não promete, acima aplica.
+  data.storefronts.loja1.deliveryDiscount =
+    { type: "percent", value: 50, minOrderCents: 6000 };
+  const below = await shop(null, { action: "quoteCart", input: {
+    slug: "loja-exemplo", items: [{ productId: "prod1", qty: 2 }],
+    neighborhood: "Guanabara" } });
+  assert.equal(below.deliveryFeeCents, 700);
+  assert.match(below.summaryMessage, /50% de desconto na entrega em pedidos a partir de/);
+  const above = await shop(null, { action: "quoteCart", input: {
+    slug: "loja-exemplo", items: [{ productId: "prod1", qty: 3 }],
+    neighborhood: "Guanabara" } });
+  assert.equal(above.deliveryFeeCents, 350);
+  assert.equal(above.courierFeeCents, 700);
+  // Preço definido pela loja acima da tarifa: diferença fica com a
+  // loja, motoboy continua recebendo 700.
+  data.storefronts.loja1.deliveryDiscount =
+    { type: "price", value: 1000, minOrderCents: 0 };
+  const priced = await shop(null, { action: "createOrder",
+    input: orderInput({ requestId: "req-preco-loja" }) });
+  assert.equal(priced.deliveryFeeCents, 1000);
+  assert.equal(priced.courierFeeCents, 700);
+  assert.equal(priced.deliveryAdjustmentCents, -300);
+  assert.equal(priced.totalCents, 6000);
+  // saveStore valida a configuração.
+  await assert.rejects(shop(auth, { action: "saveStore", input: {
+    name: "Loja Exemplo",
+    deliveryDiscount: { type: "percent", value: 150, minOrderCents: 0 } } }),
+    /Percentual/);
+  const saved = await shop(auth, { action: "saveStore", input: {
+    name: "Loja Exemplo",
+    deliveryDiscount: { type: "fixed", value: 200, minOrderCents: 3000 } } });
+  assert.deepEqual(saved.storefront.deliveryDiscount,
+    { type: "fixed", value: 200, minOrderCents: 3000, passExtraPercent: 0 });
+  // Repasse do excedente: cobra 1000, tabela 700, repassa 50% dos 300.
+  data.storefronts.loja1.deliveryDiscount =
+    { type: "price", value: 1000, minOrderCents: 0, passExtraPercent: 50 };
+  const shared = await shop(null, { action: "createOrder",
+    input: orderInput({ requestId: "req-repasse" }) });
+  assert.equal(shared.courierBaseFeeCents, 700);
+  assert.equal(shared.courierExtraCents, 150);
+  assert.equal(shared.courierFeeCents, 850); // piso da tabela + extra
+  assert.equal(shared.deliveryFeeCents, 1000);
+});
+
+test("cupom de entrega é custo da loja e não reduz o valor do motoboy", async () => {
+  const calls = [];
+  const execute = async (auth, command) => {
+    calls.push(command);
+    return { orderId: "corrida-cupom" };
+  };
+  const { data, shop } = setup(execute);
+  const auth = { uid: "loja1" };
+  const coupon = await shop(auth, { action: "saveCoupon", input: {
+    code: "FRETE3", type: "fixed", value: 300, scope: "delivery",
+    minOrderCents: 0, startsAt: null, endsAt: null, maxUses: null,
+    active: true } });
+  assert.equal(coupon.scope, "delivery");
+  const order = await shop(null, { action: "createOrder",
+    input: orderInput({ requestId: "req-cupom-frete", couponCode: "FRETE3" }) });
+  assert.equal(order.deliveryFeeCents, 400);
+  assert.equal(order.courierFeeCents, 700);
+  assert.equal(order.couponDeliveryDiscountCents, 300);
+  assert.equal(order.couponProductDiscountCents, 0);
+  assert.equal(order.totalCents, 5400);
+  assert.match(order.summaryMessage, /Cupom na entrega: - R\$ 3,00 \(custo da loja\)/);
+  const listed = await shop(auth, { action: "listOrders", input: {} });
+  await shop(auth, { action: "confirmPix", input: { orderId: listed.orders[0].id } });
+  await shop(auth, { action: "callCourier", input: { orderId: listed.orders[0].id } });
+  assert.equal(calls[0].input.expectedFee, 7);
+  assert.ok(data.shopOrders);
+  await assert.rejects(shop(auth, { action: "saveCoupon", input: {
+    code: "X1", type: "fixed", value: 100, scope: "tudo" } }), /Escopo/);
 });

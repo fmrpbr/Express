@@ -60,6 +60,15 @@
 // nunca é enviada nem guardada aqui, e zona/taxa são recalculadas pelo
 // bairro confirmado no servidor.
 //
+// Desconto de entrega da loja (storefronts.deliveryDiscount): a loja
+// pode subsidiar parte ou toda a taxa para o cliente (percentual,
+// valor fixo ou grátis, com pedido mínimo opcional em produtos). O
+// cliente paga deliveryFeeCents (já com desconto) no Pix; a diferença
+// deliveryDiscountCents é custo da loja. O motoboy SEMPRE vê e recebe
+// courierFeeCents, o valor cheio da tarifa vigente no servidor: a
+// corrida nasce com expectedFee = valor cheio, nunca com o valor
+// descontado do cliente.
+//
 // Chat da loja (assistente dentro da página pública ?loja=<slug>): o
 // mesmo contrato, com channel:"loja-chat" — também exige confirmed:true
 // e força origin:"loja-chat", para o dashboard/comanda/relatórios
@@ -195,6 +204,85 @@ function validHours(value) {
 
 
 // Origem de divulgação (?origem=instagram): slug curto, sem dado pessoal.
+const DELIVERY_DISCOUNT_TYPES = ["none", "percent", "fixed", "free", "price"];
+// Configuração do preço/desconto de entrega da loja. value: percentual
+// (1-100) em "percent", centavos em "fixed", preço final cobrado do
+// cliente em centavos em "price" (pode ser menor, igual ou maior que a
+// tarifa; a diferença é da loja, para mais ou para menos), 0 em
+// "free"/"none".
+// minOrderCents: mínimo em produtos para valer (0 = sempre).
+function validDeliveryDiscount(value) {
+  if (value === undefined || value === null) {
+    return { type: "none", value: 0, minOrderCents: 0, passExtraPercent: 0 };
+  }
+  fail(value && typeof value === "object" && !Array.isArray(value),
+    "Desconto de entrega inválido.", "invalid-argument");
+  const type = text(value.type, 20, true).toLowerCase();
+  fail(DELIVERY_DISCOUNT_TYPES.includes(type),
+    "Tipo de desconto de entrega inválido.", "invalid-argument");
+  const minOrderCents = value.minOrderCents !== undefined
+    ? intIn(value.minOrderCents, 0, MAX_TOTAL_CENTS,
+        "Pedido mínimo do desconto de entrega")
+    : 0;
+  // Repasse ao motoboy do que a loja cobrar acima da tabela (0-100%).
+  // A tabela é piso: motoboy nunca recebe menos que o valor base.
+  const passExtraPercent = value.passExtraPercent !== undefined
+    ? intIn(value.passExtraPercent, 0, 100, "Repasse do excedente ao motoboy")
+    : 0;
+  if (type === "none" || type === "free") {
+    return { type, value: 0,
+      minOrderCents: type === "none" ? 0 : minOrderCents, passExtraPercent };
+  }
+  const amount = type === "percent"
+    ? intIn(value.value, 1, 100, "Percentual de desconto na entrega")
+    : type === "price"
+      ? intIn(value.value, 0, MAX_TOTAL_CENTS, "Preço de entrega da loja")
+      : intIn(value.value, 1, MAX_TOTAL_CENTS, "Valor do desconto na entrega");
+  return { type, value: amount, minOrderCents, passExtraPercent };
+}
+// Leitura segura do que está gravado: config inválida/antiga = sem desconto.
+function deliveryDiscountOf(storefront) {
+  try { return validDeliveryDiscount(storefront?.deliveryDiscount); }
+  catch { return { type: "none", value: 0, minOrderCents: 0, passExtraPercent: 0 }; }
+}
+// Aplica o desconto sobre a taxa cheia. itemsTotalCents null = ainda
+// não se sabe o valor dos produtos (vitrine/áreas): desconto com
+// pedido mínimo não é prometido, só sinalizado em promoMinOrderCents.
+function applyDeliveryDiscount(config, courierFeeCents, itemsTotalCents = null) {
+  const cfg = config || { type: "none", value: 0, minOrderCents: 0,
+    passExtraPercent: 0 };
+  const conditional = cfg.type !== "none" && cfg.minOrderCents > 0;
+  const applied = cfg.type !== "none" &&
+    (!conditional || (itemsTotalCents !== null &&
+      itemsTotalCents >= cfg.minOrderCents));
+  let customerFeeCents = courierFeeCents;
+  if (applied) {
+    customerFeeCents = cfg.type === "free" ? 0
+      : cfg.type === "price" ? cfg.value
+      : cfg.type === "percent"
+        ? courierFeeCents - Math.round(courierFeeCents * cfg.value / 100)
+        : courierFeeCents - Math.min(cfg.value, courierFeeCents);
+  }
+  // adjustment > 0: loja banca; < 0: loja cobra acima da tarifa e a
+  // diferença fica com ela. Motoboy recebe courierFeeCents nos dois.
+  const adjustmentCents = courierFeeCents - customerFeeCents;
+  // Excedente cobrado acima da tabela: a loja pode repassar parte ou
+  // tudo ao motoboy. Piso garantido: total do motoboy >= tabela.
+  const extraChargedCents = Math.max(0, -adjustmentCents);
+  const courierExtraCents = Math.round(
+    extraChargedCents * (cfg.passExtraPercent || 0) / 100);
+  return {
+    applied: applied && adjustmentCents !== 0,
+    conditional,
+    promoMinOrderCents: conditional ? cfg.minOrderCents : 0,
+    deliveryDiscountCents: Math.max(0, adjustmentCents),
+    deliveryAdjustmentCents: adjustmentCents,
+    customerFeeCents,
+    courierBaseFeeCents: courierFeeCents,
+    courierExtraCents,
+    courierTotalFeeCents: courierFeeCents + courierExtraCents,
+  };
+}
 function validOrigin(value) {
   const origin = text(value, 40).toLowerCase();
   if (!origin) return "direto";
@@ -415,11 +503,25 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   // Zonas/taxas vigentes calculadas do plano tarifário ativo no servidor
   // (config/), nunca de lista fixa no cliente. Sede primeiro, depois por
   // valor e nome. Zona sem tarifa válida não é ofertada.
-  function zonesView(zones, rates, config, now) {
+  // deliveryFeeCents da área = o que o CLIENTE paga (com o desconto da
+  // loja quando ele já vale); courierFeeCents = valor cheio do motoboy.
+  // Sem desconto configurado, os dois são iguais.
+  function zonesView(zones, rates, config, now, discountConfig = null,
+      itemsTotalCents = null) {
     const areas = [];
     for (const zone of zones) {
       try {
-        areas.push({ zone, deliveryFeeCents: deliveryFeeCents(zone, "", rates, config, now) });
+        const courierFeeCents = deliveryFeeCents(zone, "", rates, config, now);
+        const priced = applyDeliveryDiscount(
+          discountConfig, courierFeeCents, itemsTotalCents);
+        areas.push({ zone,
+          deliveryFeeCents: priced.customerFeeCents,
+          courierFeeCents: priced.courierTotalFeeCents,
+          courierBaseFeeCents: courierFeeCents,
+          courierExtraCents: priced.courierExtraCents,
+          deliveryDiscountCents: priced.deliveryDiscountCents,
+          deliveryAdjustmentCents: priced.deliveryAdjustmentCents,
+          deliveryPromoMinOrderCents: priced.promoMinOrderCents });
       } catch { /* zona sem tarifa vigente não é ofertada */ }
     }
     return areas.sort((a, b) =>
@@ -433,9 +535,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   async function deliveryZones(input = {}) {
     const now = clock();
     let cityId = City.PILOT;
+    let discountConfig = null;
     if (input.slug) {
       const { storefront } = await storefrontBySlug(validSlug(input.slug));
       cityId = storefront.cityId || City.PILOT;
+      discountConfig = deliveryDiscountOf(storefront);
     } else if (input.cityId) {
       cityId = text(input.cityId, 60, true);
     }
@@ -443,7 +547,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return {
       cityId,
       tariffPlanId: rates.id || "legacy",
-      areas: zonesView(Object.keys(rates.zones || {}), rates, config, now),
+      deliveryDiscount: discountConfig,
+      areas: zonesView(Object.keys(rates.zones || {}), rates, config, now,
+        discountConfig),
     };
   }
 
@@ -548,14 +654,44 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   // Mensagens prontas para a conversa (resumo/Pix/acompanhamento).
   // Sem rua/número/telefone: quem lê é o próprio cliente, mas a
   // mensagem pode ser reencaminhada; bairro/zona bastam para conferir.
+  // Linha da entrega para o cliente: grátis/desconto só quando real,
+  // deixando claro que a diferença é da loja e o motoboy recebe cheio.
+  function deliveryFeeLine({ deliveryFeeCents, courierFeeCents,
+      deliveryDiscountCents }) {
+    const discount = deliveryDiscountCents || 0;
+    if (!discount) {
+      return deliveryFeeCents === 0 && courierFeeCents > 0
+        ? `Grátis (a loja paga os ${brl(courierFeeCents)} da entrega ao motoboy)`
+        : brl(deliveryFeeCents);
+    }
+    const full = courierFeeCents ?? (deliveryFeeCents + discount);
+    return deliveryFeeCents === 0
+      ? `Grátis (a loja paga os ${brl(full)} da entrega ao motoboy)`
+      : `${brl(deliveryFeeCents)} (desconto da loja de ${brl(discount)}; ` +
+        `o motoboy recebe ${brl(full)})`;
+  }
+
+  function deliveryPromoText(cfg) {
+    if (!cfg || cfg.type === "none" || !cfg.minOrderCents) return "";
+    const what = cfg.type === "free" ? "Entrega grátis"
+      : cfg.type === "price" ? `Entrega por ${brl(cfg.value)}`
+      : cfg.type === "percent" ? `${cfg.value}% de desconto na entrega`
+      : `${brl(cfg.value)} de desconto na entrega`;
+    return `${what} em pedidos a partir de ${brl(cfg.minOrderCents)} em produtos.`;
+  }
+
   function orderMessages(order) {
     const scheduled = order.scheduledFor
       ? `\nAgendado para: ${dateTimeSP(order.scheduledFor)}` : "";
+    const deliveryLine = deliveryFeeLine(order);
     const summaryMessage =
       `Pedido ${order.code} — ${order.storeName}\n${itemsText(order.items)}\n` +
       `Produtos: ${brl(order.itemsTotalCents)}` +
-      (order.discountCents ? `\nDesconto (cupom): - ${brl(order.discountCents)}` : "") +
-      `\nEntrega (${order.neighborhood} · ${order.zone}): ${brl(order.deliveryFeeCents)}` +
+      ((order.couponProductDiscountCents ?? order.discountCents)
+        ? `\nDesconto (cupom nos produtos): - ${brl(order.couponProductDiscountCents ?? order.discountCents)}` : "") +
+      `\nEntrega (${order.neighborhood} · ${order.zone}): ${deliveryLine}` +
+      (order.couponDeliveryDiscountCents
+        ? `\nCupom na entrega: - ${brl(order.couponDeliveryDiscountCents)} (custo da loja)` : "") +
       `\nTotal no Pix: ${brl(order.totalCents)}${scheduled}`;
     const pixMessage = AWAITING.includes(order.status) && order.pix?.brCode
       ? `Pague o Pix direto para a loja (${order.pix.receiverName}), ` +
@@ -589,7 +725,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       read(`catalogs/${storeUid}`), read(`storefrontPix/${storeUid}`),
       ratesFor(storefront.cityId || City.PILOT, now),
     ]);
-    const areas = zonesView(areasOf(storefront, rates), rates, config, now);
+    const discountConfig = deliveryDiscountOf(storefront);
+    const areas = zonesView(areasOf(storefront, rates), rates, config, now,
+      discountConfig);
     const open = openNow(storefront, now);
     const paused = storefront.paused === true ||
       (Number(storefront.pauseUntil) > now);
@@ -601,6 +739,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       hours: storefront.hours || null, openNow: open, paused,
       prepMinutes: storefront.prepMinutes ?? null,
       minOrderCents: storefront.minOrderCents || 0,
+      deliveryDiscount: discountConfig,
       pixConfigured: Boolean(pix?.key),
       scheduling: schedulingOf(storefront),
       acceptingOrders: open && !paused && Boolean(pix?.key) && areas.length > 0,
@@ -639,7 +778,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       .filter(([, st]) => st?.approvalStatus === "approved" && st.slug && st.name &&
         (!st.cityId || st.cityId === cityId))
       .map(([uid, st]) => {
-        const areas = zonesView(areasOf(st, rates), rates, config, now);
+        const discountConfig = deliveryDiscountOf(st);
+        const areas = zonesView(areasOf(st, rates), rates, config, now,
+          discountConfig);
         const open = openNow(st, now);
         const paused = st.paused === true || Number(st.pauseUntil) > now;
         const catalog = catalogView(catalogs?.[uid], true);
@@ -650,8 +791,19 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           acceptingOrders: open && !paused && areas.length > 0,
           prepMinutes: st.prepMinutes ?? null,
           minOrderCents: st.minOrderCents || 0,
+          // Cliente: menor taxa já com desconto quando ele vale sem
+          // condição; com pedido mínimo, minDeliveryFeeCents continua
+          // o valor cheio e a promoção vai sinalizada à parte.
           minDeliveryFeeCents: areas.length
             ? Math.min(...areas.map(a => a.deliveryFeeCents)) : null,
+          minCourierFeeCents: areas.length
+            ? Math.min(...areas.map(a => a.courierFeeCents)) : null,
+          minCourierBaseFeeCents: areas.length
+            ? Math.min(...areas.map(a => a.courierBaseFeeCents)) : null,
+          deliveryDiscount: discountConfig,
+          freeDelivery: (discountConfig.type === "free" ||
+              (discountConfig.type === "price" && discountConfig.value === 0)) &&
+            !discountConfig.minOrderCents && areas.length > 0,
           productCount: catalog.products.length,
           categories: catalog.categories.map(c => c.name),
           featured: st.featured === true,
@@ -1027,6 +1179,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       discountCents: order.discountCents || 0,
       couponCode: order.coupon?.code || null,
       deliveryFeeCents: order.deliveryFeeCents,
+      courierFeeCents: order.courierFeeCents ?? order.deliveryFeeCents,
+      courierBaseFeeCents: order.courierBaseFeeCents ??
+        (order.courierFeeCents ?? order.deliveryFeeCents),
+      courierExtraCents: order.courierExtraCents || 0,
+      deliveryDiscountCents: order.deliveryDiscountCents || 0,
+      deliveryAdjustmentCents: order.deliveryAdjustmentCents ??
+        (order.deliveryDiscountCents || 0),
+      couponProductDiscountCents:
+        order.couponProductDiscountCents ?? (order.discountCents || 0),
+      couponDeliveryDiscountCents: order.couponDeliveryDiscountCents || 0,
       totalCents: order.totalCents,
       neighborhood: order.neighborhood, zone: order.zone,
       scheduledFor: order.scheduledFor || null,
@@ -1260,8 +1422,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       };
     });
     const itemsTotalCents = items.reduce((sum, item) => sum + item.lineTotalCents, 0);
-    // Cupom validado e precificado no servidor; desconto só sobre produtos.
-    let coupon = null, discountCents = 0;
+    // Cupom validado e precificado no servidor. Escopo "products"
+    // (padrão antigo) desconta produtos; "delivery" desconta a taxa
+    // cobrada do cliente. Nos dois casos é custo da loja: o motoboy
+    // recebe a tarifa cheia, nunca sobre promoção/cupom.
+    let coupon = null, discountCents = 0, couponProductDiscountCents = 0;
     if (couponCode) {
       const coupons = await read(`shopCoupons/${storeUid}`);
       const entry = Object.entries(coupons || {})
@@ -1275,14 +1440,22 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         "Este cupom já venceu.", "failed-precondition");
       fail(itemsTotalCents >= (coupon.minOrderCents || 0),
         "O pedido está abaixo do valor mínimo deste cupom.", "failed-precondition");
-      discountCents = coupon.type === "percent"
-        ? Math.floor(itemsTotalCents * coupon.value / 100)
-        : Math.min(coupon.value, itemsTotalCents);
-      fail(discountCents > 0, "Este cupom não gera desconto neste pedido.", "failed-precondition");
+      coupon.scope = coupon.scope === "delivery" ? "delivery" : "products";
+      if (coupon.scope === "products") {
+        couponProductDiscountCents = coupon.type === "percent"
+          ? Math.floor(itemsTotalCents * coupon.value / 100)
+          : Math.min(coupon.value, itemsTotalCents);
+        discountCents = couponProductDiscountCents;
+        fail(discountCents > 0, "Este cupom não gera desconto neste pedido.", "failed-precondition");
+      }
     }
     const { rates, config } = await ratesFor(storefront.cityId || City.PILOT, now);
-    const areas = zonesView(areasOf(storefront, rates), rates, config, now);
-    let zone = null, deliveryFee = null;
+    const discountConfig = deliveryDiscountOf(storefront);
+    const areas = zonesView(areasOf(storefront, rates), rates, config, now,
+      discountConfig, itemsTotalCents);
+    let zone = null, deliveryFee = null, courierFee = null, courierBaseFee = null,
+      courierExtra = 0, deliveryDiscount = 0,
+      deliveryAdjustment = 0, couponDeliveryDiscountCents = 0;
     if (neighborhood || selectedZone) {
       zone = selectedZone || "";
       if (!zone) {
@@ -1292,15 +1465,37 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       }
       fail(areasOf(storefront, rates).includes(zone),
         "A loja não entrega neste bairro/região.", "failed-precondition");
-      deliveryFee = deliveryFeeCents(zone, neighborhood || "", rates, config, now);
+      courierBaseFee = deliveryFeeCents(zone, neighborhood || "", rates, config, now);
+      const pricedDelivery = applyDeliveryDiscount(
+        discountConfig, courierBaseFee, itemsTotalCents);
+      courierFee = pricedDelivery.courierTotalFeeCents;
+      courierExtra = pricedDelivery.courierExtraCents;
+      deliveryDiscount = pricedDelivery.deliveryDiscountCents;
+      deliveryAdjustment = pricedDelivery.deliveryAdjustmentCents;
+      deliveryFee = pricedDelivery.customerFeeCents;
+      if (coupon?.scope === "delivery") {
+        couponDeliveryDiscountCents = coupon.type === "percent"
+          ? Math.floor(deliveryFee * coupon.value / 100)
+          : Math.min(coupon.value, deliveryFee);
+        fail(couponDeliveryDiscountCents > 0,
+          "Este cupom não gera desconto neste pedido (a entrega já está grátis ou zerada).",
+          "failed-precondition");
+        deliveryFee -= couponDeliveryDiscountCents;
+        discountCents = couponDeliveryDiscountCents;
+      }
     }
     const totalCents = deliveryFee === null ? null
-      : itemsTotalCents - discountCents + deliveryFee;
+      : itemsTotalCents - couponProductDiscountCents + deliveryFee;
     if (totalCents !== null) {
       fail(totalCents <= MAX_TOTAL_CENTS, "Valor do pedido acima do limite.", "invalid-argument");
     }
-    return { items, itemsTotalCents, coupon, discountCents, areas,
-      zone, deliveryFeeCents: deliveryFee, totalCents };
+    return { items, itemsTotalCents, coupon, discountCents,
+      couponProductDiscountCents, couponDeliveryDiscountCents, areas,
+      zone, deliveryFeeCents: deliveryFee, courierFeeCents: courierFee,
+      courierBaseFeeCents: courierBaseFee, courierExtraCents: courierExtra,
+      deliveryDiscountCents: deliveryDiscount,
+      deliveryAdjustmentCents: deliveryAdjustment,
+      deliveryDiscount: discountConfig, totalCents };
   }
 
   // Cotação da sacola para a conversa (Muse) e para o link: monta e
@@ -1345,9 +1540,15 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const summaryMessage =
       `Resumo — ${storefront.name}\n${itemsText(priced.items)}\n` +
       `Produtos: ${brl(priced.itemsTotalCents)}` +
-      (priced.discountCents ? `\nDesconto (cupom): - ${brl(priced.discountCents)}` : "") +
+      (priced.couponProductDiscountCents
+        ? `\nDesconto (cupom nos produtos): - ${brl(priced.couponProductDiscountCents)}` : "") +
       (priced.deliveryFeeCents === null ? ""
-        : `\nEntrega (${neighborhood} · ${priced.zone}): ${brl(priced.deliveryFeeCents)}` +
+        : `\nEntrega (${neighborhood} · ${priced.zone}): ${deliveryFeeLine(priced)}` +
+          (priced.couponDeliveryDiscountCents
+            ? `\nCupom na entrega: - ${brl(priced.couponDeliveryDiscountCents)} (custo da loja)` : "") +
+          (priced.deliveryDiscount?.minOrderCents &&
+            !priced.deliveryDiscountCents
+            ? `\n${deliveryPromoText(priced.deliveryDiscount)}` : "") +
           `\nTotal no Pix: ${brl(priced.totalCents)}`) +
       (scheduledFor ? `\nAgendado para: ${dateTimeSP(scheduledFor)}` : "") +
       (warnings.length ? `\n${warnings.join("\n")}` : "");
@@ -1358,6 +1559,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       couponCode: priced.coupon?.code || null,
       zone: priced.zone, neighborhood: neighborhood || null,
       deliveryFeeCents: priced.deliveryFeeCents,
+      courierFeeCents: priced.courierFeeCents,
+      courierBaseFeeCents: priced.courierBaseFeeCents,
+      courierExtraCents: priced.courierExtraCents,
+      deliveryDiscountCents: priced.deliveryDiscountCents,
+      deliveryAdjustmentCents: priced.deliveryAdjustmentCents,
+      couponProductDiscountCents: priced.couponProductDiscountCents,
+      couponDeliveryDiscountCents: priced.couponDeliveryDiscountCents,
+      deliveryDiscount: priced.deliveryDiscount,
       totalCents: priced.totalCents, scheduledFor,
       minOrderCents, belowMinOrderCents,
       openNow: open, paused, pixConfigured: Boolean(pix?.key),
@@ -1466,7 +1675,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       selectedZone: text(input.selectedZone, 120), couponCode, now,
     });
     const { items, itemsTotalCents, coupon, discountCents,
-      zone, deliveryFeeCents: feeCents, totalCents } = priced;
+      zone, deliveryFeeCents: feeCents, courierFeeCents,
+      courierBaseFeeCents, courierExtraCents,
+      deliveryDiscountCents, deliveryAdjustmentCents, deliveryDiscount,
+      couponProductDiscountCents, couponDeliveryDiscountCents,
+      totalCents } = priced;
     fail(itemsTotalCents >= (storefront.minOrderCents || 0),
       "O pedido está abaixo do valor mínimo da loja.", "failed-precondition");
 
@@ -1509,8 +1722,15 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       id: orderId, code, storeUid, slug, storeName: storefront.name,
       cityId: storefront.cityId || City.PILOT,
       items, itemsTotalCents, discountCents,
-      coupon: coupon ? { id: coupon.id, code: coupon.code, discountCents } : null,
-      deliveryFeeCents: feeCents, totalCents,
+      coupon: coupon ? { id: coupon.id, code: coupon.code, discountCents,
+        scope: coupon.scope || "products" } : null,
+      couponProductDiscountCents, couponDeliveryDiscountCents,
+      // deliveryFeeCents = cliente (com desconto da loja);
+      // courierFeeCents = valor cheio que o motoboy vê e recebe.
+      deliveryFeeCents: feeCents, courierFeeCents,
+      courierBaseFeeCents, courierExtraCents,
+      deliveryDiscountCents, deliveryAdjustmentCents,
+      deliveryDiscount, totalCents,
       zone, neighborhood, customer, notes, origin, channel, scheduledFor, prepMinutes: storefront.prepMinutes ?? 30,
       status: "awaiting_payment", pixStatus: "pending",
       pix: { brCode, receiverName: pix.receiverName, txid, amountCents: totalCents },
@@ -1662,6 +1882,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       minOrderCents: input.minOrderCents !== undefined
         ? intIn(input.minOrderCents, 0, MAX_TOTAL_CENTS, "Pedido mínimo")
         : (existing?.minOrderCents || 0),
+      deliveryDiscount: input.deliveryDiscount !== undefined
+        ? validDeliveryDiscount(input.deliveryDiscount)
+        : deliveryDiscountOf(existing),
       areas,
       areasConfigured: areasExplicit ? true : existing?.areasConfigured === true,
       schedulingEnabled: input.schedulingEnabled !== undefined
@@ -1991,6 +2214,17 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   };
   async function ownerOrderView(order) {
     const { fingerprint, pix, customerNotice, ...view } = order;
+    // Pedidos antigos não têm os campos novos: sem desconto, cliente e
+    // motoboy pagam/recebem a mesma taxa cheia.
+    view.courierFeeCents = order.courierFeeCents ?? order.deliveryFeeCents;
+    view.courierBaseFeeCents = order.courierBaseFeeCents ?? view.courierFeeCents;
+    view.courierExtraCents = order.courierExtraCents || 0;
+    view.deliveryDiscountCents = order.deliveryDiscountCents || 0;
+    view.deliveryAdjustmentCents = order.deliveryAdjustmentCents ??
+      view.deliveryDiscountCents;
+    view.couponProductDiscountCents =
+      order.couponProductDiscountCents ?? (order.discountCents || 0);
+    view.couponDeliveryDiscountCents = order.couponDeliveryDiscountCents || 0;
     // Dashboard: última consulta do cliente e último aviso visto,
     // sem o histórico de eventos nem link de rastreio na listagem.
     view.customerNotice = noticeSummary(order);
@@ -2104,16 +2338,20 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         .filter(Boolean).join(" - "),
       clientNeighborhood: order.neighborhood,
       selectedZone: order.zone,
-      // A corrida é paga direto ao motoboy como combinado (não é cartão);
-      // vazio mantém a mesma taxa cobrada do cliente no pedido.
+      // A corrida é paga direto ao motoboy como combinado (não é cartão).
+      // Desconto de entrega é custo da loja: a corrida sempre nasce
+      // pelo valor cheio, nunca pelo valor descontado do cliente.
       paymentMethod: "",
       notes: `Loja própria ${order.code}${order.channel === "muse" ? " (pelo Muse)" : order.channel === "loja-chat" ? " (pelo chat da loja)" : ""}: ${itemsSummary}${pickup}${order.notes ? ` | ${order.notes}` : ""}`.slice(0, 500),
       manualOrigin: "loja-propria",
     };
-    // Garante que a corrida nasce pela taxa que o cliente pagou; se a
-    // tarifa mudou, o lojista decide chamar mesmo assim (acceptFeeChange).
+    // Garante que a corrida nasce pelo valor cheio do motoboy
+    // (courierFeeCents), mesmo com entrega grátis/desconto para o
+    // cliente; se a tarifa mudou, o lojista decide chamar mesmo
+    // assim (acceptFeeChange).
     if (input.acceptFeeChange !== true) {
-      orderInput.expectedFee = order.deliveryFeeCents / 100;
+      orderInput.expectedFee =
+        (order.courierFeeCents ?? order.deliveryFeeCents) / 100;
     }
     let result;
     try {
@@ -2219,8 +2457,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     fail(maxUses === null || maxUses === 0 ||
       (Number.isSafeInteger(maxUses) && maxUses >= 1 && maxUses <= 100000),
       "Limite de usos inválido.", "invalid-argument");
+    const scope = input.scope ?? existing?.scope ?? "products";
+    fail(["products", "delivery"].includes(scope),
+      "Escopo do cupom inválido (produtos ou entrega).", "invalid-argument");
     const coupon = {
-      code, type, value,
+      code, type, value, scope,
       minOrderCents: input.minOrderCents !== undefined
         ? intIn(input.minOrderCents, 0, MAX_TOTAL_CENTS, "Pedido mínimo do cupom")
         : (existing?.minOrderCents || 0),
@@ -2399,6 +2640,29 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const period = withFlags.filter(({ order }) => (order.createdAt || 0) >= periodStart);
     const revenue = list => list.filter(({ order }) => paid(order))
       .reduce((sum, { order }) => sum + (order.totalCents || 0), 0);
+    // Entrega separada: cheio do motoboy, desconto bancado pela loja e
+    // o que o cliente pagou de entrega no Pix.
+    const deliverySums = list => list.filter(({ order }) => paid(order))
+      .reduce((acc, { order }) => ({
+        courierFeesCents: acc.courierFeesCents +
+          (order.courierFeeCents ?? order.deliveryFeeCents ?? 0),
+        courierBaseFeesCents: acc.courierBaseFeesCents +
+          (order.courierBaseFeeCents ?? order.courierFeeCents ??
+            order.deliveryFeeCents ?? 0),
+        courierExtraCents: acc.courierExtraCents +
+          (order.courierExtraCents || 0),
+        deliveryDiscountCents: acc.deliveryDiscountCents +
+          (order.deliveryDiscountCents || 0) +
+          (order.couponDeliveryDiscountCents || 0),
+        deliveryAdjustmentCents: acc.deliveryAdjustmentCents +
+          (order.deliveryAdjustmentCents ??
+            (order.deliveryDiscountCents || 0)) +
+          (order.couponDeliveryDiscountCents || 0),
+        customerDeliveryFeesCents: acc.customerDeliveryFeesCents +
+          (order.deliveryFeeCents || 0),
+      }), { courierFeesCents: 0, courierBaseFeesCents: 0, courierExtraCents: 0,
+        deliveryDiscountCents: 0,
+        deliveryAdjustmentCents: 0, customerDeliveryFeesCents: 0 });
     const paidPeriod = period.filter(({ order }) => paid(order));
     const productTotals = new Map();
     for (const { order } of paidPeriod) {
@@ -2445,12 +2709,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           ["confirmed", "preparing", "ready"].includes(order.status)).length,
         delivered: today.filter(({ delivered }) => delivered).length,
         revenueCents: revenue(today),
+        ...deliverySums(today),
       },
       period: {
         days, orders: period.length, paidOrders: paidPeriod.length,
         revenueCents: revenue(period),
         avgTicketCents: paidPeriod.length
           ? Math.round(revenue(period) / paidPeriod.length) : 0,
+        ...deliverySums(period),
         topProducts: [...productTotals.values()]
           .sort((a, b) => b.qty - a.qty || b.revenueCents - a.revenueCents).slice(0, 10),
       },
@@ -2532,4 +2798,5 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   return handler;
 }
 
-module.exports = { createShop, ShopError, openNow, slugify };
+module.exports = { createShop, ShopError, openNow, slugify,
+  validDeliveryDiscount, applyDeliveryDiscount };

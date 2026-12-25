@@ -66,6 +66,7 @@ let savedCustomer = null; // perfil consentido desta loja (token do aparelho)
 let trackTimer = null;
 let activeCat = "Tudo";
 let storeOpen = true;
+let storeDeliveryDiscount = { type: "none", value: 0, minOrderCents: 0 };
 
 
 function toast(msg) {
@@ -161,10 +162,18 @@ function cartTotals() {
   let count = 0, subtotal = 0;
   cart.forEach((line) => { count += line.qty; subtotal += line.qty * lineUnitPrice(line); });
   const area = $("#bairro").selectedOptions[0];
-  // Taxa sempre vinda do servidor (data-fee-cents), nunca de lista fixa.
-  const delivery = area?.dataset.feeCents !== undefined
-    ? Number(area.dataset.feeCents) / 100 : 0;
-  return { count, subtotal, delivery, total: subtotal + delivery };
+  // Valor cheio sempre vindo do servidor (data-courier-fee-cents),
+  // nunca de lista fixa. Cliente paga com o desconto/preço da loja
+  // (prévia; servidor recalcula). Motoboy recebe o valor cheio.
+  const courierFee = area?.dataset.courierFeeCents !== undefined
+    ? Number(area.dataset.courierFeeCents) : null;
+  const deliveryCents = courierFee === null ? 0
+    : Modo.customerDeliveryFeeCents(storeDeliveryDiscount, courierFee,
+        Math.round(subtotal * 100));
+  const delivery = deliveryCents / 100;
+  return { count, subtotal, delivery, courierFeeCents: courierFee,
+    deliveryDiscountCents: courierFee === null ? 0 : courierFee - deliveryCents,
+    total: subtotal + delivery };
 }
 
 function renderCartBar() {
@@ -204,7 +213,8 @@ function renderCart() {
   }));
   const t = cartTotals();
   $("#tot-products").textContent = money(t.subtotal);
-  $("#tot-delivery").textContent = money(t.delivery);
+  $("#tot-delivery").textContent = t.courierFeeCents && t.delivery === 0
+    ? "Grátis" : money(t.delivery);
   $("#tot-grand").textContent = money(t.total);
 }
 
@@ -943,6 +953,7 @@ function demoDashState() {
         3: { open: "10:30", close: "22:00" }, 4: { open: "10:30", close: "22:00" },
         5: { open: "10:30", close: "22:00" }, 6: { open: "10:30", close: "22:00" } },
       prepMinutes: 35, minOrderCents: 1500, areas: [], areasConfigured: true, paused: false, pauseUntil: null,
+      deliveryDiscount: { type: "none", value: 0, minOrderCents: 0 },
       approvalStatus: "approved",
       schedulingEnabled: true, scheduleLeadMinutes: 60, scheduleMaxDays: 7,
       settings: { notifyNewOrder: true, notifyPix: true, notifyDelivery: true, soundAlert: true },
@@ -981,6 +992,7 @@ function applyMyStore(data) {
     hours: sf?.hours || null,
     prepMinutes: sf?.prepMinutes ?? 30,
     minOrderCents: sf?.minOrderCents || 0,
+    deliveryDiscount: Modo.normalizeDeliveryDiscount(sf?.deliveryDiscount),
     areas: Array.isArray(sf?.areas) ? sf.areas : [],
     areasConfigured: sf?.areasConfigured === true,
     paused: sf?.paused === true,
@@ -1020,6 +1032,7 @@ function buildStorePayload(overrides = {}) {
     hours: s.hours || null,
     prepMinutes: Number(s.prepMinutes) || 0,
     minOrderCents: Number(s.minOrderCents) || 0,
+    deliveryDiscount: Modo.normalizeDeliveryDiscount(s.deliveryDiscount),
     pauseUntil: s.pauseUntil || null,
     settings: { ...dash.store.settings, ...(overrides.settings || {}) },
     schedulingEnabled: s.schedulingEnabled !== false,
@@ -1477,8 +1490,13 @@ function orderCardHtml(order) {
       ${order.rejectReason ? `<p><strong>Motivo da recusa:</strong> ${esc(order.rejectReason)}</p>` : ""}
       <dl class="totals">
         <div><dt>Produtos</dt><dd>${centsMoney(itemsTotal)}</dd></div>
-        <div><dt>Entrega</dt><dd>${centsMoney(order.deliveryFeeCents)}</dd></div>
-        ${order.discountCents ? `<div><dt>Desconto (cupom)</dt><dd>− ${centsMoney(order.discountCents)}</dd></div>` : ""}
+        ${(order.couponProductDiscountCents ?? order.discountCents) ? `<div><dt>Desconto (cupom nos produtos)</dt><dd>− ${centsMoney(order.couponProductDiscountCents ?? order.discountCents)}</dd></div>` : ""}
+        <div><dt>Entrega cobrada do cliente</dt><dd>${order.deliveryFeeCents === 0 ? "Grátis" : centsMoney(order.deliveryFeeCents)}</dd></div>
+        ${order.couponDeliveryDiscountCents ? `<div><dt>Cupom na entrega (custo da loja)</dt><dd>− ${centsMoney(order.couponDeliveryDiscountCents)}</dd></div>` : ""}
+        <div><dt>Motoboy: tabela (base)</dt><dd>${centsMoney(order.courierBaseFeeCents ?? order.courierFeeCents ?? order.deliveryFeeCents)}</dd></div>
+        ${order.courierExtraCents ? `<div><dt>Extra repassado ao motoboy</dt><dd>+ ${centsMoney(order.courierExtraCents)}</dd></div>` : ""}
+        <div><dt>Motoboy recebe (total)</dt><dd>${centsMoney(order.courierFeeCents ?? order.deliveryFeeCents)}</dd></div>
+        ${(order.deliveryAdjustmentCents ?? order.deliveryDiscountCents) ? `<div><dt>${(order.deliveryAdjustmentCents ?? 0) < 0 ? "Diferença da entrega que fica com a loja" : "Desconto de entrega bancado pela loja"}</dt><dd>${centsMoney(Math.abs(order.deliveryAdjustmentCents ?? order.deliveryDiscountCents))}</dd></div>` : ""}
         <div class="grand"><dt>Total no Pix</dt><dd>${centsMoney(order.totalCents)}</dd></div>
       </dl></div>` : ""}
   </article>`;
@@ -2048,7 +2066,7 @@ function renderEntrega() {
   const s = dash.store;
   dashPanel("entrega").innerHTML = `
     <h2 class="sec-title">Entrega</h2>
-    <p class="sec-sub">Escolha as regiões que a loja atende. As taxas são as vigentes da Express em Aracruz, buscadas do servidor — o cliente paga a taxa junto no Pix e o motoboy é chamado ao marcar o pedido pronto.</p>
+    <p class="sec-sub">Escolha as regiões que a loja atende. As taxas ao lado são o <strong>valor cheio que o motoboy recebe</strong>, vigente no servidor. Você pode cobrar menos do cliente, dar desconto ou entrega grátis — a diferença é custo da loja, o motoboy nunca recebe sobre promoção.</p>
     <div class="panel">
       <form class="dash-form" data-form="delivery">
         ${dash.zones.length ? `<div class="zone-list">${dash.zones.map((z) => `
@@ -2063,6 +2081,26 @@ function renderEntrega() {
         <label>Pedido mínimo (produtos, R$)
           <input name="minOrder" inputmode="decimal" value="${Modo.centsToInput(s.minOrderCents)}" placeholder="0,00">
           <small>Vazio ou zero = sem pedido mínimo. A taxa de entrega não entra nessa conta.</small></label>
+        <fieldset class="dash-fieldset"><legend>Preço de entrega para o cliente</legend>
+          <label>Como cobrar a entrega<select name="deliveryDiscountType">
+            <option value="none" ${s.deliveryDiscount?.type === "none" || !s.deliveryDiscount ? "selected" : ""}>Valor cheio da tarifa</option>
+            <option value="free" ${s.deliveryDiscount?.type === "free" ? "selected" : ""}>Entrega grátis (loja paga tudo)</option>
+            <option value="percent" ${s.deliveryDiscount?.type === "percent" ? "selected" : ""}>Desconto percentual (%)</option>
+            <option value="fixed" ${s.deliveryDiscount?.type === "fixed" ? "selected" : ""}>Desconto em reais (R$)</option>
+            <option value="price" ${s.deliveryDiscount?.type === "price" ? "selected" : ""}>Preço definido pela loja (R$)</option>
+          </select>
+          <small>Desconto e diferença são custo da loja. O motoboy sempre vê e recebe o valor cheio da tarifa.</small></label>
+          <label>Valor<input name="deliveryDiscountValue" inputmode="decimal"
+            value="${s.deliveryDiscount?.type === "percent" ? esc(s.deliveryDiscount.value) : Modo.centsToInput(s.deliveryDiscount?.value)}" placeholder="0">
+            <small>Percentual: só o número (50 = metade). Desconto/preço: valor em reais. Preço 0 = grátis.</small></label>
+          <label>Vale a partir de (produtos, R$)<input name="deliveryDiscountMinOrder" inputmode="decimal"
+            value="${Modo.centsToInput(s.deliveryDiscount?.minOrderCents)}" placeholder="0,00">
+            <small>Vazio ou zero = vale em qualquer pedido. Ex.: entrega grátis a partir de R$ 50,00.</small></label>
+          <label>Repassar ao motoboy o excedente acima da tabela (%)<input name="deliveryPassExtra" type="number" min="0" max="100" step="1"
+            value="${esc(s.deliveryDiscount?.passExtraPercent || 0)}" placeholder="0">
+            <small>Se cobrar do cliente acima da tarifa, escolha quanto do excedente vai para o motoboy (0 = nada, 100 = tudo). A tabela é o piso: ele nunca recebe menos que o valor base.</small></label>
+          ${Modo.deliveryDiscountLabel(s.deliveryDiscount, money) ? `<p class="fine">Hoje o cliente vê: <strong>${esc(Modo.deliveryDiscountLabel(s.deliveryDiscount, money))}</strong>.</p>` : ""}
+        </fieldset>
         <div class="btn-row"><button class="btn-primary" type="submit" ${dash.zones.length ? "" : "disabled"}>Salvar entrega</button></div>
       </form>
     </div>`;
@@ -2098,6 +2136,11 @@ function couponFormHtml() {
       <div class="form-grid">
         <label>Código<input name="code" required maxlength="30" value="${esc(d.code)}" placeholder="BEMVINDO10" autocomplete="off">
           <small>O cliente digita esse código no pedido.</small></label>
+        <label>Desconto em<select name="scope">
+          <option value="products" ${d.scope !== "delivery" ? "selected" : ""}>Produtos</option>
+          <option value="delivery" ${d.scope === "delivery" ? "selected" : ""}>Entrega (custo da loja)</option>
+        </select>
+        <small>Cupom de entrega não reduz o que o motoboy recebe: ele sempre ganha o valor cheio.</small></label>
         <label>Tipo de desconto<select name="type">
           <option value="percent" ${d.type === "percent" ? "selected" : ""}>Percentual (%)</option>
           <option value="fixed" ${d.type === "fixed" ? "selected" : ""}>Valor fixo (R$)</option>
@@ -2119,7 +2162,7 @@ function couponFormHtml() {
 function renderCupons() {
   dashPanel("cupons").innerHTML = `
     <h2 class="sec-title">Cupons</h2>
-    <p class="sec-sub">Desconto para atrair cliente pelo seu link. O desconto sai da loja e aparece separado no pedido.</p>
+    <p class="sec-sub">Desconto para atrair cliente pelo seu link, nos produtos ou na entrega. Tudo sai da loja e aparece separado no pedido — o motoboy sempre recebe o valor cheio da entrega.</p>
     <div class="btn-row" style="margin:12px 0">
       <button class="btn-soft" type="button" data-action="coupon-new">+ Novo cupom</button></div>
     ${dash.coupons.length ? dash.coupons.map(couponCardHtml).join("")
@@ -2278,6 +2321,8 @@ function renderRelatorios() {
         <div class="stat-card"><span>Pedidos pagos</span><strong>${stats.period.paidOrders ?? stats.period.orders}</strong><small>${stats.period.orders} no total</small></div>
         <div class="stat-card"><span>Ticket médio</span><strong>${centsMoney(stats.period.avgTicketCents)}</strong></div>
         <div class="stat-card"><span>Hoje</span><strong>${stats.today.orders} pedido(s)</strong><small>${centsMoney(stats.today.revenueCents)} · ${stats.today.delivered} entregue(s)</small></div>
+        <div class="stat-card"><span>Entrega: motoboys (valor cheio)</span><strong>${centsMoney(stats.period.courierFeesCents || 0)}</strong><small>tabela ${centsMoney(stats.period.courierBaseFeesCents || 0)} + extra repassado ${centsMoney(stats.period.courierExtraCents || 0)} · cliente pagou ${centsMoney(stats.period.customerDeliveryFeesCents || 0)}</small></div>
+        <div class="stat-card"><span>Desconto de entrega da loja</span><strong>${centsMoney(stats.period.deliveryDiscountCents || 0)}</strong><small>desconto/preço/cupom bancado pela loja no período</small></div>
       </div>
       <div class="panel"><div class="panel-head"><h2>Mais pedidos no período</h2></div>
         ${topProductsHtml(stats.period.topProducts)}</div>
@@ -2615,8 +2660,13 @@ function printOrder(order, format = "80mm") {
     ${customer.reference ? `<br>Referência: ${esc(customer.reference)}` : ""}</div>
     <hr>${lines}<hr>
     <div class="row"><span>Produtos</span><span>${centsMoney(itemsTotal)}</span></div>
-    <div class="row"><span>Entrega</span><span>${centsMoney(order.deliveryFeeCents)}</span></div>
-    ${order.discountCents ? `<div class="row"><span>Desconto</span><span>− ${centsMoney(order.discountCents)}</span></div>` : ""}
+    ${(order.couponProductDiscountCents ?? order.discountCents) ? `<div class="row"><span>Desconto (cupom produtos)</span><span>− ${centsMoney(order.couponProductDiscountCents ?? order.discountCents)}</span></div>` : ""}
+    <div class="row"><span>Entrega (cliente)</span><span>${order.deliveryFeeCents === 0 ? "Grátis" : centsMoney(order.deliveryFeeCents)}</span></div>
+    ${order.couponDeliveryDiscountCents ? `<div class="row"><span>Cupom na entrega (loja)</span><span>− ${centsMoney(order.couponDeliveryDiscountCents)}</span></div>` : ""}
+    <div class="row"><span>Motoboy: tabela (base)</span><span>${centsMoney(order.courierBaseFeeCents ?? order.courierFeeCents ?? order.deliveryFeeCents)}</span></div>
+    ${order.courierExtraCents ? `<div class="row"><span>Extra repassado ao motoboy</span><span>+ ${centsMoney(order.courierExtraCents)}</span></div>` : ""}
+    <div class="row"><span>Motoboy recebe (total)</span><span>${centsMoney(order.courierFeeCents ?? order.deliveryFeeCents)}</span></div>
+    ${(order.deliveryAdjustmentCents ?? order.deliveryDiscountCents) ? `<div class="row"><span>${(order.deliveryAdjustmentCents ?? 0) < 0 ? "Diferença que fica com a loja" : "Desconto de entrega da loja"}</span><span>${centsMoney(Math.abs(order.deliveryAdjustmentCents ?? order.deliveryDiscountCents))}</span></div>` : ""}
     <div class="row grand"><span>Total no Pix</span><span>${centsMoney(order.totalCents)}</span></div>
     ${order.notes ? `<hr><div><strong>Observação:</strong> ${esc(order.notes)}</div>` : ""}
     <hr><div class="center">Express Delivery · Pix direto para a loja · entrega pela Express Entregas</div>
@@ -2804,7 +2854,7 @@ async function quickSaveProduct(product, changes, msg) {
 
 function openCouponDraft(coupon) {
   dash.couponDraft = coupon ? {
-    id: coupon.id, code: coupon.code, type: coupon.type,
+    id: coupon.id, code: coupon.code, type: coupon.type, scope: coupon.scope || "products",
     valueInput: coupon.type === "fixed" ? Modo.centsToInput(coupon.value) : String(coupon.value),
     minOrderInput: Modo.centsToInput(coupon.minOrderCents),
     startsAtInput: toLocalInput(coupon.startsAt), endsAtInput: toLocalInput(coupon.endsAt),
@@ -3375,7 +3425,15 @@ const dashForms = {
     const minOrderRaw = String(data.get("minOrder") || "").trim();
     const minOrderCents = minOrderRaw ? Modo.parseMoneyToCents(minOrderRaw) : 0;
     if (minOrderCents === null) { toast("Pedido mínimo inválido."); return; }
-    await dashSaveStore({ areas, minOrderCents }, "Entrega salva.");
+    const { input: deliveryDiscount, error: discountError } =
+      Modo.buildDeliveryDiscountInput({
+        type: data.get("deliveryDiscountType"),
+        value: data.get("deliveryDiscountValue"),
+        minOrder: data.get("deliveryDiscountMinOrder"),
+        passExtraPercent: data.get("deliveryPassExtra"),
+      });
+    if (discountError) { toast(discountError); return; }
+    await dashSaveStore({ areas, minOrderCents, deliveryDiscount }, "Entrega salva.");
     renderDashboard();
   },
   coupon: async (form) => {
@@ -3383,6 +3441,7 @@ const dashForms = {
     const { input, error } = Modo.buildCouponInput({
       id: dash.couponDraft?.id || null,
       code: data.get("code"), type: data.get("type"), value: data.get("value"),
+      scope: data.get("scope"),
       minOrder: data.get("minOrder"), startsAt: data.get("startsAt"),
       endsAt: data.get("endsAt"), maxUses: data.get("maxUses"),
       active: data.get("active") === "on",
@@ -3584,7 +3643,7 @@ function storeInfoHtml({ areas = [], hours = null, note = "" } = {}) {
   const areaRows = (areas || []).filter((a) => a && a.zone);
   if (areaRows.length) {
     sections.push(`<h3>Entrega</h3><dl class="info-rows">${areaRows.map((a) =>
-      `<div><dt>${esc(a.zone)}</dt><dd>${money((a.deliveryFeeCents || 0) / 100)}</dd></div>`).join("")}</dl>`);
+      `<div><dt>${esc(a.zone)}</dt><dd>${a.deliveryFeeCents === 0 ? "Grátis" : money((a.deliveryFeeCents || 0) / 100)}</dd></div>`).join("")}</dl>`);
   }
   if (note) sections.push(`<p class="info-note">${esc(note)}</p>`);
   return sections.join("");
@@ -3643,8 +3702,11 @@ function storeFactsHtml(store) {
   const facts = [];
   if (store.prepMinutes) facts.push(factLine("clock",
     `Preparo estimado: <strong>${esc(store.prepMinutes)} min</strong>`));
-  if (fees.length) facts.push(factLine("bike",
-    `Entrega <strong>a partir de ${money(Math.min(...fees) / 100)}</strong>`));
+  const promo = Modo.deliveryDiscountLabel(store.deliveryDiscount, money);
+  if (promo) facts.push(factLine("bike", `<strong>${esc(promo)}</strong>`));
+  else if (fees.length) facts.push(factLine("bike",
+    Math.min(...fees) === 0 ? "Entrega <strong>grátis</strong>"
+      : `Entrega <strong>a partir de ${money(Math.min(...fees) / 100)}</strong>`));
   if (store.minOrderCents > 0) facts.push(factLine("bag",
     `Pedido mínimo: <strong>${money(store.minOrderCents / 100)}</strong> em produtos`));
   facts.push(factLine("pix", "Pagamento: <strong>Pix direto para a loja</strong>"));
@@ -3718,6 +3780,7 @@ function syncCustomerPreview() {
     document.title = "Express Delivery — demonstração";
     renderChips(); renderCatalog();
     if (dash.zones?.length) {
+      storeDeliveryDiscount = Modo.normalizeDeliveryDiscount(dash.store.deliveryDiscount);
       applyZones(dash.zones);
       $("#bairro-fine").textContent =
         "A loja é de exemplo, mas as regiões e taxas são as vigentes da Express em Aracruz, buscadas do servidor. Informe o nome do bairro e escolha a região correspondente.";
@@ -3763,6 +3826,7 @@ function syncCustomerPreview() {
         empty.hidden = false;
         empty.textContent = "Sua loja ainda não tem produtos disponíveis no cardápio. Cadastre na visão do lojista, aba Catálogo.";
       }
+      storeDeliveryDiscount = Modo.normalizeDeliveryDiscount(store.deliveryDiscount);
       applyZones(store.areas);
       $("#bairro-fine").textContent =
         "Informe o nome do bairro e a região correspondente. Na prévia do lojista nenhum pedido é criado.";
@@ -3857,6 +3921,7 @@ function emptyRealDashState() {
   state.store = { name: "", slug: "", description: "", category: "",
     logoUrl: "", coverUrl: "", whatsapp: "", phone: "", pickupAddress: "",
     hours: null, prepMinutes: 30, minOrderCents: 0, areas: [],
+    deliveryDiscount: { type: "none", value: 0, minOrderCents: 0 },
     areasConfigured: false, paused: false, pauseUntil: null,
     approvalStatus: null,
     settings: { notifyNewOrder: true, notifyPix: true, notifyDelivery: true } };
@@ -4369,11 +4434,21 @@ function applyZones(areas) {
     renderCart();
     return false;
   }
-  $("#bairro").innerHTML = list.map((a) =>
-    `<option value="${esc(a.zone)}" data-fee-cents="${Number(a.deliveryFeeCents)}">${esc(a.zone)} — ${money(Number(a.deliveryFeeCents) / 100)}</option>`).join("");
+  $("#bairro").innerHTML = list.map((a) => {
+    const courier = Number(a.courierFeeCents ?? a.deliveryFeeCents);
+    const customer = Modo.customerDeliveryFeeCents(
+      storeDeliveryDiscount, courier, Number.MAX_SAFE_INTEGER);
+    const label = customer === 0 ? "Entrega grátis" : money(customer / 100);
+    return `<option value="${esc(a.zone)}" data-fee-cents="${customer}" data-courier-fee-cents="${courier}">${esc(a.zone)} — ${label}</option>`;
+  }).join("");
   const sede = list.find((a) => /sede/i.test(a.zone)) || list[0];
   const fee = $("#hero-delivery-fee");
-  if (fee) fee.textContent = money(Number(sede.deliveryFeeCents) / 100);
+  if (fee) {
+    const customer = Modo.customerDeliveryFeeCents(storeDeliveryDiscount,
+      Number(sede.courierFeeCents ?? sede.deliveryFeeCents),
+      Number.MAX_SAFE_INTEGER);
+    fee.textContent = customer === 0 ? "grátis" : money(customer / 100);
+  }
   renderCart();
   return true;
 }

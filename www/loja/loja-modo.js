@@ -216,6 +216,7 @@
       approvalStatus: sf.approvalStatus || null,
       prepMinutes: sf.prepMinutes ?? null,
       minOrderCents: sf.minOrderCents || 0,
+      deliveryDiscount: normalizeDeliveryDiscount(sf.deliveryDiscount),
       pixConfigured,
       scheduling: {
         enabled: sf.schedulingEnabled !== false,
@@ -732,9 +733,73 @@
    * Datas em ms (mesma convenção de createdAt/pauseUntil); vazio = null. */
   function couponLabel(coupon, moneyFn) {
     if (!coupon) return "";
-    return coupon.type === "fixed"
+    const base = coupon.type === "fixed"
       ? `${moneyFn((Number(coupon.value) || 0) / 100)} de desconto`
       : `${Number(coupon.value) || 0}% de desconto`;
+    return coupon.scope === "delivery" ? `${base} na entrega` : `${base} nos produtos`;
+  }
+  /* Preço/desconto de entrega da loja (espelho do servidor): cliente
+   * paga o valor ajustado, motoboy sempre recebe a tarifa cheia.
+   * type: none|percent|fixed|free|price (price = preço final da loja). */
+  function normalizeDeliveryDiscount(cfg) {
+    const type = ["percent", "fixed", "free", "price"].includes(cfg?.type)
+      ? cfg.type : "none";
+    return { type,
+      value: Math.max(0, Math.round(Number(cfg?.value) || 0)),
+      minOrderCents: Math.max(0, Math.round(Number(cfg?.minOrderCents) || 0)),
+      passExtraPercent: Math.min(100,
+        Math.max(0, Math.round(Number(cfg?.passExtraPercent) || 0))) };
+  }
+  function deliveryDiscountLabel(cfg, moneyFn) {
+    const c = normalizeDeliveryDiscount(cfg);
+    if (c.type === "none") return "";
+    const what = c.type === "free" ? "Entrega grátis"
+      : c.type === "price" ? (c.value === 0 ? "Entrega grátis"
+          : `Entrega por ${moneyFn(c.value / 100)}`)
+      : c.type === "percent" ? `${c.value}% de desconto na entrega`
+      : `${moneyFn(c.value / 100)} de desconto na entrega`;
+    return c.minOrderCents
+      ? `${what} em pedidos a partir de ${moneyFn(c.minOrderCents / 100)} em produtos`
+      : what;
+  }
+  /* Prévia do que o cliente paga de entrega, dado o valor cheio da
+   * zona e o subtotal de produtos (centavos). Servidor recalcula. */
+  function customerDeliveryFeeCents(cfg, courierFeeCents, itemsTotalCents) {
+    const c = normalizeDeliveryDiscount(cfg);
+    const full = Math.max(0, Math.round(Number(courierFeeCents) || 0));
+    if (c.type === "none") return full;
+    if (c.minOrderCents && (itemsTotalCents || 0) < c.minOrderCents) return full;
+    if (c.type === "free") return 0;
+    if (c.type === "price") return c.value;
+    if (c.type === "percent") return full - Math.round(full * c.value / 100);
+    return full - Math.min(c.value, full);
+  }
+  function buildDeliveryDiscountInput(form) {
+    const type = ["percent", "fixed", "free", "price"].includes(form.type)
+      ? form.type : "none";
+    const minOrderCents = form.minOrder ? parseMoneyToCents(form.minOrder) : 0;
+    if (minOrderCents === null || minOrderCents < 0) {
+      return { error: "Pedido mínimo do desconto de entrega inválido." };
+    }
+    const passExtraPercent = Math.round(
+      Number(String(form.passExtraPercent ?? "0").replace(",", ".")) || 0);
+    if (passExtraPercent < 0 || passExtraPercent > 100) {
+      return { error: "Repasse ao motoboy entre 0% e 100% do excedente." };
+    }
+    if (type === "none") return { input: { type, value: 0, minOrderCents: 0, passExtraPercent } };
+    if (type === "free") return { input: { type, value: 0, minOrderCents, passExtraPercent } };
+    const value = type === "percent"
+      ? Math.round(Number(String(form.value || "").replace(",", ".")) || 0)
+      : parseMoneyToCents(form.value);
+    if (value === null || value < 0 || (type !== "price" && value === 0) ||
+        (type === "percent" && value > 100)) {
+      return { error: type === "percent"
+        ? "Desconto na entrega entre 1% e 100%."
+        : type === "price"
+          ? "Informe o preço de entrega cobrado do cliente (0 = grátis)."
+          : "Informe o valor do desconto na entrega em reais." };
+    }
+    return { input: { type, value, minOrderCents, passExtraPercent } };
   }
   function buildCouponInput(form) {
     const code = String(form.code || "").trim().toUpperCase().replace(/\s+/g, "");
@@ -742,6 +807,7 @@
       return { error: "Código do cupom: 3 a 30 letras, números, hífen ou underline, sem espaços." };
     }
     const type = form.type === "fixed" ? "fixed" : "percent";
+    const scope = form.scope === "delivery" ? "delivery" : "products";
     const value = type === "fixed"
       ? parseMoneyToCents(form.value)
       : Math.round(Number(String(form.value || "").replace(",", ".")) || 0);
@@ -763,7 +829,7 @@
     const maxUses = form.maxUses === "" || form.maxUses == null
       ? null : parseInt(form.maxUses, 10);
     if (maxUses !== null && !(maxUses >= 1)) return { error: "Limite de usos: número a partir de 1, ou vazio para ilimitado." };
-    return { input: { ...(form.id ? { id: String(form.id) } : {}), code, type, value,
+    return { input: { ...(form.id ? { id: String(form.id) } : {}), code, type, value, scope,
       minOrderCents, startsAt, endsAt, maxUses, active: form.active !== false } };
   }
 
@@ -881,6 +947,8 @@
     hoursToRows, rowsToHours, WEEK_ORDER, WEEK_LABELS, orderStatusMeta, ORDER_ACTION_LABELS,
     ORDER_FILTERS, orderMatchesFilter, parseCsvCatalog,
     couponLabel, buildCouponInput, pauseUntilFrom, imageUploadErrorMessage,
+    normalizeDeliveryDiscount, deliveryDiscountLabel,
+    customerDeliveryFeeCents, buildDeliveryDiscountInput,
     cleanErrorMessage, adminReviewErrorMessage,
   };
 });

@@ -519,7 +519,7 @@
   function askZone() {
     S.step = "zone";
     const chips = (S.store.areas || []).map((area) => ({
-      label: `${area.zone} — ${Chat.money(area.deliveryFeeCents)}`,
+      label: `${area.zone} — ${area.deliveryFeeCents === 0 ? "Entrega grátis" : Chat.money(area.deliveryFeeCents)}`,
       primary: area.zone === S.zone,
       onClick: () => { S.zone = area.zone; askComplement(); },
     }));
@@ -1220,7 +1220,7 @@
     }
     if (intent === "delivery") {
       const areas = (S.store.areas || [])
-        .map((a) => `${a.zone}: ${Chat.money(a.deliveryFeeCents)}`).join(" · ");
+        .map((a) => `${a.zone}: ${a.deliveryFeeCents === 0 ? "grátis" : Chat.money(a.deliveryFeeCents)}`).join(" · ");
       backToMenu(areas
         ? `Entrega (taxas vigentes do servidor): ${areas}. O valor final eu confirmo na cotação, pelo seu bairro.`
         : "A loja ainda não configurou as áreas de entrega.");

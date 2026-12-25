@@ -294,6 +294,8 @@ button,input,select,textarea{font:inherit}
 .dash-form input,.dash-form select,.dash-form textarea{padding:13px 14px;border:1px solid var(--line);
   border-radius:12px;font-weight:400;background:#fff;width:100%}
 .dash-form textarea{min-height:84px;resize:vertical}
+.dash-fieldset{border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:13px;margin:0}
+.dash-fieldset legend{font-weight:800;padding:0 6px}
 .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:13px}
 .btn-row{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-top:4px}
 .btn-row .btn-primary{width:auto;padding:13px 24px;min-height:50px}
