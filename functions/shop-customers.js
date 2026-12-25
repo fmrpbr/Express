@@ -30,13 +30,24 @@
 
 const crypto = require("node:crypto");
 
-const CONSENT_VERSION = "2026-12-23-v2";
+// Textos curtos aprovados por Fabio em 2026-12-25 (imagem do
+// fechamento + Meu perfil). O cliente escolhe uma única vez; pedidos
+// seguintes respeitam as escolhas salvas e alterações são só no
+// Meu perfil. O texto completo fica acessível no link do fechamento.
+const CONSENT_VERSION = "2026-12-25-v3";
 const CONSENT_TEXTS = {
-  reuse: "Guardar meu nome, telefone e endereço nesta loja para preencher meus próximos pedidos mais rápido.",
-  storeOffers: "Receber ofertas e novidades desta loja no meu WhatsApp. Posso sair quando quiser.",
-  expressOffers: "Receber ofertas e novidades da Express Delivery no meu WhatsApp. Posso sair quando quiser.",
-  crossStore: "Guardar meu nome, telefone e endereços na Express Delivery para sugerir meu último endereço quando eu pedir em outra loja da Express. Posso revogar quando quiser; nenhuma loja vê os endereços que usei em outras lojas.",
+  reuse: "Guardar meus dados nesta loja para pedir mais rápido.",
+  storeOffers: "Receber ofertas desta loja no WhatsApp.",
+  expressOffers: "Receber ofertas da Express Delivery no WhatsApp.",
+  crossStore: "Usar meu último endereço em outras lojas da Express.",
 };
+const CONSENT_FULL_TEXT = [
+  "Guardar meus dados nesta loja: nome, telefone e até 5 endereços ficam guardados só nesta loja para preencher os próximos pedidos. Sem marcar, nada é guardado para reaproveitar.",
+  "Ofertas desta loja: a loja pode enviar ofertas e novidades no seu WhatsApp por até 12 meses. Sem marcar, você não entra na base de publicidade da loja. Você pode sair quando quiser no Meu perfil.",
+  "Ofertas da Express Delivery: a Express pode enviar ofertas no seu WhatsApp por até 12 meses, em base separada que nenhuma loja acessa. A Express não vende nem compartilha sua base.",
+  "Último endereço em outras lojas: nome, telefone e endereços ficam guardados na Express para sugerir seu último endereço ao pedir em outra loja. Nenhuma loja vê os endereços usados em outras lojas. Revogar apaga esse cofre.",
+  "Cada escolha é separada e desmarcada por padrão. Você escolhe uma única vez: os próximos pedidos respeitam suas escolhas sem repetir estas opções. Para mudar ou apagar tudo, entre no Meu perfil, em Privacidade e consentimentos — o efeito é imediato. Dados guardados são apagados após 24 meses sem uso ou quando você pedir; pedidos encerrados ficam anonimizados.",
+].join("\n");
 const DAY = 86400000;
 const TOKEN_TTL_MS = 180 * DAY;
 const OFFERS_TTL_MS = 365 * DAY;
@@ -190,6 +201,8 @@ function createCustomerBase(deps) {
       favorites: reuse ? (profile.favorites || []) : [],
       summary: reuse ? (profile.summary || null) : null,
       lastOrder: reuse ? (profile.lastOrder || null) : null,
+      orders: reuse ? (profile.orders?.length ? profile.orders
+        : (profile.lastOrder ? [profile.lastOrder] : [])) : [],
       origin: profile.origin || "direto",
       firstSeenAt: profile.firstSeenAt,
       lastSeenAt: profile.lastSeenAt,
@@ -379,6 +392,9 @@ function createCustomerBase(deps) {
               })),
             })),
           };
+          next.orders = [next.lastOrder,
+            ...(base.orders || []).filter(item => item.code !== order.code)]
+            .slice(0, 20);
           if (!alreadyCounted) {
             next.summary = {
               orders: (base.summary?.orders || 0) + 1,
@@ -409,6 +425,7 @@ function createCustomerBase(deps) {
           next.preferences = {};
           next.summary = null;
           next.lastOrder = null;
+          next.orders = [];
         }
         if (anyStoreConsent && (channel === "link" || channel === "loja-chat")) {
           token = crypto.randomBytes(32).toString("base64url");
@@ -478,9 +495,22 @@ function createCustomerBase(deps) {
   }
 
   async function customerProfile(input = {}) {
-    const { storefront, profile, express, cross, now } =
+    const { storeUid, storefront, profile, express, cross, now } =
       await profileByProof(input);
+    // Promoções/cupons vigentes desta loja para o Meu perfil (só com
+    // a mesma prova segura do perfil; código é o da loja, sem dados
+    // de outros clientes).
+    const couponsRaw = profile ? await read(`shopCoupons/${storeUid}`) : null;
+    const coupons = Object.values(couponsRaw || {})
+      .filter(coupon => coupon.active !== false &&
+        (!coupon.startsAt || now >= coupon.startsAt) &&
+        (!coupon.endsAt || now <= coupon.endsAt) &&
+        (!coupon.maxUses || (coupon.usedCount || 0) < coupon.maxUses))
+      .map(coupon => ({ code: coupon.code, type: coupon.type,
+        value: coupon.value, minOrderCents: coupon.minOrderCents || 0,
+        endsAt: coupon.endsAt || null }));
     return {
+      coupons,
       store: { slug: storefront.slug, name: storefront.name },
       profile: publicProfile(profile, now),
       expressOffers: {
@@ -491,6 +521,7 @@ function createCustomerBase(deps) {
       },
       crossStore: publicCross(cross, now),
       consentTexts: CONSENT_TEXTS,
+      consentFullText: CONSENT_FULL_TEXT,
       consentVersion: CONSENT_VERSION,
     };
   }
@@ -553,7 +584,7 @@ function createCustomerBase(deps) {
           next.optOutAt = consent.storeOffers ? null : now;
           if (!consent.reuse) {
             next.addresses = []; next.favorites = []; next.preferences = {};
-            next.summary = null; next.lastOrder = null;
+            next.summary = null; next.lastOrder = null; next.orders = [];
           }
         }
         next.audit = [...(current.audit || []),

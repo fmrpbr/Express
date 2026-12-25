@@ -46,6 +46,34 @@ test("abas Pedidos e Perfil existem e usam prova segura", () => {
   assert.match(js, /orderStatus", \{ code, phone/);
   assert.match(js, /Nenhum pedido guardado neste aparelho/);
   assert.match(js, /Nenhum perfil guardado neste aparelho/);
-  assert.match(js, /data-export/);
-  assert.match(js, /data-delete/);
+  assert.match(js, /data-export-all/);
+  assert.match(js, /data-delete-account/);
+});
+
+test("Meu perfil aprovado: menu, chaves, cupons, favoritas e apagar conta", () => {
+  for (const label of ["Meus pedidos", "Endereços salvos",
+    "Promoções e cupons", "Lojas favoritas",
+    "Privacidade e consentimentos", "Apagar minha conta", "Último pedido"]) {
+    assert.match(js, new RegExp(label));
+  }
+  assert.match(js, /data-consent=/);
+  assert.match(js, /updateCustomerProfile/);
+  assert.match(js, /efeito imediato/);
+  assert.match(js, /data-addr-form/);
+  assert.match(js, /data-fav=/);
+  assert.match(css, /\.switch:checked\{background:var\(--red\)\}/);
+});
+
+test("consentimento uma única vez: bloco some e alteração é no perfil", () => {
+  const lojaHtml = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const lojaJs = fs.readFileSync(path.join(__dirname, "..", "loja.js"), "utf8");
+  assert.match(lojaHtml, /Guardar meus dados \(opcional\)/);
+  assert.match(lojaHtml, /Guardar meus dados nesta loja para pedir mais rápido\./);
+  assert.match(lojaHtml, /Você pode mudar ou apagar tudo no seu perfil\./);
+  assert.match(lojaHtml, /Entender como usamos seus dados/);
+  assert.match(lojaHtml, /id="consent-saved-note" hidden/);
+  assert.doesNotMatch(lojaHtml, /name="consentReuse" checked/);
+  assert.match(lojaJs, /express-delivery-consentimento-/);
+  assert.match(lojaJs, /consentChosen/);
+  assert.match(lojaJs, /vitrine\/\?aba=perfil/);
 });

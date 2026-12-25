@@ -215,7 +215,7 @@ test("chat: endereços nomeados, GPS sob demanda e consentimentos separados", ()
   assert.equal((ui.match(/getCurrentPosition/g) || []).length, 1);
   assert.doesNotMatch(ui, /watchPosition/);
   assert.match(ui, /crossStoreSuggestion/);
-  assert.match(ui, /Sugerir meu endereço em outra loja da Express/);
+  assert.match(ui, /Usar meu último endereço em outras lojas da Express/);
   assert.match(ui, /askConsents/);
   const input = Chat.buildCreateInput({
     slug: "loja", requestId: "r1", cart: [{ productId: "p1", qty: 1 }],

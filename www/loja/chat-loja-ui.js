@@ -351,10 +351,24 @@
             crossStore: result.crossStore?.granted === true,
           };
           S.crossWasGranted = S.consent.crossStore;
+          S.consentChosen = true;
           S.suggestedAddresses = result.crossStore?.addresses || [];
           return;
         }
       }
+      try {
+        const raw = localStorage.getItem(
+          `express-delivery-consentimento-${slug}`);
+        const choice = raw ? JSON.parse(raw) : null;
+        if (choice && typeof choice === "object") {
+          S.consent = { reuse: choice.reuse === true,
+            storeOffers: choice.storeOffers === true,
+            expressOffers: choice.expressOffers === true,
+            crossStore: choice.crossStore === true };
+          S.crossWasGranted = S.consent.crossStore;
+          S.consentChosen = true;
+        }
+      } catch { /* sem registro local */ }
       if (expressToken) {
         const suggestion = await callShop("crossStoreSuggestion",
           { slug, expressToken });
@@ -540,14 +554,16 @@
       "Sim ou não…");
   }
   function askConsents() {
+    // Escolha única: quem já escolheu não repete; alterar é no perfil.
+    if (S.consentChosen) { doQuote(); return; }
     S.step = "consents";
     const rows = [
-      ["reuse", "Guardar nesta loja"],
-      ["storeOffers", "Ofertas desta loja"],
-      ["expressOffers", "Ofertas da Express"],
-      ["crossStore", "Sugerir meu endereço em outra loja da Express"],
+      ["reuse", "Guardar meus dados nesta loja para pedir mais rápido"],
+      ["storeOffers", "Receber ofertas desta loja no WhatsApp"],
+      ["expressOffers", "Receber ofertas da Express Delivery no WhatsApp"],
+      ["crossStore", "Usar meu último endereço em outras lojas da Express"],
     ];
-    ask("Guardar seus dados é opcional e cada escolha é separada (toque para marcar/desmarcar). Sem marcar, o pedido funciona igual e nada entra na base. Desmarcar “outra loja” depois de já ter permitido revoga esse reaproveitamento.",
+    ask("Guardar meus dados (opcional). Você escolhe uma única vez, cada escolha é separada (toque para marcar/desmarcar) e depois só muda no seu perfil. Sem marcar, o pedido funciona igual.",
       [...rows.map(([name, label]) => ({
         label: `${S.consent[name] ? "✓ " : ""}${label}`,
         selected: S.consent[name],
@@ -696,6 +712,12 @@
       setBusy(false);
       if (!order?.code) throw new Error(order?.message || "O pedido não pôde ser criado agora.");
       S.order = { code: order.code, phone: S.customer.phone.replace(/\D/g, "") };
+      S.consentChosen = true;
+      try {
+        localStorage.setItem(
+          `express-delivery-consentimento-${S.store.slug}`,
+          JSON.stringify({ ...S.consent, at: Date.now() }));
+      } catch { /* sem storage */ }
       rememberOrder();
       try {
         if (order.customerProfile?.customerToken) {

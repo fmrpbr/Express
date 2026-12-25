@@ -197,6 +197,13 @@ test("consentimentos separados: reaproveitar, ofertas da loja e Express", async 
   assert.equal(byToken.profile.name, "Maria Exemplo");
   assert.equal(byToken.profile.lastOrder.items[0].productId, "prod1");
   assert.equal(byToken.expressOffers.granted, false);
+  // Meu perfil: histórico, cupons vigentes e textos curtos aprovados.
+  assert.equal(byToken.profile.orders.length, 1);
+  assert.equal(byToken.profile.orders[0].code, order.code);
+  assert.ok(Array.isArray(byToken.coupons));
+  assert.equal(byToken.consentTexts.reuse,
+    "Guardar meus dados nesta loja para pedir mais rápido.");
+  assert.match(byToken.consentFullText, /uma única vez/);
 
   const byOrder = await shop(null, { action: "customerProfile", input: {
     slug: "loja-exemplo", orderCode: order.code, phone: customer.phone,

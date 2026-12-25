@@ -638,3 +638,18 @@ body.dash-open .topbar,body.dash-open .footer{display:none}
   .dash-nav{left:50%;right:auto;transform:translateX(-50%);width:min(880px,100%);border-radius:22px 22px 0 0;border-left:1px solid #e8ebe8;border-right:1px solid #e8ebe8}
 }
 body.dash-open .chat-fab{display:none}
+
+/* Consentimentos curtos (imagem aprovada 2026-12-25): escolha única,
+ * texto completo no link, alteração só no Meu perfil. */
+.consent-box legend{display:flex;align-items:center;gap:8px;font-weight:800}
+.consent-shield{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:11px;background:#ffe7e8;color:var(--red,#e30613);flex:none}
+.consent-shield svg,.consent-ico svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.consent-tag{font-size:.72rem;font-weight:700;color:#667085;border:1px solid var(--line,#eee);border-radius:999px;padding:2px 8px}
+.consent-intro{margin:2px 0 8px}
+.consent-box .radio-row{padding:9px 0;border-top:1px solid #f3e9e9}
+.consent-box input[type="checkbox"]{width:20px;height:20px;accent-color:var(--red,#e30613)}
+.consent-ico{color:#475467;display:inline-flex;flex:none;margin-top:1px}
+.consent-note{margin:10px 0 4px}
+.consent-full summary{color:var(--red,#e30613);font-weight:700;cursor:pointer;padding:6px 0}
+.consent-full p{font-size:.86rem;line-height:1.5;color:#475467;margin:6px 0}
+.consent-saved{border:1px solid var(--line,#eee);border-radius:12px;padding:10px 12px;background:#fff}

@@ -381,6 +381,39 @@ let editingAddressId = null;
 const storedToken = (keyName) => {
   try { return localStorage.getItem(keyName) || ""; } catch { return ""; }
 };
+/* Consentimento uma única vez (Fabio, 2026-12-25): quem já escolheu
+ * nesta loja não vê o bloco de novo; as escolhas salvas valem e a
+ * alteração é só no Meu perfil. O registro local cobre também quem
+ * desmarcou tudo (sem perfil no servidor): fica só neste aparelho. */
+const consentChoiceKey = (slug) => `express-delivery-consentimento-${slug}`;
+let consentChosen = false;
+function readConsentChoice(slug) {
+  try {
+    const raw = localStorage.getItem(consentChoiceKey(slug));
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch { return null; }
+}
+function saveConsentChoice(slug, consent) {
+  if (!slug) return;
+  try {
+    localStorage.setItem(consentChoiceKey(slug), JSON.stringify({
+      reuse: consent.reuse === true,
+      storeOffers: consent.storeOffers === true,
+      expressOffers: consent.expressOffers === true,
+      crossStore: consent.crossStore === true,
+      at: Date.now(),
+    }));
+  } catch { /* sem storage: perfil no servidor continua valendo */ }
+  consentChosen = true;
+  applyConsentBox();
+}
+function applyConsentBox() {
+  const box = $("#consent-box");
+  const note = $("#consent-saved-note");
+  if (box) box.hidden = consentChosen;
+  if (note) note.hidden = !consentChosen;
+}
 function fillAddressForm(address) {
   if (!address) return;
   const form = $("#delivery-form");
@@ -529,6 +562,7 @@ function renderSavedCustomer() {
       ${profile.lastOrder?.items?.length ? `<button class="btn-soft" type="button" id="repeat-last-order">Repetir último pedido</button>` : ""}
       ${favorites.length ? `<button class="btn-ghost" type="button" id="add-favorites">Adicionar favoritos</button>` : ""}
       <button class="btn-ghost" type="button" id="customer-export">Meus dados</button>
+      <a class="btn-ghost" href="vitrine/?aba=perfil">Meu perfil</a>
       <button class="btn-ghost" type="button" id="customer-delete">Apagar meus dados</button>
     </div>
     ${favorites.length ? `<p class="fine">Favoritos: ${favorites.map((f) => esc(f.name)).join(" · ")}</p>` : ""}`;
@@ -560,6 +594,7 @@ function addSavedItems(items) {
 }
 async function loadSavedCustomer(slug) {
   savedCustomer = null; crossSuggestion = null; crossWasGranted = false;
+  consentChosen = false; applyConsentBox();
   selectedAddressId = null; editingAddressId = null;
   renderSavedCustomer();
   if (!slug || !callShop) return;
@@ -591,6 +626,12 @@ async function loadSavedCustomer(slug) {
         check("consentExpressOffers", result.expressOffers?.granted);
         crossWasGranted = result.crossStore?.granted === true;
         check("consentCrossStore", crossWasGranted);
+        saveConsentChoice(slug, {
+          reuse: profile.consents?.reuse?.granted,
+          storeOffers: profile.consents?.storeOffers?.granted,
+          expressOffers: result.expressOffers?.granted,
+          crossStore: crossWasGranted,
+        });
         if (crossWasGranted && result.crossStore?.addresses?.length) {
           crossSuggestion = { name: profile.name, phone: profile.phone,
             addresses: result.crossStore.addresses };
@@ -599,6 +640,17 @@ async function loadSavedCustomer(slug) {
       }
     } catch {
       try { localStorage.removeItem(customerTokenKey(slug)); } catch { /* ok */ }
+    }
+  }
+  if (!savedCustomer) {
+    const choice = readConsentChoice(slug);
+    if (choice) {
+      check("consentReuse", choice.reuse);
+      check("consentStoreOffers", choice.storeOffers);
+      check("consentExpressOffers", choice.expressOffers);
+      check("consentCrossStore", choice.crossStore);
+      crossWasGranted = choice.crossStore === true;
+      consentChosen = true; applyConsentBox();
     }
   }
   // Outra loja (ou mesma, sem perfil nela): só sugere se houver token
@@ -709,8 +761,10 @@ async function deleteSavedCustomer() {
     try {
       localStorage.removeItem(customerTokenKey(slug));
       localStorage.removeItem(EXPRESS_TOKEN_KEY);
+      localStorage.removeItem(consentChoiceKey(slug));
     } catch { /* ok */ }
     savedCustomer = null; crossSuggestion = null; crossWasGranted = false;
+    consentChosen = false; applyConsentBox();
     renderSavedCustomer();
     ["consentReuse", "consentStoreOffers", "consentExpressOffers",
       "consentCrossStore"].forEach((name) => {
@@ -4449,6 +4503,7 @@ async function createRealOrder(formEl) {
       return;
     }
     realOrder = { code: order.code, phone: input.customer.phone };
+    saveConsentChoice(slug, form.consent);
     if (order.customerProfile?.customerToken && slug) {
       try {
         localStorage.setItem(customerTokenKey(slug),

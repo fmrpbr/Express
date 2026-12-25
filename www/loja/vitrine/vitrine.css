@@ -95,3 +95,50 @@ h2{font-size:21px;letter-spacing:-.02em;margin:28px 0 14px}
 @media(min-width:720px){.list{grid-template-columns:1fr 1fr}.store{flex-basis:168px}}
 
 @media(max-width:380px){.top{grid-template-columns:1fr;padding-bottom:6px}.loc{justify-self:start;max-width:100%}.brand strong{font-size:18px}}
+
+/* Meu perfil (imagem aprovada 2026-12-25) */
+.card-main{flex:1;min-width:0;color:inherit;text-decoration:none;display:flex}
+.fav-btn{flex:none;border:0;background:transparent;color:#c4cdd6;padding:8px;border-radius:999px}
+.fav-btn svg{width:24px;height:24px}
+.fav-btn.on{color:var(--red)}
+.fav-btn.on svg{fill:var(--red)}
+.profile-head{display:flex;align-items:center;gap:14px;background:#fff;border:1px solid var(--line);border-radius:20px;padding:16px;margin-bottom:14px}
+.profile-avatar{width:58px;height:58px;flex:none;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font-weight:800;font-size:20px}
+.profile-who{display:grid;gap:2px;min-width:0;flex:1}
+.profile-who strong{font-size:18px;overflow-wrap:anywhere}
+.profile-who small{color:var(--muted)}
+.edit-name summary{list-style:none;cursor:pointer}
+.edit-name form{display:grid;gap:8px;margin-top:10px}
+.edit-name input,.addr-form input{padding:11px;border:1px solid #d9dee6;border-radius:12px;font:inherit;font-size:16px;width:100%}
+.menu-card{background:#fff;border:1px solid var(--line);border-radius:20px;padding:6px 16px;margin-bottom:14px}
+.menu-item{border-bottom:1px solid #f3e9e9;padding:4px 0}
+.menu-item:last-child{border-bottom:0}
+.menu-item summary,.menu-title{display:flex;align-items:center;gap:12px;padding:13px 0;cursor:pointer;list-style:none;margin:0;font-weight:700}
+.menu-item summary::-webkit-details-marker{display:none}
+.menu-ico{width:40px;height:40px;flex:none;border-radius:13px;background:var(--soft);color:var(--red);display:grid;place-items:center}
+.menu-ico svg{width:22px;height:22px}
+.menu-label{flex:1;min-width:0}
+.badge{background:var(--red);color:#fff;border-radius:999px;min-width:24px;text-align:center;padding:2px 7px;font-size:13px;font-weight:800}
+.menu-body{display:grid;gap:10px;padding:2px 0 14px}
+.menu-body h4,.menu-item h4{margin:12px 0 2px}
+.switch-row{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #f7eeee;cursor:pointer}
+.switch-label{flex:1;min-width:0;line-height:1.4}
+.switch{appearance:none;width:52px;height:30px;flex:none;border-radius:999px;background:#d9dee6;position:relative;cursor:pointer;transition:background .15s}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.25);transition:left .15s}
+.switch:checked{background:var(--red)}
+.switch:checked::after{left:25px}
+.switch:disabled{opacity:.55}
+.addr-item{border:1px solid var(--line);border-radius:14px;padding:11px 13px;line-height:1.45}
+.addr-item summary{cursor:pointer}
+.addr-form{display:grid;gap:9px;margin-top:10px}
+.addr-form label{display:grid;gap:5px;font-weight:650}
+.addr-form .switch-row{border:0;padding:4px 0}
+.coupon{display:grid;gap:4px;border:1px dashed #e5c9c9;border-radius:14px;padding:12px}
+.coupon span{color:var(--muted)}
+.coupon-code{display:flex;align-items:center;gap:10px;font-weight:800;color:var(--ink)!important;letter-spacing:.04em}
+.fav-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.fav-row a{color:inherit;text-decoration:none}
+.delete-account{display:flex;align-items:center;gap:12px;width:100%;border:0;background:transparent;color:var(--red);font-weight:800;font-size:16px;padding:13px 0;cursor:pointer;text-align:left}
+.delete-note{margin:0 0 12px}
+.last-title{margin:20px 0 10px}
+.danger{color:#b3261e}

@@ -38,6 +38,13 @@ const ICON = {
   bag: '<path d="M6 8h12l-1 12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2Z"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/>',
   chev: '<path d="m9 5 7 7-7 7"/>',
+  pin: '<path d="M12 21s-7-5.5-7-11a7 7 0 1 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/>',
+  ticket: '<path d="M3 9a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 1 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 1 0 0-4Z"/><path d="M13 7v2M13 11v2M13 15v2"/>',
+  heart: '<path d="M12 20.5S4 15.5 4 9.8A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8 2.8c0 5.7-8 10.7-8 10.7Z"/>',
+  shield: '<path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6z"/><path d="m9 12 2 2 4-4"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
+  chat: '<path d="M21 12a9 9 0 0 1-13.2 8L3 21l1.1-4.6A9 9 0 1 1 21 12Z"/>',
+  truck: '<path d="M3 7h11v10H3zM14 10h4l3 3v4h-7z"/><circle cx="7" cy="19" r="1.8"/><circle cx="17" cy="19" r="1.8"/>',
 };
 const iconFor = (category) => {
   const key = norm(category).replace(/[^a-z]/g, "");
@@ -85,6 +92,19 @@ function rail(el, list) {
     : '<p class="muted">Nenhuma loja aprovada ainda.</p>';
 }
 
+const FAV_KEY = "express-delivery-favoritas";
+function favoriteSlugs() {
+  try { return JSON.parse(localStorage.getItem(FAV_KEY) || "[]"); }
+  catch { return []; }
+}
+function toggleFavorite(slug) {
+  const list = favoriteSlugs();
+  const next = list.includes(slug)
+    ? list.filter((x) => x !== slug) : [slug, ...list].slice(0, 30);
+  try { localStorage.setItem(FAV_KEY, JSON.stringify(next)); } catch { /* ok */ }
+  return next;
+}
+
 function render() {
   const q = norm($("busca").value);
   const list = stores.filter((st) =>
@@ -98,11 +118,15 @@ function render() {
     : ord === "tempo" ? (a.prepMinutes ?? 999) - (b.prepMinutes ?? 999)
     : Number(b.acceptingOrders) - Number(a.acceptingOrders) || b.productCount - a.productCount);
   $("lista").innerHTML = list.length
-    ? list.map((st) => `<a class="card" href="${esc(st.link)}">${logo(st)}
-        <span class="card-body"><h3>${esc(st.name)}</h3>
+    ? list.map((st) => `<div class="card">${logo(st)}
+        <a class="card-main" href="${esc(st.link)}"><span class="card-body"><h3>${esc(st.name)}</h3>
         <span class="meta">${meta(st)}</span>
         ${st.description ? `<span class="desc">${esc(st.description)}</span>` : ""}
-        </span><span class="chev">${svg(ICON.chev)}</span></a>`).join("")
+        </span></a>
+        <button type="button" class="fav-btn${favoriteSlugs().includes(st.slug) ? " on" : ""}"
+          data-fav="${esc(st.slug)}" aria-pressed="${favoriteSlugs().includes(st.slug)}"
+          aria-label="Favoritar ${esc(st.name)}">${svg(ICON.heart)}</button>
+        <span class="chev">${svg(ICON.chev)}</span></div>`).join("")
     : `<p class="muted">Nenhuma loja real aprovada encontrada${category ? ` em ${esc(category)}` : ""}. Novas lojas aparecem aqui após aprovação.</p>`;
   document.querySelectorAll("[data-filter]").forEach((b) =>
     b.setAttribute("aria-pressed", String(b.dataset.filter === filter)));
@@ -159,17 +183,17 @@ async function renderPedidos() {
   const box = $("pedidos-lista");
   box.innerHTML = '<p class="muted">Buscando seus pedidos neste aparelho…</p>';
   const profiles = await loadProfiles();
-  const orders = profiles
-    .filter((p) => p.profile.lastOrder?.code)
-    .sort((a, b) => (b.profile.lastOrder.at || 0) - (a.profile.lastOrder.at || 0));
+  const orders = profiles.flatMap((p) =>
+    (p.profile.orders?.length ? p.profile.orders
+      : (p.profile.lastOrder ? [p.profile.lastOrder] : []))
+      .map((order) => ({ slug: p.slug, storeName: p.store?.name,
+        order, phone: p.profile.phone })))
+    .sort((a, b) => (b.order.at || 0) - (a.order.at || 0));
   box.innerHTML = orders.length
-    ? orders.map((p) => orderCard({
-        slug: p.slug, storeName: p.store?.name,
-        order: p.profile.lastOrder, phone: p.profile.phone,
-      })).join("")
+    ? orders.map(orderCard).join("")
     : `<div class="empty"><div class="icon">${svg(ICON.bag)}</div>
        <strong>Nenhum pedido guardado neste aparelho</strong><br>
-       Quando você pedir e permitir guardar seus dados na loja, o último pedido aparece aqui.
+       Quando você pedir e permitir guardar seus dados na loja, seu histórico aparece aqui.
        Para acompanhar um pedido feito sem guardar, use o código + telefone abaixo.</div>`;
 }
 
@@ -186,49 +210,182 @@ async function trackInto(card, code, phone) {
   }
 }
 
-function consentPill(label, granted) {
-  return `<p class="consent"><span>${esc(label)}</span>
-    <span class="pill${granted ? "" : " off"}">${granted ? "Permitido" : "Não permitido"}</span></p>`;
+const CHOICE_PREFIX = "express-delivery-consentimento-";
+function localChoices() {
+  const out = [];
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(CHOICE_PREFIX)) continue;
+      const choice = JSON.parse(localStorage.getItem(key) || "null");
+      if (choice) out.push({ slug: key.slice(CHOICE_PREFIX.length), choice });
+    }
+  } catch { /* ok */ }
+  return out;
+}
+function saveLocalChoice(slug, consent) {
+  try {
+    localStorage.setItem(CHOICE_PREFIX + slug, JSON.stringify({
+      reuse: consent.reuse === true,
+      storeOffers: consent.storeOffers === true,
+      expressOffers: consent.expressOffers === true,
+      crossStore: consent.crossStore === true, at: Date.now(),
+    }));
+  } catch { /* ok */ }
+}
+const maskPhone = (phone) => {
+  const d = String(phone || "").replace(/\D/g, "");
+  return d.length >= 4 ? `(${d.slice(0, 2)}) •••••-${d.slice(-4)}` : phone;
+};
+const initials = (name) => String(name || "?").trim().split(/\s+/)
+  .slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+function switchRow(slug, name, label, granted, icon) {
+  return `<label class="switch-row"><span class="menu-ico">${svg(icon)}</span>
+    <span class="switch-label">${esc(label)}</span>
+    <input type="checkbox" class="switch" data-consent="${esc(name)}"
+      data-consent-slug="${esc(slug)}" ${granted ? "checked" : ""}
+      aria-label="${esc(label)}"></label>`;
+}
+function consentOf(p) {
+  return {
+    reuse: p.profile.consents?.reuse?.granted === true,
+    storeOffers: p.profile.consents?.storeOffers?.granted === true,
+    expressOffers: p.expressOffers?.granted === true,
+    crossStore: p.crossStore?.granted === true,
+  };
+}
+function addressForm(slug, a, index) {
+  const v = a || { label: "Casa", street: "", number: "", complement: "",
+    neighborhood: "", isPrimary: false };
+  return `<form class="addr-form" data-addr-form="${esc(slug)}" data-addr-index="${index}">
+    <strong>${a ? esc(v.label || "Outro") : "Novo endereço"}${v.isPrimary ? " · principal" : ""}</strong>
+    <label>Nome do endereço<input name="label" maxlength="30" value="${esc(v.label || "")}" placeholder="Casa, Trabalho…"></label>
+    <label>Rua<input name="street" required value="${esc(v.street)}"></label>
+    <label>Número<input name="number" required value="${esc(v.number)}"></label>
+    <label>Complemento<input name="complement" value="${esc(v.complement || "")}"></label>
+    <label>Bairro<input name="neighborhood" required value="${esc(v.neighborhood)}"></label>
+    <label class="switch-row"><span class="switch-label">Endereço principal</span>
+      <input type="checkbox" class="switch" name="isPrimary" ${v.isPrimary ? "checked" : ""}></label>
+    <div class="btn-row"><button class="btn" type="submit">Salvar endereço</button>
+    ${a ? `<button class="btn-soft danger" type="button" data-addr-delete="${index}">Apagar</button>` : ""}</div>
+  </form>`;
 }
 
 async function renderPerfil() {
   const box = $("perfil-conteudo");
   box.innerHTML = '<p class="muted">Buscando seu perfil neste aparelho…</p>';
   const profiles = await loadProfiles();
-  if (!profiles.length) {
+  const choices = localChoices();
+  const favs = favoriteSlugs();
+  if (!profiles.length && !choices.length && !favs.length) {
     box.innerHTML = `<div class="empty"><div class="icon">${svg(ICON.user)}</div>
       <strong>Nenhum perfil guardado neste aparelho</strong><br>
-      Ao pedir em uma loja, você pode permitir guardar nome, telefone e endereços
-      para os próximos pedidos. Sem essa permissão, nada fica guardado e o pedido
-      funciona igual, acompanhado pelo código + telefone na aba Pedidos.</div>`;
+      Ao pedir em uma loja, você escolhe uma única vez o que quer guardar.
+      Sem essa permissão, nada fica guardado e o pedido funciona igual,
+      acompanhado pelo código + telefone na aba Pedidos.</div>`;
     return;
   }
-  const first = profiles[0].profile;
+  const first = profiles[0]?.profile;
+  const allOrders = profiles.flatMap((p) =>
+    (p.profile.orders?.length ? p.profile.orders
+      : (p.profile.lastOrder ? [p.profile.lastOrder] : []))
+      .map((order) => ({ slug: p.slug, storeName: p.store?.name,
+        order, phone: p.profile.phone })))
+    .sort((a, b) => (b.order.at || 0) - (a.order.at || 0));
+  const allCoupons = profiles.flatMap((p) =>
+    (p.coupons || []).map((c) => ({ ...c, slug: p.slug,
+      storeName: p.store?.name || p.slug })));
+  const favStores = favs.map((slug) =>
+    stores.find((st) => st.slug === slug) || { slug, name: slug,
+      link: `../?loja=${encodeURIComponent(slug)}&origem=vitrine` });
+  const menuRow = (icon, label, badge) =>
+    `<summary><span class="menu-ico">${svg(icon)}</span>
+      <span class="menu-label">${esc(label)}</span>
+      ${badge ? `<span class="badge">${badge}</span>` : ""}
+      <span class="chev">${svg(ICON.chev)}</span></summary>`;
   box.innerHTML = `
-    <article class="profile-card">
-      <h3>Olá, ${esc((first.name || "").split(" ")[0])}!</h3>
-      <p>${esc(first.name)} · ${esc(first.phone)}</p>
-      <p>Dados guardados somente nas lojas abaixo, com a sua permissão. Cada loja vê só a própria base.</p>
-    </article>
-    ${profiles.map((p) => `
-    <article class="profile-card" data-profile-slug="${esc(p.slug)}">
-      <h3>${esc(p.store?.name || p.slug)}</h3>
-      ${p.profile.summary ? `<p>${p.profile.summary.orders} pedido(s) guardado(s)${p.profile.summary.lastOrderAt ? ` · último em ${esc(fmtDate(p.profile.summary.lastOrderAt))}` : ""}</p>` : ""}
-      ${(p.profile.addresses || []).length ? `<div class="address-list">${p.profile.addresses.map((a) =>
-        `<div class="address"><strong>${esc(a.label || "Outro")}${a.isPrimary ? " · principal" : ""}</strong><br>
-         ${esc(a.street)}, ${esc(a.number)}${a.complement ? ` · ${esc(a.complement)}` : ""} · ${esc(a.neighborhood)}</div>`).join("")}</div>`
-        : "<p>Nenhum endereço guardado nesta loja.</p>"}
-      ${consentPill("Guardar dados nesta loja", p.profile.consents?.reuse?.granted)}
-      ${consentPill("Ofertas desta loja", p.profile.consents?.storeOffers?.granted)}
-      ${consentPill("Ofertas da Express Delivery", p.expressOffers?.granted)}
-      ${consentPill("Reaproveitar endereço entre lojas", p.crossStore?.granted)}
-      <div class="btn-row">
-        <a class="btn-soft" href="../?loja=${encodeURIComponent(p.slug)}&origem=vitrine">Abrir loja</a>
-        <button type="button" class="btn-soft" data-export>Baixar meus dados</button>
-        <button type="button" class="btn-soft" data-delete>Apagar meus dados</button>
+    ${first ? `<article class="profile-head">
+      <span class="profile-avatar" aria-hidden="true">${esc(initials(first.name))}</span>
+      <span class="profile-who"><strong>${esc(first.name)}</strong>
+      <small>${esc(maskPhone(first.phone))}</small></span>
+      <details class="edit-name"><summary class="btn-soft">Editar</summary>
+        <form data-name-form><label>Seu nome
+          <input name="nome" required value="${esc(first.name)}"></label>
+          <button class="btn" type="submit">Salvar nome</button></form>
+      </details>
+    </article>` : ""}
+    <div class="menu-card">
+      <details class="menu-item">${menuRow(ICON.bag, "Meus pedidos", allOrders.length || "")}
+        <div class="menu-body">${allOrders.length
+          ? allOrders.map(orderCard).join("")
+          : "<p>Nenhum pedido guardado. Peça em uma loja e permita guardar para ver o histórico aqui.</p>"}</div>
+      </details>
+      <details class="menu-item">${menuRow(ICON.pin, "Endereços salvos", "")}
+        <div class="menu-body">${profiles.length ? profiles.map((p) => `
+          <h4>${esc(p.store?.name || p.slug)}</h4>
+          ${(p.profile.addresses || []).map((a, i) =>
+            `<details class="addr-item"><summary><strong>${esc(a.label || "Outro")}${a.isPrimary ? " · principal" : ""}</strong><br>
+              ${esc(a.street)}, ${esc(a.number)}${a.complement ? ` · ${esc(a.complement)}` : ""} · ${esc(a.neighborhood)}</summary>
+              ${addressForm(p.slug, a, i)}</details>`).join("")}
+          ${(p.profile.addresses || []).length < 5
+            ? `<details class="addr-item"><summary>Adicionar endereço</summary>
+               ${addressForm(p.slug, null, -1)}</details>` : "<p>Limite de 5 endereços nesta loja.</p>"}
+          `).join("") : "<p>Nenhum endereço guardado. Eles aparecem aqui quando você permite guardar nesta loja.</p>"}
+        </div>
+      </details>
+      <details class="menu-item">${menuRow(ICON.ticket, "Promoções e cupons", allCoupons.length || "")}
+        <div class="menu-body">${allCoupons.length ? allCoupons.map((c) => `
+          <div class="coupon"><strong>${esc(c.storeName)}</strong>
+            <span>${c.type === "percent" ? `${c.value}% de desconto` : `${brl(c.value)} de desconto`}
+            ${c.minOrderCents ? ` · pedido mínimo ${brl(c.minOrderCents)}` : ""}
+            ${c.endsAt ? ` · até ${esc(fmtDate(c.endsAt))}` : ""}</span>
+            <span class="coupon-code">${esc(c.code)}
+              <button type="button" class="btn-soft" data-copy-coupon="${esc(c.code)}">Copiar</button></span>
+          </div>`).join("")
+          : "<p>Nenhuma promoção ativa nas suas lojas agora. Quando uma loja criar um cupom, ele aparece aqui.</p>"}
+        </div>
+      </details>
+      <details class="menu-item">${menuRow(ICON.heart, "Lojas favoritas", favStores.length || "")}
+        <div class="menu-body">${favStores.length ? favStores.map((st) => `
+          <div class="fav-row"><a href="${esc(st.link)}"><strong>${esc(st.name)}</strong></a>
+            <button type="button" class="fav-btn on" data-fav="${esc(st.slug)}"
+              aria-pressed="true" aria-label="Remover ${esc(st.name)} das favoritas">${svg(ICON.heart)}</button></div>`).join("")
+          : "<p>Toque no coração de uma loja para guardá-la aqui, neste aparelho.</p>"}
+        <p class="muted">Favoritas ficam guardadas só neste aparelho.</p></div>
+      </details>
+    </div>
+    <div class="menu-card">
+      <div class="menu-item static">
+        <p class="menu-title"><span class="menu-ico">${svg(ICON.shield)}</span>
+          <span class="menu-label">Privacidade e consentimentos</span></p>
+        <p class="muted">Você escolheu uma única vez no fechamento. Aqui você muda quando quiser, com efeito imediato. Cada loja vê só a própria base.</p>
+        ${profiles.map((p) => { const c = consentOf(p); return `
+          <h4>${esc(p.store?.name || p.slug)}</h4>
+          ${switchRow(p.slug, "reuse", "Guardar meus dados nesta loja para pedir mais rápido", c.reuse, ICON.user)}
+          ${switchRow(p.slug, "storeOffers", "Receber ofertas desta loja no WhatsApp", c.storeOffers, ICON.chat)}`; }).join("")}
+        ${profiles.length ? (() => { const c = consentOf(profiles[0]); return `
+          <h4>Express Delivery</h4>
+          ${switchRow(profiles[0].slug, "expressOffers", "Receber ofertas da Express Delivery no WhatsApp", c.expressOffers, ICON.truck)}
+          ${switchRow(profiles[0].slug, "crossStore", "Usar meu último endereço em outras lojas da Express", c.crossStore, ICON.pin)}`; })()
+          : choices.map(({ slug, choice }) => `
+          <h4>${esc(slug)} (neste aparelho)</h4>
+          ${switchRow(slug, "reuse", "Guardar meus dados nesta loja para pedir mais rápido", choice.reuse, ICON.user)}
+          ${switchRow(slug, "storeOffers", "Receber ofertas desta loja no WhatsApp", choice.storeOffers, ICON.chat)}
+          ${switchRow(slug, "expressOffers", "Receber ofertas da Express Delivery no WhatsApp", choice.expressOffers, ICON.truck)}
+          ${switchRow(slug, "crossStore", "Usar meu último endereço em outras lojas da Express", choice.crossStore, ICON.pin)}`).join("")}
+        <p class="profile-msg" aria-live="polite"></p>
+        ${profiles.length ? `<div class="btn-row">
+          <button type="button" class="btn-soft" data-export-all>Baixar meus dados</button>
+        </div>` : ""}
       </div>
-      <p class="profile-msg" aria-live="polite"></p>
-    </article>`).join("")}`;
+    </div>
+    <div class="menu-card">
+      <button type="button" class="delete-account" data-delete-account>
+        <span class="menu-ico">${svg(ICON.trash)}</span> Apagar minha conta</button>
+      <p class="muted delete-note">Apaga dados guardados, consentimentos, endereços e favoritas deste aparelho. Pedidos encerrados ficam anonimizados.</p>
+    </div>
+    ${allOrders.length ? `<h3 class="last-title">Último pedido</h3>
+      ${orderCard(allOrders[0])}` : ""}`;
 }
 
 /* ---------- Navegação ---------- */
@@ -301,36 +458,68 @@ document.addEventListener("click", async (e) => {
     return;
   }
 
-  const profileCard = e.target.closest("[data-profile-slug]");
-  if (profileCard && (e.target.closest("[data-export]") || e.target.closest("[data-delete]"))) {
-    const slug = profileCard.dataset.profileSlug;
-    const entry = (profilesLoaded || []).find((p) => p.slug === slug);
-    const msg = profileCard.querySelector(".profile-msg");
+  const favBtn = e.target.closest("[data-fav]");
+  if (favBtn) {
+    toggleFavorite(favBtn.dataset.fav);
+    render();
+    if (!$("view-perfil").hidden) renderPerfil();
+    return;
+  }
+  const copyBtn = e.target.closest("[data-copy-coupon]");
+  if (copyBtn) {
+    try { await navigator.clipboard.writeText(copyBtn.dataset.copyCoupon);
+      copyBtn.textContent = "Copiado";
+    } catch { copyBtn.textContent = copyBtn.dataset.copyCoupon; }
+    return;
+  }
+  if (e.target.closest("[data-export-all]")) {
+    const entry = (profilesLoaded || [])[0];
     if (!entry) return;
     try {
-      if (e.target.closest("[data-export]")) {
-        const data = await callShop("exportCustomerData",
-          { slug, customerToken: entry.token });
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(new Blob(
-          [JSON.stringify(data, null, 2)], { type: "application/json" }));
-        a.download = "meus-dados-express-delivery.json";
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-        msg.textContent = "Arquivo com seus dados baixado.";
-      } else {
-        if (!window.confirm("Apagar seus dados guardados nesta loja, sair das ofertas e apagar o reaproveitamento entre lojas? Pedidos encerrados ficam anonimizados.")) return;
-        await callShop("deleteCustomerProfile", { slug, customerToken: entry.token });
-        try {
-          localStorage.removeItem(TOKEN_PREFIX + slug);
-          localStorage.removeItem(EXPRESS_TOKEN_KEY);
-        } catch { /* ok */ }
-        profilesLoaded = null;
-        renderPerfil();
+      const data = await callShop("exportCustomerData",
+        { slug: entry.slug, customerToken: entry.token });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(
+        [JSON.stringify(data, null, 2)], { type: "application/json" }));
+      a.download = "meus-dados-express-delivery.json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    } catch (error) { window.alert(error.message || "Não foi possível baixar agora."); }
+    return;
+  }
+  if (e.target.closest("[data-delete-account]")) {
+    if (!window.confirm("Apagar minha conta? Dados guardados, consentimentos e endereços serão apagados e pedidos encerrados anonimizados.")) return;
+    try {
+      for (const entry of profilesLoaded || []) {
+        await callShop("deleteCustomerProfile",
+          { slug: entry.slug, customerToken: entry.token });
+        try { localStorage.removeItem(TOKEN_PREFIX + entry.slug); } catch { /* ok */ }
       }
-    } catch (error) {
-      msg.textContent = error.message || "Não foi possível concluir agora.";
-    }
+      try {
+        localStorage.removeItem(EXPRESS_TOKEN_KEY);
+        localStorage.removeItem(FAV_KEY);
+        for (const { slug } of localChoices()) {
+          localStorage.removeItem(CHOICE_PREFIX + slug);
+        }
+      } catch { /* ok */ }
+      profilesLoaded = null;
+      renderPerfil();
+    } catch (error) { window.alert(error.message || "Não foi possível apagar agora."); }
+    return;
+  }
+  const addrDelete = e.target.closest("[data-addr-delete]");
+  if (addrDelete) {
+    const form = addrDelete.closest("[data-addr-form]");
+    const slug = form.dataset.addrForm;
+    const entry = (profilesLoaded || []).find((x) => x.slug === slug);
+    if (!entry || !window.confirm("Apagar este endereço guardado?")) return;
+    const addresses = (entry.profile.addresses || [])
+      .filter((_, i) => i !== Number(addrDelete.dataset.addrDelete));
+    try {
+      await callShop("updateCustomerProfile",
+        { slug, customerToken: entry.token, addresses });
+      profilesLoaded = null; renderPerfil();
+    } catch (error) { window.alert(error.message || "Não foi possível apagar agora."); }
     return;
   }
 
@@ -366,4 +555,83 @@ $("pedido-busca").addEventListener("submit", async (e) => {
   }
 });
 
+document.addEventListener("change", async (e) => {
+  const input = e.target.closest("[data-consent]");
+  if (!input) return;
+  const slug = input.dataset.consentSlug;
+  const name = input.dataset.consent;
+  const entry = (profilesLoaded || []).find((x) => x.slug === slug);
+  const msg = document.querySelector(".profile-msg");
+  if (!entry) {
+    // Sem perfil no servidor: a escolha vive só neste aparelho.
+    const current = localChoices().find((x) => x.slug === slug)?.choice || {};
+    saveLocalChoice(slug, { ...current, [name]: input.checked });
+    if (msg) msg.textContent = "Escolha salva neste aparelho.";
+    return;
+  }
+  const consent = { ...consentOf(entry), [name]: input.checked };
+  if (name === "reuse" && !input.checked &&
+      !window.confirm("Desligar apaga endereços, favoritos e histórico guardados nesta loja. Continuar?")) {
+    input.checked = true; return;
+  }
+  input.disabled = true;
+  try {
+    await callShop("updateCustomerProfile", {
+      slug, customerToken: entry.token,
+      consent: { explicit: true, ...consent },
+    });
+    saveLocalChoice(slug, consent);
+    profilesLoaded = null;
+    await renderPerfil();
+    const next = document.querySelector(".profile-msg");
+    if (next) next.textContent = "Consentimento atualizado com efeito imediato.";
+  } catch (error) {
+    input.checked = !input.checked;
+    input.disabled = false;
+    if (msg) msg.textContent = error.message || "Não foi possível atualizar agora.";
+  }
+});
+
+document.addEventListener("submit", async (e) => {
+  const addrForm = e.target.closest("[data-addr-form]");
+  const nameForm = e.target.closest("[data-name-form]");
+  if (!addrForm && !nameForm) return;
+  e.preventDefault();
+  try {
+    if (nameForm) {
+      const nome = String(new FormData(nameForm).get("nome") || "").trim();
+      for (const entry of profilesLoaded || []) {
+        await callShop("updateCustomerProfile",
+          { slug: entry.slug, customerToken: entry.token, name: nome });
+      }
+    } else {
+      const slug = addrForm.dataset.addrForm;
+      const index = Number(addrForm.dataset.addrIndex);
+      const entry = (profilesLoaded || []).find((x) => x.slug === slug);
+      if (!entry) return;
+      const data = new FormData(addrForm);
+      const addresses = [...(entry.profile.addresses || [])];
+      const address = {
+        ...(index >= 0 ? addresses[index] : {}),
+        label: String(data.get("label") || "Outro"),
+        street: String(data.get("street") || ""),
+        number: String(data.get("number") || ""),
+        complement: String(data.get("complement") || ""),
+        neighborhood: String(data.get("neighborhood") || ""),
+        isPrimary: data.get("isPrimary") === "on",
+      };
+      if (index >= 0) addresses[index] = address;
+      else addresses.push(address);
+      await callShop("updateCustomerProfile",
+        { slug, customerToken: entry.token, addresses });
+    }
+    profilesLoaded = null;
+    renderPerfil();
+  } catch (error) {
+    window.alert(error.message || "Não foi possível salvar agora.");
+  }
+});
+
+const aba = new URLSearchParams(location.search).get("aba");
+if (aba === "perfil" || aba === "pedidos") showView(aba);
 load();

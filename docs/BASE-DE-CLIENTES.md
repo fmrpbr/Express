@@ -25,11 +25,36 @@ marketing.
 
 Sem marcar, o pedido funciona igual. Sem consentimento de ofertas, o
 cliente não aparece em segmento de publicidade nem em exportação.
-Texto e versão do consentimento (`2026-12-23-v2`) ficam registrados
-com data e origem (link, chat da loja ou Muse). Desmarcar
+Texto e versão do consentimento (`2026-12-25-v3`, textos curtos
+aprovados por Fabio em 2026-12-25) ficam registrados com data e
+origem (link, chat da loja ou Muse). O texto completo fica acessível
+no link "Entender como usamos seus dados" do fechamento.
+
+**Escolha única** (Fabio, 2026-12-25): o cliente escolhe uma única
+vez no fechamento (ou no chat). Pedidos seguintes não repetem o bloco
+de consentimentos para quem já escolheu — as escolhas salvas valem.
+Quem desmarcou tudo tem a escolha registrada só no aparelho
+(`express-delivery-consentimento-<slug>`), sem criar perfil no
+servidor. Alterações são só no **Meu perfil** (vitrine, aba Perfil),
+em Privacidade e consentimentos, com chaves por escolha e efeito
+imediato via `updateCustomerProfile` com prova segura. Desmarcar
 `crossStore` num pedido sem prova de que já havia permissão **não**
 apaga consentimento dado em outro aparelho; a revogação é explícita
 (`crossStoreRevoke:true`, perfil com prova ou `revokeCrossStore`).
+
+## Meu perfil do cliente
+
+Na vitrine (`/loja/vitrine/?aba=perfil`) e pelo link "Meu perfil" no
+fechamento da loja, sem senha: prova é o token consentido do aparelho
+(180 dias) ou código do pedido + telefone; telefone sozinho nunca
+libera. Mostra nome/telefone mascarado, Meus pedidos (histórico de
+até 20 pedidos guardados por loja, acompanhar e pedir de novo),
+Endereços salvos editáveis (até 5 por loja, principal), Promoções e
+cupons vigentes das lojas do perfil, Lojas favoritas (guardadas só
+neste aparelho, coração nos cards da vitrine), Privacidade e
+consentimentos com chaves, baixar dados e Apagar minha conta
+(apaga perfis/consentimentos/endereços/favoritas e anonimiza pedidos
+encerrados).
 
 ## Onde fica e de quem é
 
