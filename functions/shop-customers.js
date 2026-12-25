@@ -336,16 +336,22 @@ function createCustomerBase(deps) {
       phone, name: order.customer.name, granted: consent.expressOffers,
       source, slug,
     });
-    const orderAddress = addressOf(order.customer, order.neighborhood,
-      order.zone, { addressId: addressInput.addressId,
-        label: addressInput.label, makePrimary: addressInput.makePrimary,
-        now });
-    const cross = await saveCrossConsent({
-      phone, name: order.customer.name, granted: consent.crossStore,
-      revoke: consent.crossStoreRevoke, source, slug,
-      address: orderAddress, makePrimary: addressInput.makePrimary === true,
-      channel,
-    });
+    // Retirada não tem endereço de entrega: nada a guardar/sugerir.
+    const orderAddress = order.fulfillment === "pickup" ||
+        !order.customer.street
+      ? null
+      : addressOf(order.customer, order.neighborhood,
+          order.zone, { addressId: addressInput.addressId,
+            label: addressInput.label, makePrimary: addressInput.makePrimary,
+            now });
+    const cross = orderAddress || consent.crossStoreRevoke
+      ? await saveCrossConsent({
+          phone, name: order.customer.name, granted: consent.crossStore,
+          revoke: consent.crossStoreRevoke, source, slug,
+          address: orderAddress, makePrimary: addressInput.makePrimary === true,
+          channel,
+        })
+      : { granted: consent.crossStore === true, saved: false };
     const anyStoreConsent = consent.reuse || consent.storeOffers;
     const existing = await read(`shopCustomers/${storeUid}/${id}`);
     if (!anyStoreConsent && !existing) {
@@ -378,8 +384,10 @@ function createCustomerBase(deps) {
         };
         next.optOutAt = consent.storeOffers ? null : (base.optOutAt || null);
         if (consent.reuse) {
-          next.addresses = mergeAddress(base.addresses, orderAddress,
-            { makePrimary: addressInput.makePrimary === true, now });
+          next.addresses = orderAddress
+            ? mergeAddress(base.addresses, orderAddress,
+                { makePrimary: addressInput.makePrimary === true, now })
+            : (base.addresses || []);
           next.lastOrder = {
             code: order.code, at: order.createdAt, totalCents: order.totalCents,
             neighborhood: order.neighborhood, zone: order.zone,

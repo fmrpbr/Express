@@ -69,6 +69,16 @@
 // corrida nasce com expectedFee = valor cheio, nunca com o valor
 // descontado do cliente.
 //
+// Retirada no local + pagamento na entrega/retirada: a loja configura
+// pickup (ativar, instruções, tempo) e paymentConfig (Pix, dinheiro,
+// débito/crédito na maquininha, cada um com taxa percentual/fixa e
+// quem paga a taxa: cliente ou loja). Retirada não tem taxa, endereço
+// nem motoboy. Dinheiro/cartão não aguardam Pix: o pedido nasce
+// confirmado com pagamento pendente na entrega/retirada, troco
+// registrado e coleta explícita (motoboy ou loja); o lojista confirma
+// o recebimento. Taxa de pagamento nunca reduz o valor do motoboy
+// nem o piso da tabela: é acréscimo ao cliente ou custo da loja.
+//
 // Chat da loja (assistente dentro da página pública ?loja=<slug>): o
 // mesmo contrato, com channel:"loja-chat" — também exige confirmed:true
 // e força origin:"loja-chat", para o dashboard/comanda/relatórios
@@ -283,6 +293,123 @@ function applyDeliveryDiscount(config, courierFeeCents, itemsTotalCents = null) 
     courierTotalFeeCents: courierFeeCents + courierExtraCents,
   };
 }
+// Retirada no local: sem taxa, sem endereço de entrega, sem motoboy.
+function validPickupConfig(value) {
+  if (value === undefined || value === null) {
+    return { enabled: false, instructions: "", minutes: 30 };
+  }
+  fail(value && typeof value === "object" && !Array.isArray(value),
+    "Configuração de retirada inválida.", "invalid-argument");
+  return {
+    enabled: value.enabled === true,
+    instructions: text(value.instructions, 300),
+    minutes: value.minutes !== undefined
+      ? intIn(value.minutes, 0, 480, "Tempo de retirada") : 30,
+  };
+}
+function pickupOf(storefront) {
+  try { return validPickupConfig(storefront?.pickup); }
+  catch { return { enabled: false, instructions: "", minutes: 30 }; }
+}
+
+// Formas de pagamento configuráveis pela loja, com taxa da maquininha
+// (percentual em pontos-base: 300 = 3,00%, e/ou valor fixo) e quem
+// paga a taxa: "customer" (acréscimo exibido antes de fechar) ou
+// "store" (loja absorve). Nunca sai do motoboy.
+const PAYMENT_METHODS = {
+  pix: "Pix",
+  cash: "Dinheiro",
+  debit: "Cartão de débito na maquininha",
+  credit: "Cartão de crédito na maquininha",
+};
+const defaultPaymentEntry = enabled => ({
+  enabled, feePercentBps: 0, feeFixedCents: 0, feePayer: "customer",
+});
+function validPaymentConfig(value) {
+  const fallback = {
+    pix: defaultPaymentEntry(true), cash: defaultPaymentEntry(false),
+    debit: defaultPaymentEntry(false), credit: defaultPaymentEntry(false),
+  };
+  if (value === undefined || value === null) return fallback;
+  fail(typeof value === "object" && !Array.isArray(value),
+    "Formas de pagamento inválidas.", "invalid-argument");
+  const config = {};
+  for (const method of Object.keys(PAYMENT_METHODS)) {
+    const raw = value[method];
+    if (raw === undefined || raw === null) { config[method] = fallback[method]; continue; }
+    fail(typeof raw === "object" && !Array.isArray(raw),
+      "Forma de pagamento inválida.", "invalid-argument");
+    let feePercentBps = 0;
+    if (raw.feePercentBps !== undefined) {
+      feePercentBps = intIn(raw.feePercentBps, 0, 3000, "Taxa percentual de pagamento");
+    } else if (raw.feePercent !== undefined) {
+      fail(typeof raw.feePercent === "number" && raw.feePercent >= 0 && raw.feePercent <= 30,
+        "Taxa percentual de pagamento inválida.", "invalid-argument");
+      feePercentBps = Math.round(raw.feePercent * 100);
+    }
+    const feePayer = raw.feePayer === undefined ? "customer" : text(raw.feePayer, 20, true);
+    fail(["customer", "store"].includes(feePayer),
+      "Quem paga a taxa de pagamento deve ser o cliente ou a loja.", "invalid-argument");
+    config[method] = {
+      enabled: raw.enabled === true,
+      feePercentBps,
+      feeFixedCents: raw.feeFixedCents !== undefined
+        ? intIn(raw.feeFixedCents, 0, MAX_TOTAL_CENTS, "Taxa fixa de pagamento") : 0,
+      feePayer,
+    };
+  }
+  fail(Object.values(config).some(entry => entry.enabled),
+    "Ative pelo menos uma forma de pagamento.", "invalid-argument");
+  return config;
+}
+function paymentConfigOf(storefront) {
+  try { return validPaymentConfig(storefront?.paymentConfig); }
+  catch { return validPaymentConfig(null); }
+}
+const percentText = bps => `${(bps / 100).toFixed(2).replace(".", ",").replace(/,?0+$/, "")}%`;
+function paymentFeeText(entry) {
+  const parts = [];
+  if (entry.feePercentBps) parts.push(percentText(entry.feePercentBps));
+  if (entry.feeFixedCents) parts.push(`R$ ${(entry.feeFixedCents / 100).toFixed(2).replace(".", ",")}`);
+  if (!parts.length) return "sem taxa extra";
+  return entry.feePayer === "store"
+    ? `taxa de ${parts.join(" + ")} por conta da loja`
+    : `+ ${parts.join(" + ")} de taxa de pagamento`;
+}
+// Lista pública/dashboard das formas habilitadas. Pix só conta como
+// habilitado de verdade com chave configurada.
+function paymentMethodsView(storefront, pixConfigured) {
+  const config = paymentConfigOf(storefront);
+  return Object.keys(PAYMENT_METHODS)
+    .filter(method => config[method].enabled &&
+      (method !== "pix" || pixConfigured))
+    .map(method => ({
+      method, label: PAYMENT_METHODS[method], enabled: true,
+      ...config[method], feeText: paymentFeeText(config[method]),
+      onDelivery: method !== "pix",
+    }));
+}
+// Taxa sobre a base (produtos - cupom + entrega cobrada do cliente).
+function paymentFeeFor(entry, baseCents) {
+  const computed = Math.round(baseCents * entry.feePercentBps / 10000) +
+    entry.feeFixedCents;
+  return entry.feePayer === "store"
+    ? { feeCents: 0, storeFeeCostCents: computed }
+    : { feeCents: computed, storeFeeCostCents: 0 };
+}
+function validFulfillment(value) {
+  const fulfillment = text(value, 20).toLowerCase() || "delivery";
+  fail(["delivery", "pickup"].includes(fulfillment),
+    "Escolha entrega ou retirada no local.", "invalid-argument");
+  return fulfillment;
+}
+function validPaymentMethod(value) {
+  const method = text(value, 20).toLowerCase() || "pix";
+  fail(Object.hasOwn(PAYMENT_METHODS, method),
+    "Forma de pagamento inválida.", "invalid-argument");
+  return method;
+}
+
 function validOrigin(value) {
   const origin = text(value, 40).toLowerCase();
   if (!origin) return "direto";
@@ -637,7 +764,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         "para verificar novidades do pedido quando eu perguntar.",
       note: "Cole a instrução uma vez no seu Muse. Depois é só pedir " +
         "conversando (texto, áudio ou foto viram rascunho conferido " +
-        "com você). O Pix é direto para a loja e os avisos de status " +
+        "com você). Pergunte entrega ou retirada e a forma de " +
+        "pagamento (Pix direto, dinheiro ou cartão na entrega/" +
+        "retirada, conforme a loja aceitar, com troco se dinheiro). " +
+        "Os avisos de status " +
         "aparecem na conversa quando o Muse verificar as novidades; " +
         "não há push automático com a conversa fechada.",
     };
@@ -683,17 +813,35 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   function orderMessages(order) {
     const scheduled = order.scheduledFor
       ? `\nAgendado para: ${dateTimeSP(order.scheduledFor)}` : "";
+    const pickup = order.fulfillment === "pickup";
+    const payment = order.payment || { method: "pix", label: "Pix" };
     const deliveryLine = deliveryFeeLine(order);
+    const fulfillmentLine = pickup
+      ? `\nRetirada no local: sem taxa de entrega` +
+        (order.pickupInstructions ? ` (${order.pickupInstructions})` : "")
+      : `\nEntrega (${order.neighborhood} · ${order.zone}): ${deliveryLine}` +
+        (order.couponDeliveryDiscountCents
+          ? `\nCupom na entrega: - ${brl(order.couponDeliveryDiscountCents)} (custo da loja)` : "");
+    const paymentLine = payment.method === "pix"
+      ? (order.paymentFeeCents
+          ? `\nTaxa de pagamento (Pix): ${brl(order.paymentFeeCents)}` : "")
+      : `\nPagamento: ${payment.label} ${pickup ? "na retirada" : "na entrega"}` +
+        (order.paymentFeeCents
+          ? ` (taxa de pagamento: ${brl(order.paymentFeeCents)})` : "") +
+        (payment.changeForCents
+          ? `\nTroco para ${brl(payment.changeForCents)} (troco de ${brl(payment.changeCents || 0)})` : "") +
+        (payment.collectBy === "courier"
+          ? "\nO motoboy recebe esse valor do cliente e repassa à loja; a corrida dele é separada."
+          : "");
     const summaryMessage =
       `Pedido ${order.code} — ${order.storeName}\n${itemsText(order.items)}\n` +
       `Produtos: ${brl(order.itemsTotalCents)}` +
       ((order.couponProductDiscountCents ?? order.discountCents)
         ? `\nDesconto (cupom nos produtos): - ${brl(order.couponProductDiscountCents ?? order.discountCents)}` : "") +
-      `\nEntrega (${order.neighborhood} · ${order.zone}): ${deliveryLine}` +
-      (order.couponDeliveryDiscountCents
-        ? `\nCupom na entrega: - ${brl(order.couponDeliveryDiscountCents)} (custo da loja)` : "") +
-      `\nTotal no Pix: ${brl(order.totalCents)}${scheduled}`;
-    const pixMessage = AWAITING.includes(order.status) && order.pix?.brCode
+      fulfillmentLine + paymentLine +
+      `\nTotal${payment.method === "pix" ? " no Pix" : ""}: ${brl(order.totalCents)}${scheduled}`;
+    const pixMessage = payment.method === "pix" &&
+        AWAITING.includes(order.status) && order.pix?.brCode
       ? `Pague o Pix direto para a loja (${order.pix.receiverName}), ` +
         `valor exato de ${brl(order.totalCents)}. Pix copia-e-cola:\n` +
         `${order.pix.brCode}\nConfira o recebedor antes de pagar. ` +
@@ -706,7 +854,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       `${STATUS_MESSAGES[order.status] || "Pedido atualizado."}` +
       (order.scheduledFor && !["cancelled", "expired", "rejected"].includes(order.status)
         ? ` Agendado para ${dateTimeSP(order.scheduledFor)}.` : "") +
-      (delivery?.done ? " Entrega concluída."
+      (order.status === "completed" ? " Pedido retirado. Obrigado!"
+        : pickup && order.status === "ready" ? " Pronto para retirada no local."
+        : delivery?.done ? " Entrega concluída."
         : delivery?.picked ? " O motoboy já coletou e está a caminho."
         : delivery?.status === "run" ? " O motoboy aceitou e está a caminho da loja."
         : delivery ? " Corrida criada, aguardando um motoboy aceitar." : "") +
@@ -740,9 +890,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       prepMinutes: storefront.prepMinutes ?? null,
       minOrderCents: storefront.minOrderCents || 0,
       deliveryDiscount: discountConfig,
+      pickup: pickupOf(storefront),
+      paymentConfig: paymentConfigOf(storefront),
+      paymentMethods: paymentMethodsView(storefront, Boolean(pix?.key)),
       pixConfigured: Boolean(pix?.key),
       scheduling: schedulingOf(storefront),
-      acceptingOrders: open && !paused && Boolean(pix?.key) && areas.length > 0,
+      acceptingOrders: open && !paused && areas.length > 0 &&
+        paymentMethodsView(storefront, Boolean(pix?.key)).length > 0,
       muse: museInfo(slug, storefront.name),
       chat: {
         channel: "loja-chat", origin: "loja-chat", label: "Chat da loja",
@@ -801,6 +955,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           minCourierBaseFeeCents: areas.length
             ? Math.min(...areas.map(a => a.courierBaseFeeCents)) : null,
           deliveryDiscount: discountConfig,
+          pickup: pickupOf(st),
+          pickupEnabled: pickupOf(st).enabled,
+          paymentMethods: paymentMethodsView(st, true)
+            .map(m => ({ method: m.method, label: m.label, feeText: m.feeText })),
           freeDelivery: (discountConfig.type === "free" ||
               (discountConfig.type === "price" && discountConfig.value === 0)) &&
             !discountConfig.minOrderCents && areas.length > 0,
@@ -828,10 +986,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   const STATUS_MESSAGES = {
     awaiting_payment: "Pedido recebido. Pague o Pix para a loja confirmar.",
     awaiting_confirmation: "Pagamento informado. Aguardando a loja confirmar o Pix.",
-    confirmed: "Pix confirmado pela loja. Pedido em preparo em breve.",
+    confirmed: "Pedido confirmado pela loja. Em preparo em breve.",
     preparing: "A loja está preparando seu pedido.",
-    ready: "Pedido pronto, aguardando o motoboy.",
+    ready: "Pedido pronto.",
     dispatched: "Pedido saiu para entrega com o motoboy.",
+    completed: "Pedido retirado. Obrigado!",
     rejected: "A loja não pôde aceitar este pedido.",
     cancelled: "Este pedido foi cancelado.",
     expired: "Este pedido expirou sem confirmação do Pix.",
@@ -928,15 +1087,17 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   // o Muse do cliente quando ele pergunta/verifica.
   const NOTICE_POLL_SECONDS = 20;
   const NOTICE_SEQ = {
-    order_received: 1, payment_reported: 2, pix_confirmed: 3,
+    order_received: 1, payment_reported: 2, pix_confirmed: 3, confirmed: 3,
     preparing: 4, ready: 5, courier_called: 6, courier_accepted: 7,
-    picked_up: 8, courier_arrived: 9, delivered: 10,
+    picked_up: 8, courier_arrived: 9, delivered: 10, completed: 10,
     rejected: 11, expired: 11, cancelled: 11,
   };
   const NOTICE_LABELS = {
     order_received: "Pedido recebido",
     payment_reported: "Pagamento informado",
     pix_confirmed: "Pix confirmado",
+    confirmed: "Pedido confirmado",
+    completed: "Pedido retirado",
     preparing: "Em preparo",
     ready: "Pedido pronto",
     courier_called: "Motoboy chamado",
@@ -955,12 +1116,20 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
 
   function noticeMessage(order, delivery, event) {
     const courier = event.courierFirstName ? ` (${event.courierFirstName})` : "";
+    const onDelivery = order.payment && order.payment.method !== "pix";
     const texts = {
-      order_received: "Pedido recebido. Pague o Pix para a loja confirmar.",
+      order_received: onDelivery
+        ? `Pedido recebido e confirmado. Pague ${order.payment.label} ` +
+          `${order.fulfillment === "pickup" ? "na retirada" : "na entrega"}.`
+        : "Pedido recebido. Pague o Pix para a loja confirmar.",
       payment_reported: "Pagamento informado. A loja vai conferir o Pix.",
       pix_confirmed: "Pix confirmado pela loja. Seu pedido foi aceito.",
+      confirmed: "Pedido confirmado pela loja. Seu pedido foi aceito.",
+      completed: "Pedido retirado. Obrigado!",
       preparing: "A loja está preparando seu pedido.",
-      ready: "Pedido pronto, aguardando o motoboy.",
+      ready: order.fulfillment === "pickup"
+        ? "Pedido pronto para retirada no local."
+        : "Pedido pronto, aguardando o motoboy.",
       courier_called: "A loja chamou um motoboy. Aguardando aceite.",
       courier_accepted: `O motoboy${courier} aceitou e está a caminho da loja.`,
       picked_up: `O motoboy${courier} coletou seu pedido e está a caminho.`,
@@ -970,7 +1139,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       expired: "Este pedido expirou sem confirmação do Pix.",
       cancelled: "Este pedido foi cancelado.",
     };
-    const terminal = ["delivered", "rejected", "expired", "cancelled"]
+    const terminal = ["delivered", "completed", "rejected", "expired", "cancelled"]
       .includes(event.type);
     return `Pedido ${order.code} (${order.storeName}): ` +
       `${texts[event.type] || "Pedido atualizado."}` +
@@ -988,8 +1157,15 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     };
     add("order_received", order.createdAt);
     add("payment_reported", order.pixReportedAt);
-    add("pix_confirmed", order.pixConfirmedAt ||
-      (order.status === "confirmed" ? order.updatedAt : null));
+    if (!order.payment || order.payment.method === "pix") {
+      add("pix_confirmed", order.pixConfirmedAt ||
+        (order.status === "confirmed" ? order.updatedAt : null));
+    } else {
+      add("confirmed", order.confirmedAt || order.createdAt);
+    }
+    if (order.status === "completed") {
+      add("completed", order.completedAt || order.updatedAt);
+    }
     add("preparing", order.preparingAt ||
       (order.status === "preparing" ? order.updatedAt : null));
     add("ready", order.readyAt ||
@@ -1120,8 +1296,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const cursor = parseSince(input.since);
     const fresh = all.filter(event => afterCursor(event, cursor));
     const terminal = all.some(event =>
-      ["delivered", "rejected", "expired", "cancelled"].includes(event.type)) ||
-      ["rejected", "expired", "cancelled"].includes(order.status) ||
+      ["delivered", "completed", "rejected", "expired", "cancelled"].includes(event.type)) ||
+      ["completed", "rejected", "expired", "cancelled"].includes(order.status) ||
       delivery?.done === true;
     const last = all[all.length - 1] || null;
     // nextSince nunca volta atrás: sem novidade, mantém o marco dado.
@@ -1167,7 +1343,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       code: order.code, status: order.status, pixStatus: order.pixStatus,
       message: order.scheduledFor && AWAITING.includes(order.status)
         ? "Pedido agendado recebido. Pague o Pix para a loja confirmar o horário."
-        : (STATUS_MESSAGES[order.status] || "Pedido atualizado."),
+        : order.fulfillment === "pickup" && order.status === "ready"
+          ? "Pedido pronto para retirada no local."
+          : (STATUS_MESSAGES[order.status] || "Pedido atualizado."),
+      fulfillment: order.fulfillment || "delivery",
+      pickupInstructions: order.pickupInstructions || "",
+      payment: order.payment || { method: "pix", label: "Pix",
+        feeCents: 0, storeFeeCostCents: 0, feePayer: "customer",
+        changeForCents: null, changeCents: 0, collectBy: "pix",
+        status: order.pixStatus || "pending" },
+      paymentFeeCents: order.paymentFeeCents || 0,
       storeName: order.storeName, slug: order.slug,
       items: order.items.map(item => ({
         name: item.name, qty: item.qty, priceCents: item.priceCents,
@@ -1198,7 +1383,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       createdAt: order.createdAt, expiresAt: order.expiresAt || null,
       // Cliente que fechou a página recupera o copia-e-cola com
       // código+telefone enquanto o pedido aguarda pagamento.
-      pix: AWAITING.includes(order.status) ? order.pix : null,
+      pix: (!order.payment || order.payment.method === "pix") &&
+        AWAITING.includes(order.status) ? order.pix : null,
       delivery,
       updates: notice.view,
     };
@@ -1287,6 +1473,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     fail(order.status !== "expired",
       "Este pedido expirou. Faça um novo pedido ou fale com a loja.", "failed-precondition");
     fail(order.status !== "rejected", "Este pedido foi recusado pela loja.", "failed-precondition");
+    fail(!order.payment || order.payment.method === "pix",
+      "Este pedido é pago na entrega/retirada, sem Pix antecipado.", "failed-precondition");
     if (order.status === "awaiting_payment") {
       const now = clock();
       const { value } = await transact(`shopOrders/${order.id}`, current => {
@@ -1306,17 +1494,18 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const order = await orderByCode(input.code, input.phone);
     fail(order.scheduledFor, "Só pedidos agendados podem ser cancelados por aqui. Fale com a loja.",
       "failed-precondition");
-    fail(!["dispatched", "rejected", "expired", "cancelled"].includes(order.status),
+    fail(!["dispatched", "completed", "rejected", "expired", "cancelled"].includes(order.status),
       "Este pedido não pode mais ser cancelado por aqui. Fale com a loja.",
       "failed-precondition");
     const now = clock();
     const { value } = await transact(`shopOrders/${order.id}`, current => {
-      if (!current || ["dispatched", "rejected", "expired", "cancelled"].includes(current.status)) {
+      if (!current || ["dispatched", "completed", "rejected", "expired", "cancelled"].includes(current.status)) {
         return undefined;
       }
       return { ...current, status: "cancelled", pixStatus: "cancelled",
         cancelledAt: now, cancelledBy: "customer", expiresAt: null, updatedAt: now,
-        refundNote: ["confirmed", "preparing", "ready"].includes(current.status)
+        refundNote: ["confirmed", "preparing", "ready"].includes(current.status) &&
+            (!current.payment || current.payment.method === "pix")
           ? "Pix já confirmado: a loja devolve direto ao cliente." : null };
     });
     return publicOrderView(value || await read(`shopOrders/${order.id}`) || order);
@@ -1326,7 +1515,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const order = await orderByCode(input.code, input.phone);
     fail(order.scheduledFor, "Só pedidos agendados podem ser remarcados por aqui. Fale com a loja.",
       "failed-precondition");
-    fail(!["dispatched", "rejected", "expired", "cancelled", "ready"].includes(order.status),
+    fail(!["dispatched", "completed", "rejected", "expired", "cancelled", "ready"].includes(order.status),
       "Este pedido não pode mais ser remarcado. Fale com a loja.", "failed-precondition");
     const storefront = await read(`storefronts/${order.storeUid}`);
     fail(storefront, "Loja não encontrada.", "not-found");
@@ -1335,7 +1524,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const customerConsent = customers.parseConsent(input.customerConsent);
     fail(scheduledFor, "Informe o novo horário.", "invalid-argument");
     const { value } = await transact(`shopOrders/${order.id}`, current => {
-      if (!current || ["dispatched", "rejected", "expired", "cancelled", "ready"].includes(current.status)) {
+      if (!current || ["dispatched", "completed", "rejected", "expired", "cancelled", "ready"].includes(current.status)) {
         return undefined;
       }
       return { ...current, scheduledFor, rescheduledAt: now, updatedAt: now,
@@ -1399,7 +1588,17 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   // criar) e createOrder: cotação e pedido nunca divergem de regra.
   // neighborhood vazio = cotação só de produtos (sem taxa/total final).
   async function priceCart({ storeUid, storefront, requestedItems,
-      neighborhood, selectedZone, couponCode, now }) {
+      neighborhood, selectedZone, couponCode, now,
+      fulfillment = "delivery", paymentMethod = "pix" }) {
+    const pickup = fulfillment === "pickup";
+    if (pickup) {
+      fail(pickupOf(storefront).enabled,
+        "Esta loja não oferece retirada no local.", "failed-precondition");
+    }
+    const paymentEntry = paymentConfigOf(storefront)[paymentMethod];
+    fail(paymentEntry?.enabled,
+      `Esta loja não aceita ${PAYMENT_METHODS[paymentMethod]} neste pedido.`,
+      "failed-precondition");
     const catalog = await read(`catalogs/${storeUid}`);
     const items = requestedItems.map(requested => {
       const product = catalog?.products?.[requested.productId];
@@ -1441,6 +1640,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       fail(itemsTotalCents >= (coupon.minOrderCents || 0),
         "O pedido está abaixo do valor mínimo deste cupom.", "failed-precondition");
       coupon.scope = coupon.scope === "delivery" ? "delivery" : "products";
+      fail(!(pickup && coupon.scope === "delivery"),
+        "Cupom de entrega não vale para retirada no local.", "failed-precondition");
       if (coupon.scope === "products") {
         couponProductDiscountCents = coupon.type === "percent"
           ? Math.floor(itemsTotalCents * coupon.value / 100)
@@ -1456,7 +1657,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     let zone = null, deliveryFee = null, courierFee = null, courierBaseFee = null,
       courierExtra = 0, deliveryDiscount = 0,
       deliveryAdjustment = 0, couponDeliveryDiscountCents = 0;
-    if (neighborhood || selectedZone) {
+    if (pickup) {
+      // Retirada: taxa zero para o cliente e nenhum motoboy envolvido.
+      deliveryFee = 0; courierFee = 0; courierBaseFee = 0;
+    } else if (neighborhood || selectedZone) {
       zone = selectedZone || "";
       if (!zone) {
         const mismatched = Tariffs.mismatchedNeighborhoodZones(
@@ -1484,8 +1688,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         discountCents = couponDeliveryDiscountCents;
       }
     }
-    const totalCents = deliveryFee === null ? null
+    // Taxa de pagamento (maquininha etc.): sobre produtos - cupom +
+    // entrega cobrada do cliente. Acréscimo ao cliente ou custo da
+    // loja, conforme config; nunca reduz o motoboy/piso da tabela.
+    const paymentBaseCents = deliveryFee === null ? null
       : itemsTotalCents - couponProductDiscountCents + deliveryFee;
+    const paymentFee = paymentBaseCents === null
+      ? { feeCents: null, storeFeeCostCents: null }
+      : paymentFeeFor(paymentEntry, paymentBaseCents);
+    const totalCents = paymentBaseCents === null ? null
+      : paymentBaseCents + paymentFee.feeCents;
     if (totalCents !== null) {
       fail(totalCents <= MAX_TOTAL_CENTS, "Valor do pedido acima do limite.", "invalid-argument");
     }
@@ -1495,7 +1707,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       courierBaseFeeCents: courierBaseFee, courierExtraCents: courierExtra,
       deliveryDiscountCents: deliveryDiscount,
       deliveryAdjustmentCents: deliveryAdjustment,
-      deliveryDiscount: discountConfig, totalCents };
+      deliveryDiscount: discountConfig, totalCents,
+      fulfillment, pickup: pickupOf(storefront),
+      paymentMethod, paymentLabel: PAYMENT_METHODS[paymentMethod],
+      paymentEntry, paymentFeeCents: paymentFee.feeCents,
+      storeFeeCostCents: paymentFee.storeFeeCostCents };
   }
 
   // Cotação da sacola para a conversa (Muse) e para o link: monta e
@@ -1509,19 +1725,30 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const { storeUid, storefront } = await storefrontBySlug(slug);
     const now = clock();
     const requestedItems = normalizeRequestedItems(input);
-    const neighborhood = text(input.neighborhood, 120);
+    const fulfillment = validFulfillment(input.fulfillment);
+    const paymentMethod = validPaymentMethod(input.paymentMethod);
+    const neighborhood = fulfillment === "pickup" ? "" : text(input.neighborhood, 120);
     const scheduledFor = validScheduledFor(storefront, input.scheduledFor, now);
     const customerConsent = customers.parseConsent(input.customerConsent);
     const priced = await priceCart({
       storeUid, storefront, requestedItems, neighborhood,
-      selectedZone: text(input.selectedZone, 120),
+      selectedZone: fulfillment === "pickup" ? "" : text(input.selectedZone, 120),
       couponCode: text(input.couponCode, 40).toUpperCase(), now,
+      fulfillment, paymentMethod,
     });
+    const changeForCents = input.changeForCents !== undefined && input.changeForCents !== null
+      ? intIn(input.changeForCents, 0, MAX_TOTAL_CENTS, "Troco para") : null;
+    fail(paymentMethod === "cash" || !changeForCents,
+      "Troco só vale para pagamento em dinheiro.", "invalid-argument");
+    fail(!changeForCents || priced.totalCents === null || changeForCents >= priced.totalCents,
+      "O valor do troco precisa ser maior ou igual ao total.", "invalid-argument");
     const pix = await read(`storefrontPix/${storeUid}`);
     const open = openNow(storefront, now);
     const paused = storefront.paused === true || Number(storefront.pauseUntil) > now;
     const warnings = [];
-    if (!pix?.key) warnings.push("A loja ainda não configurou o Pix para receber pedidos.");
+    if (paymentMethod === "pix" && !pix?.key) {
+      warnings.push("A loja ainda não configurou o Pix para receber pedidos.");
+    }
     if (scheduledFor) {
       if (storefront.paused === true || Number(storefront.pauseUntil) > scheduledFor) {
         warnings.push("A loja estará pausada no horário escolhido.");
@@ -1543,13 +1770,23 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       (priced.couponProductDiscountCents
         ? `\nDesconto (cupom nos produtos): - ${brl(priced.couponProductDiscountCents)}` : "") +
       (priced.deliveryFeeCents === null ? ""
-        : `\nEntrega (${neighborhood} · ${priced.zone}): ${deliveryFeeLine(priced)}` +
-          (priced.couponDeliveryDiscountCents
-            ? `\nCupom na entrega: - ${brl(priced.couponDeliveryDiscountCents)} (custo da loja)` : "") +
-          (priced.deliveryDiscount?.minOrderCents &&
-            !priced.deliveryDiscountCents
-            ? `\n${deliveryPromoText(priced.deliveryDiscount)}` : "") +
-          `\nTotal no Pix: ${brl(priced.totalCents)}`) +
+        : (fulfillment === "pickup"
+            ? `\nRetirada no local: sem taxa de entrega` +
+              (priced.pickup.instructions ? ` (${priced.pickup.instructions})` : "")
+            : `\nEntrega (${neighborhood} · ${priced.zone}): ${deliveryFeeLine(priced)}` +
+              (priced.couponDeliveryDiscountCents
+                ? `\nCupom na entrega: - ${brl(priced.couponDeliveryDiscountCents)} (custo da loja)` : "") +
+              (priced.deliveryDiscount?.minOrderCents &&
+                !priced.deliveryDiscountCents
+                ? `\n${deliveryPromoText(priced.deliveryDiscount)}` : "")) +
+          `\nPagamento: ${priced.paymentLabel}` +
+          (paymentMethod !== "pix"
+            ? ` ${fulfillment === "pickup" ? "na retirada" : "na entrega"}` : "") +
+          (priced.paymentFeeCents
+            ? ` (taxa de pagamento: ${brl(priced.paymentFeeCents)})` : "") +
+          (changeForCents
+            ? `\nTroco para ${brl(changeForCents)} (troco de ${brl(changeForCents - priced.totalCents)})` : "") +
+          `\nTotal${paymentMethod === "pix" ? " no Pix" : ""}: ${brl(priced.totalCents)}`) +
       (scheduledFor ? `\nAgendado para: ${dateTimeSP(scheduledFor)}` : "") +
       (warnings.length ? `\n${warnings.join("\n")}` : "");
     return {
@@ -1567,6 +1804,26 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       couponProductDiscountCents: priced.couponProductDiscountCents,
       couponDeliveryDiscountCents: priced.couponDeliveryDiscountCents,
       deliveryDiscount: priced.deliveryDiscount,
+      fulfillment, pickup: priced.pickup,
+      paymentMethod, paymentLabel: priced.paymentLabel,
+      paymentFeeCents: priced.paymentFeeCents,
+      storeFeeCostCents: priced.storeFeeCostCents,
+      payment: {
+        method: paymentMethod, label: priced.paymentLabel,
+        feeCents: priced.paymentFeeCents,
+        storeFeeCostCents: priced.storeFeeCostCents,
+        feePayer: priced.paymentEntry.feePayer,
+        feePercentBps: priced.paymentEntry.feePercentBps,
+        feeFixedCents: priced.paymentEntry.feeFixedCents,
+        feeText: paymentFeeText(priced.paymentEntry),
+        changeForCents,
+        changeCents: changeForCents && priced.totalCents !== null
+          ? changeForCents - priced.totalCents : 0,
+        collectBy: paymentMethod === "pix" ? "pix"
+          : fulfillment === "pickup" ? "store" : "courier",
+        status: paymentMethod === "pix" ? "pending" : "pending_on_delivery",
+      },
+      paymentMethods: paymentMethodsView(storefront, Boolean(pix?.key)),
       totalCents: priced.totalCents, scheduledFor,
       minOrderCents, belowMinOrderCents,
       openNow: open, paused, pixConfigured: Boolean(pix?.key),
@@ -1574,11 +1831,12 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       summaryMessage,
       confirmationMessage: canOrder
         ? `${summaryMessage}\nPosso confirmar o pedido assim? ` +
-          "Responda \"sim\" que eu crio o pedido e te passo o Pix " +
-          "direto da loja. Se algo estiver errado, me diga o que mudar."
+          "Responda \"sim\" que eu crio o pedido" +
+          (paymentMethod === "pix" ? " e te passo o Pix direto da loja" : "") +
+          ". Se algo estiver errado, me diga o que mudar."
         : summaryMessage,
       nextStep: canOrder
-        ? "Mostre o resumo e o endereço completo ao cliente e só crie " +
+        ? "Mostre o resumo" + (fulfillment === "pickup" ? " e as instruções de retirada" : " e o endereço completo") + " ao cliente e só crie " +
           "o pedido (createOrder channel:muse ou loja-chat, " +
           "confirmed:true, requestId único) depois do \"sim\" " +
           "explícito dele."
@@ -1608,16 +1866,24 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     // Itens e cliente normalizados antes da idempotência: a impressão
     // digital decide se um requestId repetido é o mesmo pedido.
     const requestedItems = normalizeRequestedItems(input);
+    const fulfillment = validFulfillment(input.fulfillment);
+    const paymentMethod = validPaymentMethod(input.paymentMethod);
+    const changeForCents = input.changeForCents !== undefined && input.changeForCents !== null
+      ? intIn(input.changeForCents, 0, MAX_TOTAL_CENTS, "Troco para") : null;
+    fail(paymentMethod === "cash" || !changeForCents,
+      "Troco só vale para pagamento em dinheiro.", "invalid-argument");
     const customerInput = input.customer || {};
     const customer = {
       name: text(customerInput.name, 120, true),
       phone: normalizePhone(customerInput.phone),
-      street: text(customerInput.street, 160, true),
-      number: text(customerInput.number, 40, true),
+      // Retirada não pede endereço de entrega.
+      street: text(customerInput.street, 160, fulfillment === "delivery"),
+      number: text(customerInput.number, 40, fulfillment === "delivery"),
       complement: text(customerInput.complement, 120),
       reference: text(customerInput.reference, 160),
     };
-    const neighborhood = text(input.neighborhood, 120, true);
+    const neighborhood = fulfillment === "pickup" ? ""
+      : text(input.neighborhood, 120, true);
     const notes = text(input.notes, 500);
     const couponCode = text(input.couponCode, 40).toUpperCase();
     const origin = channel !== "link" ? channel : validOrigin(input.origin);
@@ -1634,8 +1900,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     };
     const fingerprint = sha256(JSON.stringify({
       slug, requestedItems, customer, neighborhood, couponCode, origin, channel, scheduledFor,
-      selectedZone: text(input.selectedZone, 120), notes, customerConsent,
-      addressInput,
+      selectedZone: fulfillment === "pickup" ? "" : text(input.selectedZone, 120),
+      notes, customerConsent, addressInput,
+      fulfillment, paymentMethod, changeForCents,
     }));
     const orderId = `shop_${sha256(`${storeUid}:${requestId}`).slice(0, 32)}`;
     const existing = await read(`shopOrders/${orderId}`);
@@ -1649,7 +1916,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       });
       return {
         ...(await publicOrderView(order)),
-        pix: order.status === "expired" || order.status === "rejected" ? null : order.pix,
+        pix: order.status === "expired" || order.status === "rejected" ||
+          (order.payment && order.payment.method !== "pix") ? null : order.pix,
         requestId, duplicated: true, customerProfile,
       };
     }
@@ -1665,21 +1933,27 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       fail(openNow(storefront, now), "A loja está fechada neste horário.", "failed-precondition");
     }
     const pix = await read(`storefrontPix/${storeUid}`);
-    fail(pix?.key && pix.receiverName && pix.city,
-      "A loja ainda não configurou o Pix para receber pedidos.", "failed-precondition");
+    if (paymentMethod === "pix") {
+      fail(pix?.key && pix.receiverName && pix.city,
+        "A loja ainda não configurou o Pix para receber pedidos.", "failed-precondition");
+    }
 
     // Preço sempre do catálogo no servidor (priceCart, mesma regra da
     // cotação); qualquer preço vindo do cliente é ignorado.
     const priced = await priceCart({
       storeUid, storefront, requestedItems, neighborhood,
-      selectedZone: text(input.selectedZone, 120), couponCode, now,
+      selectedZone: fulfillment === "pickup" ? "" : text(input.selectedZone, 120),
+      couponCode, now, fulfillment, paymentMethod,
     });
     const { items, itemsTotalCents, coupon, discountCents,
       zone, deliveryFeeCents: feeCents, courierFeeCents,
       courierBaseFeeCents, courierExtraCents,
       deliveryDiscountCents, deliveryAdjustmentCents, deliveryDiscount,
       couponProductDiscountCents, couponDeliveryDiscountCents,
+      paymentFeeCents, storeFeeCostCents,
       totalCents } = priced;
+    fail(!changeForCents || changeForCents >= totalCents,
+      "O valor do troco precisa ser maior ou igual ao total.", "invalid-argument");
     fail(itemsTotalCents >= (storefront.minOrderCents || 0),
       "O pedido está abaixo do valor mínimo da loja.", "failed-precondition");
 
@@ -1708,16 +1982,36 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     fail(code, "Não foi possível gerar o código do pedido. Tente novamente.", "internal");
 
     const txid = `EXP${code}`;
-    let brCode;
-    try {
-      brCode = buildPixBrCode({
-        key: pix.key, receiverName: pix.receiverName, city: pix.city,
-        amountCents: totalCents, txid,
-      });
-    } catch (error) {
-      throw new ShopError("failed-precondition",
-        "A configuração de Pix da loja está inválida. Avise a loja.");
+    let brCode = null;
+    if (paymentMethod === "pix") {
+      try {
+        brCode = buildPixBrCode({
+          key: pix.key, receiverName: pix.receiverName, city: pix.city,
+          amountCents: totalCents, txid,
+        });
+      } catch (error) {
+        throw new ShopError("failed-precondition",
+          "A configuração de Pix da loja está inválida. Avise a loja.");
+      }
     }
+    const onDeliveryPayment = paymentMethod !== "pix";
+    const payment = {
+      method: paymentMethod, label: PAYMENT_METHODS[paymentMethod],
+      feeCents: paymentFeeCents, storeFeeCostCents,
+      feePayer: priced.paymentEntry.feePayer,
+      feePercentBps: priced.paymentEntry.feePercentBps,
+      feeFixedCents: priced.paymentEntry.feeFixedCents,
+      feeText: paymentFeeText(priced.paymentEntry),
+      changeForCents: paymentMethod === "cash" ? changeForCents : null,
+      changeCents: paymentMethod === "cash" && changeForCents
+        ? changeForCents - totalCents : 0,
+      // Quem recebe do cliente: Pix direto, motoboy na entrega
+      // (repassa à loja; corrida separada) ou a loja na retirada.
+      collectBy: paymentMethod === "pix" ? "pix"
+        : fulfillment === "pickup" ? "store" : "courier",
+      collectAmountCents: onDeliveryPayment ? totalCents : 0,
+      status: onDeliveryPayment ? "pending_on_delivery" : "pending",
+    };
     const order = {
       id: orderId, code, storeUid, slug, storeName: storefront.name,
       cityId: storefront.cityId || City.PILOT,
@@ -1731,16 +2025,28 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       courierBaseFeeCents, courierExtraCents,
       deliveryDiscountCents, deliveryAdjustmentCents,
       deliveryDiscount, totalCents,
+      fulfillment,
+      pickupInstructions: fulfillment === "pickup"
+        ? pickupOf(storefront).instructions : "",
+      pickupMinutes: fulfillment === "pickup" ? pickupOf(storefront).minutes : null,
+      payment, paymentFeeCents,
       zone, neighborhood, customer, notes, origin, channel, scheduledFor, prepMinutes: storefront.prepMinutes ?? 30,
-      status: "awaiting_payment", pixStatus: "pending",
-      pix: { brCode, receiverName: pix.receiverName, txid, amountCents: totalCents },
+      // Dinheiro/cartão: nasce confirmado, pagamento na entrega/
+      // retirada confirmado depois pelo lojista. Pix: aguarda Pix.
+      status: onDeliveryPayment ? "confirmed" : "awaiting_payment",
+      confirmedAt: onDeliveryPayment ? now : null,
+      pixStatus: onDeliveryPayment ? "on_delivery" : "pending",
+      pix: paymentMethod === "pix"
+        ? { brCode, receiverName: pix.receiverName, txid, amountCents: totalCents }
+        : null,
       requestId, fingerprint, deliveryOrderId: null,
       createdAt: now, updatedAt: now,
       // Agendado: Pix pode ser pago até perto do preparo, sem expirar em 30 min.
-      expiresAt: scheduledFor
-        ? Math.max(now + PAYMENT_WINDOW_MS,
-            scheduledFor - Math.max(15, storefront.prepMinutes ?? 30) * 60000)
-        : now + PAYMENT_WINDOW_MS,
+      expiresAt: onDeliveryPayment ? null
+        : scheduledFor
+          ? Math.max(now + PAYMENT_WINDOW_MS,
+              scheduledFor - Math.max(15, storefront.prepMinutes ?? 30) * 60000)
+          : now + PAYMENT_WINDOW_MS,
     };
     // Idempotência: o id determinístico + transação fazem um retry com o
     // mesmo requestId devolver o mesmo pedido, sem duplicar.
@@ -1760,7 +2066,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         // Limite atingido entre a validação e a criação: cancela o pedido
         // recém-criado sem cobrar nada (Pix ainda não foi pago).
         await transact(`shopOrders/${orderId}`, current =>
-          current && current.status === "awaiting_payment"
+          current && ["awaiting_payment", "confirmed"].includes(current.status)
             ? { ...current, status: "rejected", pixStatus: "rejected",
                 rejectReason: "Cupom esgotado.", expiresAt: null, updatedAt: now }
             : undefined);
@@ -1781,7 +2087,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     });
     return {
       ...(await publicOrderView(finalOrder)),
-      pix: finalOrder.pix, requestId, duplicated: !created.committed,
+      pix: finalOrder.payment?.method === "pix" ? finalOrder.pix : null,
+      requestId, duplicated: !created.committed,
       customerProfile,
     };
   }
@@ -1811,7 +2118,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         .map(([id, coupon]) => ({ id, ...coupon }))
         .sort((a, b) => a.code.localeCompare(b.code)),
       zones: zonesView(Object.keys(rates.zones || {}), rates, config, now),
-      storefront: storefront ? { storeUid: uid, ...storefront } : null,
+      storefront: storefront ? { storeUid: uid, ...storefront,
+        pickup: pickupOf(storefront),
+        paymentConfig: paymentConfigOf(storefront),
+        paymentMethods: paymentMethodsView(storefront, Boolean(pix?.key)),
+      } : null,
       pix: pix?.key
         ? { configured: true, keyMasked: maskPixKey(pix.key),
             receiverName: pix.receiverName, city: pix.city, updatedAt: pix.updatedAt || null }
@@ -1885,6 +2196,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       deliveryDiscount: input.deliveryDiscount !== undefined
         ? validDeliveryDiscount(input.deliveryDiscount)
         : deliveryDiscountOf(existing),
+      pickup: input.pickup !== undefined
+        ? validPickupConfig(input.pickup) : pickupOf(existing),
+      paymentConfig: input.paymentConfig !== undefined
+        ? validPaymentConfig(input.paymentConfig)
+        : paymentConfigOf(existing),
       areas,
       areasConfigured: areasExplicit ? true : existing?.areasConfigured === true,
       schedulingEnabled: input.schedulingEnabled !== undefined
@@ -2208,9 +2524,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
 
   const OWNER_STATUS_LABELS = {
     awaiting_payment: "Aguardando Pix", awaiting_confirmation: "Conferir Pix",
-    confirmed: "Pix confirmado", preparing: "Em preparo", ready: "Pronto",
-    dispatched: "Saiu para entrega", rejected: "Recusado", expired: "Expirado",
-    cancelled: "Cancelado",
+    confirmed: "Confirmado", preparing: "Em preparo", ready: "Pronto",
+    dispatched: "Saiu para entrega", completed: "Retirado",
+    rejected: "Recusado", expired: "Expirado", cancelled: "Cancelado",
   };
   async function ownerOrderView(order) {
     const { fingerprint, pix, customerNotice, ...view } = order;
@@ -2225,6 +2541,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     view.couponProductDiscountCents =
       order.couponProductDiscountCents ?? (order.discountCents || 0);
     view.couponDeliveryDiscountCents = order.couponDeliveryDiscountCents || 0;
+    view.fulfillment = order.fulfillment || "delivery";
+    view.pickupInstructions = order.pickupInstructions || "";
+    view.payment = order.payment || { method: "pix", label: "Pix",
+      feeCents: 0, storeFeeCostCents: 0, feePayer: "customer",
+      changeForCents: null, changeCents: 0, collectBy: "pix",
+      status: order.pixStatus || "pending" };
+    view.paymentFeeCents = order.paymentFeeCents || 0;
     // Dashboard: última consulta do cliente e último aviso visto,
     // sem o histórico de eventos nem link de rastreio na listagem.
     view.customerNotice = noticeSummary(order);
@@ -2233,7 +2556,15 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const delivery = await deliveryView(order);
     const delivered = delivery?.done === true;
     return { ...view, delivery, delivered,
-      statusLabel: delivered ? "Entregue" : (OWNER_STATUS_LABELS[order.status] || order.status) };
+      statusLabel: delivered ? "Entregue"
+        : view.fulfillment === "pickup" && order.status === "ready"
+          ? "Pronto para retirada"
+          : view.fulfillment === "pickup" && order.status === "confirmed"
+            ? "Confirmado · retirada"
+            : order.payment && order.payment.method !== "pix" &&
+                order.status === "confirmed"
+              ? "Confirmado · pagar na entrega"
+              : (OWNER_STATUS_LABELS[order.status] || order.status) };
   }
 
   async function listOrders(auth, input = {}) {
@@ -2265,12 +2596,17 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
 
   async function confirmPix(auth, input = {}) {
     const { order } = await transition(auth, input, (current, now, uid) => {
+      fail(!current.payment || current.payment.method === "pix",
+        "Este pedido é pago na entrega/retirada; confirme o recebimento ao entregar/retirar.");
       if (["confirmed", "preparing", "ready", "dispatched"].includes(current.status)) return undefined;
       fail(AWAITING.includes(current.status),
         current.status === "expired"
           ? "Este pedido expirou sem confirmação. Se o Pix caiu, fale com o cliente."
           : "Este pedido não aguarda confirmação de Pix.");
       return { ...current, status: "confirmed", pixStatus: "confirmed",
+        confirmedAt: now,
+        payment: current.payment
+          ? { ...current.payment, status: "confirmed" } : current.payment,
         pixConfirmedAt: now, pixConfirmedBy: uid, expiresAt: null };
     });
     return ownerOrderView(order);
@@ -2280,8 +2616,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const reason = text(input.reason, 300);
     const { order } = await transition(auth, input, (current, now, uid) => {
       if (current.status === "rejected") return undefined;
-      fail(current.status !== "dispatched",
-        "Pedido já saiu para entrega e não pode ser recusado aqui.");
+      fail(current.status !== "dispatched" && current.status !== "completed",
+        "Pedido já saiu para entrega/foi retirado e não pode ser recusado aqui.");
       fail(current.status !== "expired", "Este pedido já expirou.");
       return { ...current, status: "rejected", pixStatus: "rejected",
         rejectedAt: now, rejectedBy: uid, rejectReason: reason, expiresAt: null };
@@ -2293,7 +2629,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const { order } = await transition(auth, input, (current, now) => {
       if (["preparing", "ready", "dispatched"].includes(current.status)) return undefined;
       fail(current.status === "confirmed",
-        "Confirme o Pix antes de iniciar o preparo.");
+        "Confirme o pedido antes de iniciar o preparo.");
       fail(input.forceEarly === true || !current.scheduledFor ||
         current.scheduledFor - now <= ((current.prepMinutes ?? 30) + 30) * 60000,
         "Pedido agendado: ainda é cedo para preparar. Comece perto do horário ou confirme preparar mesmo assim.");
@@ -2306,10 +2642,12 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   // mesma fila, aceite travando, privacidade pré-aceite e rastreio.
   // requestId determinístico: chamar duas vezes não cria duas corridas.
   async function dispatch(auth, profile, order, input = {}) {
+    fail(order.fulfillment !== "pickup",
+      "Pedido de retirada no local não chama motoboy.");
     if (order.deliveryOrderId) return order;
     fail(typeof execute === "function", "Chamada de motoboy indisponível.", "failed-precondition");
     fail(["confirmed", "preparing", "ready"].includes(order.status),
-      "Confirme o Pix antes de chamar o motoboy.");
+      "Confirme o pedido antes de chamar o motoboy.");
     fail(input.forceEarly === true || !order.scheduledFor ||
       order.scheduledFor - clock() <= ((order.prepMinutes ?? 30) + 15) * 60000,
       "Pedido agendado: ainda é cedo para chamar o motoboy. Chame perto do horário ou confirme chamar mesmo assim.");
@@ -2342,7 +2680,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       // Desconto de entrega é custo da loja: a corrida sempre nasce
       // pelo valor cheio, nunca pelo valor descontado do cliente.
       paymentMethod: "",
-      notes: `Loja própria ${order.code}${order.channel === "muse" ? " (pelo Muse)" : order.channel === "loja-chat" ? " (pelo chat da loja)" : ""}: ${itemsSummary}${pickup}${order.notes ? ` | ${order.notes}` : ""}`.slice(0, 500),
+      notes: (`Loja própria ${order.code}${order.channel === "muse" ? " (pelo Muse)" : order.channel === "loja-chat" ? " (pelo chat da loja)" : ""}: ${itemsSummary}${pickup}` +
+        (order.payment && order.payment.method !== "pix"
+          ? ` | RECEBER DO CLIENTE: ${brl(order.totalCents)} em ${order.payment.label}` +
+            (order.payment.changeForCents
+              ? `, troco para ${brl(order.payment.changeForCents)} (troco ${brl(order.payment.changeCents || 0)})` : "") +
+            ` e repassar à loja. Corrida separada: ${brl(order.courierFeeCents ?? order.deliveryFeeCents)}.`
+          : "") +
+        `${order.notes ? ` | ${order.notes}` : ""}`).slice(0, 500),
       manualOrigin: "loja-propria",
     };
     // Garante que a corrida nasce pelo valor cheio do motoboy
@@ -2417,14 +2762,52 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const { profile, order } = await transition(auth, input, (current, now) => {
       if (["ready", "dispatched"].includes(current.status)) return undefined;
       fail(["confirmed", "preparing"].includes(current.status),
-        "Confirme o Pix antes de marcar o pedido como pronto.");
+        "Confirme o pedido antes de marcar como pronto.");
       return { ...current, status: "ready", readyAt: now };
     });
     // No "pronto" o motoboy é chamado por padrão; callCourier:false
-    // deixa a chamada para depois (ação callCourier).
-    const finalOrder = input.callCourier === false
+    // deixa a chamada para depois (ação callCourier). Retirada nunca
+    // chama motoboy: fica pronta para o cliente buscar.
+    const finalOrder = order.fulfillment === "pickup" ||
+        input.callCourier === false
       ? order : await dispatch(auth, profile, order, input);
     return ownerOrderView(finalOrder);
+  }
+
+  // Cliente retirou no local: conclui e, se era dinheiro/cartão,
+  // confirma o recebimento na retirada.
+  async function markPickedUp(auth, input = {}) {
+    const { order } = await transition(auth, input, (current, now, uid) => {
+      if (current.status === "completed") return undefined;
+      fail(current.fulfillment === "pickup",
+        "Só pedidos de retirada podem ser marcados como retirados.");
+      fail(["confirmed", "preparing", "ready"].includes(current.status),
+        "Este pedido ainda não pode ser retirado.");
+      return { ...current, status: "completed", completedAt: now,
+        pickedUpAt: now, pickedUpBy: uid, expiresAt: null,
+        pixStatus: current.payment?.method === "pix" ? current.pixStatus : "confirmed",
+        payment: current.payment
+          ? { ...current.payment, status: "confirmed",
+              confirmedAt: now, confirmedBy: uid }
+          : current.payment };
+    });
+    return ownerOrderView(order);
+  }
+
+  // Lojista confirma que recebeu dinheiro/cartão (do cliente na
+  // retirada ou repassado pelo motoboy na entrega).
+  async function confirmOnDeliveryPayment(auth, input = {}) {
+    const { order } = await transition(auth, input, (current, now, uid) => {
+      fail(current.payment && current.payment.method !== "pix",
+        "Este pedido não é pago na entrega/retirada.");
+      if (current.payment.status === "confirmed") return undefined;
+      fail(!["rejected", "expired", "cancelled"].includes(current.status),
+        "Este pedido não pode ter recebimento confirmado.");
+      return { ...current, pixStatus: "confirmed",
+        payment: { ...current.payment, status: "confirmed",
+          confirmedAt: now, confirmedBy: uid } };
+    });
+    return ownerOrderView(order);
   }
 
   async function saveCoupon(auth, input = {}) {
@@ -2630,7 +3013,30 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     }).format(new Date(at));
     const todayKey = dayKey(now);
     const periodStart = now - days * 86400000;
-    const paid = order => ["confirmed", "preparing", "ready", "dispatched"].includes(order.status);
+    const paid = order => ["confirmed", "preparing", "ready", "dispatched", "completed"].includes(order.status);
+    // Por forma de pagamento e retirada x entrega (pedidos aceitos).
+    const paymentSums = list => {
+      const byMethod = new Map();
+      for (const { order } of list.filter(({ order }) => paid(order))) {
+        const method = order.payment?.method || "pix";
+        const entry = byMethod.get(method) || {
+          method, label: order.payment?.label || PAYMENT_METHODS[method] || method,
+          orders: 0, revenueCents: 0, feesChargedCents: 0, storeFeeCostCents: 0,
+        };
+        entry.orders += 1;
+        entry.revenueCents += order.totalCents || 0;
+        entry.feesChargedCents += order.paymentFeeCents || 0;
+        entry.storeFeeCostCents += order.payment?.storeFeeCostCents || 0;
+        byMethod.set(method, entry);
+      }
+      return [...byMethod.values()].sort((a, b) => b.revenueCents - a.revenueCents);
+    };
+    const fulfillmentCounts = list => ({
+      pickupOrders: list.filter(({ order }) =>
+        paid(order) && order.fulfillment === "pickup").length,
+      deliveryOrders: list.filter(({ order }) =>
+        paid(order) && order.fulfillment !== "pickup").length,
+    });
     const deliveredFlags = await Promise.all(orders.map(async order =>
       order.deliveryOrderId
         ? (await read(`orders/${order.deliveryOrderId}`))?.status === "done"
@@ -2707,8 +3113,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         awaitingPix: today.filter(({ order }) => AWAITING.includes(order.status)).length,
         preparing: today.filter(({ order }) =>
           ["confirmed", "preparing", "ready"].includes(order.status)).length,
-        delivered: today.filter(({ delivered }) => delivered).length,
+        delivered: today.filter(({ order, delivered }) =>
+          delivered || order.status === "completed").length,
         revenueCents: revenue(today),
+        paymentMethods: paymentSums(today),
+        ...fulfillmentCounts(today),
         ...deliverySums(today),
       },
       period: {
@@ -2716,6 +3125,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         revenueCents: revenue(period),
         avgTicketCents: paidPeriod.length
           ? Math.round(revenue(period) / paidPeriod.length) : 0,
+        paymentMethods: paymentSums(period),
+        ...fulfillmentCounts(period),
         ...deliverySums(period),
         topProducts: [...productTotals.values()]
           .sort((a, b) => b.qty - a.qty || b.revenueCents - a.revenueCents).slice(0, 10),
@@ -2776,6 +3187,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "rejectOrder": return rejectOrder(auth, input);
       case "markPreparing": return markPreparing(auth, input);
       case "markReady": return markReady(auth, input);
+      case "markPickedUp": return markPickedUp(auth, input);
+      case "confirmOnDeliveryPayment": return confirmOnDeliveryPayment(auth, input);
       case "callCourier": return callCourier(auth, input);
       case "trackingMessage": return trackingMessage(auth, input);
       case "saveCoupon": return saveCoupon(auth, input);

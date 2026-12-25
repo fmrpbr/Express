@@ -3,15 +3,21 @@
 Dois modos, degradável:
 
 - **Demonstração** (padrão): sem slug na URL, a página é o protótipo
-  identificado (loja/produtos/Pix de exemplo, visão do lojista simulada).
+  identificado (loja/produtos/pagamentos de exemplo — Pix, dinheiro e
+  cartão na maquininha, retirada no local — visão do lojista simulada).
   Nada é inicializado nem chamado na rede.
 - **Loja real**: com `?loja=<slug>` (ex.: `/loja/?loja=sabor-da-lu`), a
   página carrega a loja pela Function callable `shop`
   (`getStorefront`), monta catálogo/áreas/taxas do servidor, cria o pedido
   (`createOrder`, `requestId` idempotente gerado no cliente, preço e total
-  recalculados no servidor), exibe o Pix copia-e-cola retornado (BR Code da
-  loja; sem lib de QR no projeto, sem CDN externo), avisa o pagamento
-  (`reportPaid`) e acompanha (`orderStatus`, código + telefone).
+  recalculados no servidor; `quoteCart` cota cupom/taxa antes de fechar).
+  Entrega ou retirada no local (se a loja ativou; retirada sem endereço e
+  sem taxa) e pagamento Pix (copia-e-cola retornado, `reportPaid`) ou
+  dinheiro/cartão na maquininha na entrega/retirada (taxa da forma, quem
+  paga e troco aparecem antes de fechar; sem "já paguei"). Acompanha
+  (`orderStatus`, código + telefone). Dashboard configura retirada
+  (aba Entrega e retirada) e formas/taxas (aba Pagamentos) via
+  `saveStore`, com botões Marcar retirado/Confirmar recebimento.
   O banner de demonstração some só neste modo; quem vende e recebe é a loja.
 
 Degradação: slug inexistente/loja não aprovada, backend não implantado ou
@@ -31,7 +37,8 @@ Config: mesmo padrão do painel — `../firebase-config.js`
 em `southamerica-east1`. Nenhuma chave Pix no código da página.
 
 Depende do deploy do backend (PR #23, `docs/LOJA-PROPRIA-BACKEND.md`) e de
-uma loja aprovada com Pix configurado para funcionar com loja real.
+uma loja aprovada com forma de pagamento configurada para funcionar
+com loja real.
 
 Testes da lógica de modo: `node --test www/loja/loja-modo.test.cjs`.
 
@@ -68,7 +75,8 @@ alerta sonoro/comanda/agendamento iguais. Contrato e fluxo:
 
 Na loja real aprovada, o botão flutuante com o assistente abre o chat
 dentro da própria página: cardápio/busca, montagem, sacola, endereço,
-cotação no servidor, confirmação explícita, Pix direto da loja,
+entrega/retirada, pagamento e troco, cotação no servidor,
+confirmação explícita,
 acompanhamento e agendamento — canal `loja-chat`, origem "Chat da
 loja" no dashboard/comanda/relatórios. Na demonstração não há chat.
 Fluxo, contrato e limites: `docs/CHAT-DA-LOJA.md`. Testes:

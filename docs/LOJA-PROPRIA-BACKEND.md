@@ -217,3 +217,30 @@ Contrato e fluxo completos em `docs/PEDIDO-PELO-MUSE.md`. Resumo:
   código/link da loja) e sem push no Muse do cliente (avisos por
   verificação com `orderUpdates`/`since` na conversa; no chat da loja
   aberto, verificação automática a cada 20 s).
+
+## Retirada no local e pagamento na entrega — 2026-12-25
+
+- Loja configura em `storefronts.pickup` (`enabled`, `instructions`,
+  `minutes`) e `storefronts.paymentConfig`: `pix`, `cash`, `debit`,
+  `credit`, cada um com `enabled`, taxa da maquininha
+  (`feePercentBps`, 300 = 3,00%, e/ou `feeFixedCents`) e `feePayer`
+  (`customer` = acréscimo exibido antes de fechar; `store` = loja
+  absorve). Pelo menos uma forma ativa. Padrão: só Pix.
+- `quoteCart`/`createOrder` aceitam `fulfillment`
+  (`delivery`|`pickup`), `paymentMethod` e `changeForCents` (só
+  dinheiro, >= total). Servidor recalcula tudo em `priceCart`: taxa de
+  pagamento sobre produtos − cupom + entrega cobrada do cliente.
+  Taxa de pagamento nunca reduz o motoboy nem o piso da tabela.
+- Retirada: sem taxa, sem endereço/bairro, sem motoboy; cupom de
+  entrega não vale. `markReady` não chama motoboy; `markPickedUp`
+  conclui (`completed`) e confirma recebimento.
+- Dinheiro/cartão na entrega/retirada: pedido nasce `confirmed` com
+  `payment.status: pending_on_delivery`, sem aguardar Pix e sem
+  expirar. Coleta explícita em `payment.collectBy` (`courier` na
+  entrega — motoboy recebe do cliente, com troco, e repassa à loja;
+  a corrida é separada e pelo valor cheio — ou `store` na retirada).
+  `confirmOnDeliveryPayment` registra o recebimento pelo lojista.
+- Relatórios (`dashboard`): `paymentMethods` por forma (pedidos,
+  receita, taxas cobradas do cliente, custo absorvido pela loja) e
+  `pickupOrders`/`deliveryOrders`. Testes:
+  `functions/tests/shop-pickup-payment.test.js`.
