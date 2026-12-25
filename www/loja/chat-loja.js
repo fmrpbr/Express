@@ -50,6 +50,7 @@
         !/\b(acompanhar|status|cancelar|remarcar)\b/.test(t)) return "cart";
     if (/\b(finalizar|fechar pedido|fechar a sacola|concluir|checkout)\b/.test(t)) return "checkout";
     if (/\b(ja paguei|paguei|pagamento feito|fiz o pix)\b/.test(t)) return "paid";
+    if (/\b(avaliar|avaliacao|dar nota|dar estrela|estrelas)\b/.test(t)) return "review";
     if (/\b(remarcar|reagendar|mudar o horario|trocar o horario)\b/.test(t)) return "reschedule";
     if (/\b(cancelar|cancela)\b.*\b(pedido|agendamento)\b/.test(t) ||
         /^(cancelar|cancela) (o |meu )?pedido$/.test(t)) return "cancel";
@@ -190,7 +191,47 @@
     }
     const extras = (options || []).reduce(
       (sum, o) => sum + (byId.get(`${o.groupId}:${o.optionId}`) || 0), 0);
-    return ((Number(product?.priceCents) || 0) + extras) * (Number(qty) || 1);
+    const base = product?.promoPriceCents !== null &&
+        product?.promoPriceCents !== undefined
+      ? Number(product.promoPriceCents) : Number(product?.priceCents) || 0;
+    return (base + extras) * (Number(qty) || 1);
+  }
+  /* Combos vigentes entram no cardápio do chat como itens compráveis
+   * (id combo:<id> vira comboId no pedido; preço é do servidor). */
+  function catalogWithCombos(store) {
+    const combos = (Array.isArray(store?.combos) ? store.combos : [])
+      .filter((c) => c && c.available !== false)
+      .map((c) => ({
+        id: `combo:${c.id}`, comboId: String(c.id), categoryId: "__combos",
+        name: c.name, available: true, optionGroups: [],
+        description: [c.description,
+          (c.items || []).map((i) => `${i.qty}x ${i.name}`).join(", ")]
+          .filter(Boolean).join(" · "),
+        priceCents: c.originalPriceCents, promoPriceCents: c.priceCents,
+        promotion: { id: String(c.id), name: c.name, type: "combo",
+          label: "Combo" },
+      }));
+    return [...combos, ...(Array.isArray(store?.products) ? store.products : [])];
+  }
+  function categoriesWithCombos(store) {
+    const categories = Array.isArray(store?.categories) ? store.categories : [];
+    return (store?.combos || []).some((c) => c && c.available !== false)
+      ? [{ id: "__combos", name: "Combos e promoções" }, ...categories]
+      : categories;
+  }
+  /* Preço com promoção para o texto do chat: original, promocional e
+   * economia; leve X pague Y vai como selo (depende da quantidade). */
+  function priceLabel(product) {
+    const label = product?.promotion?.label;
+    if (product?.promoPriceCents !== null &&
+        product?.promoPriceCents !== undefined &&
+        Number(product.promoPriceCents) < Number(product.priceCents)) {
+      return `de ${money(product.priceCents)} por ` +
+        `${money(product.promoPriceCents)} ` +
+        `(economia de ${money(product.priceCents - product.promoPriceCents)})` +
+        (label ? ` · ${label}` : "");
+    }
+    return `${money(product?.priceCents)}${label ? ` · ${label}` : ""}`;
   }
   function optionNames(product, options) {
     const names = new Map();
@@ -374,7 +415,9 @@
   }
 
   const cartItemsPayload = (cart) => (cart || []).map((line) => ({
-    productId: String(line.productId),
+    ...(String(line.productId).startsWith("combo:")
+      ? { comboId: String(line.productId).slice("combo:".length) }
+      : { productId: String(line.productId) }),
     qty: line.qty,
     ...(line.note ? { note: String(line.note) } : {}),
     ...(Array.isArray(line.options) && line.options.length
@@ -512,7 +555,8 @@
     normalize, tokens, money, isYes, isNo, isSkip, parseIntent,
     parseQtyAndQuery, matchProducts, matchOption,
     groupRule, validGroupSelection, toggleOption,
-    linePreviewCents, optionNames,
+    linePreviewCents, optionNames, catalogWithCombos, categoriesWithCombos,
+    priceLabel,
     storeChatState, storeBlockMessage,
     validPhone, parseAddress, parseScheduleText,
     PAYMENT_LABELS, pickupOf, paymentMethodsOf, paymentFeeText,

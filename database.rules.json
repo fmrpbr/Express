@@ -550,6 +550,10 @@
       ".read": false,
       ".write": false
     },
+    "shopPromotions": {
+      ".read": false,
+      ".write": false
+    },
     "shopStats": {
       ".read": false,
       ".write": false
@@ -599,6 +603,18 @@
       ".write": false
     },
     "shopLoyaltyCodes": {
+      ".read": false,
+      ".write": false
+    },
+    "shopReviews": {
+      ".read": false,
+      ".write": false
+    },
+    "shopRatingSummaries": {
+      ".read": false,
+      ".write": false
+    },
+    "shopCourierRatingSummaries": {
       ".read": false,
       ".write": false
     }

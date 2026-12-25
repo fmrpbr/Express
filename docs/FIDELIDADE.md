@@ -80,8 +80,13 @@ usos recentes por código do pedido (sem dado pessoal novo).
 - **Não acumula com cupom** (produtos ou entrega). Cupom digitado tem
   prioridade sobre o benefício automático (ele fica guardado); código
   de fidelidade + cupom ao mesmo tempo é erro claro para escolher um.
-  Promoções/combos futuros devem seguir a mesma regra de exclusão ou
-  definir explicitamente outra na integração.
+  **Também não acumula com promoção/combo** (decisão da integração
+  2026-12-25, mesma exclusão do cupom): com promoção vigente aplicada
+  no pedido, o benefício — automático ou por código válido — não
+  entra, não é consumido e fica guardado para outro pedido; o motivo
+  vai claro no resumo/fechamento (`loyaltyNotAppliedReason`). Código
+  inválido/vencido continua erro claro. O cupom de produtos continua
+  incidindo depois da promoção, como antes.
 - O desconto de entrega configurado pela loja continua valendo
   (escopo diferente).
 - **Custo sempre da loja.** O motoboy sempre vê e recebe o valor cheio

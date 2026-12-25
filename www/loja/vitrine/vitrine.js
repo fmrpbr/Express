@@ -97,6 +97,8 @@ function meta(st) {
     ? '<span class="open">Aberta agora</span>'
     : `<span class="closed">${st.paused ? "Pausada" : "Fechada agora"}</span>`;
   const parts = [esc(st.category), state];
+  const rating = window.LojaAvaliacao?.ratingLineHtml(st.rating);
+  if (rating) parts.push(rating);
   if (st.prepMinutes) parts.push(`${st.prepMinutes} min`);
   const dd = st.deliveryDiscount;
   if (st.freeDelivery) parts.push("entrega grátis");
@@ -109,6 +111,9 @@ function meta(st) {
   } else if (st.minDeliveryFeeCents != null) {
     parts.push(st.minDeliveryFeeCents === 0 ? "entrega grátis"
       : `entrega a partir de ${brl(st.minDeliveryFeeCents)}`);
+  }
+  if (st.hasPromotion && st.promotionLabel) {
+    parts.push(`<span class="promo-badge">${esc(st.promotionLabel)}</span>`);
   }
   if (st.pickup?.enabled) {
     parts.push(`<span class="pickup-badge">Retirada no local${st.pickup.minutes ? ` · ~${st.pickup.minutes} min` : ""}</span>`);
@@ -143,7 +148,7 @@ function render() {
     (!q || norm(`${st.name} ${st.category} ${(st.categories || []).join(" ")}`).includes(q)) &&
     (!category || norm(`${st.category} ${(st.categories || []).join(" ")}`).includes(norm(category))) &&
     (filter !== "abertas" || st.acceptingOrders) &&
-    (filter !== "ofertas" || st.productCount > 0));
+    (filter !== "ofertas" || st.hasPromotion || st.freeDelivery));
   const ord = $("ordenar").value;
   list.sort((a, b) => ord === "nome" ? a.name.localeCompare(b.name)
     : ord === "taxa" ? (a.minDeliveryFeeCents ?? 1e9) - (b.minDeliveryFeeCents ?? 1e9)
@@ -206,6 +211,7 @@ function orderCard({ slug, storeName, order, phone }) {
     ${order.fulfillment === "pickup" ? `<p><span class="pickup-badge">Retirada no local</span></p>` : ""}
     ${order.payment?.label ? `<p class="muted">Pagamento: ${esc(order.payment.label)}</p>` : ""}
     <p class="order-status" aria-live="polite"></p>
+    <div class="order-review" hidden></div>
     <div class="btn-row">
       <button type="button" class="btn-soft" data-track>Acompanhar</button>
       <a class="btn-soft" href="../?loja=${encodeURIComponent(slug)}&origem=vitrine">Pedir de novo</a>
@@ -248,6 +254,12 @@ async function trackInto(card, code, phone) {
       (view.fulfillment === "pickup" && view.pickupInstructions
         ? ` <span class="muted">Retirada: ${esc(view.pickupInstructions)}</span>` : "") +
       (tracking ? ` · <a href="${esc(tracking)}" target="_blank" rel="noopener">Abrir rastreio</a>` : "");
+    // Pedido entregue/retirado: avaliar loja (e motoboy) aqui mesmo,
+    // no histórico do Meu perfil e na aba Pedidos.
+    window.LojaAvaliacao?.mountTrack(
+      card.querySelector(".order-review"), view,
+      { callShop, code, phone, channel: "perfil",
+        toast: (msg) => { out.textContent = msg; } });
   } catch (error) {
     out.textContent = error.message || "Não foi possível consultar agora.";
   }

@@ -254,5 +254,83 @@ Ver `docs/FIDELIDADE.md`: configuração em `storefronts/{uid}.loyalty`
 `myStore` também `loyaltyUsage`. `quoteCart`/`createOrder` aceitam
 `loyaltyCode`, `customerToken` (resgate automático) e `useLoyalty`;
 o pedido grava `loyalty` + `loyaltyDiscountCents` separados do cupom,
-sem reduzir `courierFeeCents` (piso do motoboy). A faxina agendada
+sem reduzir `courierFeeCents` (piso do motoboy). Fidelidade não
+acumula com cupom nem com promoção (integração 2026-12-25): com
+promoção aplicada, o benefício fica guardado e o motivo vai em
+`loyaltyNotAppliedReason`; cupom incide depois da promoção. A faxina agendada
 `expireShopOrders` também sincroniza contagens (`syncLoyaltyDue`).
+
+## Combos e promoções programadas — 2026-12-25
+
+- Nó `shopPromotions/{storeUid}/{id}` (regras: sem leitura/escrita de
+  cliente), ações do lojista `savePromotion`/`deletePromotion`
+  (dashboard Mais → Promoções; pausar/ativar pode mandar só
+  `{id, active}`). Lógica pura em `functions/shop-promotions.js`.
+- Tipos: `combo` (itens do catálogo com quantidades e `priceCents`
+  fechado, menor que a soma dos itens), `buy_x_pay_y` (`buyQty`/
+  `payQty` em produto ou categoria; unidade grátis é a mais barata)
+  e `discount` (`valueType` percent|fixed por unidade, em produto,
+  categoria ou loja toda). Programação comum: `active`, `weekdays`
+  (0=domingo..6=sábado, vazio = todos), `startTime`/`endTime`
+  `HH:MM` America/Sao_Paulo (vazio = dia todo; fim <= início vira a
+  madrugada e o dia que conta é o do início), `startsAt`/`endsAt`
+  (validade) e `maxUses`/`usedCount` (limite de pedidos, reivindicado
+  por transação na criação; esgotou = pedido recusado sem cobrança e
+  usos devolvidos).
+- Cliente só vê promoção vigente: `getStorefront` devolve
+  `promotions`/`combos` vigentes e anota produtos com
+  `originalPriceCents`/`promoPriceCents`/`promoDiscountCents`/
+  `promotion` (leve X pague Y vai como selo, sem mudar o unitário);
+  `marketplace` devolve `hasPromotion`/`promotionLabel`/`promotions`
+  para a vitrine. Chat da loja e pedido pelo Muse usam o mesmo
+  catálogo/cotação.
+- Sacola: linha é `{productId}` ou `{comboId}` (sem preço do cliente;
+  combo fora da janela/esgotado/indisponível é recusado).
+  `priceCart` recalcula: `itemsTotalCents` é o valor cheio,
+  `promotionDiscountCents`/`promotionsApplied` registram o desconto
+  separado (custo da loja) no pedido, comanda, dashboard e relatórios
+  (`dashboard` soma `promotionDiscountCents`/`promotionOrders`).
+  Promoções não acumulam na mesma linha (vale a maior; combo não
+  recebe outra por cima) e o cupom de produtos incide sobre o valor
+  depois da promoção. Pedido agendado usa a promoção vigente no
+  horário agendado. A taxa do motoboy nunca muda: tabela cheia +
+  excedente repassado, como sempre.
+- Testes: `functions/tests/shop-promotions.test.js` (combo, leve X
+  pague Y, janela dia/hora dentro/fora, validade expirada, limite de
+  usos, motoboy cheio) e página em `www/loja/loja-modo.test.cjs` /
+  `chat-loja.test.cjs`.
+
+## Avaliação pós-entrega/retirada — 2026-12-25
+
+- Módulo `functions/shop-reviews.js`. Nós (escrita só servidor,
+  regras `.read/.write: false`): `shopReviews/{storeUid}/{orderId}`
+  (avaliação única; sem nome/telefone/endereço do cliente),
+  `shopRatingSummaries/{storeUid}` (média pública da loja:
+  `count`, `total`, `average`, `distribution`) e
+  `shopCourierRatingSummaries/{courierUid}` (média interna do
+  motoboy, separada da nota lojista→motoboy de `ratingSummaries`).
+- `submitReview` (código+telefone; telefone sozinho não libera):
+  só pedido entregue (corrida `done`) ou retirado (`completed`);
+  `storeStars` 1–5 + `storeComment` opcional (até 500); com
+  motoboy, `courierStars`/`courierComment` obrigatórios junto;
+  retirada recusa nota de motoboy. Segunda tentativa é recusada
+  (`already-exists`) sem alterar nada — não há edição.
+- `orderStatus`/`orderUpdates` trazem `review`
+  (`eligible`, `canReview`, `hasCourier`, `courierFirstName`,
+  `submitted`, notas próprias, `prompt`) para tela de
+  acompanhamento, chat da loja, Meu perfil e contrato Muse
+  (instrução em `museInfo.note`). `getStorefront` traz `rating` +
+  `recentReviews` (comentários visíveis, mascarados, sem nome) e
+  `marketplace` traz `rating` por loja — só avaliações reais;
+  sem avaliação, `count: 0`/`average: null`. Nota de motoboy nunca
+  vai para vitrine/página pública.
+- `listReviews` (lojista: própria loja; admin: `storeUid`):
+  média, distribuição, lista com comentários e média interna dos
+  motoboys. `moderateReview` (`target: store|courier`, `hidden`,
+  `reason`): oculta/reexibe só o comentário, mantendo a nota na
+  média, com registro em `moderation` (quem, papel, quando,
+  motivo). Telefone/e-mail no comentário são mascarados em toda
+  leitura. `dashboard` traz `reviewsSummary`; `myStore` e
+  `listStoreApprovals` trazem `rating`.
+- Testes: `functions/tests/shop-reviews.test.js` e
+  `www/loja/avaliacao.test.cjs`.

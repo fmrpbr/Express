@@ -47,11 +47,12 @@ const acaiGroupsDemo = () => ([
 
 let products = [
   { id: 8, cat: "Açaí", name: "Açaí montável", desc: "Monte do seu jeito: tamanho, cobertura, frutas e complementos. Exemplo.", price: 18, available: true, hue: 275, initials: "AÇ", optionGroups: acaiGroupsDemo() },
-  { id: 1, cat: "Marmitas", name: "Marmita executiva", desc: "Arroz, feijão, frango grelhado, legumes e salada. Serve 1 pessoa.", price: 22.9, available: true, hue: 8, initials: "ME" },
+  { id: "combo:demo-combo-1", comboId: "demo-combo-1", isCombo: true, cat: "Combos e promoções", name: "Combo marmita + suco (exemplo)", desc: "1x Marmita executiva, 1x Suco natural 500 ml · preço fechado de exemplo.", price: 32.9, promoPrice: 27.9, promoDiscountCents: 500, promotion: { id: "demo-combo-1", name: "Combo marmita + suco (exemplo)", type: "combo", label: "Combo" }, available: true, featured: true, hue: 150, initials: "CB" },
+  { id: 1, cat: "Marmitas", name: "Marmita executiva", desc: "Arroz, feijão, frango grelhado, legumes e salada. Serve 1 pessoa.", price: 22.9, promoPrice: 18.32, promoDiscountCents: 458, promotion: { id: "demo-promo-1", name: "20% na marmita (exemplo)", type: "discount", label: "20% OFF" }, available: true, hue: 8, initials: "ME" },
   { id: 2, cat: "Marmitas", name: "Marmita fit", desc: "Arroz integral, tilápia, brócolis e purê de abóbora.", price: 26.9, available: true, hue: 145, initials: "MF" },
   { id: 3, cat: "Lanches", name: "Sanduíche natural", desc: "Frango desfiado, cenoura, alface e maionese da casa no pão integral.", price: 14.5, available: true, hue: 36, initials: "SN" },
   { id: 4, cat: "Lanches", name: "Tapioca de queijo e presunto", desc: "Massa fina, queijo minas, presunto e orégano.", price: 16.0, available: true, hue: 48, initials: "TQ" },
-  { id: 5, cat: "Bebidas", name: "Suco natural 500 ml", desc: "Laranja, maracujá ou abacaxi com hortelã, feito na hora.", price: 10.0, available: true, hue: 24, initials: "SU" },
+  { id: 5, cat: "Bebidas", name: "Suco natural 500 ml", desc: "Laranja, maracujá ou abacaxi com hortelã, feito na hora.", price: 10.0, promotion: { id: "demo-promo-2", name: "Suco leve 3 pague 2 (exemplo)", type: "buy_x_pay_y", label: "Leve 3 pague 2", buyQty: 3, payQty: 2 }, available: true, hue: 24, initials: "SU" },
   { id: 6, cat: "Bebidas", name: "Água mineral 500 ml", desc: "Com ou sem gás.", price: 4.0, available: false, hue: 200, initials: "AG" },
   { id: 7, cat: "Sobremesas", name: "Pudim de leite", desc: "Fatia generosa com calda de caramelo.", price: 9.9, available: true, hue: 32, initials: "PU" },
 ];
@@ -123,6 +124,61 @@ function qtyControl(p) {
   return `<span class="qty"><button data-dec="${p.id}" aria-label="Diminuir ${esc(p.name)}">−</button><strong>${q}</strong><button data-add="${p.id}" aria-label="Aumentar ${esc(p.name)}">+</button></span>`;
 }
 
+/* Demonstração identificada: aplica as promoções de exemplo ativas
+ * na prévia do cliente (combo comprável, preço riscado, selo leve X
+ * pague Y). Loja real recebe isso pronto do servidor. */
+function applyDemoPromotions(mapped) {
+  const promos = (dash?.promotions || []).filter((p) => p.active !== false);
+  if (!promos.length) return mapped;
+  const annotated = mapped.map((p) => {
+    let out = p;
+    for (const promo of promos) {
+      const applies = promo.type !== "combo" && (promo.scope === "all" ||
+        (promo.scope === "product" && String(promo.productId) === String(p.dashId)) ||
+        (promo.scope === "category" && String(promo.categoryId) === String(p.categoryId)));
+      if (!applies) continue;
+      if (promo.type === "discount") {
+        const discountCents = promo.valueType === "percent"
+          ? Math.floor(Math.round(p.price * 100) * promo.value / 100)
+          : Math.min(promo.value, Math.round(p.price * 100));
+        out = { ...out, promoPrice: (Math.round(p.price * 100) - discountCents) / 100,
+          promoDiscountCents: discountCents,
+          promotion: { id: promo.id, name: promo.name, type: "discount",
+            label: promo.label || "Desconto" } };
+      } else if (!out.promotion) {
+        out = { ...out, promotion: { id: promo.id, name: promo.name,
+          type: "buy_x_pay_y", label: promo.label || `Leve ${promo.buyQty} pague ${promo.payQty}`,
+          buyQty: promo.buyQty, payQty: promo.payQty } };
+      }
+    }
+    return out;
+  });
+  const combos = promos.filter((p) => p.type === "combo").map((c) => ({
+    id: `combo:${c.id}`, comboId: c.id, isCombo: true,
+    cat: "Combos e promoções", name: c.name,
+    desc: [c.description, (c.items || []).map((i) => `${i.qty}x ${i.name}`).join(", ")]
+      .filter(Boolean).join(" · "),
+    price: (c.originalPriceCents || 0) / 100,
+    promoPrice: (c.priceCents || 0) / 100,
+    promoDiscountCents: c.savingsCents || 0,
+    promotion: { id: c.id, name: c.name, type: "combo", label: "Combo" },
+    available: true, featured: true, hue: 150, initials: "CB", optionGroups: [],
+  }));
+  return [...combos, ...annotated];
+}
+/* Preço do produto com promoção vigente: original riscado, preço
+ * promocional e economia; leve X pague Y vai como selo. */
+function productPriceHtml(p) {
+  const badge = p.promotion
+    ? ` <span class="badge-promo">${esc(p.promotion.label || "Promoção")}</span>` : "";
+  if (p.promoPrice !== null && p.promoPrice !== undefined &&
+      p.promoPrice < p.price) {
+    return `<span class="product-price"><s>${money(p.price)}</s> ` +
+      `<strong>${money(p.promoPrice)}</strong>${badge}` +
+      `<small class="promo-save">economia de ${money(p.price - p.promoPrice)}</small></span>`;
+  }
+  return `<span class="product-price">${hasOptions(p) ? `a partir de ${money(p.price)}` : money(p.price)}${badge}</span>`;
+}
 function renderCatalog() {
   const term = norm($("#search").value.trim());
   const visible = products.filter((p) =>
@@ -134,7 +190,7 @@ function renderCatalog() {
     <div class="product-grid">${[...visible.filter((p) => p.cat === cat)].sort((a, b) => (b.featured === true) - (a.featured === true)).map((p) => `
       <article class="product ${p.available ? "" : "unavailable"}">
         <div class="product-info"><h3>${esc(p.name)}${p.featured ? ' <span class="badge-featured">destaque</span>' : ""}</h3><p>${esc(p.desc)}</p>
-          <span class="product-price">${hasOptions(p) ? `a partir de ${money(p.price)}` : money(p.price)}</span>${qtyControl(p)}</div>
+          ${productPriceHtml(p)}${qtyControl(p)}</div>
         <div class="product-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="" loading="lazy">` : esc(p.initials)}</div>
       </article>`).join("")}</div>`).join("");
   const empty = $("#catalog-empty");
@@ -325,15 +381,22 @@ function cartTotals() {
   let deliveryCents = pickup ? 0 : courierFee === null ? 0
     : Modo.customerDeliveryFeeCents(storeDeliveryDiscount, courierFee,
         subtotalCents);
-  const coupon = demoCouponDiscountCents(subtotalCents, deliveryCents);
+  const coupon = demoCouponDiscountCents(
+    Math.max(0, subtotalCents -
+      window.LojaModo.promotionPreviewCents(cart, products)), deliveryCents);
   deliveryCents = Math.max(0, deliveryCents - coupon.delivery);
   let discountCents = coupon.products;
   let loyaltyDiscountCents = 0;
   let loyaltyGift = "";
+  let loyaltyNotAppliedReason = "";
+  let promotionDiscountCents =
+    window.LojaModo.promotionPreviewCents(cart, products);
   const method = selectedPaymentMethod();
   let paymentFeeCents = window.LojaModo.paymentFeePreviewCents(method,
-    Math.max(0, subtotalCents - coupon.products) + deliveryCents);
-  let totalCents = Math.max(0, subtotalCents - coupon.products) +
+    Math.max(0, subtotalCents - promotionDiscountCents - coupon.products) +
+      deliveryCents);
+  let totalCents = Math.max(0,
+    subtotalCents - promotionDiscountCents - coupon.products) +
     deliveryCents + paymentFeeCents;
   let quoted = false;
   if (mode === "real" && lastQuote?.key === quoteKey() && lastQuote.quote) {
@@ -352,6 +415,10 @@ function cartTotals() {
       loyaltyDiscountCents = Number(q.loyaltyDiscountCents) || 0;
       loyaltyGift = q.loyalty?.type === "gift"
         ? (q.loyalty.giftDescription || "") : "";
+      loyaltyNotAppliedReason = q.loyaltyNotAppliedReason || "";
+      if (Number.isFinite(Number(q.promotionDiscountCents))) {
+        promotionDiscountCents = Number(q.promotionDiscountCents);
+      }
     }
   }
   return { count, subtotal, subtotalCents, pickup,
@@ -360,6 +427,7 @@ function cartTotals() {
     deliveryDiscountCents: courierFee === null || pickup ? 0
       : courierFee - deliveryCents,
     discountCents, loyaltyDiscountCents, loyaltyGift,
+    loyaltyNotAppliedReason, promotionDiscountCents,
     paymentFeeCents, method, quoted,
     totalCents, total: totalCents / 100 };
 }
@@ -433,7 +501,8 @@ function syncCheckoutOptions() {
 }
 
 function renderCartBar() {
-  const { count, subtotal } = cartTotals();
+  const { count, subtotalCents, promotionDiscountCents } = cartTotals();
+  const subtotal = (subtotalCents - (promotionDiscountCents || 0)) / 100;
   const bar = $("#cart-bar");
   bar.hidden = count === 0 || !$("#view-cliente").offsetParent;
   $("#cart-bar-count").textContent = count === 1 ? "1 item" : `${count} itens`;
@@ -448,6 +517,7 @@ function renderCart() {
           .map((o) => `${esc(o.name)}${o.price ? ` (+${money(o.price)})` : ""}`).join(", ");
         return `<li class="cart-line">
           <div class="cart-line-head"><span>${line.qty}× ${esc(p.name)}</span><strong>${money(line.qty * lineUnitPrice(line))}</strong></div>
+          ${p.promotion ? `<p class="choices promo-note">${esc(p.promotion.label || "Promoção")}${p.promoPrice != null && p.promoPrice < p.price ? ` · economia de ${money((p.price - p.promoPrice) * line.qty)}` : ""}</p>` : ""}
           ${choices ? `<p class="choices">${choices}</p>` : ""}
           ${line.note ? `<p class="choices">Obs.: ${esc(line.note)}</p>` : ""}
           <div class="cart-line-actions">
@@ -469,6 +539,12 @@ function renderCart() {
   }));
   const t = cartTotals();
   $("#tot-products").textContent = money(t.subtotal);
+  const promoRow = $("#tot-promo-row");
+  if (promoRow) {
+    promoRow.hidden = !t.promotionDiscountCents;
+    $("#tot-promo").textContent =
+      `− ${money((t.promotionDiscountCents || 0) / 100)}`;
+  }
   const discountRow = $("#tot-discount-row");
   if (discountRow) {
     discountRow.hidden = !t.discountCents;
@@ -506,8 +582,12 @@ function renderCart() {
     const coupon = couponCodeTyped();
     const loyaltyPending = loyaltyCodeTyped() ||
       (savedCustomer?.loyalty?.benefits?.length && loyaltyUseChecked());
-    note.hidden = !(mode === "real" && (coupon || loyaltyPending) && !t.quoted);
+    const loyaltyReason = mode === "real" && t.quoted &&
+      t.loyaltyNotAppliedReason;
+    note.hidden = !(loyaltyReason ||
+      (mode === "real" && (coupon || loyaltyPending) && !t.quoted));
     note.textContent = note.hidden ? ""
+      : loyaltyReason ? `Fidelidade: ${t.loyaltyNotAppliedReason}`
       : "Cupom, benefício de fidelidade e taxa final são confirmados pelo servidor ao cotar/fechar; o total acima é prévia.";
   }
   const changeHint = $("#change-for-hint");
@@ -543,7 +623,10 @@ function openBuilder(productId, editLine = null) {
   $("#builder-title").textContent = editLine ? "Editar montagem" : `Montar ${p.name}`;
   $("#builder-name").textContent = p.name;
   $("#builder-desc").textContent = p.desc || "";
-  $("#builder-base").textContent = `a partir de ${money(p.price)}`;
+  $("#builder-base").textContent = p.promoPrice != null && p.promoPrice < p.price
+    ? `promoção: a partir de ${money(p.promoPrice)} (era ${money(p.price)})`
+    : p.promotion ? `a partir de ${money(p.price)} · ${p.promotion.label}`
+    : `a partir de ${money(p.price)}`;
   const thumb = $("#builder-thumb");
   thumb.style.background = `linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))`;
   thumb.innerHTML = p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="">` : esc(p.initials);
@@ -933,7 +1016,7 @@ function renderSavedCustomer() {
 function addSavedItems(items) {
   let added = 0;
   for (const item of items || []) {
-    const product = productById(item.productId);
+    const product = productById(item.comboId ? `combo:${item.comboId}` : item.productId);
     if (!product?.available) continue;
     cart.push({ lineId: nextLineId++, productId: product.id,
       qty: Math.max(1, Math.min(99, item.qty || 1)),
@@ -1141,7 +1224,8 @@ const DASH_SECTIONS = [
   ["visao", "Visão geral"], ["pedidos", "Pedidos"], ["clientes", "Clientes"], ["loja", "Loja"],
   ["horarios", "Horários"], ["catalogo", "Cardápio"], ["pix", "Pagamentos"],
   ["entrega", "Entrega e retirada"], ["cupons", "Cupons"],
-  ["fidelidade", "Fidelidade"], ["relatorios", "Relatórios"],
+  ["promocoes", "Promoções"], ["fidelidade", "Fidelidade"],
+  ["relatorios", "Relatórios"],
   ["divulgacao", "Divulgação"],
   ["config", "Configurações"], ["aprovacoes", "Lojas e aprovações"],
 ];
@@ -1163,7 +1247,7 @@ const DASH_BOTTOM = [
   ["relatorios", "Relatórios"], ["mais", "Mais"],
 ];
 const DASH_MORE = ["visao", "loja", "horarios", "pix", "entrega", "cupons",
-  "fidelidade", "divulgacao", "config", "aprovacoes"];
+  "promocoes", "fidelidade", "divulgacao", "config", "aprovacoes"];
 const DASH_ICONS = {
   pedidos: '<path d="M6 8h15l-1.5 9h-12z"/><path d="M6 8 5 3H2"/><circle cx="9" cy="20" r="1.6"/><circle cx="17" cy="20" r="1.6"/>',
   catalogo: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
@@ -1171,6 +1255,7 @@ const DASH_ICONS = {
   relatorios: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
   mais: '<circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/>',
   aprovacoes: '<path d="M4 5h16M4 12h16M4 19h10"/>',
+  promocoes: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9-9-9z"/><circle cx="7.5" cy="7.5" r="1.6"/>',
 };
 const dashIcon = (id) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DASH_ICONS[id] || DASH_ICONS.mais}</svg>`;
 const pendingApprovalsCount = () =>
@@ -1239,7 +1324,7 @@ function demoStats(days) {
         { method: "credit", label: "Cartão de crédito na maquininha", orders: 2, revenueCents: 7000, feesChargedCents: 209, storeFeeCostCents: 0 },
       ] },
     period: days === 30
-      ? { days: 30, orders: 264, revenueCents: 1120840, avgTicketCents: 4245, topProducts,
+      ? { days: 30, orders: 264, revenueCents: 1120840, avgTicketCents: 4245, promotionDiscountCents: 18450, promotionOrders: 41, topProducts,
           pickupOrders: 82, deliveryOrders: 182,
           paymentMethods: [
             { method: "pix", label: "Pix", orders: 170, revenueCents: 720000, feesChargedCents: 0, storeFeeCostCents: 0 },
@@ -1247,7 +1332,7 @@ function demoStats(days) {
             { method: "debit", label: "Cartão de débito na maquininha", orders: 18, revenueCents: 76000, feesChargedCents: 1512, storeFeeCostCents: 0 },
             { method: "credit", label: "Cartão de crédito na maquininha", orders: 22, revenueCents: 96840, feesChargedCents: 2895, storeFeeCostCents: 0 },
           ] }
-      : { days: 7, orders: 68, revenueCents: 289430, avgTicketCents: 4256, topProducts,
+      : { days: 7, orders: 68, revenueCents: 289430, avgTicketCents: 4256, promotionDiscountCents: 4320, promotionOrders: 9, topProducts,
           pickupOrders: 21, deliveryOrders: 47,
           paymentMethods: [
             { method: "pix", label: "Pix", orders: 44, revenueCents: 186000, feesChargedCents: 0, storeFeeCostCents: 0 },
@@ -1266,7 +1351,7 @@ function demoDashState() {
     id: `demo-cat-${slugId(name, `cat${i}`)}`, name, order: i, active: true,
   }));
   const catId = (name) => categories.find((c) => c.name === name)?.id || categories[0]?.id;
-  const dashProducts = products.map((p, i) => ({
+  const dashProducts = products.filter((p) => !p.isCombo).map((p, i) => ({
     id: `demo-prod-${p.id}`, categoryId: catId(p.cat), name: p.name,
     description: p.desc || "", priceCents: Math.round(p.price * 100),
     photoUrl: p.photoUrl || "", available: p.available !== false,
@@ -1384,6 +1469,26 @@ function demoDashState() {
     orderFilter: "todos", orderSearch: "", orderLimit: 50, expandedOrders: new Set(["demo-ord-1043"]),
     customers: null, customersLoading: false, customerSearch: "", customerSegment: "all",
     trackingByOrder: {}, openTracking: new Set(),
+    promotions: [
+      { id: "demo-combo-1", type: "combo", name: "Combo marmita + suco (exemplo)",
+        description: "", active: true, weekdays: [], startTime: null, endTime: null,
+        startsAt: null, endsAt: null, maxUses: null, usedCount: 0,
+        scheduleText: "todos os dias", label: "Combo", priceCents: 2790,
+        originalPriceCents: 3290, savingsCents: 500, available: true,
+        items: [{ productId: "demo-prod-1", qty: 1, name: "Marmita executiva", priceCents: 2290 },
+          { productId: "demo-prod-5", qty: 1, name: "Suco natural 500 ml", priceCents: 1000 }] },
+      { id: "demo-promo-1", type: "discount", name: "20% na marmita (exemplo)",
+        description: "", active: true, scope: "product", productId: "demo-prod-1",
+        valueType: "percent", value: 20, weekdays: [], startTime: null, endTime: null,
+        startsAt: null, endsAt: null, maxUses: null, usedCount: 0,
+        scheduleText: "todos os dias", label: "20% OFF" },
+      { id: "demo-promo-2", type: "buy_x_pay_y", name: "Suco leve 3 pague 2 (exemplo)",
+        description: "", active: true, scope: "product", productId: "demo-prod-5",
+        buyQty: 3, payQty: 2, weekdays: [], startTime: null, endTime: null,
+        startsAt: null, endsAt: null, maxUses: null, usedCount: 0,
+        scheduleText: "todos os dias", label: "Leve 3 pague 2" },
+    ],
+    promotionDraft: null,
     productDraft: null, categoryDraft: null, couponDraft: null,
     importDraft: null, productSearch: "", pixTest: null, alert: null,
     loadingUid: null, isAdmin: false, adminOnly: false,
@@ -1417,6 +1522,7 @@ function applyMyStore(data) {
     paused: sf?.paused === true,
     pauseUntil: sf?.pauseUntil || null,
     approvalStatus: sf?.approvalStatus || null,
+    rating: data?.rating || undefined,
     schedulingEnabled: sf?.schedulingEnabled !== false,
     scheduleLeadMinutes: sf?.scheduleLeadMinutes ?? 60,
     scheduleMaxDays: sf?.scheduleMaxDays ?? 7,
@@ -1433,6 +1539,8 @@ function applyMyStore(data) {
       optionGroups: Array.isArray(p.optionGroups) ? p.optionGroups : [] }));
   if (Array.isArray(data?.coupons)) dash.coupons = data.coupons;
   if (data?.loyaltyUsage) dash.loyaltyUsage = data.loyaltyUsage;
+  dash.promotions = Array.isArray(data?.promotions) ? data.promotions : [];
+  dash.combos = Array.isArray(data?.combos) ? data.combos : [];
   if (Array.isArray(data?.zones) && data.zones.length) dash.zones = data.zones;
   dash.hasStorefront = Boolean(sf);
   if (dash.mode === "real") syncCustomerPreview();
@@ -1968,6 +2076,8 @@ function orderCardHtml(order) {
       <ul class="order-items">${(order.items || []).map((item) => `
         <li><div class="top-row"><span><strong>${item.qty}× ${esc(item.name)}</strong></span>
           <strong>${centsMoney(item.lineTotalCents)}</strong></div>
+          ${item.components?.length ? `<p class="choices">${esc(item.components.map((c) => `${c.qty}x ${c.name}`).join(", "))}</p>` : ""}
+          ${item.promotionDiscountCents ? `<p class="choices">Promoção: − ${centsMoney(item.promotionDiscountCents)}</p>` : ""}
           ${orderItemOptionsText(item) ? `<p class="choices">${esc(orderItemOptionsText(item))}</p>` : ""}
           ${item.note ? `<p class="choices">Obs.: ${esc(item.note)}</p>` : ""}</li>`).join("")}</ul>
       <p><strong>Cliente:</strong> ${esc(customer.name || "—")}
@@ -1983,6 +2093,7 @@ function orderCardHtml(order) {
       ${order.rejectReason ? `<p><strong>Motivo da recusa:</strong> ${esc(order.rejectReason)}</p>` : ""}
       <dl class="totals">
         <div><dt>Produtos</dt><dd>${centsMoney(itemsTotal)}</dd></div>
+        ${order.promotionDiscountCents ? `<div><dt>Promoções${order.promotionsApplied?.length ? ` (${esc(order.promotionsApplied.map((p) => p.name).join(", "))})` : ""}</dt><dd>− ${centsMoney(order.promotionDiscountCents)}</dd></div>` : ""}
         ${(order.couponProductDiscountCents ?? order.discountCents) ? `<div><dt>Desconto (cupom nos produtos)</dt><dd>− ${centsMoney(order.couponProductDiscountCents ?? order.discountCents)}</dd></div>` : ""}
         ${order.loyalty ? `<div><dt>${esc(loyaltyOrderLine(order))}</dt><dd>${order.loyalty.type === "gift" ? "grátis" : `− ${centsMoney(order.loyaltyDiscountCents || 0)}`}</dd></div>` : ""}
         ${Modo.isPickupOrder(order)
@@ -2726,7 +2837,7 @@ function renderFidelidade() {
     : cfg.benefitType === "fixed" ? Modo.centsToInput(cfg.value) : "";
   dashPanel("fidelidade").innerHTML = `
     <h2 class="sec-title">Fidelidade</h2>
-    <p class="sec-sub">A cada X pedidos concluídos (entregues ou retirados), o cliente ganha um benefício de uso único. Só conta quem aceitou guardar os dados nesta loja — sem esse consentimento, nenhum progresso é guardado. O custo é sempre da loja, não acumula com cupom e o motoboy sempre recebe o valor cheio da entrega.</p>
+    <p class="sec-sub">A cada X pedidos concluídos (entregues ou retirados), o cliente ganha um benefício de uso único. Só conta quem aceitou guardar os dados nesta loja — sem esse consentimento, nenhum progresso é guardado. O custo é sempre da loja, não acumula com cupom nem com promoção (com promoção no pedido, o benefício fica guardado) e o motoboy sempre recebe o valor cheio da entrega.</p>
     <div class="dash-grid">
       <div class="stat-card"><span>Clientes com progresso</span><strong>${usage.customersWithProgress ?? "—"}</strong></div>
       <div class="stat-card"><span>Benefícios disponíveis</span><strong>${usage.benefitsAvailable ?? "—"}</strong></div>
@@ -2763,6 +2874,177 @@ function renderFidelidade() {
       <div class="panel-head"><h2>Usos recentes</h2></div>
       ${usage.recentUses.map((u) => `<p class="fine"><strong>${esc(u.orderCode || "Pedido")}</strong> · ${esc(u.benefitLabel || "Benefício")} · ${centsMoney(u.discountCents || 0)} bancado pela loja${u.usedAt ? ` · ${fmtDate(u.usedAt)}` : ""}</p>`).join("")}
     </div>` : ""}`;
+}
+
+
+/* ---------- Combos e promoções programadas (Mais → Promoções) ---------- */
+const WEEKDAY_SHORT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+function promotionTargetLabel(promo) {
+  if (promo.type === "combo") return "itens do cardápio";
+  if (promo.scope === "all") return "loja toda";
+  if (promo.scope === "category") {
+    return dash.categories.find((c) => String(c.id) === String(promo.categoryId))?.name ||
+      "categoria";
+  }
+  return dash.products.find((p) => String(p.id) === String(promo.productId))?.name ||
+    "produto";
+}
+function promotionCardHtml(promo) {
+  const validity = [
+    promo.startsAt ? `de ${fmtDate(promo.startsAt)}` : "",
+    promo.endsAt ? `até ${fmtDate(promo.endsAt)}` : "",
+  ].filter(Boolean).join(" ");
+  return `<article class="coupon-card">
+    <header><span class="coupon-code">${esc(promo.name)}</span>
+      <span class="order-status ${promo.active ? "ok" : "bad"}">${promo.active ? "Ativa" : "Pausada"}</span></header>
+    <p><strong>${esc(Modo.PROMOTION_TYPE_LABELS[promo.type] || promo.type)}</strong>
+      · ${esc(Modo.promotionSummary(promo, money))} · ${esc(promotionTargetLabel(promo))}</p>
+    <p>Programação: ${esc(promo.scheduleText || "todos os dias")}${validity ? ` · validade ${validity}` : ""}
+      · ${promo.maxUses ? `limite de ${promo.maxUses} uso(s) (${promo.usedCount || 0} usado(s))` : "usos ilimitados"}</p>
+    <p>O desconto é custo da loja e aparece separado no pedido. O motoboy sempre recebe o valor cheio da entrega.</p>
+    <div class="order-actions">
+      <button class="btn-ghost" type="button" data-action="promotion-edit" data-id="${esc(promo.id)}">Editar</button>
+      <label class="toggle-row"><span>${promo.active ? "Ativa" : "Pausada"}</span>
+        <input type="checkbox" data-change="promotion-active" data-id="${esc(promo.id)}" ${promo.active ? "checked" : ""}>
+        <span class="toggle" aria-hidden="true"></span></label>
+      <button class="btn-danger" type="button" data-action="promotion-delete" data-id="${esc(promo.id)}">Excluir</button>
+    </div></article>`;
+}
+function promotionFormHtml() {
+  const d = dash.promotionDraft;
+  if (!d) return "";
+  const productOptions = dash.products.map((p) =>
+    `<option value="${esc(p.id)}" ${String(d.productId) === String(p.id) ? "selected" : ""}>${esc(p.name)} · ${centsMoney(p.priceCents)}</option>`).join("");
+  const categoryOptions = dash.categories.map((c) =>
+    `<option value="${esc(c.id)}" ${String(d.categoryId) === String(c.id) ? "selected" : ""}>${esc(c.name)}</option>`).join("");
+  const comboItems = dash.products.map((p) => `
+    <label class="combo-item-row"><span>${esc(p.name)} <small>${centsMoney(p.priceCents)}</small></span>
+      <input type="number" min="0" max="20" name="combo-qty-${esc(p.id)}"
+        value="${Number(d.items?.[p.id]) || 0}" aria-label="Quantidade de ${esc(p.name)} no combo"></label>`).join("");
+  return `<div class="panel" id="promotion-editor">
+    <div class="panel-head"><h2>${d.id ? "Editar promoção" : "Nova promoção"}</h2></div>
+    <form class="dash-form" data-form="promotion">
+      <div class="form-grid">
+        <label>Tipo<select name="type" data-change="promotion-type">
+          ${Object.entries(Modo.PROMOTION_TYPE_LABELS).map(([value, label]) =>
+            `<option value="${value}" ${d.type === value ? "selected" : ""}>${label}</option>`).join("")}
+        </select></label>
+        <label>Nome<input name="name" required maxlength="80" value="${esc(d.name)}"
+          placeholder="Ex.: Combo casal, Happy hour, Leve 3 pague 2"></label>
+        <label>Descrição (opcional)<input name="description" maxlength="200" value="${esc(d.description || "")}"></label>
+        ${d.type === "combo" ? `
+        <label>Preço fechado do combo (R$)<input name="price" required inputmode="decimal"
+          value="${esc(d.priceInput)}" placeholder="34,90">
+          <small>Precisa ser menor que a soma dos itens separados.</small></label>
+        <div class="combo-items"><strong>Itens do combo</strong>
+          <small>Quantidade de cada item; 0 = fora do combo.</small>${comboItems}</div>` : `
+        <label>Vale para<select name="scope">
+          <option value="product" ${d.scope === "product" ? "selected" : ""}>Um produto</option>
+          <option value="category" ${d.scope === "category" ? "selected" : ""}>Uma categoria</option>
+          ${d.type === "discount" ? `<option value="all" ${d.scope === "all" ? "selected" : ""}>Loja toda</option>` : ""}
+        </select></label>
+        <label>Produto<select name="productId">${productOptions}</select></label>
+        <label>Categoria<select name="categoryId">${categoryOptions}</select></label>
+        ${d.type === "buy_x_pay_y" ? `
+        <label>Leve (quantidade)<input name="buyQty" type="number" min="2" max="20" value="${esc(d.buyQty)}"></label>
+        <label>Pague (quantidade)<input name="payQty" type="number" min="1" max="19" value="${esc(d.payQty)}">
+          <small>Ex.: leve 3 pague 2. A unidade grátis é a mais barata.</small></label>` : `
+        <label>Tipo de desconto<select name="valueType">
+          <option value="percent" ${d.valueType === "percent" ? "selected" : ""}>Percentual (%)</option>
+          <option value="fixed" ${d.valueType === "fixed" ? "selected" : ""}>Valor fixo por unidade (R$)</option>
+        </select></label>
+        <label>Desconto<input name="value" required inputmode="decimal" value="${esc(d.valueInput)}" placeholder="20">
+          <small>Percentual: só o número (20 = 20%). Fixo: valor por unidade.</small></label>`}`}
+        <fieldset class="weekday-field"><legend>Dias da semana</legend>
+          <small>Nenhum marcado = todos os dias.</small>
+          <div class="weekday-row">${WEEKDAY_SHORT.map((label, day) => `
+            <label><input type="checkbox" name="weekday" value="${day}"
+              ${(d.weekdays || []).includes(day) ? "checked" : ""}> ${label}</label>`).join("")}
+          </div></fieldset>
+        <label>Começa às<input name="startTime" type="time" value="${esc(d.startTime || "")}">
+          <small>Janela de horário opcional, ex.: happy hour 18:00–22:00.</small></label>
+        <label>Termina às<input name="endTime" type="time" value="${esc(d.endTime || "")}"></label>
+        <label>Validade: começa em<input name="startsAt" type="datetime-local" value="${esc(d.startsAtInput)}"></label>
+        <label>Validade: termina em<input name="endsAt" type="datetime-local" value="${esc(d.endsAtInput)}"></label>
+        <label>Limite de usos<input name="maxUses" type="number" min="1" value="${esc(d.maxUsesInput)}" placeholder="Vazio = ilimitado">
+          <small>Quantos pedidos podem usar esta promoção.</small></label>
+        <label class="toggle-row"><span><strong>Ativa</strong><small>Desligue para pausar a promoção.</small></span>
+          <input type="checkbox" name="active" ${d.active ? "checked" : ""}><span class="toggle" aria-hidden="true"></span></label>
+      </div>
+      <div class="btn-row"><button class="btn-primary" type="submit">Salvar promoção</button>
+        <button class="btn-ghost" type="button" data-action="promotion-cancel">Cancelar</button></div>
+    </form></div>`;
+}
+function renderPromocoes() {
+  const panel = dashPanel("promocoes");
+  if (!panel) return;
+  panel.innerHTML = `
+    <h2 class="sec-title">Promoções</h2>
+    <p class="sec-sub">Combos com preço fechado, leve X pague Y e desconto programado por dia e horário. O cliente vê o preço promocional na loja, na vitrine e no chat só quando a promoção está valendo. O desconto sai da loja — o motoboy sempre recebe o valor cheio da entrega.</p>
+    <div class="btn-row" style="margin:12px 0">
+      <button class="btn-soft" type="button" data-action="promotion-new">+ Nova promoção</button></div>
+    ${(dash.promotions || []).length ? dash.promotions.map(promotionCardHtml).join("")
+      : `<div class="empty-state"><strong>Nenhuma promoção ainda</strong>Crie um combo ou um happy hour para atrair pedidos nos horários fracos.</div>`}
+    ${promotionFormHtml()}`;
+}
+function openPromotionDraft(promo) {
+  dash.promotionDraft = promo ? {
+    id: promo.id, type: promo.type, name: promo.name,
+    description: promo.description || "",
+    scope: promo.scope || "product",
+    productId: promo.productId || dash.products[0]?.id || "",
+    categoryId: promo.categoryId || dash.categories[0]?.id || "",
+    valueType: promo.valueType || "percent",
+    valueInput: promo.type === "discount"
+      ? (promo.valueType === "fixed" ? Modo.centsToInput(promo.value) : String(promo.value ?? ""))
+      : "",
+    buyQty: promo.buyQty || 3, payQty: promo.payQty || 2,
+    priceInput: promo.type === "combo" ? Modo.centsToInput(promo.priceCents) : "",
+    items: Object.fromEntries((promo.items || []).map((i) => [i.productId, i.qty])),
+    weekdays: promo.weekdays || [],
+    startTime: promo.startTime || "", endTime: promo.endTime || "",
+    startsAtInput: toLocalInput(promo.startsAt),
+    endsAtInput: toLocalInput(promo.endsAt),
+    maxUsesInput: promo.maxUses ?? "", active: promo.active !== false,
+  } : {
+    id: null, type: "combo", name: "", description: "", scope: "product",
+    productId: dash.products[0]?.id || "",
+    categoryId: dash.categories[0]?.id || "",
+    valueType: "percent", valueInput: "", buyQty: 3, payQty: 2,
+    priceInput: "", items: {}, weekdays: [], startTime: "", endTime: "",
+    startsAtInput: "", endsAtInput: "", maxUsesInput: "", active: true,
+  };
+  renderSection("promocoes");
+  $("#promotion-editor")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+/* Troca de tipo no formulário sem perder o que já foi digitado. */
+function syncPromotionDraftFromDom(form) {
+  const d = dash.promotionDraft;
+  if (!d || !form) return;
+  const data = new FormData(form);
+  d.type = String(data.get("type") || d.type);
+  d.name = String(data.get("name") || "");
+  d.description = String(data.get("description") || "");
+  if (data.get("scope")) d.scope = String(data.get("scope"));
+  if (data.get("productId")) d.productId = String(data.get("productId"));
+  if (data.get("categoryId")) d.categoryId = String(data.get("categoryId"));
+  if (data.get("valueType")) d.valueType = String(data.get("valueType"));
+  if (data.get("value") !== null) d.valueInput = String(data.get("value") || "");
+  if (data.get("buyQty")) d.buyQty = Number(data.get("buyQty")) || d.buyQty;
+  if (data.get("payQty")) d.payQty = Number(data.get("payQty")) || d.payQty;
+  if (data.get("price") !== null) d.priceInput = String(data.get("price") || "");
+  d.items = {};
+  for (const p of dash.products) {
+    const qty = Number(data.get(`combo-qty-${p.id}`)) || 0;
+    if (qty > 0) d.items[p.id] = qty;
+  }
+  d.weekdays = data.getAll("weekday").map(Number);
+  d.startTime = String(data.get("startTime") || "");
+  d.endTime = String(data.get("endTime") || "");
+  d.startsAtInput = String(data.get("startsAt") || "");
+  d.endsAtInput = String(data.get("endsAt") || "");
+  d.maxUsesInput = String(data.get("maxUses") || "");
+  d.active = data.get("active") === "on";
 }
 
 function originsHtml(origins) {
@@ -2919,6 +3201,7 @@ function renderRelatorios() {
         <div class="stat-card"><span>Entrega: motoboys (valor cheio)</span><strong>${centsMoney(stats.period.courierFeesCents || 0)}</strong><small>tabela ${centsMoney(stats.period.courierBaseFeesCents || 0)} + extra repassado ${centsMoney(stats.period.courierExtraCents || 0)} · cliente pagou ${centsMoney(stats.period.customerDeliveryFeesCents || 0)}</small></div>
         <div class="stat-card"><span>Desconto de entrega da loja</span><strong>${centsMoney(stats.period.deliveryDiscountCents || 0)}</strong><small>desconto/preço/cupom bancado pela loja no período</small></div>
         <div class="stat-card"><span>Fidelidade (custo da loja)</span><strong>${centsMoney(stats.period.loyaltyDiscountCents || 0)}</strong><small>${stats.period.loyaltyOrders || 0} pedido(s) com benefício no período${stats.period.loyaltyGiftOrders ? ` · ${stats.period.loyaltyGiftOrders} com brinde` : ""}</small></div>
+        <div class="stat-card"><span>Promoções (combos e descontos)</span><strong>${centsMoney(stats.period.promotionDiscountCents || 0)}</strong><small>${stats.period.promotionOrders || 0} pedido(s) com promoção no período · custo da loja</small></div>
       </div>
       <div class="panel"><div class="panel-head"><h2>Por forma de pagamento · retirada x entrega</h2></div>
         ${paymentReportHtml(stats.period)}</div>
@@ -2927,7 +3210,10 @@ function renderRelatorios() {
       <div class="panel"><div class="panel-head"><h2>De onde vêm os clientes</h2></div>
         ${originsHtml(stats.origins)}</div>`
       : `<div class="dash-notice warn"><p>Relatórios indisponíveis agora. Tente de novo em instantes.</p>
-         <div class="btn-row"><button class="btn-soft" type="button" data-action="refresh-orders">Atualizar</button></div></div>`}`;
+         <div class="btn-row"><button class="btn-soft" type="button" data-action="refresh-orders">Atualizar</button></div></div>`}
+    <div id="dash-reviews"></div>`;
+  window.LojaAvaliacao?.mountDashboard($("#dash-reviews"),
+    isDemoDash() ? { demo: true } : { callShop, toast });
 }
 
 function renderConfig() {
@@ -3021,6 +3307,7 @@ function adminStoreListHtml() {
     if (status !== "blocked") actions.push(
       `<button class="btn-danger" type="button" data-action="admin-review"
         data-id="${esc(store.storeUid)}" data-status="blocked">Bloquear</button>`);
+    actions.push(`<button class="btn-ghost" type="button" data-rv-admin-store="${esc(store.storeUid)}" data-rv-admin-name="${esc(store.name || "")}">Avaliações</button>`);
     return `<article class="approval-card">
       <div class="approval-head">
         <strong class="approval-name">${esc(store.name || "(sem nome)")}</strong>
@@ -3033,6 +3320,7 @@ function adminStoreListHtml() {
           store.pickupAddress ? `Coleta: ${store.pickupAddress}` : "",
           store.pixReceiverName ? `Pix: ${store.pixReceiverName} (${store.pixKeyMasked || "mascarada"})` : ""]
           .filter(Boolean).join(" · "))}</small>
+        ${store.rating?.count ? `<small>Avaliação dos clientes: ${esc(window.LojaAvaliacao?.ratingText(store.rating) || "")}</small>` : `<small>Sem avaliações de clientes ainda.</small>`}
         ${store.slug ? `<small><a href="./?loja=${encodeURIComponent(store.slug)}" target="_blank" rel="noopener">Abrir link da loja</a></small>` : ""}
       </div>
       <div class="approval-actions">${actions.join("")}</div>
@@ -3063,13 +3351,28 @@ function renderAprovacoes() {
             <div class="btn-row"><button class="btn-soft" type="button" data-action="admin-refresh">Tentar de novo</button></div></div>`
         : adminStoreListHtml()}
       </div>
-    </div>`;
+    </div>
+    <div id="admin-reviews"></div>`;
+  const adminReviews = $("#admin-reviews");
+  if (adminReviews && dash.adminReviewsStoreUid) {
+    window.LojaAvaliacao?.mountDashboard(adminReviews, {
+      callShop, toast, storeUid: dash.adminReviewsStoreUid,
+    });
+  }
+  panel.querySelectorAll("[data-rv-admin-store]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      dash.adminReviewsStoreUid = btn.dataset.rvAdminStore;
+      renderSection("aprovacoes");
+      $("#admin-reviews")?.scrollIntoView({ behavior: "smooth" });
+    });
+  });
 }
 
 const DASH_RENDERERS = {
   visao: renderVisao, pedidos: renderPedidos, clientes: renderClientes, loja: renderLoja,
   horarios: renderHorarios, catalogo: renderCatalogo, pix: renderPix,
-  entrega: renderEntrega, cupons: renderCupons, fidelidade: renderFidelidade,
+  entrega: renderEntrega, cupons: renderCupons,
+  promocoes: renderPromocoes, fidelidade: renderFidelidade,
   relatorios: renderRelatorios,
   divulgacao: renderDivulgacao,
   config: renderConfig, aprovacoes: renderAprovacoes,
@@ -3234,6 +3537,8 @@ function printOrder(order, format = "80mm") {
     ((order.totalCents || 0) - (order.deliveryFeeCents || 0) + (order.discountCents || 0));
   const lines = (order.items || []).map((item) => `
     <div class="row"><span>${item.qty}× ${esc(item.name)}</span><span>${centsMoney(item.lineTotalCents)}</span></div>
+    ${item.components?.length ? `<div class="sub">${esc(item.components.map((c) => `${c.qty}x ${c.name}`).join(", "))}</div>` : ""}
+    ${item.promotionDiscountCents ? `<div class="sub">Promoção: − ${centsMoney(item.promotionDiscountCents)}</div>` : ""}
     ${orderItemOptionsText(item) ? `<div class="sub">${esc(orderItemOptionsText(item))}</div>` : ""}
     ${item.note ? `<div class="sub">Obs.: ${esc(item.note)}</div>` : ""}`).join("");
   const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
@@ -3260,6 +3565,7 @@ function printOrder(order, format = "80mm") {
     <br><strong>Pagamento:</strong> ${esc(orderPaymentLine(order))}</div>
     <hr>${lines}<hr>
     <div class="row"><span>Produtos</span><span>${centsMoney(itemsTotal)}</span></div>
+    ${order.promotionDiscountCents ? `<div class="row"><span>Promoções${order.promotionsApplied?.length ? ` (${esc(order.promotionsApplied.map((p) => p.name).join(", "))})` : ""}</span><span>− ${centsMoney(order.promotionDiscountCents)}</span></div>` : ""}
     ${(order.couponProductDiscountCents ?? order.discountCents) ? `<div class="row"><span>Desconto (cupom produtos)</span><span>− ${centsMoney(order.couponProductDiscountCents ?? order.discountCents)}</span></div>` : ""}
     ${order.loyalty ? `<div class="row"><span>${esc(loyaltyOrderLine(order))}</span><span>${order.loyalty.type === "gift" ? "grátis" : `− ${centsMoney(order.loyaltyDiscountCents || 0)}`}</span></div>` : ""}
     ${Modo.isPickupOrder(order)
@@ -3882,6 +4188,29 @@ const dashActions = {
       renderSection("cupons");
     } catch (error) { dashError(error); }
   },
+  "promotion-new": () => openPromotionDraft(null),
+  "promotion-edit": (btn) => {
+    const promo = (dash.promotions || []).find((c) => String(c.id) === btn.dataset.id);
+    if (promo) openPromotionDraft(promo);
+  },
+  "promotion-cancel": () => { dash.promotionDraft = null; renderSection("promocoes"); },
+  "promotion-delete": async (btn) => {
+    const promo = (dash.promotions || []).find((c) => String(c.id) === btn.dataset.id);
+    if (!promo || !window.confirm(`Excluir a promoção ${promo.name}?`)) return;
+    try {
+      if (isDemoDash()) {
+        dash.promotions = dash.promotions.filter((c) => String(c.id) !== String(promo.id));
+        syncCustomerPreview();
+        demoToast(`Promoção ${promo.name} excluída.`);
+      } else {
+        await callShop("deletePromotion", { id: promo.id });
+        dash.promotions = dash.promotions.filter((c) => String(c.id) !== String(promo.id));
+        await reloadMyStore();
+        toast(`Promoção ${promo.name} excluída.`);
+      }
+      renderSection("promocoes");
+    } catch (error) { dashError(error); }
+  },
   "customers-refresh": async () => { await loadCustomers(); },
   "customers-segment": async (btn) => {
     dash.customerSegment = btn.dataset.segment;
@@ -4147,6 +4476,70 @@ const dashForms = {
     renderSection("cupons");
     toast(`Cupom ${input.code} salvo.`);
   },
+  promotion: async (form) => {
+    const data = new FormData(form);
+    const items = dash.products
+      .map((prod) => ({ productId: prod.id,
+        qty: Number(data.get(`combo-qty-${prod.id}`)) || 0 }))
+      .filter((i) => i.qty > 0);
+    const { input, error } = Modo.buildPromotionInput({
+      id: dash.promotionDraft?.id || null,
+      type: data.get("type"), name: data.get("name"),
+      description: data.get("description"),
+      scope: data.get("scope"), productId: data.get("productId"),
+      categoryId: data.get("categoryId"),
+      valueType: data.get("valueType"), value: data.get("value"),
+      buyQty: data.get("buyQty"), payQty: data.get("payQty"),
+      price: data.get("price"), items,
+      weekdays: data.getAll("weekday").map(Number),
+      startTime: data.get("startTime"), endTime: data.get("endTime"),
+      startsAt: data.get("startsAt"), endsAt: data.get("endsAt"),
+      maxUses: data.get("maxUses"), active: data.get("active") === "on",
+    });
+    if (error) { toast(error); return; }
+    if (isDemoDash()) {
+      const id = input.id || `demo-promo-${Date.now().toString(36)}`;
+      const originalPriceCents = input.type === "combo"
+        ? input.items.reduce((sum, i) => sum + i.qty *
+            (dash.products.find((prod) => String(prod.id) === String(i.productId))
+              ?.priceCents || 0), 0) : null;
+      const saved = { ...input, id,
+        label: input.type === "combo" ? "Combo"
+          : input.type === "buy_x_pay_y" ? `Leve ${input.buyQty} pague ${input.payQty}`
+          : input.valueType === "percent" ? `${input.value}% OFF` : "Desconto",
+        scheduleText: [input.weekdays.length
+            ? input.weekdays.map((d) => WEEKDAY_SHORT[d].toLowerCase()).join(", ") : "",
+          input.startTime ? `${input.startTime}–${input.endTime}` : ""]
+          .filter(Boolean).join(" · ") || "todos os dias",
+        ...(input.type === "combo" ? { originalPriceCents,
+          savingsCents: Math.max(0, originalPriceCents - input.priceCents),
+          available: true,
+          items: input.items.map((i) => ({ ...i,
+            name: dash.products.find((prod) =>
+              String(prod.id) === String(i.productId))?.name || "Item",
+            priceCents: dash.products.find((prod) =>
+              String(prod.id) === String(i.productId))?.priceCents || 0 })) } : {}),
+      };
+      dash.promotions = input.id
+        ? dash.promotions.map((c) => (String(c.id) === String(id) ? saved : c))
+        : [...(dash.promotions || []), saved];
+      dash.promotionDraft = null;
+      syncCustomerPreview();
+      renderSection("promocoes");
+      demoToast(`Promoção ${input.name} salva.`);
+      return;
+    }
+    const result = await callShop("savePromotion", input);
+    if (result?.id) {
+      dash.promotions = input.id
+        ? dash.promotions.map((c) => (String(c.id) === String(result.id) ? result : c))
+        : [...(dash.promotions || []), result];
+    }
+    dash.promotionDraft = null;
+    await reloadMyStore();
+    renderSection("promocoes");
+    toast(`Promoção ${input.name} salva.`);
+  },
   settings: async (form) => {
     const data = new FormData(form);
     await dashSaveStore({ settings: {
@@ -4232,6 +4625,24 @@ function bindDashboard() {
           coupon.active = el.checked;
           renderSection("cupons");
           toast(`Cupom ${coupon.code} ${el.checked ? "ativado" : "pausado"}.`);
+        }
+      } else if (el.dataset.change === "promotion-type") {
+        syncPromotionDraftFromDom(el.closest("form"));
+        renderSection("promocoes");
+      } else if (el.dataset.change === "promotion-active") {
+        const promo = (dash.promotions || []).find((c) => String(c.id) === el.dataset.id);
+        if (!promo) return;
+        if (isDemoDash()) {
+          promo.active = el.checked;
+          syncCustomerPreview();
+          renderSection("promocoes");
+          demoToast(`Promoção ${promo.name} ${el.checked ? "ativada" : "pausada"}.`);
+        } else {
+          await callShop("savePromotion", { id: promo.id, active: el.checked });
+          promo.active = el.checked;
+          await reloadMyStore();
+          renderSection("promocoes");
+          toast(`Promoção ${promo.name} ${el.checked ? "ativada" : "pausada"}.`);
         }
       } else if (el.dataset.change === "hours-closed") {
         const row = el.closest(".hours-row");
@@ -4385,6 +4796,7 @@ const FACT_ICONS = {
   bike: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17" r="3.2"/><circle cx="18.5" cy="17" r="3.2"/><path d="M5.5 17 9 10h4l2.5 7M13 10l2-3h2.5M9 10H6.5"/></svg>',
   pix: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.5 20.5 12 12 20.5 3.5 12Z"/><path d="M8.2 8.2 12 12l3.8-3.8M8.2 15.8 12 12l3.8 3.8"/></svg>',
   bag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 12H6.2L5 8Z"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/></svg>',
+  star: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8Z"/></svg>',
 };
 function factLine(icon, html) {
   return `<li><span class="fact-icon fact-${icon}" aria-hidden="true">${FACT_ICONS[icon]}</span><span class="fact-text">${html}</span></li>`;
@@ -4392,6 +4804,14 @@ function factLine(icon, html) {
 function storeFactsHtml(store) {
   const fees = (store.areas || []).map((a) => a.deliveryFeeCents).filter(Number.isFinite);
   const facts = [];
+  // Nota só com avaliações reais do servidor; sem avaliação, texto
+  // honesto. Sem o campo (demonstração), nenhuma linha é inventada.
+  if (store.rating !== undefined) {
+    const ratingText = window.LojaAvaliacao?.ratingText(store.rating);
+    facts.push(factLine("star", ratingText
+      ? `Avaliação dos clientes: <strong>${esc(ratingText)}</strong>`
+      : "Avaliação dos clientes: <strong>sem avaliações ainda</strong>"));
+  }
   if (store.prepMinutes) facts.push(factLine("clock",
     `Preparo estimado: <strong>${esc(store.prepMinutes)} min</strong>`));
   const promo = Modo.deliveryDiscountLabel(store.deliveryDiscount, money);
@@ -4444,6 +4864,8 @@ function syncCustomerPreview() {
     closeSheet();
   }
   $("#muse-box").hidden = true;
+  const reviewsBox = $("#store-reviews");
+  if (reviewsBox) { reviewsBox.hidden = true; reviewsBox.innerHTML = ""; }
   if (window.ExpressLojaChat) window.ExpressLojaChat.setStore(null);
 
   if (kind === "demo") {
@@ -4453,6 +4875,7 @@ function syncCustomerPreview() {
     products = dash.products
       .filter((p) => dash.categories.find((c) => String(c.id) === String(p.categoryId))?.active !== false)
       .map((p) => ({
+        dashId: p.id, categoryId: p.categoryId,
         id: /^demo-prod-\d+$/.test(p.id) ? Number(p.id.slice(10)) : p.id,
         featured: p.featured === true,
         cat: catName.get(String(p.categoryId)) || "Cardápio",
@@ -4466,6 +4889,7 @@ function syncCustomerPreview() {
             price: (o.priceCents || 0) / 100, available: o.available !== false })),
         })),
       }));
+    products = applyDemoPromotions(products);
     if (!categories().includes(activeCat)) activeCat = "Tudo";
     storeOpen = storeStatusInfo().open;
     renderCustomerHero({
@@ -5145,6 +5569,13 @@ function applyRealStore(store) {
     logo.textContent = String(store.name || "LO").slice(0, 2).toUpperCase();
   }
   $("#store-facts").innerHTML = storeFactsHtml(store);
+  const reviewsBox = $("#store-reviews");
+  if (reviewsBox) {
+    const html = window.LojaAvaliacao?.publicCommentsHtml(
+      store.rating, store.recentReviews) || "";
+    reviewsBox.innerHTML = html;
+    reviewsBox.hidden = !html;
+  }
   setStoreInfo(storeInfoHtml({ areas: store.areas, hours: store.hours, store,
     note: "Valores exibidos são prévia; o total que vale é o confirmado ao criar o pedido." }));
   $("#how-note").textContent =
@@ -5426,6 +5857,10 @@ function showRealTrack(order) {
     }
   }
   renderTimeline();
+  window.LojaAvaliacao?.mountTrack($("#track-review"), order, {
+    callShop, toast, channel: "link",
+    code: realOrder?.code || order.code, phone: realOrder?.phone || "",
+  });
   const scheduleBox = $("#track-schedule");
   if (order.scheduledFor && !Modo.isTerminal(order)) {
     scheduleBox.hidden = false;

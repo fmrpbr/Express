@@ -557,3 +557,77 @@ test("revogar consentimento apaga progresso e benefícios da loja", async () => 
   assert.equal(view.loyalty.eligible, false);
   assert.equal(view.loyalty.benefits.length, 0);
 });
+
+test("integração: fidelidade não acumula com promoção; cupom depois da promoção; motoboy cheio", async () => {
+  const { call, enableLoyalty, completedPickup, profile } = setup();
+  await enableLoyalty(); // benefício: 10% nos produtos
+  const promo = await call(auth1, "savePromotion", {
+    type: "discount", name: "20% hoje", scope: "all",
+    valueType: "percent", value: 20,
+  });
+  await call(auth1, "saveCoupon", { code: "BEMVINDO10", type: "percent",
+    value: 10, scope: "products", active: true });
+  const first = await completedPickup();
+  const token = first.customerProfile.customerToken;
+  await completedPickup();
+  const code = (await profile("loja-exemplo", token)).loyalty.benefits[0].code;
+  const cart = { slug: "loja-exemplo",
+    items: [{ productId: "prod1", qty: 1 }], neighborhood: "Guanabara" };
+
+  // Automático (token) + promoção: só a promoção entra (20% de 2500),
+  // benefício fica guardado, motivo claro, motoboy pela tabela cheia.
+  const auto = await call(null, "quoteCart", { ...cart, customerToken: token });
+  assert.equal(auto.promotionDiscountCents, 500);
+  assert.equal(auto.loyalty, null);
+  assert.equal(auto.loyaltyDiscountCents, 0);
+  assert.match(auto.loyaltyNotAppliedReason,
+    /não acumula com promoção e fica guardado/);
+  assert.match(auto.summaryMessage, /Fidelidade: Promoção aplicada/);
+  assert.equal(auto.totalCents, 2500 - 500 + 700);
+  assert.equal(auto.courierFeeCents, 700);
+  assert.equal(auto.courierBaseFeeCents, 700);
+
+  // Código explícito + promoção: idem, sem consumir o benefício.
+  const explicit = await call(null, "quoteCart",
+    { ...cart, loyaltyCode: code });
+  assert.equal(explicit.promotionDiscountCents, 500);
+  assert.equal(explicit.loyalty, null);
+  assert.match(explicit.loyaltyNotAppliedReason, /fica guardado/);
+  assert.equal(explicit.courierFeeCents, 700);
+  assert.equal(
+    (await profile("loja-exemplo", token)).loyalty.benefits.length, 1);
+
+  // Cupom continua depois da promoção (10% sobre 2000), fidelidade
+  // continua fora; código de fidelidade + cupom segue erro claro.
+  const withCoupon = await call(null, "quoteCart",
+    { ...cart, couponCode: "BEMVINDO10", customerToken: token });
+  assert.equal(withCoupon.promotionDiscountCents, 500);
+  assert.equal(withCoupon.couponProductDiscountCents, 200);
+  assert.equal(withCoupon.loyalty, null);
+  assert.equal(withCoupon.totalCents, 2500 - 500 - 200 + 700);
+  assert.equal(withCoupon.courierFeeCents, 700);
+  await assert.rejects(call(null, "quoteCart",
+    { ...cart, couponCode: "BEMVINDO10", loyaltyCode: code }),
+    /não acumula com cupom/);
+
+  // Pedido criado com promoção não consome o benefício...
+  const order = await call(null, "createOrder", {
+    ...cart, requestId: "req-promo-fidelidade", customer,
+    customerToken: token, customerConsent: consentReuse,
+  });
+  assert.equal(order.promotionDiscountCents, 500);
+  assert.equal(order.loyalty, null);
+  assert.equal(order.loyaltyDiscountCents, 0);
+  assert.equal(order.courierFeeCents, 700);
+  assert.equal(
+    (await profile("loja-exemplo", token)).loyalty.benefits.length, 1);
+
+  // ...e pausada a promoção, o benefício guardado volta a valer.
+  await call(auth1, "savePromotion", { id: promo.id, active: false });
+  const after = await call(null, "quoteCart", { ...cart, customerToken: token });
+  assert.equal(after.promotionDiscountCents, 0);
+  assert.equal(after.loyalty.applied, true);
+  assert.equal(after.loyaltyProductDiscountCents, 250);
+  assert.equal(after.totalCents, 2500 - 250 + 700);
+  assert.equal(after.courierFeeCents, 700);
+});

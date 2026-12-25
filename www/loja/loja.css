@@ -348,6 +348,18 @@ button,input,select,textarea{font:inherit}
 .coupon-card header{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
 .coupon-code{font-size:1.1rem;font-weight:900;letter-spacing:.04em}
 .coupon-card p{margin:5px 0;color:var(--muted);font-size:.9rem}
+.badge-promo{background:#e7f6ec;color:#14713c;font-size:.72rem;font-weight:900;border-radius:999px;padding:2px 8px;white-space:nowrap}
+.product-price s{color:var(--muted);font-weight:600}
+.promo-save{display:block;color:#14713c;font-size:.8rem;font-weight:800;margin-top:2px}
+.promo-note{color:#14713c;font-weight:700}
+.combo-items{display:grid;gap:6px;max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:12px}
+.combo-items small{color:var(--muted)}
+.combo-item-row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.combo-item-row input{width:76px;padding:10px;border:1px solid var(--line);border-radius:10px}
+.weekday-field{border:1px solid var(--line);border-radius:12px;padding:12px}
+.weekday-field small{color:var(--muted)}
+.weekday-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.weekday-row label{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:8px 12px;min-height:40px}
 .period-toggle{display:inline-flex;background:#eef0ec;border-radius:999px;padding:4px;gap:2px}
 .period-toggle button{border:0;background:transparent;padding:9px 18px;border-radius:999px;font-weight:800;cursor:pointer;min-height:44px;color:var(--muted)}
 .period-toggle button.active{background:var(--navy);color:#fff}
@@ -664,3 +676,45 @@ body.dash-open .chat-fab{display:none}
 #fulfillment-box .radio-row{padding:6px 0}
 #pickup-instructions{margin:4px 0 0}
 #saved-customer.pickup-hidden{display:none!important}
+
+/* Avaliação pós-entrega/retirada (avaliacao.js) */
+.rv-star{width:20px;height:20px;flex:none;fill:none;stroke:#c8a24a;stroke-width:1.6;stroke-linejoin:round;vertical-align:-4px}
+.rv-star.on{fill:#f5b301;stroke:#d99a00}
+.rv-stars{display:inline-flex;gap:2px;vertical-align:middle}
+.rv-stars .rv-star{width:18px;height:18px}
+.rv-rating{display:inline-flex;align-items:center;gap:6px}
+.rv-empty{color:var(--muted)}
+.fact-star{color:#d99a00}
+.store-reviews{max-width:1080px;margin:0 auto;padding:8px clamp(14px,4vw,40px) 4px}
+.store-reviews h2{margin:14px 0 6px;font-size:1.2rem}
+.rv-public-avg{margin:0 0 10px}
+.rv-comments{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.rv-comments li{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.rv-comments p{margin:6px 0 0;overflow-wrap:anywhere}
+.rv-box{border:1px solid var(--line);border-radius:14px;padding:14px;margin:14px 0;display:grid;gap:10px;background:#fff}
+.rv-box h3{margin:0}
+.rv-box p{margin:0}
+.rv-picker{border:0;margin:0;padding:0}
+.rv-picker legend{font-weight:800;padding:0;margin-bottom:6px}
+.rv-picker-row{display:flex;gap:4px}
+.rv-pick{border:0;background:transparent;padding:6px;cursor:pointer;border-radius:10px;min-width:44px;min-height:44px}
+.rv-pick .rv-star{width:32px;height:32px}
+.rv-comment{display:grid;gap:6px;font-weight:700}
+.rv-comment textarea{font:inherit;border:1px solid var(--line);border-radius:12px;padding:11px 12px;resize:vertical;min-height:52px}
+.rv-error{color:var(--red-dark);font-weight:700}
+.rv-summary{display:flex;align-items:center;gap:10px;margin:6px 0 12px;font-size:1.05rem}
+.rv-dist{display:grid;gap:6px;margin-bottom:12px}
+.rv-dist-row{display:grid;grid-template-columns:52px 1fr 74px;align-items:center;gap:10px}
+.rv-dist-row .rv-star{width:15px;height:15px}
+.rv-dist-bar{display:block;height:10px;border-radius:99px;background:#eef0ec;overflow:hidden}
+.rv-dist-bar i{display:block;height:100%;background:#f5b301;border-radius:99px}
+.rv-card{border:1px solid var(--line);border-radius:14px;padding:13px 14px;margin:10px 0;display:grid;gap:10px;background:#fff}
+.rv-card-head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.rv-card-head small{color:var(--muted)}
+.rv-part{display:grid;gap:5px}
+.rv-part-label{font-weight:800}
+.rv-comment-text{margin:0;overflow-wrap:anywhere}
+.rv-is-hidden{color:var(--muted);text-decoration:line-through}
+.rv-hidden-note{margin:0;color:var(--muted);font-size:.88rem}
+.rv-mod{justify-self:start}
+.chat-card .rv-box{margin:0;border:0;padding:4px 0}

@@ -102,6 +102,7 @@ Mesma Function callable `shop`, sem ação nova:
 | `customerProfile` / `crossStoreSuggestion` | No fechamento, com token do aparelho: endereços nomeados desta loja e, só com consentimento entre lojas vigente, sugestão do último endereço guardado na Express. Telefone sozinho nunca libera. |
 | `reportPaid` / `orderStatus` | "Já paguei" e acompanhamento por código+telefone, com link de rastreio clicável quando há corrida. |
 | `orderUpdates` | Novidades desde `since` (cursor opaco; devolve `nextSince`, `events[]` com mensagem pronta e link de rastreio quando há corrida, `terminal` e `polling {intervalSeconds:20, active}`). `channel:"loja-chat"` e `ackEventIds` registram a consulta e os avisos vistos para o dashboard. |
+| `submitReview` | Avaliação pós-entrega/retirada no chat (estrelas da loja e do motoboy, uma única vez); cartão aparece ao concluir e pela intenção "avaliar". |
 | `rescheduleOrder` / `cancelScheduled` | Remarcar/cancelar agendamento nas regras existentes. |
 
 ## Onde está implementado
