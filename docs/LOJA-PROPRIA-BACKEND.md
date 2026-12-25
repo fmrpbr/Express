@@ -117,9 +117,30 @@ Do lojista (login + loja aprovada, só a própria loja):
 - `callCourier {orderId, acceptFeeChange?}` — chama o motoboy de pedido
   confirmado/em preparo/pronto. `requestId` determinístico
   (`shop-<pedido>`): chamar duas vezes não cria duas corridas. A corrida
-  nasce com `expectedFee` igual à taxa cobrada do cliente; se a tarifa
-  mudou desde o pedido, a chamada falha e o lojista pode repetir com
-  `acceptFeeChange: true` para despachar pela tarifa nova.
+  nasce com `expectedFee` igual ao **valor cheio do motoboy**
+  (`courierFeeCents`), nunca ao valor descontado do cliente; se a
+  tarifa mudou desde o pedido, a chamada falha e o lojista pode
+  repetir com `acceptFeeChange: true` para despachar pela tarifa nova.
+
+## Preço/desconto de entrega e cupons (custo da loja)
+
+O lojista configura em `storefronts.deliveryDiscount`
+(`{type, value, minOrderCents}`): `none` (valor cheio), `free`
+(entrega grátis), `percent`/`fixed` (desconto) ou `price` (preço final
+cobrado do cliente, menor/igual/maior que a tarifa), com pedido
+mínimo opcional em produtos. Cupons têm `scope: "products"` (padrão)
+ou `"delivery"`. Tudo é custo da loja:
+
+- `deliveryFeeCents` = o que o cliente paga de entrega no Pix;
+- `courierBaseFeeCents` = tarifa da tabela (piso/base do motoboy,
+  nunca menos) e `courierFeeCents` = total que o motoboy vê e recebe
+  (oferta, aceite, painel e pagamento direto), incluindo
+  `courierExtraCents`: repasse opcional (`passExtraPercent` 0–100) do
+  excedente cobrado do cliente acima da tabela;
+- `deliveryDiscountCents`/`deliveryAdjustmentCents` e
+  `couponDeliveryDiscountCents` = diferença bancada pela loja
+  (ajuste negativo = loja cobrou acima da tarifa e fica com a
+  diferença, mostrada separada no dashboard/comanda/relatórios).
 
 Estados: `awaiting_payment → awaiting_confirmation → confirmed →
 preparing → ready → dispatched`; saídas `rejected` e `expired`.

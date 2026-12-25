@@ -80,8 +80,17 @@ function meta(st) {
     : `<span class="closed">${st.paused ? "Pausada" : "Fechada agora"}</span>`;
   const parts = [esc(st.category), state];
   if (st.prepMinutes) parts.push(`${st.prepMinutes} min`);
-  if (st.minDeliveryFeeCents != null) {
-    parts.push(`entrega a partir de ${brl(st.minDeliveryFeeCents)}`);
+  const dd = st.deliveryDiscount;
+  if (st.freeDelivery) parts.push("entrega grátis");
+  else if (dd && dd.type !== "none" && dd.minOrderCents) {
+    const what = dd.type === "free" ? "entrega grátis"
+      : dd.type === "price" ? `entrega por ${brl(dd.value)}`
+      : dd.type === "percent" ? `${dd.value}% off na entrega`
+      : `${brl(dd.value)} off na entrega`;
+    parts.push(`${what} a partir de ${brl(dd.minOrderCents)}`);
+  } else if (st.minDeliveryFeeCents != null) {
+    parts.push(st.minDeliveryFeeCents === 0 ? "entrega grátis"
+      : `entrega a partir de ${brl(st.minDeliveryFeeCents)}`);
   }
   return parts.join(" · ");
 }
