@@ -416,6 +416,7 @@
       approvalStatus: sf.approvalStatus || null,
       prepMinutes: sf.prepMinutes ?? null,
       minOrderCents: sf.minOrderCents || 0,
+      rating: sf.rating || data.rating || undefined,
       deliveryDiscount: normalizeDeliveryDiscount(sf.deliveryDiscount),
       pixConfigured, pickup, paymentConfig, paymentMethods,
       scheduling: {

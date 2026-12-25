@@ -145,3 +145,22 @@ h2{font-size:21px;letter-spacing:-.02em;margin:28px 0 14px}
 
 .promo-badge{display:inline-block;background:#e7f6ec;color:#14713c;font-weight:800;border-radius:999px;padding:1px 8px;font-size:.78em}
 .pickup-badge{display:inline-block;background:#e7f6ef;color:#12805c;font-weight:800;border-radius:999px;padding:1px 8px;font-size:.78em}
+
+/* Avaliação pós-entrega/retirada (../avaliacao.js) */
+.rv-star{width:16px;height:16px;flex:none;fill:none;stroke:#c8a24a;stroke-width:1.6;stroke-linejoin:round;vertical-align:-3px}
+.rv-star.on{fill:#f5b301;stroke:#d99a00}
+.rv-stars{display:inline-flex;gap:2px;vertical-align:middle}
+.rv-rating{display:inline-flex;align-items:center;gap:5px;color:var(--ink)}
+.rv-box{border:1px solid var(--line);border-radius:14px;padding:13px;margin-top:10px;display:grid;gap:10px;background:#fff;text-align:left}
+.rv-box h3{margin:0;font-size:16px}
+.rv-box p{margin:0}
+.rv-picker{border:0;margin:0;padding:0}
+.rv-picker legend{font-weight:800;padding:0;margin-bottom:6px}
+.rv-picker-row{display:flex;gap:4px}
+.rv-pick{border:0;background:transparent;padding:6px;cursor:pointer;border-radius:10px;min-width:44px;min-height:44px}
+.rv-pick .rv-star{width:30px;height:30px}
+.rv-comment{display:grid;gap:6px;font-weight:700;color:var(--ink)}
+.rv-comment textarea{font:inherit;border:1px solid var(--line);border-radius:12px;padding:11px 12px;resize:vertical;min-height:52px}
+.rv-error{color:#b3261e;font-weight:700}
+.rv-box .btn-primary{border:0;background:var(--red,#ed1726);color:#fff;font-weight:900;border-radius:14px;padding:14px;cursor:pointer;width:100%;min-height:50px}
+.rv-box .btn-primary:disabled{background:#c9cfcb;cursor:wait}

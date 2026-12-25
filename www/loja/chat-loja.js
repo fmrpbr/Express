@@ -50,6 +50,7 @@
         !/\b(acompanhar|status|cancelar|remarcar)\b/.test(t)) return "cart";
     if (/\b(finalizar|fechar pedido|fechar a sacola|concluir|checkout)\b/.test(t)) return "checkout";
     if (/\b(ja paguei|paguei|pagamento feito|fiz o pix)\b/.test(t)) return "paid";
+    if (/\b(avaliar|avaliacao|dar nota|dar estrela|estrelas)\b/.test(t)) return "review";
     if (/\b(remarcar|reagendar|mudar o horario|trocar o horario)\b/.test(t)) return "reschedule";
     if (/\b(cancelar|cancela)\b.*\b(pedido|agendamento)\b/.test(t) ||
         /^(cancelar|cancela) (o |meu )?pedido$/.test(t)) return "cancel";
