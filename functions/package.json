@@ -6,7 +6,7 @@
     "node": "22"
   },
   "scripts": {
-    "lint": "node --check index.js && node --check commands.js && node --check domain.js && node --check express-routes.js && node --check express-route-estimate.js && node --check notifications.js && node --check notification-tools.js && node --check notification-policy.js && node --check alert-notifications.js && node --check logistics.js && node --check return-scheduler.js && node --check shop.js && node --check shop-reviews.js && node --check pix-brcode.js",
+    "lint": "node --check index.js && node --check commands.js && node --check domain.js && node --check express-routes.js && node --check express-route-estimate.js && node --check notifications.js && node --check notification-tools.js && node --check notification-policy.js && node --check alert-notifications.js && node --check logistics.js && node --check return-scheduler.js && node --check shop.js && node --check shop-promotions.js && node --check shop-reviews.js && node --check pix-brcode.js",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {

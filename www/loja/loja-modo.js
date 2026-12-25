@@ -431,6 +431,8 @@
       acceptingOrders: sf.approvalStatus === "approved" && openNow &&
         !paused && !missing.length,
       areas, categories, products,
+      combos: Array.isArray(data.combos) ? data.combos : [],
+      promotions: Array.isArray(data.promotions) ? data.promotions : [],
     };
   }
 
@@ -453,12 +455,21 @@
    * Preço exibido é prévia; quem precifica o pedido é o servidor. */
   function mapCatalog(store) {
     const catName = new Map((store?.categories || []).map((c) => [String(c.id), c.name]));
-    return (store?.products || []).map((p) => ({
+    const mapped = (store?.products || []).map((p) => ({
       id: String(p.id),
       cat: catName.get(String(p.categoryId)) || "Cardápio",
       name: String(p.name || ""),
       desc: String(p.description || ""),
       price: (Number(p.priceCents) || 0) / 100,
+      // Promoção vigente vinda do servidor: preço original fica em
+      // `price` (sacola soma o cheio e o desconto entra separado,
+      // igual ao servidor); promoPrice é o preço promocional exibido.
+      promoPrice: p.promoPriceCents !== null && p.promoPriceCents !== undefined
+          && Number.isFinite(Number(p.promoPriceCents))
+        ? Number(p.promoPriceCents) / 100 : null,
+      promoDiscountCents: Number(p.promoDiscountCents) || 0,
+      promotion: p.promotion || null,
+      promotions: Array.isArray(p.promotions) ? p.promotions : [],
       available: p.available !== false,
       featured: p.featured === true,
       photoUrl: /^https:\/\//.test(p.photoUrl || "") ? p.photoUrl : "",
@@ -475,6 +486,66 @@
         })),
       })),
     }));
+    // Combos vigentes entram como itens compráveis da categoria
+    // "Combos e promoções" (id combo:<id> vira comboId no pedido).
+    const combos = (Array.isArray(store?.combos) ? store.combos : [])
+      .filter((c) => c && c.available !== false)
+      .map((c) => ({
+        id: `combo:${c.id}`, comboId: String(c.id), isCombo: true,
+        cat: "Combos e promoções", name: String(c.name || "Combo"),
+        desc: [c.description,
+          (c.items || []).map((i) => `${i.qty}x ${i.name}`).join(", ")]
+          .filter(Boolean).join(" · "),
+        price: (Number(c.originalPriceCents) || 0) / 100,
+        promoPrice: (Number(c.priceCents) || 0) / 100,
+        promoDiscountCents: Number(c.savingsCents) || 0,
+        promotion: { id: String(c.id), name: String(c.name || "Combo"),
+          type: "combo", label: "Combo" },
+        promotions: [],
+        available: true, featured: true, photoUrl: "", hue: 150,
+        initials: "CB", optionGroups: [],
+      }));
+    return [...combos, ...mapped];
+  }
+
+  /* Prévia local do desconto promocional da sacola (centavos). Quem
+   * vale é o servidor (quoteCart/createOrder); aqui é só para a
+   * sacola/demonstração não mostrarem total sem a promoção. */
+  function promotionPreviewCents(cart, products) {
+    const byId = new Map((products || []).map((p) => [String(p.id), p]));
+    let total = 0;
+    const buyGroups = new Map();
+    for (const line of cart || []) {
+      const product = byId.get(String(line.productId));
+      if (!product) continue;
+      const qty = Math.max(0, Number(line.qty) || 0);
+      if (product.promoPrice !== null && product.promoPrice !== undefined) {
+        total += Math.round((product.price - product.promoPrice) * 100) * qty;
+        continue;
+      }
+      const promo = product.promotion;
+      if (promo?.type === "buy_x_pay_y" && promo.buyQty > promo.payQty) {
+        const optionsTotal = (line.options || []).reduce((sum, sel) => {
+          const group = (product.optionGroups || [])
+            .find((g) => String(g.id) === String(sel.groupId));
+          const option = group?.options
+            .find((o) => String(o.id) === String(sel.optionId));
+          return sum + (Number(option?.price) || 0);
+        }, 0);
+        const unitCents = Math.round((product.price + optionsTotal) * 100);
+        const group = buyGroups.get(String(promo.id)) ||
+          { buyQty: promo.buyQty, payQty: promo.payQty, units: [] };
+        for (let i = 0; i < qty; i += 1) group.units.push(unitCents);
+        buyGroups.set(String(promo.id), group);
+      }
+    }
+    for (const group of buyGroups.values()) {
+      const free = Math.floor(group.units.length / group.buyQty) *
+        (group.buyQty - group.payQty);
+      total += group.units.sort((a, b) => a - b)
+        .slice(0, free).reduce((sum, v) => sum + v, 0);
+    }
+    return total;
   }
 
   /* Payload de createOrder conforme o contrato. Nenhum preço vai daqui:
@@ -485,7 +556,11 @@
   function buildCreateOrderInput({ slug, requestId, cart, form }) {
     const lines = Array.isArray(cart)
       ? cart.map((line) => ({
-          productId: String(line.productId), qty: line.qty,
+          ...(line.comboId || String(line.productId).startsWith("combo:")
+            ? { comboId: String(line.comboId ||
+                String(line.productId).slice("combo:".length)) }
+            : { productId: String(line.productId) }),
+          qty: line.qty,
           ...(line.note ? { note: String(line.note) } : {}),
           ...(Array.isArray(line.options) && line.options.length
             ? { options: line.options.map((o) => ({
@@ -1155,6 +1230,115 @@
   }
 
   /* Pausa temporária: minutos a partir de agora -> pauseUntil (ms). */
+  /* Combos e promoções programadas (dashboard Mais → Promoções).
+   * O servidor valida de novo contra o catálogo; aqui só montagem. */
+  const PROMOTION_TYPE_LABELS = {
+    combo: "Combo (preço fechado)",
+    buy_x_pay_y: "Leve X pague Y",
+    discount: "Desconto programado",
+  };
+  function promotionSummary(promo, moneyFn) {
+    if (!promo) return "";
+    if (promo.type === "combo") {
+      const items = (promo.items || [])
+        .map((i) => `${i.qty}x ${i.name || "item"}`).join(", ");
+      return `${items} por ${moneyFn((Number(promo.priceCents) || 0) / 100)}` +
+        (promo.savingsCents
+          ? ` (economia de ${moneyFn(promo.savingsCents / 100)})` : "");
+    }
+    if (promo.type === "buy_x_pay_y") {
+      return `Leve ${promo.buyQty} pague ${promo.payQty}`;
+    }
+    return promo.valueType === "fixed"
+      ? `${moneyFn((Number(promo.value) || 0) / 100)} de desconto por unidade`
+      : `${Number(promo.value) || 0}% de desconto`;
+  }
+  function buildPromotionInput(form) {
+    const type = ["combo", "buy_x_pay_y", "discount"].includes(form.type)
+      ? form.type : null;
+    if (!type) return { error: "Escolha o tipo de promoção." };
+    const name = String(form.name || "").trim();
+    if (!name) return { error: "Dê um nome para a promoção." };
+    const weekdays = [...new Set((form.weekdays || [])
+      .map((d) => Number(d)).filter((d) => d >= 0 && d <= 6))]
+      .sort((a, b) => a - b);
+    const startTime = String(form.startTime || "").trim() || null;
+    const endTime = String(form.endTime || "").trim() || null;
+    if (Boolean(startTime) !== Boolean(endTime)) {
+      return { error: "Informe o início e o fim da janela de horário, ou deixe os dois vazios." };
+    }
+    if (startTime && startTime === endTime) {
+      return { error: "A janela de horário não pode começar e terminar igual." };
+    }
+    const toMs = (v) => {
+      if (!v) return null;
+      const ms = new Date(v).getTime();
+      return Number.isFinite(ms) ? ms : undefined;
+    };
+    const startsAt = toMs(form.startsAt), endsAt = toMs(form.endsAt);
+    if (startsAt === undefined || endsAt === undefined) {
+      return { error: "Confira as datas da promoção." };
+    }
+    if (startsAt && endsAt && endsAt <= startsAt) {
+      return { error: "A promoção termina antes de começar." };
+    }
+    const maxUses = form.maxUses === "" || form.maxUses == null
+      ? null : parseInt(form.maxUses, 10);
+    if (maxUses !== null && !(maxUses >= 1)) {
+      return { error: "Limite de usos: número a partir de 1, ou vazio para ilimitado." };
+    }
+    const input = {
+      ...(form.id ? { id: String(form.id) } : {}),
+      type, name, description: String(form.description || "").trim(),
+      weekdays, startTime, endTime, startsAt, endsAt, maxUses,
+      active: form.active !== false,
+    };
+    if (type === "combo") {
+      const items = (form.items || [])
+        .map((i) => ({ productId: String(i.productId || ""),
+          qty: parseInt(i.qty, 10) || 0 }))
+        .filter((i) => i.productId && i.qty > 0);
+      if (!items.length) return { error: "Escolha pelo menos um item do combo." };
+      const priceCents = parseMoneyToCents(form.price);
+      if (!(priceCents > 0)) {
+        return { error: "Informe o preço fechado do combo, ex.: 34,90." };
+      }
+      return { input: { ...input, items, priceCents } };
+    }
+    const scope = ["product", "category", "all"].includes(form.scope)
+      ? form.scope : "product";
+    if (type === "buy_x_pay_y" && scope === "all") {
+      return { error: "Leve X pague Y vale para um produto ou uma categoria." };
+    }
+    if (scope === "product" && !form.productId) {
+      return { error: "Escolha o produto da promoção." };
+    }
+    if (scope === "category" && !form.categoryId) {
+      return { error: "Escolha a categoria da promoção." };
+    }
+    Object.assign(input, { scope,
+      ...(scope === "product" ? { productId: String(form.productId) } : {}),
+      ...(scope === "category" ? { categoryId: String(form.categoryId) } : {}),
+    });
+    if (type === "buy_x_pay_y") {
+      const buyQty = parseInt(form.buyQty, 10);
+      const payQty = parseInt(form.payQty, 10);
+      if (!(buyQty >= 2) || !(payQty >= 1) || payQty >= buyQty) {
+        return { error: "Leve X pague Y: X a partir de 2 e Y menor que X." };
+      }
+      return { input: { ...input, buyQty, payQty } };
+    }
+    const valueType = form.valueType === "fixed" ? "fixed" : "percent";
+    const value = valueType === "fixed"
+      ? parseMoneyToCents(form.value)
+      : Math.round(Number(String(form.value || "").replace(",", ".")) || 0);
+    if (!(value > 0) || (valueType === "percent" && value > 90)) {
+      return { error: valueType === "percent"
+        ? "Desconto percentual entre 1% e 90%."
+        : "Informe o valor do desconto por unidade em reais." };
+    }
+    return { input: { ...input, valueType, value } };
+  }
   const pauseUntilFrom = (minutes, now = Date.now()) =>
     now + Math.max(1, Number(minutes) || 0) * 60000;
 
@@ -1206,7 +1390,9 @@
     museInstruction, originLabel, museAppTarget, MUSE_APP_TARGETS,
     hoursToRows, rowsToHours, WEEK_ORDER, WEEK_LABELS, orderStatusMeta, ORDER_ACTION_LABELS, orderActionLabel,
     ORDER_FILTERS, orderMatchesFilter, parseCsvCatalog,
-    couponLabel, buildCouponInput, pauseUntilFrom, imageUploadErrorMessage,
+    couponLabel, buildCouponInput, promotionPreviewCents,
+    PROMOTION_TYPE_LABELS, promotionSummary, buildPromotionInput,
+    pauseUntilFrom, imageUploadErrorMessage,
     normalizeDeliveryDiscount, deliveryDiscountLabel,
     customerDeliveryFeeCents, buildDeliveryDiscountInput,
     cleanErrorMessage, adminReviewErrorMessage,

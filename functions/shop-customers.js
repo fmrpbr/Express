@@ -392,7 +392,9 @@ function createCustomerBase(deps) {
             code: order.code, at: order.createdAt, totalCents: order.totalCents,
             neighborhood: order.neighborhood, zone: order.zone,
             items: (order.items || []).map(item => ({
-              productId: item.productId, name: item.name, qty: item.qty,
+              productId: item.productId || null,
+              comboId: item.comboId || null,
+              name: item.name, qty: item.qty,
               note: item.note || "",
               options: (item.options || []).map(option => ({
                 groupId: option.groupId, optionId: option.optionId,

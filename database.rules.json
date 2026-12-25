@@ -550,6 +550,10 @@
       ".read": false,
       ".write": false
     },
+    "shopPromotions": {
+      ".read": false,
+      ".write": false
+    },
     "shopStats": {
       ".read": false,
       ".write": false

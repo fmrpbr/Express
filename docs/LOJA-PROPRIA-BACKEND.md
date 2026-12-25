@@ -245,6 +245,46 @@ Contrato e fluxo completos em `docs/PEDIDO-PELO-MUSE.md`. Resumo:
   `pickupOrders`/`deliveryOrders`. Testes:
   `functions/tests/shop-pickup-payment.test.js`.
 
+## Combos e promoções programadas — 2026-12-25
+
+- Nó `shopPromotions/{storeUid}/{id}` (regras: sem leitura/escrita de
+  cliente), ações do lojista `savePromotion`/`deletePromotion`
+  (dashboard Mais → Promoções; pausar/ativar pode mandar só
+  `{id, active}`). Lógica pura em `functions/shop-promotions.js`.
+- Tipos: `combo` (itens do catálogo com quantidades e `priceCents`
+  fechado, menor que a soma dos itens), `buy_x_pay_y` (`buyQty`/
+  `payQty` em produto ou categoria; unidade grátis é a mais barata)
+  e `discount` (`valueType` percent|fixed por unidade, em produto,
+  categoria ou loja toda). Programação comum: `active`, `weekdays`
+  (0=domingo..6=sábado, vazio = todos), `startTime`/`endTime`
+  `HH:MM` America/Sao_Paulo (vazio = dia todo; fim <= início vira a
+  madrugada e o dia que conta é o do início), `startsAt`/`endsAt`
+  (validade) e `maxUses`/`usedCount` (limite de pedidos, reivindicado
+  por transação na criação; esgotou = pedido recusado sem cobrança e
+  usos devolvidos).
+- Cliente só vê promoção vigente: `getStorefront` devolve
+  `promotions`/`combos` vigentes e anota produtos com
+  `originalPriceCents`/`promoPriceCents`/`promoDiscountCents`/
+  `promotion` (leve X pague Y vai como selo, sem mudar o unitário);
+  `marketplace` devolve `hasPromotion`/`promotionLabel`/`promotions`
+  para a vitrine. Chat da loja e pedido pelo Muse usam o mesmo
+  catálogo/cotação.
+- Sacola: linha é `{productId}` ou `{comboId}` (sem preço do cliente;
+  combo fora da janela/esgotado/indisponível é recusado).
+  `priceCart` recalcula: `itemsTotalCents` é o valor cheio,
+  `promotionDiscountCents`/`promotionsApplied` registram o desconto
+  separado (custo da loja) no pedido, comanda, dashboard e relatórios
+  (`dashboard` soma `promotionDiscountCents`/`promotionOrders`).
+  Promoções não acumulam na mesma linha (vale a maior; combo não
+  recebe outra por cima) e o cupom de produtos incide sobre o valor
+  depois da promoção. Pedido agendado usa a promoção vigente no
+  horário agendado. A taxa do motoboy nunca muda: tabela cheia +
+  excedente repassado, como sempre.
+- Testes: `functions/tests/shop-promotions.test.js` (combo, leve X
+  pague Y, janela dia/hora dentro/fora, validade expirada, limite de
+  usos, motoboy cheio) e página em `www/loja/loja-modo.test.cjs` /
+  `chat-loja.test.cjs`.
+
 ## Avaliação pós-entrega/retirada — 2026-12-25
 
 - Módulo `functions/shop-reviews.js`. Nós (escrita só servidor,

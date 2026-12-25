@@ -348,6 +348,18 @@ button,input,select,textarea{font:inherit}
 .coupon-card header{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
 .coupon-code{font-size:1.1rem;font-weight:900;letter-spacing:.04em}
 .coupon-card p{margin:5px 0;color:var(--muted);font-size:.9rem}
+.badge-promo{background:#e7f6ec;color:#14713c;font-size:.72rem;font-weight:900;border-radius:999px;padding:2px 8px;white-space:nowrap}
+.product-price s{color:var(--muted);font-weight:600}
+.promo-save{display:block;color:#14713c;font-size:.8rem;font-weight:800;margin-top:2px}
+.promo-note{color:#14713c;font-weight:700}
+.combo-items{display:grid;gap:6px;max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:12px}
+.combo-items small{color:var(--muted)}
+.combo-item-row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.combo-item-row input{width:76px;padding:10px;border:1px solid var(--line);border-radius:10px}
+.weekday-field{border:1px solid var(--line);border-radius:12px;padding:12px}
+.weekday-field small{color:var(--muted)}
+.weekday-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.weekday-row label{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:8px 12px;min-height:40px}
 .period-toggle{display:inline-flex;background:#eef0ec;border-radius:999px;padding:4px;gap:2px}
 .period-toggle button{border:0;background:transparent;padding:9px 18px;border-radius:999px;font-weight:800;cursor:pointer;min-height:44px;color:var(--muted)}
 .period-toggle button.active{background:var(--navy);color:#fff}

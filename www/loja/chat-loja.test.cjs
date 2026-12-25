@@ -281,3 +281,31 @@ test("chat: retirada/pagamento/troco nos payloads e na conversa", () => {
     openNow: true, paused: false });
   assert.equal(state.complete, true);
 });
+
+test("chat: combo no cardápio, preço promocional e payload comboId", () => {
+  const store = {
+    categories: [{ id: "c1", name: "Lanches" }],
+    products: [{ id: "p1", categoryId: "c1", name: "X-Exemplo",
+      priceCents: 2500, promoPriceCents: 2000, available: true,
+      promotion: { id: "promo1", name: "20% OFF", type: "discount",
+        label: "20% OFF" } }],
+    combos: [{ id: "combo1", name: "Combo casal", available: true,
+      priceCents: 3000, originalPriceCents: 3500,
+      items: [{ productId: "p1", qty: 1, name: "X-Exemplo" }] }],
+  };
+  const catalog = Chat.catalogWithCombos(store);
+  assert.equal(catalog[0].id, "combo:combo1");
+  assert.equal(Chat.categoriesWithCombos(store)[0].name,
+    "Combos e promoções");
+  assert.match(Chat.priceLabel(catalog[1]),
+    /de R\$ 25,00 por R\$ 20,00 \(economia de R\$ 5,00\) · 20% OFF/);
+  assert.equal(Chat.linePreviewCents(catalog[0], [], 2), 6000);
+  const quote = Chat.buildQuoteInput({ slug: "loja-x",
+    cart: [{ productId: "combo:combo1", qty: 1 }],
+    neighborhood: "Centro", zone: "Sede" });
+  assert.deepEqual(quote.items, [{ comboId: "combo1", qty: 1 }]);
+  const match = Chat.matchProducts(catalog,
+    Chat.categoriesWithCombos(store), "quero o combo casal");
+  assert.equal(match.kind, "one");
+  assert.equal(match.matches[0].id, "combo:combo1");
+});

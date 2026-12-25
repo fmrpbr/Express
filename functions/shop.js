@@ -79,6 +79,14 @@
 // o recebimento. Taxa de pagamento nunca reduz o valor do motoboy
 // nem o piso da tabela: é acréscimo ao cliente ou custo da loja.
 //
+// Combos e promoções programadas (shop-promotions.js, nó
+// shopPromotions/{storeUid}): combo com preço fechado, leve X pague Y
+// e desconto por produto/categoria/loja, com dias, janela de horário,
+// validade e limite de usos validados no servidor. O desconto é custo
+// da loja, registrado separado (promotionDiscountCents); a taxa do
+// motoboy continua a tabela cheia. Pedido agendado usa a promoção
+// vigente no horário agendado, não no clique.
+//
 // Avaliação pós-entrega/retirada (shop-reviews.js): cliente avalia
 // loja e motoboy (1-5 estrelas + comentário opcional) uma única vez
 // por pedido entregue/retirado, com código+telefone; média pública
@@ -100,6 +108,7 @@ const defaultRates = require("./default-rates.json");
 const { buildPixBrCode } = require("./pix-brcode");
 const { createShopImages } = require("./shop-images");
 const { createCustomerBase } = require("./shop-customers");
+const Promotions = require("./shop-promotions");
 const { createShopReviews } = require("./shop-reviews");
 
 const PAYMENT_WINDOW_MS = 30 * 60 * 1000;
@@ -692,7 +701,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     };
   }
 
-  function catalogView(catalog, onlyAvailable) {
+  function catalogView(catalog, onlyAvailable, promotions = []) {
     const categories = Object.entries(catalog?.categories || {})
       .map(([id, category]) => ({ id, ...category }))
       .filter(category => !onlyAvailable || category.active !== false)
@@ -716,7 +725,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         id: category.id, name: category.name,
         order: category.order || 0, active: category.active !== false,
       })),
-      products,
+      products: promotions.length
+        ? Promotions.annotateProducts(products, promotions) : products,
     };
   }
 
@@ -792,8 +802,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   function itemsText(items) {
     return items.map(item => {
       const choices = (item.options || []).map(option => option.name).join(", ");
-      return `${item.qty}x ${item.name}${choices ? ` (${choices})` : ""}` +
-        `${item.note ? ` — obs.: ${item.note}` : ""}: ${brl(item.lineTotalCents)}`;
+      const components = (item.components || [])
+        .map(part => `${part.qty}x ${part.name}`).join(", ");
+      return `${item.qty}x ${item.name}${components ? ` (${components})` : ""}` +
+        `${choices ? ` (${choices})` : ""}` +
+        `${item.note ? ` — obs.: ${item.note}` : ""}: ${brl(item.lineTotalCents)}` +
+        (item.promotionDiscountCents
+          ? ` (promoção: - ${brl(item.promotionDiscountCents)})` : "");
     }).join("\n");
   }
 
@@ -852,6 +867,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const summaryMessage =
       `Pedido ${order.code} — ${order.storeName}\n${itemsText(order.items)}\n` +
       `Produtos: ${brl(order.itemsTotalCents)}` +
+      (order.promotionDiscountCents
+        ? `\nPromoções${order.promotionsApplied?.length
+            ? ` (${order.promotionsApplied.map(p => p.name).join(", ")})` : ""}: - ${brl(order.promotionDiscountCents)} (custo da loja)` : "") +
       ((order.couponProductDiscountCents ?? order.discountCents)
         ? `\nDesconto (cupom nos produtos): - ${brl(order.couponProductDiscountCents ?? order.discountCents)}` : "") +
       fulfillmentLine + paymentLine +
@@ -887,13 +905,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const slug = slugFromInput(input);
     const { storeUid, storefront } = await storefrontBySlug(slug);
     const now = clock();
-    const [catalog, pix, { rates, config }, rating, recentReviews] =
-      await Promise.all([
-        read(`catalogs/${storeUid}`), read(`storefrontPix/${storeUid}`),
-        ratesFor(storefront.cityId || City.PILOT, now),
-        reviews.publicSummary(storeUid),
-        reviews.publicReviews(storeUid),
-      ]);
+    const [catalog, pix, promotionsNode, { rates, config }, rating,
+      recentReviews] = await Promise.all([
+      read(`catalogs/${storeUid}`), read(`storefrontPix/${storeUid}`),
+      read(`shopPromotions/${storeUid}`),
+      ratesFor(storefront.cityId || City.PILOT, now),
+      reviews.publicSummary(storeUid),
+      reviews.publicReviews(storeUid),
+    ]);
+    // Cliente só vê promoção vigente agora (dia/hora/validade/usos).
+    const promotions = Promotions.effectivePromotions(promotionsNode, now);
     const discountConfig = deliveryDiscountOf(storefront);
     const areas = zonesView(areasOf(storefront, rates), rates, config, now,
       discountConfig);
@@ -927,6 +948,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           "direto da loja e acompanhamento por código+telefone.",
       },
       areas,
+      promotions: promotions
+        .map(promo => Promotions.promotionView(promo, catalog)),
+      combos: promotions.filter(promo => promo.type === "combo")
+        .map(promo => Promotions.promotionView(promo, catalog))
+        .filter(combo => combo.available),
       customerConsents: {
         version: customers.CONSENT_VERSION,
         texts: customers.CONSENT_TEXTS,
@@ -935,7 +961,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           "(sugerir último endereço em outra loja). Perguntar antes de " +
           "enviar customerConsent; sem resposta, omitir o campo.",
       },
-      ...catalogView(catalog, true),
+      ...catalogView(catalog, true, promotions),
     };
   }
 
@@ -946,11 +972,12 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   async function marketplace(input = {}) {
     const now = clock();
     const cityId = input.cityId ? text(input.cityId, 60, true) : City.PILOT;
-    const [storefronts, catalogs, configNode, { rates, config },
-      ratingSummaries] = await Promise.all([
-        read("storefronts"), read("catalogs"), read("config/shopMarketplace"),
-        ratesFor(cityId, now), read("shopRatingSummaries"),
-      ]);
+    const [storefronts, catalogs, promotionsNode, configNode,
+      { rates, config }, ratingSummaries] = await Promise.all([
+      read("storefronts"), read("catalogs"), read("shopPromotions"),
+      read("config/shopMarketplace"),
+      ratesFor(cityId, now), read("shopRatingSummaries"),
+    ]);
     const stores = Object.entries(storefronts || {})
       .filter(([, st]) => st?.approvalStatus === "approved" && st.slug && st.name &&
         (!st.cityId || st.cityId === cityId))
@@ -961,6 +988,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         const open = openNow(st, now);
         const paused = st.paused === true || Number(st.pauseUntil) > now;
         const catalog = catalogView(catalogs?.[uid], true);
+        const promotions = Promotions
+          .effectivePromotions(promotionsNode?.[uid], now)
+          .map(promo => Promotions.promotionView(promo, catalogs?.[uid]))
+          .filter(promo => promo.type !== "combo" || promo.available);
         return {
           slug: st.slug, name: st.name, description: st.description || "",
           category: st.category || "Loja", logoUrl: st.logoUrl || "",
@@ -985,6 +1016,17 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           freeDelivery: (discountConfig.type === "free" ||
               (discountConfig.type === "price" && discountConfig.value === 0)) &&
             !discountConfig.minOrderCents && areas.length > 0,
+          hasPromotion: promotions.length > 0,
+          promotionLabel: promotions[0]
+            ? `${promotions[0].label} · ${promotions[0].name}` : "",
+          promotions: promotions.map(promo => ({
+            id: promo.id, type: promo.type, name: promo.name,
+            label: promo.label, scheduleText: promo.scheduleText,
+            ...(promo.type === "combo" ? {
+              priceCents: promo.priceCents,
+              originalPriceCents: promo.originalPriceCents,
+              savingsCents: promo.savingsCents } : {}),
+          })),
           // Nota pública da loja (só avaliações reais; sem nota de
           // motoboy na vitrine, nunca).
           rating: reviews.summaryView(ratingSummaries?.[uid]),
@@ -1387,10 +1429,20 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       items: order.items.map(item => ({
         name: item.name, qty: item.qty, priceCents: item.priceCents,
         basePriceCents: item.basePriceCents ?? item.priceCents,
+        comboId: item.comboId || null,
+        components: item.components || [],
+        originalPriceCents: item.originalPriceCents ?? item.priceCents,
+        comboPriceCents: item.comboPriceCents ?? null,
+        promotionId: item.promotionId || null,
+        promotionName: item.promotionName || null,
+        promotionDiscountCents: item.promotionDiscountCents || 0,
+        finalLineTotalCents: item.finalLineTotalCents ?? item.lineTotalCents,
         options: item.options || [], note: item.note || "",
         lineTotalCents: item.lineTotalCents,
       })),
       itemsTotalCents: order.itemsTotalCents,
+      promotionDiscountCents: order.promotionDiscountCents || 0,
+      promotionsApplied: order.promotionsApplied || [],
       discountCents: order.discountCents || 0,
       couponCode: order.coupon?.code || null,
       deliveryFeeCents: order.deliveryFeeCents,
@@ -1599,8 +1651,18 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   function normalizeRequestedItems(input) {
     fail(Array.isArray(input.items) && input.items.length >= 1 &&
       input.items.length <= MAX_ITEMS_LINES, "Informe os itens do pedido.", "invalid-argument");
-    return input.items.map(item => ({
-      productId: key(item?.productId, "Produto"),
+    return input.items.map(item => {
+      // Linha é produto do catálogo OU combo vigente (comboId); preço
+      // de qualquer um é sempre recalculado no servidor.
+      const comboId = item?.comboId ? key(item.comboId, "Combo") : null;
+      fail(!(comboId && item?.productId),
+        "Item da sacola inválido: produto ou combo, não os dois.",
+        "invalid-argument");
+      fail(!(comboId && Array.isArray(item?.options) && item.options.length),
+        "Combo não tem montagem de opções.", "invalid-argument");
+      return {
+      productId: comboId ? null : key(item?.productId, "Produto"),
+      comboId,
       qty: intIn(item?.qty, 1, MAX_QTY, "Quantidade"),
       note: text(item?.note, 200),
       // Escolhas de montagem; ordenadas para a impressão digital não
@@ -1611,7 +1673,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           optionId: key(selection?.optionId, "Opção"),
         }))
         .sort((a, b) => `${a.groupId}:${a.optionId}`.localeCompare(`${b.groupId}:${b.optionId}`)),
-    }));
+      };
+    });
   }
 
   // Precificação da sacola no servidor (catálogo + opções + cupom +
@@ -1619,8 +1682,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   // criar) e createOrder: cotação e pedido nunca divergem de regra.
   // neighborhood vazio = cotação só de produtos (sem taxa/total final).
   async function priceCart({ storeUid, storefront, requestedItems,
-      neighborhood, selectedZone, couponCode, now,
+      neighborhood, selectedZone, couponCode, now, promoAt = null,
       fulfillment = "delivery", paymentMethod = "pix" }) {
+    // Promoção vale no horário do pedido: agendado usa o horário
+    // agendado; imediato usa agora. Sempre conferido no servidor.
+    const promotionAt = promoAt || now;
     const pickup = fulfillment === "pickup";
     if (pickup) {
       fail(pickupOf(storefront).enabled,
@@ -1630,8 +1696,44 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     fail(paymentEntry?.enabled,
       `Esta loja não aceita ${PAYMENT_METHODS[paymentMethod]} neste pedido.`,
       "failed-precondition");
-    const catalog = await read(`catalogs/${storeUid}`);
-    const items = requestedItems.map(requested => {
+    const [catalog, promotionsNode] = await Promise.all([
+      read(`catalogs/${storeUid}`), read(`shopPromotions/${storeUid}`),
+    ]);
+    const promotions = Promotions
+      .effectivePromotions(promotionsNode, promotionAt);
+    const pricedLines = requestedItems.map(requested => {
+      if (requested.comboId) {
+        const combo = promotions.find(promo =>
+          promo.type === "combo" && promo.id === requested.comboId);
+        fail(combo,
+          "Este combo não está em promoção agora. Atualize a página da loja.",
+          "failed-precondition");
+        fail(Promotions.comboAvailable(combo, catalog),
+          "Um item do combo não está disponível. Atualize a página da loja.",
+          "failed-precondition");
+        const originalUnitCents = Promotions.comboOriginalCents(combo, catalog);
+        fail(originalUnitCents !== null && combo.priceCents < originalUnitCents,
+          "Este combo não está em promoção agora. Atualize a página da loja.",
+          "failed-precondition");
+        return {
+          productId: null, comboId: combo.id, categoryId: null,
+          name: combo.name, description: combo.description || "",
+          components: combo.items.map(part => ({
+            productId: part.productId, qty: part.qty,
+            name: catalog.products[part.productId].name,
+            priceCents: catalog.products[part.productId].priceCents,
+          })),
+          basePriceCents: combo.priceCents,
+          originalPriceCents: originalUnitCents,
+          comboPriceCents: combo.priceCents,
+          comboSavingsCents: (originalUnitCents - combo.priceCents) *
+            requested.qty,
+          options: [], optionsTotalCents: 0,
+          priceCents: originalUnitCents, qty: requested.qty,
+          note: requested.note,
+          lineTotalCents: originalUnitCents * requested.qty,
+        };
+      }
       const product = catalog?.products?.[requested.productId];
       fail(product && product.available !== false,
         "Um item do pedido não está disponível. Atualize a página da loja.", "failed-precondition");
@@ -1645,13 +1747,25 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       const unitPriceCents = product.priceCents + optionsTotalCents;
       fail(unitPriceCents <= MAX_TOTAL_CENTS, "Valor do item acima do limite.", "invalid-argument");
       return {
-        productId: requested.productId, name: product.name,
+        productId: requested.productId, comboId: null,
+        categoryId: product.categoryId, name: product.name,
         basePriceCents: product.priceCents, options, optionsTotalCents,
         priceCents: unitPriceCents, qty: requested.qty, note: requested.note,
         lineTotalCents: unitPriceCents * requested.qty,
       };
     });
-    const itemsTotalCents = items.reduce((sum, item) => sum + item.lineTotalCents, 0);
+    // itemsTotalCents é o valor cheio dos produtos/combos (antes da
+    // promoção); o desconto promocional é linha separada, custo da
+    // loja, e nunca reduz a taxa do motoboy.
+    const itemsTotalCents = pricedLines
+      .reduce((sum, item) => sum + item.lineTotalCents, 0);
+    const promoResult = Promotions.applyPromotions(pricedLines, promotions);
+    const promotionDiscountCents = promoResult.promotionDiscountCents;
+    const promotionsApplied = promoResult.applied;
+    const items = promoResult.lines.map(line => ({
+      ...line,
+      finalLineTotalCents: line.lineTotalCents - line.promotionDiscountCents,
+    }));
     // Cupom validado e precificado no servidor. Escopo "products"
     // (padrão antigo) desconta produtos; "delivery" desconta a taxa
     // cobrada do cliente. Nos dois casos é custo da loja: o motoboy
@@ -1674,9 +1788,12 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       fail(!(pickup && coupon.scope === "delivery"),
         "Cupom de entrega não vale para retirada no local.", "failed-precondition");
       if (coupon.scope === "products") {
+        // Cupom incide sobre o que sobrou depois da promoção (sem
+        // desconto em dobro sobre o mesmo valor).
+        const couponBaseCents = itemsTotalCents - promotionDiscountCents;
         couponProductDiscountCents = coupon.type === "percent"
-          ? Math.floor(itemsTotalCents * coupon.value / 100)
-          : Math.min(coupon.value, itemsTotalCents);
+          ? Math.floor(couponBaseCents * coupon.value / 100)
+          : Math.min(coupon.value, couponBaseCents);
         discountCents = couponProductDiscountCents;
         fail(discountCents > 0, "Este cupom não gera desconto neste pedido.", "failed-precondition");
       }
@@ -1723,7 +1840,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     // entrega cobrada do cliente. Acréscimo ao cliente ou custo da
     // loja, conforme config; nunca reduz o motoboy/piso da tabela.
     const paymentBaseCents = deliveryFee === null ? null
-      : itemsTotalCents - couponProductDiscountCents + deliveryFee;
+      : itemsTotalCents - promotionDiscountCents -
+        couponProductDiscountCents + deliveryFee;
     const paymentFee = paymentBaseCents === null
       ? { feeCents: null, storeFeeCostCents: null }
       : paymentFeeFor(paymentEntry, paymentBaseCents);
@@ -1732,7 +1850,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     if (totalCents !== null) {
       fail(totalCents <= MAX_TOTAL_CENTS, "Valor do pedido acima do limite.", "invalid-argument");
     }
-    return { items, itemsTotalCents, coupon, discountCents,
+    return { items, itemsTotalCents, promotionDiscountCents,
+      promotionsApplied, coupon, discountCents,
       couponProductDiscountCents, couponDeliveryDiscountCents, areas,
       zone, deliveryFeeCents: deliveryFee, courierFeeCents: courierFee,
       courierBaseFeeCents: courierBaseFee, courierExtraCents: courierExtra,
@@ -1765,6 +1884,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       storeUid, storefront, requestedItems, neighborhood,
       selectedZone: fulfillment === "pickup" ? "" : text(input.selectedZone, 120),
       couponCode: text(input.couponCode, 40).toUpperCase(), now,
+      promoAt: scheduledFor || now,
       fulfillment, paymentMethod,
     });
     const changeForCents = input.changeForCents !== undefined && input.changeForCents !== null
@@ -1798,6 +1918,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const summaryMessage =
       `Resumo — ${storefront.name}\n${itemsText(priced.items)}\n` +
       `Produtos: ${brl(priced.itemsTotalCents)}` +
+      (priced.promotionDiscountCents
+        ? `\nPromoções${priced.promotionsApplied?.length
+            ? ` (${priced.promotionsApplied.map(p => p.name).join(", ")})` : ""}: - ${brl(priced.promotionDiscountCents)} (custo da loja)` : "") +
       (priced.couponProductDiscountCents
         ? `\nDesconto (cupom nos produtos): - ${brl(priced.couponProductDiscountCents)}` : "") +
       (priced.deliveryFeeCents === null ? ""
@@ -1823,6 +1946,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return {
       slug, storeName: storefront.name, items: priced.items,
       itemsTotalCents: priced.itemsTotalCents,
+      promotionDiscountCents: priced.promotionDiscountCents,
+      promotionsApplied: priced.promotionsApplied,
       discountCents: priced.discountCents,
       couponCode: priced.coupon?.code || null,
       zone: priced.zone, neighborhood: neighborhood || null,
@@ -1974,9 +2099,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const priced = await priceCart({
       storeUid, storefront, requestedItems, neighborhood,
       selectedZone: fulfillment === "pickup" ? "" : text(input.selectedZone, 120),
-      couponCode, now, fulfillment, paymentMethod,
+      couponCode, now, promoAt: scheduledFor || now,
+      fulfillment, paymentMethod,
     });
-    const { items, itemsTotalCents, coupon, discountCents,
+    const { items, itemsTotalCents, promotionDiscountCents,
+      promotionsApplied, coupon, discountCents,
       zone, deliveryFeeCents: feeCents, courierFeeCents,
       courierBaseFeeCents, courierExtraCents,
       deliveryDiscountCents, deliveryAdjustmentCents, deliveryDiscount,
@@ -2046,7 +2173,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const order = {
       id: orderId, code, storeUid, slug, storeName: storefront.name,
       cityId: storefront.cityId || City.PILOT,
-      items, itemsTotalCents, discountCents,
+      items, itemsTotalCents, promotionDiscountCents, promotionsApplied,
+      discountCents,
       coupon: coupon ? { id: coupon.id, code: coupon.code, discountCents,
         scope: coupon.scope || "products" } : null,
       couponProductDiscountCents, couponDeliveryDiscountCents,
@@ -2087,6 +2215,45 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     fail(saved, "Não foi possível registrar o pedido. Tente novamente.", "internal");
     fail(saved.fingerprint === fingerprint,
       "Identificador reutilizado com outros dados.", "already-exists");
+    // Limite de usos das promoções aplicadas: reivindica na criação;
+    // se alguma esgotou entre a validação e aqui, desfaz as demais e
+    // cancela o pedido sem cobrar nada (Pix ainda não foi pago).
+    const claimedPromotionIds = [];
+    const rollbackPromotions = async () => {
+      for (const promoId of claimedPromotionIds.splice(0)) {
+        await transact(`shopPromotions/${storeUid}/${promoId}`, current =>
+          current ? { ...current,
+            usedCount: Math.max(0, (current.usedCount || 0) - 1),
+            updatedAt: now } : undefined);
+      }
+    };
+    const rejectForLimit = async message => {
+      await rollbackPromotions();
+      await transact(`shopOrders/${orderId}`, current =>
+        current && ["awaiting_payment", "confirmed"].includes(current.status)
+          ? { ...current, status: "rejected", pixStatus: "rejected",
+              rejectReason: message, expiresAt: null, updatedAt: now }
+          : undefined);
+      throw new ShopError("failed-precondition", message);
+    };
+    if (created.committed && promotionsApplied.length) {
+      for (const applied of promotionsApplied) {
+        const claim = await transact(
+          `shopPromotions/${storeUid}/${applied.id}`, current => {
+            if (!current) return undefined;
+            if (current.maxUses &&
+                (current.usedCount || 0) >= current.maxUses) return undefined;
+            return { ...current, usedCount: (current.usedCount || 0) + 1,
+              updatedAt: now };
+          });
+        if (!claim.committed) {
+          await rejectForLimit(
+            "Uma promoção deste pedido atingiu o limite de usos. " +
+            "Confira a sacola e tente de novo.");
+        }
+        claimedPromotionIds.push(applied.id);
+      }
+    }
     if (coupon && created.committed) {
       const claim = await transact(`shopCoupons/${storeUid}/${coupon.id}`, current => {
         if (!current) return undefined;
@@ -2095,13 +2262,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       });
       if (!claim.committed) {
         // Limite atingido entre a validação e a criação: cancela o pedido
-        // recém-criado sem cobrar nada (Pix ainda não foi pago).
-        await transact(`shopOrders/${orderId}`, current =>
-          current && ["awaiting_payment", "confirmed"].includes(current.status)
-            ? { ...current, status: "rejected", pixStatus: "rejected",
-                rejectReason: "Cupom esgotado.", expiresAt: null, updatedAt: now }
-            : undefined);
-        throw new ShopError("failed-precondition",
+        // recém-criado sem cobrar nada (Pix ainda não foi pago) e
+        // devolve os usos das promoções reivindicados acima.
+        await rejectForLimit(
           "Este cupom atingiu o limite de usos. Faça o pedido sem o cupom.");
       }
     }
@@ -2138,10 +2301,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   async function myStore(auth) {
     const { uid, profile } = await approvedStore(auth);
     const now = clock();
-    const [storefront, pix, catalog, coupons] = await Promise.all([
+    const [storefront, pix, catalog, coupons, promotionsNode] = await Promise.all([
       read(`storefronts/${uid}`), read(`storefrontPix/${uid}`), read(`catalogs/${uid}`),
-      read(`shopCoupons/${uid}`),
+      read(`shopCoupons/${uid}`), read(`shopPromotions/${uid}`),
     ]);
+    const effective = Promotions.effectivePromotions(promotionsNode, now);
     const { rates, config } = await ratesFor(
       storefront?.cityId || City.cityForProfile(profile), now);
     return {
@@ -2149,6 +2313,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       coupons: Object.entries(coupons || {})
         .map(([id, coupon]) => ({ id, ...coupon }))
         .sort((a, b) => a.code.localeCompare(b.code)),
+      promotions: Object.entries(promotionsNode || {})
+        .map(([id, promo]) => Promotions.promotionView(
+          { id, ...promo }, catalog, { owner: true }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+      combos: effective.filter(promo => promo.type === "combo")
+        .map(promo => Promotions.promotionView(promo, catalog))
+        .filter(combo => combo.available),
       zones: zonesView(Object.keys(rates.zones || {}), rates, config, now),
       storefront: storefront ? { storeUid: uid, ...storefront,
         pickup: pickupOf(storefront),
@@ -2159,7 +2330,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         ? { configured: true, keyMasked: maskPixKey(pix.key),
             receiverName: pix.receiverName, city: pix.city, updatedAt: pix.updatedAt || null }
         : { configured: false },
-      ...catalogView(catalog, false),
+      ...catalogView(catalog, false, effective),
     };
   }
 
@@ -2575,6 +2746,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     view.couponProductDiscountCents =
       order.couponProductDiscountCents ?? (order.discountCents || 0);
     view.couponDeliveryDiscountCents = order.couponDeliveryDiscountCents || 0;
+    view.promotionDiscountCents = order.promotionDiscountCents || 0;
+    view.promotionsApplied = order.promotionsApplied || [];
     view.fulfillment = order.fulfillment || "delivery";
     view.pickupInstructions = order.pickupInstructions || "";
     view.payment = order.payment || { method: "pix", label: "Pix",
@@ -2899,6 +3072,41 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return { id, deleted: true };
   }
 
+  // Combos e promoções programadas do lojista (só a própria loja).
+  // Validação completa no servidor contra o catálogo atual.
+  async function savePromotion(auth, input = {}) {
+    const { uid } = await approvedStore(auth);
+    const [promotionsNode, catalog] = await Promise.all([
+      read(`shopPromotions/${uid}`), read(`catalogs/${uid}`),
+    ]);
+    const id = input.id ? key(input.id, "Promoção")
+      : `promo_${crypto.randomBytes(6).toString("hex")}`;
+    const existing = promotionsNode?.[id];
+    fail(existing || Object.keys(promotionsNode || {}).length <
+      Promotions.MAX_PROMOTIONS,
+      "Limite de promoções atingido.", "resource-exhausted");
+    const promo = Promotions.validatePromotion(input, existing, catalog, {
+      fail, text, intIn, key, maxTotalCents: MAX_TOTAL_CENTS,
+    });
+    const saved = {
+      ...promo,
+      usedCount: existing?.usedCount || 0,
+      createdAt: existing?.createdAt || clock(), updatedAt: clock(),
+    };
+    await db.ref(`shopPromotions/${uid}/${id}`).set(saved);
+    return Promotions.promotionView({ id, ...saved }, catalog,
+      { owner: true });
+  }
+
+  async function deletePromotion(auth, input = {}) {
+    const { uid } = await approvedStore(auth);
+    const id = key(input.id, "Promoção");
+    fail(await read(`shopPromotions/${uid}/${id}`),
+      "Promoção não encontrada.", "not-found");
+    await db.ref(`shopPromotions/${uid}/${id}`).remove();
+    return { id, deleted: true };
+  }
+
   async function pixTest(auth) {
     const { uid } = await approvedStore(auth);
     const pix = await read(`storefrontPix/${uid}`);
@@ -3103,6 +3311,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       }), { courierFeesCents: 0, courierBaseFeesCents: 0, courierExtraCents: 0,
         deliveryDiscountCents: 0,
         deliveryAdjustmentCents: 0, customerDeliveryFeesCents: 0 });
+    // Desconto promocional (combos/promoções) bancado pela loja.
+    const promotionSums = list => list.filter(({ order }) => paid(order))
+      .reduce((acc, { order }) => ({
+        promotionDiscountCents: acc.promotionDiscountCents +
+          (order.promotionDiscountCents || 0),
+        promotionOrders: acc.promotionOrders +
+          (order.promotionDiscountCents ? 1 : 0),
+      }), { promotionDiscountCents: 0, promotionOrders: 0 });
     const paidPeriod = period.filter(({ order }) => paid(order));
     const productTotals = new Map();
     for (const { order } of paidPeriod) {
@@ -3154,6 +3370,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         paymentMethods: paymentSums(today),
         ...fulfillmentCounts(today),
         ...deliverySums(today),
+        ...promotionSums(today),
       },
       period: {
         days, orders: period.length, paidOrders: paidPeriod.length,
@@ -3163,6 +3380,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         paymentMethods: paymentSums(period),
         ...fulfillmentCounts(period),
         ...deliverySums(period),
+        ...promotionSums(period),
         topProducts: [...productTotals.values()]
           .sort((a, b) => b.qty - a.qty || b.revenueCents - a.revenueCents).slice(0, 10),
       },
@@ -3231,6 +3449,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "trackingMessage": return trackingMessage(auth, input);
       case "saveCoupon": return saveCoupon(auth, input);
       case "deleteCoupon": return deleteCoupon(auth, input);
+      case "savePromotion": return savePromotion(auth, input);
+      case "deletePromotion": return deletePromotion(auth, input);
       case "pixTest": return pixTest(auth);
       case "importCatalog": return importCatalog(auth, input);
       case "dashboard": return dashboard(auth, input);

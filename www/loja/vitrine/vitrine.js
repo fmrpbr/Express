@@ -112,6 +112,9 @@ function meta(st) {
     parts.push(st.minDeliveryFeeCents === 0 ? "entrega grátis"
       : `entrega a partir de ${brl(st.minDeliveryFeeCents)}`);
   }
+  if (st.hasPromotion && st.promotionLabel) {
+    parts.push(`<span class="promo-badge">${esc(st.promotionLabel)}</span>`);
+  }
   if (st.pickup?.enabled) {
     parts.push(`<span class="pickup-badge">Retirada no local${st.pickup.minutes ? ` · ~${st.pickup.minutes} min` : ""}</span>`);
   }
@@ -145,7 +148,7 @@ function render() {
     (!q || norm(`${st.name} ${st.category} ${(st.categories || []).join(" ")}`).includes(q)) &&
     (!category || norm(`${st.category} ${(st.categories || []).join(" ")}`).includes(norm(category))) &&
     (filter !== "abertas" || st.acceptingOrders) &&
-    (filter !== "ofertas" || st.productCount > 0));
+    (filter !== "ofertas" || st.hasPromotion || st.freeDelivery));
   const ord = $("ordenar").value;
   list.sort((a, b) => ord === "nome" ? a.name.localeCompare(b.name)
     : ord === "taxa" ? (a.minDeliveryFeeCents ?? 1e9) - (b.minDeliveryFeeCents ?? 1e9)
