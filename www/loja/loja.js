@@ -515,15 +515,21 @@ function renderCart() {
     ? items.map(({ line, p }) => {
         const choices = lineOptionsDetail(line)
           .map((o) => `${esc(o.name)}${o.price ? ` (+${money(o.price)})` : ""}`).join(", ");
+        const thumb = `<span class="cart-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="">` : esc(p.initials || "")}</span>`;
+        const detail = [choices, line.note ? `Obs.: ${esc(line.note)}` : ""].filter(Boolean).join(" · ");
         return `<li class="cart-line">
-          <div class="cart-line-head"><span>${line.qty}× ${esc(p.name)}</span><strong>${money(line.qty * lineUnitPrice(line))}</strong></div>
-          ${p.promotion ? `<p class="choices promo-note">${esc(p.promotion.label || "Promoção")}${p.promoPrice != null && p.promoPrice < p.price ? ` · economia de ${money((p.price - p.promoPrice) * line.qty)}` : ""}</p>` : ""}
-          ${choices ? `<p class="choices">${choices}</p>` : ""}
-          ${line.note ? `<p class="choices">Obs.: ${esc(line.note)}</p>` : ""}
-          <div class="cart-line-actions">
-            <span class="qty"><button type="button" data-line-dec="${line.lineId}" aria-label="Diminuir">−</button><strong>${line.qty}</strong><button type="button" data-line-inc="${line.lineId}" aria-label="Aumentar">+</button></span>
-            ${hasOptions(p) ? `<button type="button" class="link-btn" data-line-edit="${line.lineId}">Editar montagem</button>` : ""}
-            <button type="button" class="link-btn" data-line-remove="${line.lineId}">Remover</button>
+          ${thumb}
+          <div class="cart-line-main">
+            <div class="cart-line-head"><span>${esc(p.name)}</span><strong>${money(line.qty * lineUnitPrice(line))}</strong></div>
+            ${p.promotion && p.promoPrice != null && p.promoPrice < p.price ? `<p class="choices promo-note">Promoção · −${money((p.price - p.promoPrice) * line.qty)}</p>` : ""}
+            ${detail ? (detail.length > 90
+              ? `<details class="cart-detail"><summary>Montagem</summary><p class="choices">${detail}</p></details>`
+              : `<p class="choices">${detail}</p>`) : ""}
+            <div class="cart-line-actions">
+              <span class="qty"><button type="button" data-line-dec="${line.lineId}" aria-label="Diminuir">−</button><strong>${line.qty}</strong><button type="button" data-line-inc="${line.lineId}" aria-label="Aumentar">+</button></span>
+              ${hasOptions(p) ? `<button type="button" class="link-btn" data-line-edit="${line.lineId}">Editar</button>` : ""}
+              <button type="button" class="link-btn cart-remove" data-line-remove="${line.lineId}">Remover</button>
+            </div>
           </div></li>`;
       }).join("")
     : "<li>Sua sacola está vazia.</li>";
@@ -598,6 +604,36 @@ function renderCart() {
       : changeFor > 0 && changeFor < t.totalCents
         ? "O valor do troco precisa ser maior que o total."
         : "Informe só se precisar de troco em dinheiro.";
+  }
+  // Resumo enxuto da sacola (etapa 1): só subtotal, descontos já
+  // aplicados, entrega/retirada e total. Valores do servidor quando
+  // cotados; sem bairro, a entrega é confirmada na finalização.
+  const sumDiscount = (t.promotionDiscountCents || 0) +
+    (t.discountCents || 0) + (t.loyaltyDiscountCents || 0);
+  if ($("#sum-products")) $("#sum-products").textContent = money(t.subtotal);
+  if ($("#sum-discount-row")) {
+    $("#sum-discount-row").hidden = !sumDiscount && !t.loyaltyGift;
+    $("#sum-discount").textContent = t.loyaltyGift && !sumDiscount
+      ? `brinde: ${t.loyaltyGift}` : `− ${money(sumDiscount / 100)}`;
+  }
+  if ($("#sum-delivery-label")) {
+    $("#sum-delivery-label").textContent = t.pickup
+      ? "Retirada no local" : "Entrega";
+    $("#sum-delivery").textContent = t.pickup ? "Grátis"
+      : t.courierFeeCents === null ? "a confirmar"
+      : t.delivery === 0 ? "Grátis" : money(t.delivery);
+  }
+  if ($("#sum-total")) $("#sum-total").textContent = money(t.total);
+  const sumNote = $("#sum-note");
+  if (sumNote) {
+    sumNote.hidden = t.pickup || t.courierFeeCents !== null;
+    sumNote.textContent = "A taxa de entrega é confirmada ao informar seu bairro.";
+  }
+  const cont = $("#cart-continue");
+  if (cont) {
+    cont.disabled = t.count === 0;
+    cont.textContent = t.count === 0 ? "Sacola vazia"
+      : `Continuar · ${money(t.total)}`;
   }
   scheduleQuote();
 }
@@ -730,9 +766,12 @@ $("#builder-add").addEventListener("click", () => {
 
 function openSheet(step) {
   $("#sheet-backdrop").hidden = false; $("#checkout").hidden = false;
-  ["cart", "pix", "track"].forEach((s) => { $("#step-" + s).hidden = s !== step; });
-  $("#sheet-title").textContent = step === "cart" ? "Sua sacola" : step === "pix" ? "Pagar com Pix" : "Acompanhar pedido";
-  if (step === "cart") { syncCheckoutOptions(); renderCart(); }
+  ["cart", "checkout", "pix", "track"].forEach((s) => { $("#step-" + s).hidden = s !== step; });
+  $("#sheet-title").textContent = step === "cart" ? "Sua sacola"
+    : step === "checkout" ? "Finalizar pedido"
+    : step === "pix" ? "Pagar com Pix" : "Acompanhar pedido";
+  $("#checkout").scrollTop = 0;
+  if (step === "cart" || step === "checkout") { syncCheckoutOptions(); renderCart(); }
   $("#sheet-close").focus();
 }
 function closeSheet() {
@@ -1103,8 +1142,8 @@ async function loadSavedCustomer(slug) {
         fillAddressForm(suggestion.lastAddress);
         check("consentCrossStore", true);
         const status = $("#gps-status");
-        if (status) status.textContent =
-          "Preenchemos com seu último endereço guardado na Express, com sua permissão. Confira e corrija se precisar — a taxa é recalculada pelo bairro confirmado.";
+        if (status) { status.hidden = false; status.textContent =
+          "Preenchemos com seu último endereço guardado na Express, com sua permissão. Confira e corrija se precisar — a taxa é recalculada pelo bairro confirmado."; }
       } else {
         crossWasGranted = suggestion?.crossStore?.granted === true;
         check("consentCrossStore", crossWasGranted);
@@ -1121,6 +1160,7 @@ async function loadSavedCustomer(slug) {
  * editável e a zona/taxa final é do servidor, pelo bairro confirmado. */
 async function useMyLocation() {
   const status = $("#gps-status");
+  if (status) status.hidden = false;
   const manual = (message) => {
     if (status) status.textContent = message;
     $("#delivery-form")?.elements?.rua?.focus();
@@ -5345,6 +5385,13 @@ $("#dashboard-store-btn")?.addEventListener("click", () => {
 });
 $("#search").addEventListener("input", renderCatalog);
 $("#cart-bar").addEventListener("click", () => openSheet("cart"));
+$("#cart-continue")?.addEventListener("click", () => {
+  if (cartTotals().count === 0) { toast("Adicione pelo menos um item."); return; }
+  openSheet("checkout");
+  document.querySelector('#delivery-form [name="nome"]')?.focus({ preventScroll: true });
+});
+$("#cart-add-more")?.addEventListener("click", closeSheet);
+$("#checkout-back")?.addEventListener("click", () => openSheet("cart"));
 $("#sheet-close").addEventListener("click", closeSheet);
 $("#track-reorder")?.addEventListener("click", () => {
   closeSheet();
