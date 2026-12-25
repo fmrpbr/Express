@@ -574,7 +574,7 @@ test("rastreio visível: link oficial, rótulos da corrida e botão do lojista",
   assert.match(ui, /showTracking\(order\)/);
   assert.match(ui, /Acompanhar entrega no rastreio/);
   // Cache velho não segura a página sem rastreio.
-  assert.match(html, /loja\.js\?v=20261224-info/);
+  assert.match(html, /loja\.js\?v=20261224-dashboard/);
 });
 
 test("dashboard mostra consulta e último aviso visto pelo cliente", () => {
@@ -614,15 +614,15 @@ test("dashboard logado tem atalho Entregas Express — Pedir motoboy (nova aba)"
   assert.match(js, /function renderDashExpressLink\(\) \{[\s\S]*?if \(dash\.mode !== "real"\) \{ box\.innerHTML = ""; return; \}/);
   assert.match(js, /renderDashExpressLink\(\); renderDashNav\(\)/);
   // Link oficial, nova aba sem perder o dashboard, rótulo e explicação.
-  assert.match(js, /href="https:\/\/www\.expressentregas\.com\.br\/" target="_blank" rel="noopener">Entregas Express — Pedir motoboy<\/a>/);
+  assert.match(js, /href="https:\/\/www\.expressentregas\.com\.br\/" target="_blank" rel="noopener"/);
+  assert.match(js, /aria-label="Entregas Express — Pedir motoboy \(nova aba\)"/);
   assert.match(js, /dados das entregas, o botão vermelho Pedir motoboy, as cotações e o histórico — mesma conta deste dashboard/);
   // O link antigo de Configurações segue a mesma regra (só logado).
   assert.doesNotMatch(js, /Abrir o painel Express/);
-  assert.match(css, /\.express-link-card\{/);
-  assert.match(css, /\.btn-express\{/);
+  assert.match(css, /\.dash-head-btn\{/);
   // Cache velho não segura a página sem o atalho.
-  assert.match(html, /loja\.css\?v=20261224-info/);
-  assert.match(html, /loja\.js\?v=20261224-info/);
+  assert.match(html, /loja\.css\?v=20261224-dashboard/);
+  assert.match(html, /loja\.js\?v=20261224-dashboard/);
 });
 
 
@@ -755,7 +755,7 @@ test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => 
   assert.match(js, /visibilitychange/);
   assert.match(js, /Pedidos e status atualizam automaticamente a cada 15 segundos/);
   assert.match(js, /ordersUpdatedAt = Date\.now\(\)/);
-  assert.match(html, /loja\.js\?v=20261224-info/);
+  assert.match(html, /loja\.js\?v=20261224-dashboard/);
 });
 
 test("identidade Express Delivery com sacola; entregas seguem Express Entregas", () => {
@@ -841,4 +841,35 @@ test("endereços nomeados, GPS como sugestão e consentimento entre lojas", () =
   assert.doesNotMatch(JSON.stringify(input), /lat|lng|latitude/);
   assert.equal(Modo.addressSummary({ label: "Casa", street: "Rua A",
     number: "1", neighborhood: "Centro" }), "Casa · Rua A, 1 · Centro");
+});
+
+test("dashboard app: Pedidos primeiro, barra inferior e Mais com link/conta/config", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "loja.css"), "utf8");
+  // Topo enxuto aprovado: marca, loja, cidade/status e botões discretos.
+  assert.match(html, /dash-wordmark[\s\S]*?<strong>EXPRESS<\/strong><span>DELIVERY<\/span>/);
+  assert.match(html, /id="dash-store-status"/);
+  assert.match(html, /Ver como cliente/);
+  assert.match(js, /"view-customer": \(\) => setView\(false\)/);
+  // Barra inferior na ordem aprovada; demais seções em Mais.
+  assert.match(js, /\["pedidos", "Pedidos"\], \["catalogo", "Cardápio"\], \["clientes", "Clientes"\]/);
+  assert.match(js, /\["relatorios", "Relatórios"\], \["mais", "Mais"\]/);
+  assert.match(js, /DASH_MORE = \["visao", "loja", "horarios", "pix", "entrega", "cupons"/);
+  assert.match(html, /data-panel="mais"[\s\S]*?id="dash-link-card"[\s\S]*?id="dash-account"[\s\S]*?id="more-menu"/);
+  assert.match(css, /\.dash-nav\{position:fixed/);
+  // Pedidos primeiro também na demonstração; resumo e botão principal.
+  assert.match(js, /section: "pedidos"/);
+  for (const label of ["Aguardando Pix", "Em preparo", "Prontos"]) {
+    assert.match(js, new RegExp(`"${label}"`));
+  }
+  assert.match(js, /ORDER_PRIMARY_ACTION/);
+  assert.match(js, /order-primary/);
+  assert.match(js, /Imprimir comanda/);
+  assert.equal(Modo.orderMatchesFilter({ status: "ready" }, "prontos"), true);
+  assert.equal(Modo.orderMatchesFilter({ status: "ready" }, "preparo"), false);
+  assert.match(html, /loja\.css\?v=20261224-dashboard/);
+  assert.match(html, /loja\.js\?v=20261224-dashboard/);
 });

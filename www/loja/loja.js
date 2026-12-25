@@ -731,7 +731,7 @@ async function deleteSavedCustomer() {
  * Link público (?loja=) nunca pede login. Taxas sempre do servidor. */
 const DASH_SECTIONS = [
   ["visao", "Visão geral"], ["pedidos", "Pedidos"], ["clientes", "Clientes"], ["loja", "Loja"],
-  ["horarios", "Horários"], ["catalogo", "Catálogo"], ["pix", "Pix"],
+  ["horarios", "Horários"], ["catalogo", "Cardápio"], ["pix", "Pix"],
   ["entrega", "Entrega"], ["cupons", "Cupons"], ["relatorios", "Relatórios"],
   ["divulgacao", "Divulgação"],
   ["config", "Configurações"], ["aprovacoes", "Lojas e aprovações"],
@@ -746,6 +746,24 @@ function visibleDashSections() {
   }
   return DASH_SECTIONS.filter(([id]) => id !== "aprovacoes");
 }
+/* Barra inferior do app (imagem aprovada por Fabio em 2026-12-24):
+ * Pedidos primeiro; o resto das seções mora em "Mais", junto do link
+ * da loja, da conta e das configurações. Nenhuma função some. */
+const DASH_BOTTOM = [
+  ["pedidos", "Pedidos"], ["catalogo", "Cardápio"], ["clientes", "Clientes"],
+  ["relatorios", "Relatórios"], ["mais", "Mais"],
+];
+const DASH_MORE = ["visao", "loja", "horarios", "pix", "entrega", "cupons",
+  "divulgacao", "config", "aprovacoes"];
+const DASH_ICONS = {
+  pedidos: '<path d="M6 8h15l-1.5 9h-12z"/><path d="M6 8 5 3H2"/><circle cx="9" cy="20" r="1.6"/><circle cx="17" cy="20" r="1.6"/>',
+  catalogo: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
+  clientes: '<circle cx="9" cy="8" r="3.4"/><path d="M3 20c.8-3.4 3.1-5 6-5s5.2 1.6 6 5"/><path d="M16 5.2a3.4 3.4 0 0 1 0 5.9M17.6 15.4c1.8.7 3 2.2 3.4 4.6"/>',
+  relatorios: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
+  mais: '<circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/>',
+  aprovacoes: '<path d="M4 5h16M4 12h16M4 19h10"/>',
+};
+const dashIcon = (id) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DASH_ICONS[id] || DASH_ICONS.mais}</svg>`;
 const pendingApprovalsCount = () =>
   (dash?.adminStores || []).filter((s) => s.approvalStatus === "pending").length;
 const STORE_CATEGORIES = ["Marmitas", "Lanches", "Açaí e sobremesas", "Pizza e massas",
@@ -860,7 +878,7 @@ function demoDashState() {
       delivery: { orderCode: "EXP-EXEMPLO", status: "run", picked: true, done: false } },
   ];
   return {
-    mode: "demo", user: null, authAvailable: false, section: "visao",
+    mode: "demo", user: null, authAvailable: false, section: "pedidos",
     store: {
       name: "Sabor da Lú", slug: "sabor-da-lu",
       description: "Marmitas, lanches e açaí montável. Loja de exemplo da demonstração.",
@@ -1041,37 +1059,50 @@ function renderDashHeader() {
   const demo = isDemoDash();
   const blocked = ["loading", "denied", "error"].includes(dash.mode);
   $("#dash-eyebrow").textContent = demo
-    ? "Painel da loja · demonstração"
-    : dash.adminOnly ? "Administração Express" : "Painel da loja";
+    ? "Demonstração · dados de exemplo"
+    : dash.adminOnly ? "Administração Express" : "";
+  $("#dash-eyebrow").hidden = !$("#dash-eyebrow").textContent;
   $("#dash-title").textContent = dash.adminOnly
-    ? "Lojas próprias da Express"
+    ? "Lojas da Express"
     : blocked ? "Painel da loja"
-    : dash.store.name || "Sua loja, seu cliente, seu Pix.";
-  $("#dash-link-card").hidden = Boolean(dash.adminOnly || blocked);
-  $("#dash-subtitle").textContent = demo
-    ? "Demonstração com dados de exemplo: navegue por todas as telas. Entre com a conta do painel para configurar a sua loja de verdade."
+    : dash.store.name || "Sua loja";
+  const status = (!blocked && !dash.adminOnly) ? storeStatusInfo() : null;
+  const pill = $("#dash-store-status");
+  if (pill) {
+    pill.hidden = !status;
+    pill.textContent = status ? (status.open ? "Aberta" : status.label) : "";
+    pill.classList.toggle("closed", Boolean(status && !status.open));
+  }
+  const subtitle = $("#dash-subtitle");
+  subtitle.textContent = demo
+    ? "Demonstração: navegue por todas as telas. Entre com a conta do painel para configurar a sua loja de verdade."
     : dash.adminOnly
-      ? "Conta de administrador da Express: gerencie aprovações, bloqueios e pausas das lojas próprias."
+      ? "Gerencie aprovações, bloqueios e pausas das lojas."
       : dash.mode === "loading"
         ? "Buscando os dados da sua conta no servidor…"
         : blocked
           ? "Entre com uma conta de lojista aprovado ou de administrador da Express."
-          : "Configure a loja, acompanhe pedidos e vendas. A Express cuida da entrega; quem vende e recebe é você.";
+          : "";
+  subtitle.hidden = !subtitle.textContent;
+  $("#dash-link-card").hidden = Boolean(dash.adminOnly || blocked);
   const link = dashStoreLink();
   $("#dash-link-label").textContent = demo ? "Link da sua loja (exemplo)" : "Link da sua loja";
   $("#dash-link-text").textContent = link
-    ? link.replace(/^https?:\/\//, "") : "Defina o endereço da loja na aba Loja";
+    ? link.replace(/^https?:\/\//, "") : "Defina o endereço da loja em Mais › Loja";
 }
 
 function renderDashAuth() {
   const box = $("#dash-auth");
+  const account = $("#dash-account");
   if (dash.mode === "real") {
-    box.innerHTML = `<div class="auth-card">
+    box.innerHTML = "";
+    if (account) account.innerHTML = `<div class="auth-card">
       <div><strong>Conta conectada</strong>
       <p>${esc(dash.user?.email || "")} · alterações salvam de verdade no servidor.</p></div>
       <button class="btn-ghost" type="button" data-action="sign-out">Sair</button></div>`;
     return;
   }
+  if (account) account.innerHTML = "";
   if (dash.mode === "loading") {
     box.innerHTML = `<div class="auth-card"><div><strong>Carregando sua loja…</strong>
       <p>Buscando loja, pedidos e vendas no servidor.</p></div></div>`;
@@ -1089,18 +1120,17 @@ function renderDashAuth() {
     <button class="btn-primary" type="button" data-action="open-login">Entrar na minha conta</button></div>`;
 }
 
-/* Atalho para o sistema de entregas Express (painel oficial): só para
- * lojista/administrador logado — cliente e demonstração não veem.
- * Mesma conta deste dashboard; abre em nova aba para não perder a loja. */
+/* Botão discreto Entregas no topo: painel oficial, mesma conta, nova
+ * aba. Só lojista/administrador logado — cliente e demonstração não veem.
+ * dados das entregas, o botão vermelho Pedir motoboy, as cotações e o histórico — mesma conta deste dashboard. */
 function renderDashExpressLink() {
   const box = $("#dash-express");
   if (!box) return;
   if (dash.mode !== "real") { box.innerHTML = ""; return; }
-  box.innerHTML = `<div class="express-link-card">
-    <div><strong>Suas entregas ficam no sistema Express</strong>
-    <p>Lá estão os dados das entregas, o botão vermelho Pedir motoboy, as cotações e o histórico — mesma conta deste dashboard.</p></div>
-    <a class="btn-express" href="https://www.expressentregas.com.br/" target="_blank" rel="noopener">Entregas Express — Pedir motoboy</a>
-  </div>`;
+  box.innerHTML = `<a class="dash-head-btn" href="https://www.expressentregas.com.br/" target="_blank" rel="noopener"
+    aria-label="Entregas Express — Pedir motoboy (nova aba)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="17" r="3.2"/><circle cx="18.5" cy="17" r="3.2"/><path d="M5.5 17 9 10h4l2.5 7M13 10l2-3h2.5M9 10H6.5"/></svg>
+    Entregas</a>`;
 }
 
 function renderDashAlert() {
@@ -1180,16 +1210,41 @@ function renderDashAlert() {
   box.innerHTML = notes.join("");
 }
 
+function renderMoreMenu() {
+  const menu = $("#more-menu");
+  if (!menu) return;
+  const visible = visibleDashSections();
+  menu.innerHTML = DASH_MORE
+    .filter((id) => visible.some(([v]) => v === id))
+    .map((id) => {
+      const label = (DASH_SECTIONS.find(([v]) => v === id) || [])[1] || id;
+      const count = id === "aprovacoes" ? pendingApprovalsCount() : 0;
+      return `<button type="button" class="more-item ${dash.section === id ? "active" : ""}"
+        data-action="section" data-section="${id}">
+        <span>${label}</span>${count ? `<span class="count">${count}</span>` : ""}
+        <span class="more-chevron" aria-hidden="true">›</span></button>`;
+    }).join("");
+}
 function renderDashNav() {
   const nav = $("#dash-nav");
   const blocked = ["loading", "denied", "error"].includes(dash.mode);
   nav.hidden = blocked;
   document.querySelector(".dash-wrap").hidden = blocked;
-  nav.innerHTML = visibleDashSections().map(([id, label]) => `
-    <button type="button" class="dash-tab ${dash.section === id ? "active" : ""}"
-      data-action="section" data-section="${id}" aria-pressed="${dash.section === id}">
-      ${label}${id === "pedidos" && awaitingCount() ? `<span class="count">${awaitingCount()}</span>` : ""}${id === "aprovacoes" && pendingApprovalsCount() ? `<span class="count">${pendingApprovalsCount()}</span>` : ""}
-    </button>`).join("");
+  const visible = visibleDashSections().map(([id]) => id);
+  const items = dash.adminOnly
+    ? [["aprovacoes", "Lojas"], ["mais", "Mais"]]
+    : DASH_BOTTOM.filter(([id]) => id === "mais" || visible.includes(id));
+  const inMore = DASH_MORE.includes(dash.section);
+  nav.innerHTML = items.map(([id, label]) => {
+    const active = dash.section === id || (id === "mais" && inMore);
+    const count = id === "pedidos" ? awaitingCount()
+      : id === "aprovacoes" ? pendingApprovalsCount() : 0;
+    return `<button type="button" class="dash-tab ${active ? "active" : ""}"
+      data-action="section" data-section="${id}" aria-pressed="${active}">
+      ${dashIcon(id)}<span>${label}</span>${count ? `<span class="count">${count}</span>` : ""}
+    </button>`;
+  }).join("");
+  renderMoreMenu();
 }
 
 function topProductsHtml(topProducts) {
@@ -1293,6 +1348,14 @@ function trackingPanelHtml(order) {
   </div>`;
 }
 
+const customerInitials = (name) => String(name || "Cliente").trim().split(/\s+/)
+  .slice(0, 2).map((w) => w[0]?.toUpperCase() || "").join("") || "C";
+/* Ação principal por estado (botão vermelho grande da imagem aprovada);
+ * as demais ações seguem secundárias, nada some. */
+const ORDER_PRIMARY_ACTION = {
+  awaiting_payment: "confirmPix", awaiting_confirmation: "confirmPix",
+  confirmed: "markReady", preparing: "markReady", ready: "callCourier",
+};
 function orderCardHtml(order) {
   const meta = Modo.orderStatusMeta(order);
   const expanded = dash.expandedOrders.has(order.id);
@@ -1300,33 +1363,49 @@ function orderCardHtml(order) {
   const itemsTotal = order.itemsTotalCents ??
     ((order.totalCents || 0) - (order.deliveryFeeCents || 0) + (order.discountCents || 0));
   const phoneDigits = String(customer.phone || "").replace(/\D/g, "");
+  const primary = meta.actions.includes(ORDER_PRIMARY_ACTION[order.status])
+    ? ORDER_PRIMARY_ACTION[order.status] : null;
+  const secondary = meta.actions.filter((a) => a !== primary);
+  const place = [order.neighborhood, order.zone].filter(Boolean).join(" · ");
   return `<article class="order-card">
-    <header><strong>${esc(order.code || order.id)}</strong>
+    <header><span class="order-code-wrap"><strong class="order-code">${esc(order.code || order.id)}</strong>
+      <button type="button" class="order-copy" data-action="order-copy-code" data-code="${esc(order.code || order.id)}" aria-label="Copiar código do pedido">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+      </button></span>
       <span class="order-status ${meta.tone}">${esc(meta.label)}</span></header>
-    ${order.scheduledFor ? `<p class="order-scheduled">Agendado para <strong>${fmtDateTime(order.scheduledFor)}</strong></p>` : ""}
-    ${order.origin && order.origin !== "direto" ? `<p class="order-origin">Veio de: <strong>${esc(Modo.originLabel(order.origin))}</strong></p>` : ""}
-    <p class="order-meta"><span>${fmtDateTime(order.createdAt)}</span>
-      <span>${esc(customer.name || "Cliente")}</span>
-      <span>${esc([order.neighborhood, order.zone].filter(Boolean).join(" · "))}</span></p>
-    <p>${(order.items || []).map((i) => `${i.qty}× ${esc(i.name)}`).join(", ")}</p>
-    <p>Total no Pix: <strong>${centsMoney(order.totalCents)}</strong>
-      <span class="fine">(produtos ${centsMoney(itemsTotal)} + entrega ${centsMoney(order.deliveryFeeCents)}${order.discountCents ? ` − cupom ${centsMoney(order.discountCents)}` : ""})</span></p>
+    ${order.scheduledFor ? `<p class="order-scheduled"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Agendado para <strong>${fmtDateTime(order.scheduledFor)}</strong></p>` : ""}
+    <div class="order-customer">
+      <span class="order-avatar" aria-hidden="true">${esc(customerInitials(customer.name))}</span>
+      <span class="order-customer-text"><strong>${esc(customer.name || "Cliente")}</strong>
+        ${place ? `<small><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>${esc(place)}</small>` : ""}
+        <small>${fmtDateTime(order.createdAt)}${order.origin && order.origin !== "direto" ? ` · Veio de: ${esc(Modo.originLabel(order.origin))}` : ""}</small></span>
+    </div>
+    <div class="order-items-line">
+      <span class="order-items-text">${(order.items || []).map((i) => `${i.qty}× ${esc(i.name)}`).join(", ")}</span>
+      <span class="order-total"><small>Total</small><strong>${centsMoney(order.totalCents)}</strong></span>
+    </div>
     ${order.delivery ? `<p class="fine">Corrida Express: <strong>${esc(order.delivery.orderCode || "—")}</strong> · ${esc(Modo.deliveryStatusLabel(order.delivery))}</p>` : ""}
     ${order.customerNotice ? `<p class="fine">Avisos ao cliente: ${esc(Modo.customerNoticeLabel(order, fmtDateTime))}.</p>` : ""}
     ${trackingPanelHtml(order)}
+    ${primary ? `<button type="button" class="btn-primary order-primary"
+        data-action="order-action" data-order-action="${primary}" data-id="${esc(order.id)}">
+        ${primary === "callCourier" || primary === "markReady" ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="17" r="3.2"/><circle cx="18.5" cy="17" r="3.2"/><path d="M5.5 17 9 10h4l2.5 7M13 10l2-3h2.5M9 10H6.5"/></svg>` : ""}
+        ${Modo.ORDER_ACTION_LABELS[primary]}</button>` : ""}
     <div class="order-actions">
-      ${Modo.canSendTracking(order) ? `<button type="button" class="btn-soft"
-          data-action="order-tracking" data-id="${esc(order.id)}"
-          aria-expanded="${Boolean(dash.openTracking?.has(String(order.id)))}">Enviar rastreio ao cliente</button>` : ""}
-      ${meta.actions.map((action) => `
+      <button type="button" class="btn-ghost" data-action="order-print" data-id="${esc(order.id)}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 8V3.5h10V8"/><rect x="4" y="8" width="16" height="8" rx="2"/><path d="M7 13h10v7.5H7z"/></svg>
+        Imprimir comanda</button>
+      <button type="button" class="btn-ghost" data-action="order-toggle" data-id="${esc(order.id)}"
+        aria-expanded="${expanded}">${expanded ? "Ocultar detalhes" : "Detalhes"} <span aria-hidden="true">›</span></button>
+      ${secondary.map((action) => `
         <button type="button" class="${action === "rejectOrder" ? "btn-danger" : "btn-soft"}"
           data-action="order-action" data-order-action="${action}" data-id="${esc(order.id)}">
           ${Modo.ORDER_ACTION_LABELS[action]}</button>`).join("")}
-      <button type="button" class="btn-ghost" data-action="order-print" data-id="${esc(order.id)}">Imprimir comanda</button>
+      ${Modo.canSendTracking(order) ? `<button type="button" class="btn-soft"
+          data-action="order-tracking" data-id="${esc(order.id)}"
+          aria-expanded="${Boolean(dash.openTracking?.has(String(order.id)))}">Enviar rastreio ao cliente</button>` : ""}
       ${["awaiting_payment", "awaiting_confirmation"].includes(order.status)
         ? `<button type="button" class="btn-ghost" data-action="order-silence" data-id="${esc(order.id)}">Silenciar alerta</button>` : ""}
-      <button type="button" class="btn-ghost" data-action="order-toggle" data-id="${esc(order.id)}"
-        aria-expanded="${expanded}">${expanded ? "Ocultar detalhes" : "Detalhes"}</button>
     </div>
     ${expanded ? `<div class="order-detail">
       <ul class="order-items">${(order.items || []).map((item) => `
@@ -1356,23 +1435,41 @@ function renderPedidos() {
   const visible = dash.orders.filter((o) => Modo.orderMatchesFilter(o, dash.orderFilter) &&
     (!term || norm([o.code, o.customer?.name, o.customer?.phone, o.neighborhood]
       .filter(Boolean).join(" ")).includes(term)));
+  const count = (statuses) => dash.orders.filter((o) =>
+    statuses.includes(o.status) && !o.delivery?.done).length;
+  const summary = [
+    ["aguardando", count(["awaiting_payment", "awaiting_confirmation"]), "Aguardando Pix", "pix"],
+    ["preparo", count(["preparing"]), "Em preparo", "prep"],
+    ["prontos", count(["ready"]), "Prontos", "ready"],
+  ];
   dashPanel("pedidos").innerHTML = `
-    <h2 class="sec-title">Pedidos</h2>
-    <p class="sec-sub">Confira o Pix na sua conta antes de confirmar. Ao marcar pronto, o motoboy Express é chamado.</p>
+    <div class="orders-head"><h2 class="sec-title">Pedidos</h2>
+      <button type="button" class="orders-refresh" data-action="refresh-orders">Hoje <span aria-hidden="true">›</span></button></div>
+    <p class="sec-sub">Acompanhe e gerencie seus pedidos. Confira o Pix na sua conta antes de confirmar.</p>
     ${dash.mode === "real" ? `<p class="orders-live-note" role="status"><span class="orders-live-dot" aria-hidden="true"></span>
       Pedidos e status atualizam automaticamente a cada 15 segundos${ordersUpdatedAt
         ? ` · última atualização às ${new Date(ordersUpdatedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`
         : ""}.</p>` : ""}
     ${soundBannerHtml()}
+    <div class="orders-summary" role="group" aria-label="Resumo dos pedidos">
+      ${summary.map(([filter, n, label, tone]) => `<button type="button"
+        class="summary-card ${tone} ${dash.orderFilter === filter ? "active" : ""}"
+        data-action="order-filter" data-filter="${filter}" aria-pressed="${dash.orderFilter === filter}">
+        <span class="summary-icon" aria-hidden="true">${tone === "pix"
+          ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>'
+          : tone === "prep"
+            ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M7 13.5A4.5 4.5 0 1 1 8.6 5a5.5 5.5 0 0 1 6.8 0A4.5 4.5 0 1 1 17 13.5V20H7z"/><path d="M7 16.5h10"/></svg>'
+            : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>'}</span>
+        <strong>${n}</strong><span>${label}</span></button>`).join("")}
+    </div>
     <div class="filter-chips" role="group" aria-label="Filtrar pedidos por situação">
       ${Modo.ORDER_FILTERS.map((f) => `<button type="button"
         class="chip ${dash.orderFilter === f.id ? "active" : ""}"
         data-action="order-filter" data-filter="${f.id}" aria-pressed="${dash.orderFilter === f.id}">${f.label}</button>`).join("")}
-      <button type="button" class="chip" data-action="refresh-orders">Atualizar</button>
     </div>
-    <label class="search-row">Buscar pedido
+    <label class="search-box orders-search"><span class="sr-only">Buscar pedido</span>
       <input type="search" data-input="order-search" value="${esc(dash.orderSearch || "")}"
-        placeholder="Código, cliente, telefone ou bairro"></label>
+        placeholder="Buscar pedido" autocomplete="off"></label>
     ${visible.length ? visible.map(orderCardHtml).join("")
       : `<div class="empty-state"><strong>Nenhum pedido aqui</strong>
          ${term ? "Nenhum pedido bate com a busca neste filtro." : "Quando um cliente pedir pelo seu link, o pedido aparece nesta lista."}</div>`}
@@ -1837,7 +1934,7 @@ function importHtml() {
 
 function renderCatalogo() {
   dashPanel("catalogo").innerHTML = `
-    <h2 class="sec-title">Catálogo</h2>
+    <h2 class="sec-title">Cardápio</h2>
     <p class="sec-sub">Categorias, produtos, preços, fotos e opções de montagem que o cliente vê no seu link.</p>
     <div class="panel">
       <div class="panel-head"><h2>Categorias</h2>
@@ -2297,20 +2394,23 @@ function renderDashboard() {
   syncCustomerPreview();
   syncModeChrome();
   const visible = visibleDashSections().map(([id]) => id);
-  if (!visible.includes(dash.section)) dash.section = visible[0] || "visao";
+  if (dash.section !== "mais" && !visible.includes(dash.section)) {
+    dash.section = dash.adminOnly ? "aprovacoes" : "pedidos";
+  }
   renderDashHeader(); renderDashAuth(); renderDashAlert(); renderDashExpressLink(); renderDashNav(); renderDashboardStoreButton();
   DASH_SECTIONS.forEach(([name]) => {
     dashPanel(name).hidden = name !== dash.section || !visible.includes(name);
     if (visible.includes(name)) renderSection(name);
   });
+  dashPanel("mais").hidden = dash.section !== "mais";
 }
 function setDashSection(name) {
   dash.section = name;
   renderDashNav();
   DASH_SECTIONS.forEach(([section]) => { dashPanel(section).hidden = section !== name; });
+  dashPanel("mais").hidden = name !== "mais";
   renderSection(name);
-  const nav = $("#dash-nav");
-  window.scrollTo({ top: Math.max(0, nav.getBoundingClientRect().top + window.scrollY - 150) });
+  window.scrollTo({ top: 0 });
 }
 
 /* ---------- Ações do dashboard (delegação) ---------- */
@@ -2669,6 +2769,8 @@ async function reloadMyStore() {
 const dashActions = {
   "image-remove": (btn) => handleImageRemove(btn),
   section: (btn) => setDashSection(btn.dataset.section),
+  "view-customer": () => setView(false),
+  "order-copy-code": (btn) => copyText(btn.dataset.code, "Código do pedido copiado."),
   "copy-link": () => {
     const link = dashStoreLink();
     if (!link) { toast("Defina o endereço da loja na aba Loja."); return; }
@@ -3971,6 +4073,7 @@ function initDashboard() {
 
 /* ---------- Ligações ---------- */
 function setView(merchant) {
+  document.body.classList.toggle("dash-open", merchant);
   $("#view-cliente").hidden = merchant;
   $("#view-lojista").hidden = !merchant;
   $("#tab-cliente").classList.toggle("active", !merchant);

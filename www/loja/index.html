@@ -7,7 +7,7 @@
 <meta name="description" content="Express Delivery: sua loja, seu cliente, seu Pix. Entrega pela Express Entregas.">
 <link rel="icon" type="image/svg+xml" href="./express-delivery-logo.svg">
 <link rel="stylesheet" href="../login.css">
-<link rel="stylesheet" href="./loja.css?v=20261224-info">
+<link rel="stylesheet" href="./loja.css?v=20261224-dashboard">
 </head>
 <body>
 <div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração — loja, produtos, Pix e pedidos são exemplos. Entre como lojista ou abra o link de uma loja para ver a loja real.</div>
@@ -324,27 +324,32 @@
 
 <!-- ============ LOJISTA (dashboard) ============ -->
 <main id="view-lojista" hidden>
-  <section class="merchant-head">
-    <div>
-      <p class="eyebrow" id="dash-eyebrow">Painel da loja</p>
-      <h1 id="dash-title">Sua loja, seu cliente, seu Pix.</h1>
-      <p id="dash-subtitle">Configure a loja, acompanhe pedidos e vendas. A Express cuida da entrega; quem vende e recebe é você.</p>
-    </div>
-    <div class="store-link-card" id="dash-link-card">
-      <span id="dash-link-label">Link da sua loja</span>
-      <strong id="dash-link-text">—</strong>
-      <div class="order-actions">
-        <button class="btn-ghost" type="button" data-action="copy-link">Copiar link</button>
-        <button class="btn-ghost" type="button" data-action="share-link">Compartilhar</button>
+  <section class="merchant-head dash-app-head">
+    <div class="dash-brand-row">
+      <span class="dash-logo" aria-hidden="true"><img src="./express-delivery-logo.svg" alt="" width="64" height="64"></span>
+      <div class="dash-brand-text">
+        <p class="dash-wordmark"><strong>EXPRESS</strong><span>DELIVERY</span></p>
+        <h1 id="dash-title">Sua loja</h1>
+        <p class="dash-store-meta">
+          <span class="dash-city"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>Aracruz</span>
+          <span class="dash-open-pill" id="dash-store-status" hidden></span>
+        </p>
+        <p class="eyebrow dash-eyebrow" id="dash-eyebrow">Painel da loja</p>
+        <p class="dash-subtitle" id="dash-subtitle" hidden></p>
+      </div>
+      <div class="dash-head-actions">
+        <button class="dash-head-btn" type="button" data-action="view-customer">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+          Ver como cliente</button>
+        <!-- Atalho discreto para o sistema de entregas Express: preenchido
+             por loja.js só para lojista/administrador logado. -->
+        <span id="dash-express"></span>
       </div>
     </div>
   </section>
 
   <div id="dash-auth"></div>
   <div id="dash-alert"></div>
-  <!-- Atalho para o sistema de entregas Express: preenchido por loja.js
-       só para lojista/administrador logado (nunca cliente/demonstração). -->
-  <div id="dash-express"></div>
 
   <nav class="dash-nav" id="dash-nav" aria-label="Seções do painel da loja"></nav>
 
@@ -362,6 +367,20 @@
     <section class="dash-section" data-panel="divulgacao" aria-label="Divulgação" hidden></section>
     <section class="dash-section" data-panel="config" aria-label="Configurações" hidden></section>
     <section class="dash-section" data-panel="aprovacoes" aria-label="Aprovação de lojas" hidden></section>
+    <section class="dash-section" data-panel="mais" aria-label="Mais opções" hidden>
+      <h2 class="sec-title">Mais</h2>
+      <p class="sec-sub">Link da loja, conta e configurações.</p>
+      <div class="store-link-card" id="dash-link-card">
+        <span id="dash-link-label">Link da sua loja</span>
+        <strong id="dash-link-text">—</strong>
+        <div class="order-actions">
+          <button class="btn-ghost" type="button" data-action="copy-link">Copiar link</button>
+          <button class="btn-ghost" type="button" data-action="share-link">Compartilhar</button>
+        </div>
+      </div>
+      <div id="dash-account"></div>
+      <nav class="more-menu" id="more-menu" aria-label="Mais seções do painel"></nav>
+    </section>
   </div>
 </main>
 
@@ -379,7 +398,7 @@
 <script src="../vendor/firebase.bundle.js"></script>
 <script src="./loja-modo.js?v=20261224-visual"></script>
 <script src="./qr.js?v=20261223-avisos"></script>
-<script src="./loja.js?v=20261224-info"></script>
+<script src="./loja.js?v=20261224-dashboard"></script>
 <script src="./chat-loja.js?v=20261223-avisos"></script>
 <script src="./chat-loja-ui.js?v=20261223-avisos"></script>
 </body>
