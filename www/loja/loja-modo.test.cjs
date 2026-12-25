@@ -1016,3 +1016,75 @@ test("dashboard: payloads de retirada e taxas da maquininha", () => {
   assert.ok(Modo.buildPaymentConfigInput({
     pix: { enabled: true, percent: "101" } }).error);
 });
+
+test("promoções: catálogo com preço promocional e combo comprável", () => {
+  const products = Modo.mapCatalog({
+    categories: [{ id: "c1", name: "Lanches" }],
+    products: [{ id: "p1", categoryId: "c1", name: "X-Exemplo",
+      priceCents: 2500, originalPriceCents: 2500, promoPriceCents: 2000,
+      promoDiscountCents: 500, available: true,
+      promotion: { id: "promo1", name: "20% OFF", type: "discount",
+        label: "20% OFF" } }],
+    combos: [{ id: "combo1", name: "Combo casal", available: true,
+      priceCents: 3000, originalPriceCents: 3500, savingsCents: 500,
+      items: [{ productId: "p1", qty: 1, name: "X-Exemplo" }] }],
+  });
+  assert.equal(products[0].id, "combo:combo1");
+  assert.equal(products[0].cat, "Combos e promoções");
+  assert.equal(products[0].price, 35);
+  assert.equal(products[0].promoPrice, 30);
+  assert.equal(products[1].price, 25);
+  assert.equal(products[1].promoPrice, 20);
+  const input = Modo.buildCreateOrderInput({
+    slug: "loja-x", requestId: "r1",
+    cart: [{ productId: "combo:combo1", qty: 1 },
+      { productId: "p1", qty: 2 }],
+    form: { nome: "Maria", telefone: "27999990000", rua: "Rua A",
+      numero: "10", bairroNome: "Centro", zona: "Sede" },
+  });
+  assert.deepEqual(input.items, [{ comboId: "combo1", qty: 1 },
+    { productId: "p1", qty: 2 }]);
+});
+
+test("promoções: prévia da sacola (desconto, combo e leve X pague Y)", () => {
+  const products = [
+    { id: "p1", price: 25, promoPrice: 20 },
+    { id: "combo:c1", price: 35, promoPrice: 30 },
+    { id: "p2", price: 10, promoPrice: null,
+      promotion: { id: "bx", type: "buy_x_pay_y", buyQty: 3, payQty: 2 } },
+  ];
+  assert.equal(Modo.promotionPreviewCents(
+    [{ productId: "p1", qty: 2 }, { productId: "combo:c1", qty: 1 }],
+    products), 1500);
+  assert.equal(Modo.promotionPreviewCents(
+    [{ productId: "p2", qty: 3 }], products), 1000);
+  assert.equal(Modo.promotionPreviewCents(
+    [{ productId: "p2", qty: 2 }], products), 0);
+});
+
+test("promoções: payload do dashboard validado", () => {
+  const combo = Modo.buildPromotionInput({
+    type: "combo", name: "Combo casal", price: "34,90",
+    items: [{ productId: "p1", qty: 1 }, { productId: "p2", qty: 0 }],
+    weekdays: [5, 6, 6], startTime: "18:00", endTime: "22:00",
+    maxUses: "50", active: true,
+  });
+  assert.deepEqual(combo.input.items, [{ productId: "p1", qty: 1 }]);
+  assert.equal(combo.input.priceCents, 3490);
+  assert.deepEqual(combo.input.weekdays, [5, 6]);
+  assert.equal(combo.input.maxUses, 50);
+  assert.ok(Modo.buildPromotionInput({
+    type: "buy_x_pay_y", name: "X", scope: "product", productId: "p1",
+    buyQty: 2, payQty: 2 }).error);
+  assert.ok(Modo.buildPromotionInput({
+    type: "discount", name: "X", scope: "category",
+    valueType: "percent", value: "20" }).error);
+  const discount = Modo.buildPromotionInput({
+    type: "discount", name: "Happy hour", scope: "all",
+    valueType: "fixed", value: "5,00", startTime: "18:00", endTime: "",
+  });
+  assert.ok(discount.error); // janela pela metade
+  assert.equal(Modo.promotionSummary(
+    { type: "buy_x_pay_y", buyQty: 3, payQty: 2 },
+    (v) => `R$ ${v}`), "Leve 3 pague 2");
+});

@@ -130,8 +130,8 @@
   }
 
   const storeState = () => Chat.storeChatState(S.store);
-  const products = () => S.store?.products || [];
-  const categories = () => S.store?.categories || [];
+  const products = () => Chat.catalogWithCombos(S.store);
+  const categories = () => Chat.categoriesWithCombos(S.store);
   const cartCount = () => S.cart.reduce((sum, line) => sum + line.qty, 0);
   const cartPreviewCents = () => S.cart.reduce((sum, line) => {
     const product = products().find((p) => String(p.id) === line.productId);
@@ -194,7 +194,7 @@
   }
   function productChip(product, qty) {
     return {
-      label: `${product.name} — ${Chat.money(product.priceCents)}`,
+      label: `${product.name} — ${Chat.priceLabel(product)}`,
       onClick: () => startBuilding(product, qty || 1),
     };
   }
@@ -238,7 +238,7 @@
       }
     }
     S.building = { product, qty: qty || 1, groupIndex: 0, selections: {} };
-    bot(`${product.name} — ${Chat.money(product.priceCents)}` +
+    bot(`${product.name} — ${Chat.priceLabel(product)}` +
       `${product.description ? `\n${product.description}` : ""}`);
     if (!groups.length) { askQty(); return; }
     askGroup();
