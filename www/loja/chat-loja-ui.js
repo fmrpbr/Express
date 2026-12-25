@@ -875,6 +875,10 @@
       chips.push({ label: "Já paguei", primary: true, onClick: reportPaid });
     }
     chips.push({ label: "Acompanhar pedido", onClick: () => refreshStatus() });
+    if (order?.review?.canReview) {
+      chips.push({ label: "Avaliar pedido", primary: true,
+        onClick: () => showReview(order) });
+    }
     if (order?.scheduledFor) {
       chips.push({ label: "Remarcar", onClick: askReschedule });
       chips.push({ label: "Cancelar agendamento", onClick: askCancel });
@@ -908,6 +912,23 @@
     link.textContent = "Acompanhar entrega no rastreio";
     card.append(text, link);
     messagesEl.appendChild(card);
+    scrollDown();
+  }
+
+  /* Avaliação pós-entrega/retirada no chat: mesmo formulário da
+   * tela de acompanhamento (avaliacao.js), código+telefone da
+   * sessão, uma única vez por pedido. */
+  function showReview(order) {
+    if (!order?.review?.canReview && !order?.review?.submitted) return;
+    const known = recallOrder();
+    const card = document.createElement("div");
+    card.className = "chat-card";
+    messagesEl.appendChild(card);
+    window.LojaAvaliacao?.mountTrack(card, order, {
+      callShop, channel: Chat.CHANNEL,
+      code: known?.code || order.code, phone: known?.phone || "",
+      toast: (msg) => bot(msg),
+    });
     scrollDown();
   }
 
@@ -1034,7 +1055,14 @@
           S.notice.ackPending = fresh.map((event) => event.id);
         }
       }
-      if (S.notice.terminal) { stopNoticePolling(true); return; }
+      if (S.notice.terminal) {
+        stopNoticePolling(true);
+        if (result.review?.canReview) {
+          showReview({ code: result.code, storeName: result.storeName,
+            review: result.review });
+        }
+        return;
+      }
       scheduleNotice(Chat.NOTICE_POLL_MS);
     } catch {
       // Falha de rede não encerra o acompanhamento: tenta de novo
@@ -1090,6 +1118,9 @@
         bot(`Retirada: ${order.pickupInstructions}`);
       }
       showTracking(order);
+      if (order.review?.canReview || order.review?.submitted) {
+        showReview(order);
+      }
       const awaiting = ["awaiting_payment", "awaiting_confirmation"].includes(order.status);
       if (awaiting && order.pix?.brCode && order.status === "awaiting_payment") {
         showPix(order);
@@ -1348,6 +1379,7 @@
       S.cart = []; backToMenu("Sacola limpa. Quer ver o cardápio?"); return;
     }
     if (intent === "paid") { reportPaid(); return; }
+    if (intent === "review") { refreshStatus(); return; }
     if (intent === "track") { startTrack(); return; }
     if (intent === "reschedule") { askReschedule(); return; }
     if (intent === "cancel") { askCancel(); return; }

@@ -79,6 +79,13 @@
 // o recebimento. Taxa de pagamento nunca reduz o valor do motoboy
 // nem o piso da tabela: é acréscimo ao cliente ou custo da loja.
 //
+// Avaliação pós-entrega/retirada (shop-reviews.js): cliente avalia
+// loja e motoboy (1-5 estrelas + comentário opcional) uma única vez
+// por pedido entregue/retirado, com código+telefone; média pública
+// da loja na vitrine/página só com avaliações reais; nota do
+// motoboy só interna (lojista/admin); moderação oculta comentário
+// mantendo a nota na média, com registro.
+//
 // Chat da loja (assistente dentro da página pública ?loja=<slug>): o
 // mesmo contrato, com channel:"loja-chat" — também exige confirmed:true
 // e força origin:"loja-chat", para o dashboard/comanda/relatórios
@@ -93,6 +100,7 @@ const defaultRates = require("./default-rates.json");
 const { buildPixBrCode } = require("./pix-brcode");
 const { createShopImages } = require("./shop-images");
 const { createCustomerBase } = require("./shop-customers");
+const { createShopReviews } = require("./shop-reviews");
 
 const PAYMENT_WINDOW_MS = 30 * 60 * 1000;
 const REPORTED_EXTENSION_MS = 15 * 60 * 1000;
@@ -592,6 +600,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     db, clock, read, transact, approvedStore, storefrontBySlug,
     orderByCode, normalizePhone, text, fail, sha256,
   });
+  const reviews = createShopReviews({
+    clock, read, transact, approvedStore, orderByCode,
+    fail, text, intIn, key,
+  });
 
   async function ratesFor(cityId, now) {
     const [config, cityTariffProposals] = await Promise.all([
@@ -769,7 +781,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         "retirada, conforme a loja aceitar, com troco se dinheiro). " +
         "Os avisos de status " +
         "aparecem na conversa quando o Muse verificar as novidades; " +
-        "não há push automático com a conversa fechada.",
+        "não há push automático com a conversa fechada. " +
+        "Depois da entrega ou retirada, pergunte as estrelas " +
+        "(1 a 5) da loja e do motoboy (se houve entrega) e registre " +
+        "com submitReview (código+telefone, uma única vez), só com " +
+        "as notas e o comentário que o cliente disser.",
     };
   }
 
@@ -871,10 +887,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const slug = slugFromInput(input);
     const { storeUid, storefront } = await storefrontBySlug(slug);
     const now = clock();
-    const [catalog, pix, { rates, config }] = await Promise.all([
-      read(`catalogs/${storeUid}`), read(`storefrontPix/${storeUid}`),
-      ratesFor(storefront.cityId || City.PILOT, now),
-    ]);
+    const [catalog, pix, { rates, config }, rating, recentReviews] =
+      await Promise.all([
+        read(`catalogs/${storeUid}`), read(`storefrontPix/${storeUid}`),
+        ratesFor(storefront.cityId || City.PILOT, now),
+        reviews.publicSummary(storeUid),
+        reviews.publicReviews(storeUid),
+      ]);
     const discountConfig = deliveryDiscountOf(storefront);
     const areas = zonesView(areasOf(storefront, rates), rates, config, now,
       discountConfig);
@@ -897,6 +916,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       scheduling: schedulingOf(storefront),
       acceptingOrders: open && !paused && areas.length > 0 &&
         paymentMethodsView(storefront, Boolean(pix?.key)).length > 0,
+      // Média só com avaliações reais; sem avaliação, count 0 e
+      // average null (a página mostra "sem avaliações ainda").
+      rating, recentReviews,
       muse: museInfo(slug, storefront.name),
       chat: {
         channel: "loja-chat", origin: "loja-chat", label: "Chat da loja",
@@ -924,10 +946,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   async function marketplace(input = {}) {
     const now = clock();
     const cityId = input.cityId ? text(input.cityId, 60, true) : City.PILOT;
-    const [storefronts, catalogs, configNode, { rates, config }] = await Promise.all([
-      read("storefronts"), read("catalogs"), read("config/shopMarketplace"),
-      ratesFor(cityId, now),
-    ]);
+    const [storefronts, catalogs, configNode, { rates, config },
+      ratingSummaries] = await Promise.all([
+        read("storefronts"), read("catalogs"), read("config/shopMarketplace"),
+        ratesFor(cityId, now), read("shopRatingSummaries"),
+      ]);
     const stores = Object.entries(storefronts || {})
       .filter(([, st]) => st?.approvalStatus === "approved" && st.slug && st.name &&
         (!st.cityId || st.cityId === cityId))
@@ -962,6 +985,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           freeDelivery: (discountConfig.type === "free" ||
               (discountConfig.type === "price" && discountConfig.value === 0)) &&
             !discountConfig.minOrderCents && areas.length > 0,
+          // Nota pública da loja (só avaliações reais; sem nota de
+          // motoboy na vitrine, nunca).
+          rating: reviews.summaryView(ratingSummaries?.[uid]),
           productCount: catalog.products.length,
           categories: catalog.categories.map(c => c.name),
           featured: st.featured === true,
@@ -1327,6 +1353,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   async function publicOrderView(order, noticeInput = null) {
     const delivery = await deliveryView(order, { ensureTrackingLink: true });
     const messages = orderMessages({ ...order, delivery });
+    const review = await reviews.reviewState(order, delivery);
+    if (review.canReview && review.prompt) {
+      messages.statusMessage += `\n${review.prompt}`;
+    }
     // Avisos: sempre calculados; a consulta só é registrada nas
     // leituras do cliente (orderStatus/orderUpdates), nunca na
     // criação do pedido nem na listagem do lojista.
@@ -1386,6 +1416,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       pix: (!order.payment || order.payment.method === "pix") &&
         AWAITING.includes(order.status) ? order.pix : null,
       delivery,
+      review,
       updates: notice.view,
     };
   }
@@ -1446,7 +1477,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return {
       code: view.code, storeName: view.storeName, status: view.status,
       message: view.message, statusMessage: view.statusMessage,
-      delivery: view.delivery,
+      delivery: view.delivery, review: view.review,
       events: view.updates.events,
       nextSince: view.updates.nextSince,
       terminal: view.updates.terminal,
@@ -2114,6 +2145,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const { rates, config } = await ratesFor(
       storefront?.cityId || City.cityForProfile(profile), now);
     return {
+      rating: await reviews.publicSummary(uid),
       coupons: Object.entries(coupons || {})
         .map(([id, coupon]) => ({ id, ...coupon }))
         .sort((a, b) => a.code.localeCompare(b.code)),
@@ -2292,6 +2324,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         "Situação de aprovação inválida.", "invalid-argument");
     }
     const storefronts = await read("storefronts") || {};
+    const ratingSummaries = await read("shopRatingSummaries") || {};
     const entries = Object.entries(storefronts)
       .filter(([, storefront]) => storefront &&
         wanted.includes(storefront.approvalStatus || "pending"))
@@ -2319,6 +2352,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         pickupAddress: storefront.pickupAddress || "",
         pixReceiverName: pix?.receiverName || "",
         pixKeyMasked: pix?.key ? maskPixKey(pix.key) : "",
+        rating: reviews.summaryView(ratingSummaries[storeUid]),
         areasCount: Array.isArray(storefront.areas) ? storefront.areas.length : 0,
         pixConfigured: Boolean(pix?.key),
         hoursConfigured: Boolean(storefront.hours &&
@@ -3107,6 +3141,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           ? Math.round(entry.orders / entry.visits * 1000) / 10 : null }))
       .sort((a, b) => b.revenueCents - a.revenueCents || b.orders - a.orders || b.visits - a.visits);
     return {
+      reviewsSummary: await reviews.publicSummary(uid),
       origins,
       today: {
         orders: today.length,
@@ -3162,6 +3197,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "orderStatus": return orderStatus(input);
       case "orderUpdates": return orderUpdates(input);
       case "reportPaid": return reportPaid(input);
+      case "submitReview": return reviews.submitReview(input);
+      case "listReviews": return reviews.listReviews(auth, input);
+      case "moderateReview": return reviews.moderateReview(auth, input);
       case "cancelScheduled": return cancelScheduled(input);
       case "rescheduleOrder": return rescheduleOrder(input);
       case "trackVisit": return trackVisit(input, context);

@@ -593,6 +593,18 @@
     "shopExpressReuse": {
       ".read": false,
       ".write": false
+    },
+    "shopReviews": {
+      ".read": false,
+      ".write": false
+    },
+    "shopRatingSummaries": {
+      ".read": false,
+      ".write": false
+    },
+    "shopCourierRatingSummaries": {
+      ".read": false,
+      ".write": false
     }
   }
 }

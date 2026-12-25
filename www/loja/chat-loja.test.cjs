@@ -61,6 +61,7 @@ test("intenções da conversa guiada", () => {
   assert.equal(Chat.parseIntent("minha sacola"), "cart");
   assert.equal(Chat.parseIntent("finalizar pedido"), "checkout");
   assert.equal(Chat.parseIntent("já paguei"), "paid");
+  assert.equal(Chat.parseIntent("quero avaliar meu pedido"), "review");
   assert.equal(Chat.parseIntent("como está meu pedido?"), "track");
   assert.equal(Chat.parseIntent("remarcar o horário"), "reschedule");
   assert.equal(Chat.parseIntent("cancelar meu pedido"), "cancel");
