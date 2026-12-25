@@ -135,3 +135,11 @@ Mesma Function callable `shop`, sem ação nova:
   confirma no banco dele antes do preparo/motoboy.
 - A sacola do chat é própria da conversa (não mistura com a sacola da
   página); o pedido criado é o mesmo dos outros canais.
+
+## Fidelidade no chat
+
+Com o token do aparelho, o benefício de fidelidade entra
+automaticamente na cotação/pedido (o resumo do servidor mostra a
+linha). Código gerado `FID-...` pode ser escrito no passo do cupom.
+Benefício não acumula com cupom e o custo é da loja — ver
+`docs/FIDELIDADE.md`.

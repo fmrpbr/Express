@@ -66,7 +66,13 @@ exports.shop = onCall(async request => {
   }
 });
 exports.expireShopOrders = onSchedule({ schedule: "every 5 minutes", maxInstances: 1 },
-  () => shop.expireDue());
+  async () => {
+    const expired = await shop.expireDue();
+    // Fidelidade: conta entregues/retirados ainda não sincronizados
+    // pelas telas (idempotente; ver shop-loyalty.js).
+    const loyalty = await shop.syncLoyaltyDue().catch(() => null);
+    return { ...expired, loyalty };
+  });
 // Leitura pública de logo/capa/fotos da loja própria. O objeto fica
 // privado no bucket (makePublic falha com acesso público prevenido);
 // aqui só sai shop-images/{storeUid}/arquivo.(jpg|png|webp), validado em

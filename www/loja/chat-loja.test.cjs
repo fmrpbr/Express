@@ -280,3 +280,24 @@ test("chat: retirada/pagamento/troco nos payloads e na conversa", () => {
     openNow: true, paused: false });
   assert.equal(state.complete, true);
 });
+
+
+test("chat: código FID- vira fidelidade e token entra na cotação/pedido", () => {
+  assert.deepEqual(Chat.splitCouponLoyalty("fid-abc123-def4"),
+    { couponCode: "", loyaltyCode: "FID-ABC123-DEF4" });
+  assert.deepEqual(Chat.splitCouponLoyalty("bemvindo10"),
+    { couponCode: "BEMVINDO10", loyaltyCode: "" });
+  const quote = Chat.buildQuoteInput({ slug: "loja-x",
+    cart: [{ productId: "p1", qty: 1 }], neighborhood: "Centro",
+    zone: "Sede", couponCode: "FID-ABC123-DEF4",
+    customerToken: "token-1" });
+  assert.equal(quote.loyaltyCode, "FID-ABC123-DEF4");
+  assert.equal(quote.couponCode, undefined);
+  assert.equal(quote.customerToken, "token-1");
+  const input = Chat.buildCreateInput({ slug: "loja-x", requestId: "r1",
+    cart: [{ productId: "p1", qty: 1 }],
+    customer: { name: "Maria", phone: "27999990000", street: "Rua A",
+      number: "10" },
+    neighborhood: "Centro", zone: "Sede", customerToken: "token-1" });
+  assert.equal(input.customerToken, "token-1");
+});

@@ -244,3 +244,15 @@ Contrato e fluxo completos em `docs/PEDIDO-PELO-MUSE.md`. Resumo:
   receita, taxas cobradas do cliente, custo absorvido pela loja) e
   `pickupOrders`/`deliveryOrders`. Testes:
   `functions/tests/shop-pickup-payment.test.js`.
+
+## Fidelidade simples
+
+Ver `docs/FIDELIDADE.md`: configuração em `storefronts/{uid}.loyalty`
+(via `saveStore`), progresso/benefícios em `shopLoyalty/…` e índice
+`shopLoyaltyCodes/…` (escrita só servidor, leitura de cliente negada).
+`getStorefront`/`marketplace`/`myStore` expõem `loyalty` público;
+`myStore` também `loyaltyUsage`. `quoteCart`/`createOrder` aceitam
+`loyaltyCode`, `customerToken` (resgate automático) e `useLoyalty`;
+o pedido grava `loyalty` + `loyaltyDiscountCents` separados do cupom,
+sem reduzir `courierFeeCents` (piso do motoboy). A faxina agendada
+`expireShopOrders` também sincroniza contagens (`syncLoyaltyDue`).

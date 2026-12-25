@@ -574,7 +574,7 @@ test("rastreio visível: link oficial, rótulos da corrida e botão do lojista",
   assert.match(ui, /showTracking\(order\)/);
   assert.match(ui, /Acompanhar entrega no rastreio/);
   // Cache velho não segura a página sem rastreio.
-  assert.match(html, /loja\.js\?v=20261225-retirada-pagamento/);
+  assert.match(html, /loja\.js\?v=20261225-fidelidade/);
 });
 
 test("dashboard mostra consulta e último aviso visto pelo cliente", () => {
@@ -621,8 +621,8 @@ test("dashboard logado tem atalho Entregas Express — Pedir motoboy (nova aba)"
   assert.doesNotMatch(js, /Abrir o painel Express/);
   assert.match(css, /\.dash-head-btn\{/);
   // Cache velho não segura a página sem o atalho.
-  assert.match(html, /loja\.css\?v=20261225-retirada-pagamento/);
-  assert.match(html, /loja\.js\?v=20261225-retirada-pagamento/);
+  assert.match(html, /loja\.css\?v=20261225-fidelidade/);
+  assert.match(html, /loja\.js\?v=20261225-fidelidade/);
 });
 
 
@@ -738,7 +738,7 @@ test("página não pisca exemplo: HTML neutro e sincronização ligada", () => {
   assert.doesNotMatch(js, /back-to-demo/);
   // Prévia do lojista não cria pedido.
   assert.match(js, /mode === "preview"[\s\S]*?nenhum pedido é criado aqui/);
-  assert.match(html, /loja-modo\.js\?v=20261224-visual/);
+  assert.match(html, /loja-modo\.js\?v=20261225-fidelidade/);
 });
 
 test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => {
@@ -755,7 +755,7 @@ test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => 
   assert.match(js, /visibilitychange/);
   assert.match(js, /Pedidos e status atualizam automaticamente a cada 15 segundos/);
   assert.match(js, /ordersUpdatedAt = Date\.now\(\)/);
-  assert.match(html, /loja\.js\?v=20261225-retirada-pagamento/);
+  assert.match(html, /loja\.js\?v=20261225-fidelidade/);
 });
 
 test("identidade Express Delivery com sacola; entregas seguem Express Entregas", () => {
@@ -870,8 +870,8 @@ test("dashboard app: Pedidos primeiro, barra inferior e Mais com link/conta/conf
   assert.match(js, /Imprimir comanda/);
   assert.equal(Modo.orderMatchesFilter({ status: "ready" }, "prontos"), true);
   assert.equal(Modo.orderMatchesFilter({ status: "ready" }, "preparo"), false);
-  assert.match(html, /loja\.css\?v=20261225-retirada-pagamento/);
-  assert.match(html, /loja\.js\?v=20261225-retirada-pagamento/);
+  assert.match(html, /loja\.css\?v=20261225-fidelidade/);
+  assert.match(html, /loja\.js\?v=20261225-fidelidade/);
 });
 
 test("desconto/preço de entrega da loja: prévia do cliente, motoboy cheio", () => {
@@ -1015,4 +1015,58 @@ test("dashboard: payloads de retirada e taxas da maquininha", () => {
     debit: { enabled: false }, credit: { enabled: false } }).error);
   assert.ok(Modo.buildPaymentConfigInput({
     pix: { enabled: true, percent: "101" } }).error);
+});
+
+
+test("fidelidade: configuração, rótulo, progresso e payload do pedido", () => {
+  const moneyFn = (v) => `R$ ${v.toFixed(2).replace(".", ",")}`;
+  assert.deepEqual(Modo.buildLoyaltyInput({
+    enabled: true, ordersRequired: "5", benefitType: "fixed",
+    value: "8,00", benefitValidityDays: "30", minOrder: "40,00",
+  }).input, { enabled: true, ordersRequired: 5, benefitType: "fixed",
+    value: 800, giftDescription: "", benefitValidityDays: 30,
+    minOrderCents: 4000 });
+  assert.ok(Modo.buildLoyaltyInput({ ordersRequired: 1 }).error);
+  assert.ok(Modo.buildLoyaltyInput({ ordersRequired: 5,
+    benefitType: "gift", giftDescription: "", benefitValidityDays: 30 }).error);
+  const cfg = { enabled: true, ordersRequired: 5, benefitType: "percent",
+    value: 10, benefitValidityDays: 30, minOrderCents: 0 };
+  assert.match(Modo.loyaltyLabel(cfg, moneyFn), /A cada 5 pedidos concluídos/);
+  assert.match(Modo.loyaltyLabel(cfg, moneyFn), /não acumula com cupom/);
+  assert.equal(Modo.loyaltyLabel({ enabled: false }, moneyFn), "");
+  assert.match(Modo.loyaltyProgressText(
+    { enabled: true, progress: 3, ordersRequired: 5, benefitType: "percent",
+      value: 10, benefits: [] }, moneyFn), /3 de 5 pedidos concluídos/);
+  const input = Modo.buildCreateOrderInput({
+    slug: "loja-x", requestId: "r1",
+    cart: [{ productId: "p1", qty: 1 }],
+    form: { nome: "Maria", telefone: "27999990000", rua: "Rua A",
+      numero: "10", bairroNome: "Centro", zona: "Sede",
+      loyaltyCode: "fid-abc123-def4", customerToken: "token-1",
+      useLoyalty: false },
+  });
+  assert.equal(input.loyaltyCode, "FID-ABC123-DEF4");
+  assert.equal(input.customerToken, "token-1");
+  assert.equal(input.useLoyalty, false);
+  const quote = Modo.buildQuoteCartInput({
+    slug: "loja-x", cart: [{ productId: "p1", qty: 1 }],
+    form: { bairroNome: "Centro", zona: "Sede", customerToken: "token-1" },
+  });
+  assert.equal(quote.customerToken, "token-1");
+  assert.equal(quote.customer, undefined);
+});
+
+test("fidelidade: dashboard, checkout e comanda têm a seção/linhas", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  assert.match(html, /data-panel="fidelidade"/);
+  assert.match(html, /id="loyalty-box"/);
+  assert.match(html, /name="fidelidadeCodigo"/);
+  assert.match(html, /id="tot-loyalty-row"/);
+  assert.match(js, /renderFidelidade/);
+  assert.match(js, /Fidelidade \(custo da loja\)/);
+  assert.match(js, /loyaltyOrderLine/);
+  assert.match(js, /não acumula com cupom/);
 });

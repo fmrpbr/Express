@@ -208,3 +208,13 @@ servidor.)
   a loja de apps do aparelho detectado (`museAppTarget` em
   `www/loja/loja-modo.js`, testado para Android/iPhone/iPad/desktop)
   e botão "Só copiar a instrução".
+
+## Fidelidade pelo Muse
+
+Se a loja tiver fidelidade (`getStorefront.loyalty`) e o cliente
+tiver um código de benefício (`FID-...`, do Meu perfil), passe
+`loyaltyCode` em `quoteCart`/`createOrder`. Não acumula com cupom,
+é de uso único, o telefone do pedido precisa ser o do dono e o custo
+é da loja (motoboy recebe o valor cheio). Nunca prometa benefício
+que a cotação do servidor não confirmou. Detalhes em
+`docs/FIDELIDADE.md`.

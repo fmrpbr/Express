@@ -82,3 +82,7 @@ loja" no dashboard/comanda/relatórios. Na demonstração não há chat.
 Fluxo, contrato e limites: `docs/CHAT-DA-LOJA.md`. Testes:
 `node --test www/loja/chat-loja.test.cjs` e
 `node --test functions/tests/shop-chat.test.js`.
+
+Fidelidade simples: dashboard (Mais → Fidelidade), caixa no
+fechamento com resgate automático/código e Meu perfil na vitrine.
+Regras em `docs/FIDELIDADE.md`.

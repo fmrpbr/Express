@@ -7,7 +7,7 @@
 <meta name="description" content="Express Delivery: sua loja, seu cliente, seu pagamento. Entrega pela Express Entregas ou retirada no local.">
 <link rel="icon" type="image/svg+xml" href="./express-delivery-logo.svg">
 <link rel="stylesheet" href="../login.css">
-<link rel="stylesheet" href="./loja.css?v=20261225-retirada-pagamento">
+<link rel="stylesheet" href="./loja.css?v=20261225-fidelidade">
 </head>
 <body>
 <div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração — loja, produtos, pagamentos e pedidos são exemplos. Entre como lojista ou abra o link de uma loja para ver a loja real.</div>
@@ -235,6 +235,13 @@
       </div>
       <label>Observação do pedido (opcional)<input name="observacao" placeholder="Ex.: sem cebola, ponto da carne…"></label>
       <label>Cupom de desconto (opcional)<input name="cupom" placeholder="Ex.: BEMVINDO10" autocomplete="off" style="text-transform:uppercase"></label>
+      <fieldset class="schedule-box" id="loyalty-box" hidden>
+        <legend>Fidelidade desta loja</legend>
+        <p class="fine" id="loyalty-text"></p>
+        <label class="radio-row" id="loyalty-use-row" hidden><input type="checkbox" name="useLoyalty" id="use-loyalty" checked><span>Usar meu benefício neste pedido (não acumula com cupom)</span></label>
+        <label>Código de fidelidade (opcional)<input name="fidelidadeCodigo" placeholder="Ex.: FID-XXXXXX-XXXX" autocomplete="off" style="text-transform:uppercase">
+        <small class="fine">Se você já está reconhecido neste aparelho, o benefício entra automaticamente; o código serve para chat/Muse ou outro aparelho. O servidor confirma tudo ao fechar.</small></label>
+      </fieldset>
       <div id="saved-customer" class="saved-customer" hidden></div>
       <fieldset class="schedule-box" id="payment-box">
         <legend>Forma de pagamento</legend>
@@ -255,7 +262,7 @@
         <p class="fine consent-note">Você pode mudar ou apagar tudo no seu perfil.</p>
         <details class="consent-full">
           <summary>Entender como usamos seus dados</summary>
-          <p>Guardar meus dados nesta loja: nome, telefone e até 5 endereços ficam guardados só nesta loja para preencher os próximos pedidos. Sem marcar, nada é guardado para reaproveitar.</p>
+          <p>Guardar meus dados nesta loja: nome, telefone e até 5 endereços ficam guardados só nesta loja para preencher os próximos pedidos. É também esse consentimento que permite contar seus pedidos concluídos na fidelidade da loja, quando ela tiver fidelidade ativa. Sem marcar, nada é guardado para reaproveitar nem para fidelidade; desmarcar depois apaga o progresso/benefícios desta loja.</p>
           <p>Ofertas desta loja: a loja pode enviar ofertas e novidades no seu WhatsApp por até 12 meses. Sem marcar, você não entra na base de publicidade da loja. Você pode sair quando quiser no Meu perfil.</p>
           <p>Ofertas da Express Delivery: a Express pode enviar ofertas no seu WhatsApp por até 12 meses, em base separada que nenhuma loja acessa. A Express não vende nem compartilha sua base.</p>
           <p>Último endereço em outras lojas: nome, telefone e endereços ficam guardados na Express para sugerir seu último endereço ao pedir em outra loja. Nenhuma loja vê os endereços usados em outras lojas. Revogar apaga esse cofre.</p>
@@ -275,6 +282,7 @@
       <dl class="totals">
         <div><dt>Produtos</dt><dd id="tot-products">R$ 0,00</dd></div>
         <div id="tot-discount-row" hidden><dt>Desconto (cupom)</dt><dd id="tot-discount">—</dd></div>
+        <div id="tot-loyalty-row" hidden><dt id="tot-loyalty-label">Fidelidade (custo da loja)</dt><dd id="tot-loyalty">—</dd></div>
         <div><dt id="tot-delivery-label">Entrega</dt><dd id="tot-delivery">—</dd></div>
         <div id="tot-payment-fee-row" hidden><dt id="tot-payment-fee-label">Taxa da forma de pagamento</dt><dd id="tot-payment-fee">—</dd></div>
         <div class="grand"><dt id="tot-grand-label">Total</dt><dd id="tot-grand">R$ 0,00</dd></div>
@@ -397,6 +405,7 @@
     <section class="dash-section" data-panel="pix" aria-label="Pix" hidden></section>
     <section class="dash-section" data-panel="entrega" aria-label="Entrega" hidden></section>
     <section class="dash-section" data-panel="cupons" aria-label="Cupons" hidden></section>
+    <section class="dash-section" data-panel="fidelidade" aria-label="Fidelidade" hidden></section>
     <section class="dash-section" data-panel="relatorios" aria-label="Relatórios" hidden></section>
     <section class="dash-section" data-panel="divulgacao" aria-label="Divulgação" hidden></section>
     <section class="dash-section" data-panel="config" aria-label="Configurações" hidden></section>
@@ -430,10 +439,10 @@
      para a demonstração identificada (ver loja.js). -->
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
-<script src="./loja-modo.js?v=20261224-visual"></script>
+<script src="./loja-modo.js?v=20261225-fidelidade"></script>
 <script src="./qr.js?v=20261223-avisos"></script>
-<script src="./loja.js?v=20261225-retirada-pagamento"></script>
-<script src="./chat-loja.js?v=20261225-retirada-pagamento"></script>
-<script src="./chat-loja-ui.js?v=20261225-retirada-pagamento"></script>
+<script src="./loja.js?v=20261225-fidelidade"></script>
+<script src="./chat-loja.js?v=20261225-fidelidade"></script>
+<script src="./chat-loja-ui.js?v=20261225-fidelidade"></script>
 </body>
 </html>

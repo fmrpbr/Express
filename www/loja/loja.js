@@ -194,6 +194,40 @@ function couponCodeTyped() {
   return String(document.querySelector('#delivery-form [name="cupom"]')
     ?.value || "").trim().toUpperCase();
 }
+/* Fidelidade no fechamento: benefício automático quando o cliente
+ * está reconhecido pelo token do aparelho (savedCustomer), ou pelo
+ * código gerado digitado. Quem valida/recarrega é o servidor. */
+function loyaltyCodeTyped() {
+  return String(document.querySelector(
+    '#delivery-form [name="fidelidadeCodigo"]')?.value || "")
+    .trim().toUpperCase();
+}
+function loyaltyUseChecked() {
+  return document.querySelector("#use-loyalty")?.checked !== false;
+}
+function checkoutCustomerToken() {
+  const slug = realStore?.slug;
+  return slug ? storedToken(customerTokenKey(slug)) : "";
+}
+function renderLoyaltyBox() {
+  const box = $("#loyalty-box");
+  if (!box) return;
+  const cfg = Modo.normalizeLoyalty(checkoutStoreConfig()?.loyalty);
+  const mine = savedCustomer?.loyalty || null;
+  const benefits = mine?.benefits || [];
+  box.hidden = !(cfg.enabled || benefits.length);
+  if (box.hidden) return;
+  const text = $("#loyalty-text");
+  if (text) {
+    text.textContent = mine
+      ? Modo.loyaltyProgressText(mine, money)
+      : `${Modo.loyaltyLabel(cfg, money)} Se você já aceitou guardar ` +
+        "seus dados nesta loja neste aparelho, seu progresso e " +
+        "benefício aparecem aqui e no Meu perfil.";
+  }
+  const useRow = $("#loyalty-use-row");
+  if (useRow) useRow.hidden = !benefits.length;
+}
 /* Desconto de cupom na prévia: só na demonstração (cupons de exemplo
  * conhecidos). Na loja real quem diz é a cotação do servidor. */
 function demoCouponDiscountCents(subtotalCents, deliveryCents) {
@@ -220,6 +254,8 @@ function quoteKey() {
     cart: cart.map((l) => [l.productId, l.qty, l.options, l.note]),
     fulfillment: checkoutFulfillment, payment: checkoutPaymentMethod,
     change: changeForCents(), coupon: couponCodeTyped(),
+    loyaltyCode: loyaltyCodeTyped(), useLoyalty: loyaltyUseChecked(),
+    hasToken: Boolean(checkoutCustomerToken()),
     zone: checkoutFulfillment === "pickup" ? ""
       : document.querySelector("#bairro")?.value || "",
     neighborhood: checkoutFulfillment === "pickup" ? ""
@@ -253,6 +289,9 @@ function scheduleQuote() {
             bairroNome: String(data.get("bairroNome") || ""),
             zona: document.querySelector("#bairro").value,
             cupom: couponCodeTyped(),
+            loyaltyCode: loyaltyCodeTyped(),
+            customerToken: checkoutCustomerToken(),
+            useLoyalty: loyaltyUseChecked(),
             scheduledFor: String(data.get("quando") || "") === "agendar"
               ? new Date(String(data.get("agendadoPara") || "")).getTime()
               : null,
@@ -289,6 +328,8 @@ function cartTotals() {
   const coupon = demoCouponDiscountCents(subtotalCents, deliveryCents);
   deliveryCents = Math.max(0, deliveryCents - coupon.delivery);
   let discountCents = coupon.products;
+  let loyaltyDiscountCents = 0;
+  let loyaltyGift = "";
   const method = selectedPaymentMethod();
   let paymentFeeCents = window.LojaModo.paymentFeePreviewCents(method,
     Math.max(0, subtotalCents - coupon.products) + deliveryCents);
@@ -308,6 +349,9 @@ function cartTotals() {
       const quoteDiscount = Number(q.couponProductDiscountCents ??
         q.discountCents);
       if (Number.isFinite(quoteDiscount)) discountCents = quoteDiscount;
+      loyaltyDiscountCents = Number(q.loyaltyDiscountCents) || 0;
+      loyaltyGift = q.loyalty?.type === "gift"
+        ? (q.loyalty.giftDescription || "") : "";
     }
   }
   return { count, subtotal, subtotalCents, pickup,
@@ -315,7 +359,8 @@ function cartTotals() {
     courierFeeCents: courierFee,
     deliveryDiscountCents: courierFee === null || pickup ? 0
       : courierFee - deliveryCents,
-    discountCents, paymentFeeCents, method, quoted,
+    discountCents, loyaltyDiscountCents, loyaltyGift,
+    paymentFeeCents, method, quoted,
     totalCents, total: totalCents / 100 };
 }
 
@@ -429,6 +474,15 @@ function renderCart() {
     discountRow.hidden = !t.discountCents;
     $("#tot-discount").textContent = `− ${money(t.discountCents / 100)}`;
   }
+  const loyaltyRow = $("#tot-loyalty-row");
+  if (loyaltyRow) {
+    loyaltyRow.hidden = !t.loyaltyDiscountCents && !t.loyaltyGift;
+    $("#tot-loyalty-label").textContent = t.loyaltyGift
+      ? `Fidelidade: brinde ${t.loyaltyGift}` : "Fidelidade (custo da loja)";
+    $("#tot-loyalty").textContent = t.loyaltyGift
+      ? "grátis" : `− ${money(t.loyaltyDiscountCents / 100)}`;
+  }
+  renderLoyaltyBox();
   $("#tot-delivery-label").textContent = t.pickup ? "Retirada no local" : "Entrega";
   $("#tot-delivery").textContent = t.pickup ? "Grátis (retirada)"
     : t.courierFeeCents && t.delivery === 0
@@ -450,9 +504,11 @@ function renderCart() {
   const note = $("#totals-note");
   if (note) {
     const coupon = couponCodeTyped();
-    note.hidden = !(mode === "real" && coupon && !t.quoted);
+    const loyaltyPending = loyaltyCodeTyped() ||
+      (savedCustomer?.loyalty?.benefits?.length && loyaltyUseChecked());
+    note.hidden = !(mode === "real" && (coupon || loyaltyPending) && !t.quoted);
     note.textContent = note.hidden ? ""
-      : "Cupom e taxa final são confirmados pelo servidor ao cotar/fechar; o total acima é prévia.";
+      : "Cupom, benefício de fidelidade e taxa final são confirmados pelo servidor ao cotar/fechar; o total acima é prévia.";
   }
   const changeHint = $("#change-for-hint");
   if (changeHint && checkoutPaymentMethod === "cash") {
@@ -1084,7 +1140,8 @@ async function deleteSavedCustomer() {
 const DASH_SECTIONS = [
   ["visao", "Visão geral"], ["pedidos", "Pedidos"], ["clientes", "Clientes"], ["loja", "Loja"],
   ["horarios", "Horários"], ["catalogo", "Cardápio"], ["pix", "Pagamentos"],
-  ["entrega", "Entrega e retirada"], ["cupons", "Cupons"], ["relatorios", "Relatórios"],
+  ["entrega", "Entrega e retirada"], ["cupons", "Cupons"],
+  ["fidelidade", "Fidelidade"], ["relatorios", "Relatórios"],
   ["divulgacao", "Divulgação"],
   ["config", "Configurações"], ["aprovacoes", "Lojas e aprovações"],
 ];
@@ -1106,7 +1163,7 @@ const DASH_BOTTOM = [
   ["relatorios", "Relatórios"], ["mais", "Mais"],
 ];
 const DASH_MORE = ["visao", "loja", "horarios", "pix", "entrega", "cupons",
-  "divulgacao", "config", "aprovacoes"];
+  "fidelidade", "divulgacao", "config", "aprovacoes"];
 const DASH_ICONS = {
   pedidos: '<path d="M6 8h15l-1.5 9h-12z"/><path d="M6 8 5 3H2"/><circle cx="9" cy="20" r="1.6"/><circle cx="17" cy="20" r="1.6"/>',
   catalogo: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
@@ -1129,6 +1186,14 @@ let shopKnownOrderIds = null;
 
 const slugId = (name, fallback) => norm(name).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || fallback;
 const centsMoney = (cents) => money((Number(cents) || 0) / 100);
+/* Linha de fidelidade do pedido (dashboard/comanda): desconto ou
+ * brinde bancado pela loja, separado do cupom. */
+function loyaltyOrderLine(order) {
+  if (!order?.loyalty) return "";
+  return order.loyalty.type === "gift"
+    ? `Fidelidade: brinde ${order.loyalty.giftDescription} (custo da loja)`
+    : `Fidelidade (custo da loja): − ${centsMoney(order.loyaltyDiscountCents || 0)}`;
+}
 const isDemoDash = () => dash.mode === "demo";
 const demoToast = (msg) => toast(`${msg} (demonstração)`);
 function fmtDateTime(ms) {
@@ -1155,7 +1220,11 @@ function demoStats(days) {
     { name: "Suco natural 500 ml", qty: days === 30 ? 86 : 19, revenueCents: days === 30 ? 86000 : 19000 },
     { name: "Tapioca de queijo e presunto", qty: days === 30 ? 64 : 15, revenueCents: days === 30 ? 102400 : 24000 },
   ];
-  return {
+  const loyaltyToday = { loyaltyOrders: 1, loyaltyDiscountCents: 450,
+    loyaltyGiftOrders: 0 };
+  const loyaltyPeriod = { loyaltyOrders: days === 30 ? 18 : 4,
+    loyaltyDiscountCents: days === 30 ? 8100 : 1800, loyaltyGiftOrders: 0 };
+  const result = {
     origins: [
       { origin: "instagram", visits: 214, orders: 31, paidOrders: 28, revenueCents: 118900, conversionPercent: 14.5 },
       { origin: "whatsapp", visits: 96, orders: 22, paidOrders: 20, revenueCents: 84900, conversionPercent: 22.9 },
@@ -1187,6 +1256,9 @@ function demoStats(days) {
             { method: "credit", label: "Cartão de crédito na maquininha", orders: 6, revenueCents: 27430, feesChargedCents: 820, storeFeeCostCents: 0 },
           ] },
   };
+  Object.assign(result.today, loyaltyToday);
+  Object.assign(result.period, loyaltyPeriod);
+  return result;
 }
 
 function demoDashState() {
@@ -1280,6 +1352,9 @@ function demoDashState() {
         5: { open: "10:30", close: "22:00" }, 6: { open: "10:30", close: "22:00" } },
       prepMinutes: 35, minOrderCents: 1500, areas: [], areasConfigured: true, paused: false, pauseUntil: null,
       deliveryDiscount: { type: "none", value: 0, minOrderCents: 0 },
+      loyalty: { enabled: true, ordersRequired: 5, benefitType: "percent",
+        value: 10, giftDescription: "", benefitValidityDays: 30,
+        minOrderCents: 0 },
       pickup: { enabled: true, minutes: 20,
         instructions: "Retire no balcão e informe o código do pedido (exemplo)." },
       paymentConfig: {
@@ -1301,6 +1376,10 @@ function demoDashState() {
       { id: "demo-cup-2", code: "ENTREGA5", type: "fixed", value: 500,
         minOrderCents: 0, startsAt: null, endsAt: null, maxUses: 50, active: false },
     ],
+    loyaltyUsage: { customersWithProgress: 12, benefitsAvailable: 3,
+      benefitsUsed: 4, benefitsExpired: 1, discountCents: 1800,
+      recentUses: [{ orderCode: "EXP-LOJA-1031", usedAt: now - 86400000,
+        benefitLabel: "10% de desconto nos produtos", discountCents: 450 }] },
     zones: [], orders: demoOrders, stats: demoStats(7), statsDays: 7,
     orderFilter: "todos", orderSearch: "", orderLimit: 50, expandedOrders: new Set(["demo-ord-1043"]),
     customers: null, customersLoading: false, customerSearch: "", customerSegment: "all",
@@ -1327,6 +1406,7 @@ function applyMyStore(data) {
     prepMinutes: sf?.prepMinutes ?? 30,
     minOrderCents: sf?.minOrderCents || 0,
     deliveryDiscount: Modo.normalizeDeliveryDiscount(sf?.deliveryDiscount),
+    loyalty: Modo.normalizeLoyalty(sf?.loyalty || data?.loyalty),
     pickup: Modo.normalizePickup(sf?.pickup || data?.pickup),
     paymentConfig: Modo.normalizePaymentConfig(
       sf?.paymentConfig || data?.paymentConfig),
@@ -1352,6 +1432,7 @@ function applyMyStore(data) {
     .map((p) => ({ ...p, featured: p.featured === true,
       optionGroups: Array.isArray(p.optionGroups) ? p.optionGroups : [] }));
   if (Array.isArray(data?.coupons)) dash.coupons = data.coupons;
+  if (data?.loyaltyUsage) dash.loyaltyUsage = data.loyaltyUsage;
   if (Array.isArray(data?.zones) && data.zones.length) dash.zones = data.zones;
   dash.hasStorefront = Boolean(sf);
   if (dash.mode === "real") syncCustomerPreview();
@@ -1372,6 +1453,7 @@ function buildStorePayload(overrides = {}) {
     prepMinutes: Number(s.prepMinutes) || 0,
     minOrderCents: Number(s.minOrderCents) || 0,
     deliveryDiscount: Modo.normalizeDeliveryDiscount(s.deliveryDiscount),
+    loyalty: Modo.normalizeLoyalty(s.loyalty),
     pickup: Modo.normalizePickup(s.pickup),
     paymentConfig: Modo.normalizePaymentConfig(s.paymentConfig),
     pauseUntil: s.pauseUntil || null,
@@ -1902,6 +1984,7 @@ function orderCardHtml(order) {
       <dl class="totals">
         <div><dt>Produtos</dt><dd>${centsMoney(itemsTotal)}</dd></div>
         ${(order.couponProductDiscountCents ?? order.discountCents) ? `<div><dt>Desconto (cupom nos produtos)</dt><dd>− ${centsMoney(order.couponProductDiscountCents ?? order.discountCents)}</dd></div>` : ""}
+        ${order.loyalty ? `<div><dt>${esc(loyaltyOrderLine(order))}</dt><dd>${order.loyalty.type === "gift" ? "grátis" : `− ${centsMoney(order.loyaltyDiscountCents || 0)}`}</dd></div>` : ""}
         ${Modo.isPickupOrder(order)
           ? `<div><dt>Retirada no local</dt><dd>Grátis</dd></div>`
           : `<div><dt>Entrega cobrada do cliente</dt><dd>${order.deliveryFeeCents === 0 ? "Grátis" : centsMoney(order.deliveryFeeCents)}</dd></div>
@@ -2636,6 +2719,52 @@ function renderCupons() {
     ${couponFormHtml()}`;
 }
 
+function renderFidelidade() {
+  const cfg = Modo.normalizeLoyalty(dash.store.loyalty);
+  const usage = dash.loyaltyUsage || {};
+  const valueInput = cfg.benefitType === "percent" ? String(cfg.value || "")
+    : cfg.benefitType === "fixed" ? Modo.centsToInput(cfg.value) : "";
+  dashPanel("fidelidade").innerHTML = `
+    <h2 class="sec-title">Fidelidade</h2>
+    <p class="sec-sub">A cada X pedidos concluídos (entregues ou retirados), o cliente ganha um benefício de uso único. Só conta quem aceitou guardar os dados nesta loja — sem esse consentimento, nenhum progresso é guardado. O custo é sempre da loja, não acumula com cupom e o motoboy sempre recebe o valor cheio da entrega.</p>
+    <div class="dash-grid">
+      <div class="stat-card"><span>Clientes com progresso</span><strong>${usage.customersWithProgress ?? "—"}</strong></div>
+      <div class="stat-card"><span>Benefícios disponíveis</span><strong>${usage.benefitsAvailable ?? "—"}</strong></div>
+      <div class="stat-card"><span>Benefícios usados</span><strong>${usage.benefitsUsed ?? "—"}</strong><small>${centsMoney(usage.discountCents || 0)} em desconto bancado pela loja</small></div>
+      <div class="stat-card"><span>Benefícios vencidos</span><strong>${usage.benefitsExpired ?? "—"}</strong></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>Configuração</h2>
+        <span class="order-status ${cfg.enabled ? "ok" : "warn"}">${cfg.enabled ? "Ativa" : "Pausada"}</span></div>
+      <form class="dash-form" data-form="loyalty">
+        <div class="form-grid">
+          <label class="toggle-row"><span><strong>Fidelidade ativa</strong><small>Pausar para de contar pedidos criados durante a pausa; benefício já gerado continua válido até vencer.</small></span>
+            <input type="checkbox" name="loyaltyEnabled" ${cfg.enabled ? "checked" : ""}><span class="toggle" aria-hidden="true"></span></label>
+          <label>A cada quantos pedidos concluídos<input name="loyaltyOrdersRequired" type="number" min="2" max="50" required value="${esc(cfg.ordersRequired)}">
+            <small>Ex.: 5 = no 5º pedido concluído o cliente ganha o benefício.</small></label>
+          <label>Benefício<select name="loyaltyBenefitType">
+            <option value="percent" ${cfg.benefitType === "percent" ? "selected" : ""}>Desconto percentual nos produtos (%)</option>
+            <option value="fixed" ${cfg.benefitType === "fixed" ? "selected" : ""}>Desconto fixo nos produtos (R$)</option>
+            <option value="free_delivery" ${cfg.benefitType === "free_delivery" ? "selected" : ""}>Entrega grátis (loja paga a corrida)</option>
+            <option value="gift" ${cfg.benefitType === "gift" ? "selected" : ""}>Item/brinde descrito</option>
+          </select></label>
+          <label>Valor do desconto<input name="loyaltyValue" inputmode="decimal" value="${esc(valueInput)}" placeholder="10">
+            <small>Percentual: só o número (10 = 10%). Fixo: valor em reais. Entrega grátis/brinde: deixe vazio.</small></label>
+          <label>Item/brinde (se for brinde)<input name="loyaltyGift" maxlength="120" value="${esc(cfg.giftDescription)}" placeholder="Ex.: 1 pudim"></label>
+          <label>Validade do benefício (dias)<input name="loyaltyValidityDays" type="number" min="1" max="365" required value="${esc(cfg.benefitValidityDays)}">
+            <small>Depois de gerado, o cliente tem esse prazo para usar.</small></label>
+          <label>Pedido mínimo para usar (R$, opcional)<input name="loyaltyMinOrder" inputmode="decimal" value="${esc(Modo.centsToInput(cfg.minOrderCents))}" placeholder="0,00"></label>
+        </div>
+        ${cfg.enabled ? `<p class="fine">Hoje o cliente vê: <strong>${esc(Modo.loyaltyLabel(cfg, money))}</strong></p>` : ""}
+        <div class="btn-row"><button class="btn-primary" type="submit">Salvar fidelidade</button></div>
+      </form>
+    </div>
+    ${(usage.recentUses || []).length ? `<div class="panel">
+      <div class="panel-head"><h2>Usos recentes</h2></div>
+      ${usage.recentUses.map((u) => `<p class="fine"><strong>${esc(u.orderCode || "Pedido")}</strong> · ${esc(u.benefitLabel || "Benefício")} · ${centsMoney(u.discountCents || 0)} bancado pela loja${u.usedAt ? ` · ${fmtDate(u.usedAt)}` : ""}</p>`).join("")}
+    </div>` : ""}`;
+}
+
 function originsHtml(origins) {
   if (!origins?.length) return `<p class="fine">Ainda sem visitas medidas. Divulgue o link com origem na aba Divulgação.</p>`;
   return `<div class="origin-table" role="table" aria-label="Visitas, pedidos e valor por origem">
@@ -2789,6 +2918,7 @@ function renderRelatorios() {
         <div class="stat-card"><span>Hoje</span><strong>${stats.today.orders} pedido(s)</strong><small>${centsMoney(stats.today.revenueCents)} · ${stats.today.delivered} entregue(s)</small></div>
         <div class="stat-card"><span>Entrega: motoboys (valor cheio)</span><strong>${centsMoney(stats.period.courierFeesCents || 0)}</strong><small>tabela ${centsMoney(stats.period.courierBaseFeesCents || 0)} + extra repassado ${centsMoney(stats.period.courierExtraCents || 0)} · cliente pagou ${centsMoney(stats.period.customerDeliveryFeesCents || 0)}</small></div>
         <div class="stat-card"><span>Desconto de entrega da loja</span><strong>${centsMoney(stats.period.deliveryDiscountCents || 0)}</strong><small>desconto/preço/cupom bancado pela loja no período</small></div>
+        <div class="stat-card"><span>Fidelidade (custo da loja)</span><strong>${centsMoney(stats.period.loyaltyDiscountCents || 0)}</strong><small>${stats.period.loyaltyOrders || 0} pedido(s) com benefício no período${stats.period.loyaltyGiftOrders ? ` · ${stats.period.loyaltyGiftOrders} com brinde` : ""}</small></div>
       </div>
       <div class="panel"><div class="panel-head"><h2>Por forma de pagamento · retirada x entrega</h2></div>
         ${paymentReportHtml(stats.period)}</div>
@@ -2939,7 +3069,8 @@ function renderAprovacoes() {
 const DASH_RENDERERS = {
   visao: renderVisao, pedidos: renderPedidos, clientes: renderClientes, loja: renderLoja,
   horarios: renderHorarios, catalogo: renderCatalogo, pix: renderPix,
-  entrega: renderEntrega, cupons: renderCupons, relatorios: renderRelatorios,
+  entrega: renderEntrega, cupons: renderCupons, fidelidade: renderFidelidade,
+  relatorios: renderRelatorios,
   divulgacao: renderDivulgacao,
   config: renderConfig, aprovacoes: renderAprovacoes,
 };
@@ -3130,6 +3261,7 @@ function printOrder(order, format = "80mm") {
     <hr>${lines}<hr>
     <div class="row"><span>Produtos</span><span>${centsMoney(itemsTotal)}</span></div>
     ${(order.couponProductDiscountCents ?? order.discountCents) ? `<div class="row"><span>Desconto (cupom produtos)</span><span>− ${centsMoney(order.couponProductDiscountCents ?? order.discountCents)}</span></div>` : ""}
+    ${order.loyalty ? `<div class="row"><span>${esc(loyaltyOrderLine(order))}</span><span>${order.loyalty.type === "gift" ? "grátis" : `− ${centsMoney(order.loyaltyDiscountCents || 0)}`}</span></div>` : ""}
     ${Modo.isPickupOrder(order)
       ? `<div class="row"><span>Retirada no local</span><span>Grátis</span></div>`
       : `<div class="row"><span>Entrega (cliente)</span><span>${order.deliveryFeeCents === 0 ? "Grátis" : centsMoney(order.deliveryFeeCents)}</span></div>
@@ -3965,6 +4097,21 @@ const dashForms = {
     await dashSaveStore({ areas, minOrderCents, deliveryDiscount }, "Entrega salva.");
     renderDashboard();
   },
+  loyalty: async (form) => {
+    const data = new FormData(form);
+    const { input, error } = Modo.buildLoyaltyInput({
+      enabled: data.get("loyaltyEnabled") === "on",
+      ordersRequired: data.get("loyaltyOrdersRequired"),
+      benefitType: data.get("loyaltyBenefitType"),
+      value: data.get("loyaltyValue"),
+      giftDescription: data.get("loyaltyGift"),
+      benefitValidityDays: data.get("loyaltyValidityDays"),
+      minOrder: data.get("loyaltyMinOrder"),
+    });
+    if (error) { toast(error); return; }
+    await dashSaveStore({ loyalty: input }, "Fidelidade salva.");
+    renderDashboard();
+  },
   coupon: async (form) => {
     const data = new FormData(form);
     const { input, error } = Modo.buildCouponInput({
@@ -4257,6 +4404,10 @@ function storeFactsHtml(store) {
     `Retirada no local: <strong>sem taxa${pickup.minutes ? ` · ~${pickup.minutes} min` : ""}</strong>`));
   if (store.minOrderCents > 0) facts.push(factLine("bag",
     `Pedido mínimo: <strong>${money(store.minOrderCents / 100)}</strong> em produtos`));
+  const loyaltyCfg = Modo.normalizeLoyalty(store.loyalty);
+  if (loyaltyCfg.enabled) facts.push(factLine("bag",
+    `Fidelidade: <strong>a cada ${loyaltyCfg.ordersRequired} pedidos ` +
+    `concluídos, ${esc(Modo.loyaltyBenefitLabel(loyaltyCfg, money))}</strong>`));
   const paySummary = Modo.paymentSummaryText(store);
   facts.push(factLine("pix",
     `Pagamento: <strong>${esc(paySummary || "direto para a loja")}</strong>`));
@@ -4789,6 +4940,10 @@ $("#payment-methods")?.addEventListener("change", (event) => {
 });
 document.querySelector('#delivery-form [name="cupom"]')
   ?.addEventListener("input", () => { lastQuote = null; renderCart(); });
+document.querySelector('#delivery-form [name="fidelidadeCodigo"]')
+  ?.addEventListener("input", () => { lastQuote = null; renderCart(); });
+document.querySelector("#use-loyalty")
+  ?.addEventListener("change", () => { lastQuote = null; renderCart(); });
 $("#change-for")?.addEventListener("input", () => {
   lastQuote = null; renderCart();
 });
@@ -5161,6 +5316,10 @@ async function createRealOrder(formEl) {
     paymentMethod: checkoutPaymentMethod,
     changeForCents: changeForCents(),
     cupom: String(data.get("cupom") || ""),
+    loyaltyCode: String(data.get("fidelidadeCodigo") || ""),
+    customerToken: checkoutCustomerToken(),
+    useLoyalty: data.get("useLoyalty") === "on" ||
+      !savedCustomer?.loyalty?.benefits?.length,
     observacao: String(data.get("observacao") || ""),
     scheduledFor: String(data.get("quando") || "") === "agendar"
       ? new Date(String(data.get("agendadoPara") || "")).getTime() : null,

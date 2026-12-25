@@ -338,6 +338,15 @@ async function renderPerfil() {
   const allCoupons = profiles.flatMap((p) =>
     (p.coupons || []).map((c) => ({ ...c, slug: p.slug,
       storeName: p.store?.name || p.slug })));
+  // Fidelidade por loja (progresso só com consentimento de guardar
+  // dados naquela loja; benefício com código e validade).
+  const loyaltyStores = profiles
+    .filter((p) => p.loyalty && (p.loyalty.enabled ||
+      (p.loyalty.benefits || []).length))
+    .map((p) => ({ slug: p.slug, storeName: p.store?.name || p.slug,
+      loyalty: p.loyalty }));
+  const loyaltyBenefitCount = loyaltyStores.reduce(
+    (sum, entry) => sum + (entry.loyalty.benefits || []).length, 0);
   const favStores = favs.map((slug) =>
     stores.find((st) => st.slug === slug) || { slug, name: slug,
       link: `../?loja=${encodeURIComponent(slug)}&origem=vitrine` });
@@ -386,6 +395,19 @@ async function renderPerfil() {
               <button type="button" class="btn-soft" data-copy-coupon="${esc(c.code)}">Copiar</button></span>
           </div>`).join("")
           : "<p>Nenhuma promoção ativa nas suas lojas agora. Quando uma loja criar um cupom, ele aparece aqui.</p>"}
+        </div>
+      </details>
+      <details class="menu-item">${menuRow(ICON.ticket, "Fidelidade", loyaltyBenefitCount || "")}
+        <div class="menu-body">${loyaltyStores.length ? loyaltyStores.map(({ storeName, loyalty }) => `
+          <div class="coupon"><strong>${esc(storeName)}</strong>
+            <span>${esc(loyalty.message || "")}</span>
+            ${loyalty.enabled ? `<span>${loyalty.progress || 0} de ${loyalty.ordersRequired} pedidos concluídos para ganhar ${esc(loyalty.benefitLabel || "o benefício")}</span>` : ""}
+            ${(loyalty.benefits || []).map((b) => `
+            <span>Benefício disponível: <strong>${esc(b.benefitLabel || "")}</strong>${b.minOrderCents ? ` · pedido mínimo ${brl(b.minOrderCents)}` : ""} · válido até ${esc(fmtDate(b.expiresAt))}. Aplicado automaticamente no fechamento desta loja, ou use o código no chat/Muse (não acumula com cupom).</span>
+            <span class="coupon-code">${esc(b.code)}
+              <button type="button" class="btn-soft" data-copy-coupon="${esc(b.code)}">Copiar</button></span>`).join("")}
+          </div>`).join("")
+          : "<p>Nenhuma loja sua tem fidelidade ativa agora. Quando tiver, seu progresso aparece aqui — ele só conta com a permissão de guardar seus dados naquela loja.</p>"}
         </div>
       </details>
       <details class="menu-item">${menuRow(ICON.heart, "Lojas favoritas", favStores.length || "")}
