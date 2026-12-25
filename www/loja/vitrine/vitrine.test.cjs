@@ -94,3 +94,21 @@ test("vitrine: Meu perfil mostra fidelidade com progresso e código", () => {
   assert.match(js, /válido até/);
   assert.match(js, /não acumula com cupom/);
 });
+
+test("navegação simples: lojas primeiro, secundário recolhido, cliente nunca preso", () => {
+  // Vitrine: lista de lojas antes de categorias/top/últimas (recolhidos)
+  assert.ok(html.indexOf('id="lista"') < html.indexOf('id="categorias"'));
+  assert.match(html, /<details class="more-info">\s*<summary>Categorias, top lojas/);
+  assert.match(html, /Sobre a Express Delivery e área do lojista/);
+  assert.match(js, /aba === "lojas"/);
+  // Loja: marca volta à vitrine, barra do cliente, saídas no acompanhamento
+  const lojaHtml = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  assert.match(lojaHtml, /class="brand" href="vitrine\/"/);
+  assert.match(lojaHtml, /class="customer-nav"/);
+  assert.match(lojaHtml, /vitrine\/\?aba=pedidos/);
+  assert.match(lojaHtml, /Ver outras lojas/);
+  assert.match(lojaHtml, /id="track-reorder"/);
+  assert.match(lojaHtml, /Cupom, fidelidade e observação \(opcional\)/);
+  assert.match(lojaHtml, /Agendar para depois \(opcional\)/);
+  assert.doesNotMatch(lojaHtml, /class="brand" href="#"/);
+});
