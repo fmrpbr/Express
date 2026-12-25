@@ -82,3 +82,19 @@ loja" no dashboard/comanda/relatórios. Na demonstração não há chat.
 Fluxo, contrato e limites: `docs/CHAT-DA-LOJA.md`. Testes:
 `node --test www/loja/chat-loja.test.cjs` e
 `node --test functions/tests/shop-chat.test.js`.
+
+## Avaliação pós-entrega/retirada
+
+Pedido entregue ou retirado pode ser avaliado uma única vez
+(loja 1–5 estrelas + comentário opcional; motoboy idem quando
+houve entrega): na tela de acompanhamento, no chat da loja
+(botão/intenção "avaliar"), no histórico do Meu perfil/aba
+Pedidos da vitrine e pelo Muse (`submitReview`). Interface
+compartilhada em `avaliacao.js`. Página da loja e vitrine mostram
+média/quantidade só com avaliações reais (sem avaliação:
+"sem avaliações ainda" na página, nada na vitrine) e comentários
+recentes visíveis sem nome do cliente. Dashboard do lojista
+(Relatórios) lista avaliações com média, distribuição e média
+interna dos motoboys, com moderação que oculta comentário
+mantendo a nota; admin modera pela aba Lojas e aprovações
+(botão Avaliações de cada loja). Demonstração não inventa nota.

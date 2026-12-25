@@ -244,3 +244,38 @@ Contrato e fluxo completos em `docs/PEDIDO-PELO-MUSE.md`. Resumo:
   receita, taxas cobradas do cliente, custo absorvido pela loja) e
   `pickupOrders`/`deliveryOrders`. Testes:
   `functions/tests/shop-pickup-payment.test.js`.
+
+## Avaliação pós-entrega/retirada — 2026-12-25
+
+- Módulo `functions/shop-reviews.js`. Nós (escrita só servidor,
+  regras `.read/.write: false`): `shopReviews/{storeUid}/{orderId}`
+  (avaliação única; sem nome/telefone/endereço do cliente),
+  `shopRatingSummaries/{storeUid}` (média pública da loja:
+  `count`, `total`, `average`, `distribution`) e
+  `shopCourierRatingSummaries/{courierUid}` (média interna do
+  motoboy, separada da nota lojista→motoboy de `ratingSummaries`).
+- `submitReview` (código+telefone; telefone sozinho não libera):
+  só pedido entregue (corrida `done`) ou retirado (`completed`);
+  `storeStars` 1–5 + `storeComment` opcional (até 500); com
+  motoboy, `courierStars`/`courierComment` obrigatórios junto;
+  retirada recusa nota de motoboy. Segunda tentativa é recusada
+  (`already-exists`) sem alterar nada — não há edição.
+- `orderStatus`/`orderUpdates` trazem `review`
+  (`eligible`, `canReview`, `hasCourier`, `courierFirstName`,
+  `submitted`, notas próprias, `prompt`) para tela de
+  acompanhamento, chat da loja, Meu perfil e contrato Muse
+  (instrução em `museInfo.note`). `getStorefront` traz `rating` +
+  `recentReviews` (comentários visíveis, mascarados, sem nome) e
+  `marketplace` traz `rating` por loja — só avaliações reais;
+  sem avaliação, `count: 0`/`average: null`. Nota de motoboy nunca
+  vai para vitrine/página pública.
+- `listReviews` (lojista: própria loja; admin: `storeUid`):
+  média, distribuição, lista com comentários e média interna dos
+  motoboys. `moderateReview` (`target: store|courier`, `hidden`,
+  `reason`): oculta/reexibe só o comentário, mantendo a nota na
+  média, com registro em `moderation` (quem, papel, quando,
+  motivo). Telefone/e-mail no comentário são mascarados em toda
+  leitura. `dashboard` traz `reviewsSummary`; `myStore` e
+  `listStoreApprovals` trazem `rating`.
+- Testes: `functions/tests/shop-reviews.test.js` e
+  `www/loja/avaliacao.test.cjs`.

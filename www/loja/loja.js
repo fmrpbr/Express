@@ -1337,6 +1337,7 @@ function applyMyStore(data) {
     paused: sf?.paused === true,
     pauseUntil: sf?.pauseUntil || null,
     approvalStatus: sf?.approvalStatus || null,
+    rating: data?.rating || undefined,
     schedulingEnabled: sf?.schedulingEnabled !== false,
     scheduleLeadMinutes: sf?.scheduleLeadMinutes ?? 60,
     scheduleMaxDays: sf?.scheduleMaxDays ?? 7,
@@ -2797,7 +2798,10 @@ function renderRelatorios() {
       <div class="panel"><div class="panel-head"><h2>De onde vêm os clientes</h2></div>
         ${originsHtml(stats.origins)}</div>`
       : `<div class="dash-notice warn"><p>Relatórios indisponíveis agora. Tente de novo em instantes.</p>
-         <div class="btn-row"><button class="btn-soft" type="button" data-action="refresh-orders">Atualizar</button></div></div>`}`;
+         <div class="btn-row"><button class="btn-soft" type="button" data-action="refresh-orders">Atualizar</button></div></div>`}
+    <div id="dash-reviews"></div>`;
+  window.LojaAvaliacao?.mountDashboard($("#dash-reviews"),
+    isDemoDash() ? { demo: true } : { callShop, toast });
 }
 
 function renderConfig() {
@@ -2891,6 +2895,7 @@ function adminStoreListHtml() {
     if (status !== "blocked") actions.push(
       `<button class="btn-danger" type="button" data-action="admin-review"
         data-id="${esc(store.storeUid)}" data-status="blocked">Bloquear</button>`);
+    actions.push(`<button class="btn-ghost" type="button" data-rv-admin-store="${esc(store.storeUid)}" data-rv-admin-name="${esc(store.name || "")}">Avaliações</button>`);
     return `<article class="approval-card">
       <div class="approval-head">
         <strong class="approval-name">${esc(store.name || "(sem nome)")}</strong>
@@ -2903,6 +2908,7 @@ function adminStoreListHtml() {
           store.pickupAddress ? `Coleta: ${store.pickupAddress}` : "",
           store.pixReceiverName ? `Pix: ${store.pixReceiverName} (${store.pixKeyMasked || "mascarada"})` : ""]
           .filter(Boolean).join(" · "))}</small>
+        ${store.rating?.count ? `<small>Avaliação dos clientes: ${esc(window.LojaAvaliacao?.ratingText(store.rating) || "")}</small>` : `<small>Sem avaliações de clientes ainda.</small>`}
         ${store.slug ? `<small><a href="./?loja=${encodeURIComponent(store.slug)}" target="_blank" rel="noopener">Abrir link da loja</a></small>` : ""}
       </div>
       <div class="approval-actions">${actions.join("")}</div>
@@ -2933,7 +2939,21 @@ function renderAprovacoes() {
             <div class="btn-row"><button class="btn-soft" type="button" data-action="admin-refresh">Tentar de novo</button></div></div>`
         : adminStoreListHtml()}
       </div>
-    </div>`;
+    </div>
+    <div id="admin-reviews"></div>`;
+  const adminReviews = $("#admin-reviews");
+  if (adminReviews && dash.adminReviewsStoreUid) {
+    window.LojaAvaliacao?.mountDashboard(adminReviews, {
+      callShop, toast, storeUid: dash.adminReviewsStoreUid,
+    });
+  }
+  panel.querySelectorAll("[data-rv-admin-store]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      dash.adminReviewsStoreUid = btn.dataset.rvAdminStore;
+      renderSection("aprovacoes");
+      $("#admin-reviews")?.scrollIntoView({ behavior: "smooth" });
+    });
+  });
 }
 
 const DASH_RENDERERS = {
@@ -4238,6 +4258,7 @@ const FACT_ICONS = {
   bike: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17" r="3.2"/><circle cx="18.5" cy="17" r="3.2"/><path d="M5.5 17 9 10h4l2.5 7M13 10l2-3h2.5M9 10H6.5"/></svg>',
   pix: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.5 20.5 12 12 20.5 3.5 12Z"/><path d="M8.2 8.2 12 12l3.8-3.8M8.2 15.8 12 12l3.8 3.8"/></svg>',
   bag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 12H6.2L5 8Z"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/></svg>',
+  star: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8Z"/></svg>',
 };
 function factLine(icon, html) {
   return `<li><span class="fact-icon fact-${icon}" aria-hidden="true">${FACT_ICONS[icon]}</span><span class="fact-text">${html}</span></li>`;
@@ -4245,6 +4266,14 @@ function factLine(icon, html) {
 function storeFactsHtml(store) {
   const fees = (store.areas || []).map((a) => a.deliveryFeeCents).filter(Number.isFinite);
   const facts = [];
+  // Nota só com avaliações reais do servidor; sem avaliação, texto
+  // honesto. Sem o campo (demonstração), nenhuma linha é inventada.
+  if (store.rating !== undefined) {
+    const ratingText = window.LojaAvaliacao?.ratingText(store.rating);
+    facts.push(factLine("star", ratingText
+      ? `Avaliação dos clientes: <strong>${esc(ratingText)}</strong>`
+      : "Avaliação dos clientes: <strong>sem avaliações ainda</strong>"));
+  }
   if (store.prepMinutes) facts.push(factLine("clock",
     `Preparo estimado: <strong>${esc(store.prepMinutes)} min</strong>`));
   const promo = Modo.deliveryDiscountLabel(store.deliveryDiscount, money);
@@ -4293,6 +4322,8 @@ function syncCustomerPreview() {
     closeSheet();
   }
   $("#muse-box").hidden = true;
+  const reviewsBox = $("#store-reviews");
+  if (reviewsBox) { reviewsBox.hidden = true; reviewsBox.innerHTML = ""; }
   if (window.ExpressLojaChat) window.ExpressLojaChat.setStore(null);
 
   if (kind === "demo") {
@@ -4990,6 +5021,13 @@ function applyRealStore(store) {
     logo.textContent = String(store.name || "LO").slice(0, 2).toUpperCase();
   }
   $("#store-facts").innerHTML = storeFactsHtml(store);
+  const reviewsBox = $("#store-reviews");
+  if (reviewsBox) {
+    const html = window.LojaAvaliacao?.publicCommentsHtml(
+      store.rating, store.recentReviews) || "";
+    reviewsBox.innerHTML = html;
+    reviewsBox.hidden = !html;
+  }
   setStoreInfo(storeInfoHtml({ areas: store.areas, hours: store.hours, store,
     note: "Valores exibidos são prévia; o total que vale é o confirmado ao criar o pedido." }));
   $("#how-note").textContent =
@@ -5267,6 +5305,10 @@ function showRealTrack(order) {
     }
   }
   renderTimeline();
+  window.LojaAvaliacao?.mountTrack($("#track-review"), order, {
+    callShop, toast, channel: "link",
+    code: realOrder?.code || order.code, phone: realOrder?.phone || "",
+  });
   const scheduleBox = $("#track-schedule");
   if (order.scheduledFor && !Modo.isTerminal(order)) {
     scheduleBox.hidden = false;
