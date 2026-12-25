@@ -7,7 +7,7 @@
 <meta name="description" content="Express Delivery: sua loja, seu cliente, seu Pix. Entrega pela Express Entregas.">
 <link rel="icon" type="image/svg+xml" href="./express-delivery-logo.svg">
 <link rel="stylesheet" href="../login.css">
-<link rel="stylesheet" href="./loja.css?v=20261224-dashboard">
+<link rel="stylesheet" href="./loja.css?v=20261225-perfil">
 </head>
 <body>
 <div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração — loja, produtos, Pix e pedidos são exemplos. Entre como lojista ou abra o link de uma loja para ver a loja real.</div>
@@ -229,13 +229,23 @@
       <label>Cupom de desconto (opcional)<input name="cupom" placeholder="Ex.: BEMVINDO10" autocomplete="off" style="text-transform:uppercase"></label>
       <div id="saved-customer" class="saved-customer" hidden></div>
       <fieldset class="schedule-box consent-box" id="consent-box">
-        <legend>Guardar meus dados (opcional)</legend>
-        <label class="radio-row"><input type="checkbox" name="consentReuse"> Guardar meu nome, telefone e endereço <strong>nesta loja</strong> para preencher meus próximos pedidos mais rápido.</label>
-        <label class="radio-row"><input type="checkbox" name="consentStoreOffers"> Receber ofertas e novidades <strong>desta loja</strong> no meu WhatsApp. Posso sair quando quiser.</label>
-        <label class="radio-row"><input type="checkbox" name="consentExpressOffers"> Receber ofertas e novidades da <strong>Express Delivery</strong> no meu WhatsApp. Posso sair quando quiser.</label>
-        <label class="radio-row"><input type="checkbox" name="consentCrossStore"> Guardar meu nome, telefone e endereços na <strong>Express Delivery</strong> para sugerir meu último endereço quando eu pedir em <strong>outra loja da Express</strong>. Posso revogar quando quiser; nenhuma loja vê os endereços que usei em outras lojas.</label>
-        <small class="fine">Cada escolha é separada e desmarcada por padrão. Sem marcar, o pedido funciona igual, você não entra na base de publicidade e seus dados ficam isolados nesta loja. Ofertas valem por 12 meses; dados guardados são apagados após 24 meses sem uso ou quando você pedir. Desmarcar a última opção depois de já ter permitido revoga o reaproveitamento entre lojas.</small>
+        <legend><span class="consent-shield" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg></span> Guardar meus dados (opcional) <span class="consent-tag">Opcional</span></legend>
+        <p class="fine consent-intro">Você escolhe o que quer manter para pedir mais rápido na próxima vez. Escolhe uma única vez — depois, só muda no seu perfil.</p>
+        <label class="radio-row"><input type="checkbox" name="consentReuse"><span class="consent-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg></span> Guardar meus dados nesta loja para pedir mais rápido.</label>
+        <label class="radio-row"><input type="checkbox" name="consentStoreOffers"><span class="consent-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-13.2 8L3 21l1.1-4.6A9 9 0 1 1 21 12Z"/><path d="M9 9.5c.5 2.5 3 5 5.5 5.5l1.5-1.5 3 1c-.3 1.7-1.6 2.5-3.2 2.3C11 16.2 7.8 13 7.2 8.2 7 6.6 7.8 5.3 9.5 5l1 3Z"/></svg></span> Receber ofertas desta loja no WhatsApp.</label>
+        <label class="radio-row"><input type="checkbox" name="consentExpressOffers"><span class="consent-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7h11v10H3zM14 10h4l3 3v4h-7z"/><circle cx="7" cy="19" r="1.8"/><circle cx="17" cy="19" r="1.8"/></svg></span> Receber ofertas da Express Delivery no WhatsApp.</label>
+        <label class="radio-row"><input type="checkbox" name="consentCrossStore"><span class="consent-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-7-5.5-7-11a7 7 0 1 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg></span> Usar meu último endereço em outras lojas da Express.</label>
+        <p class="fine consent-note">Você pode mudar ou apagar tudo no seu perfil.</p>
+        <details class="consent-full">
+          <summary>Entender como usamos seus dados</summary>
+          <p>Guardar meus dados nesta loja: nome, telefone e até 5 endereços ficam guardados só nesta loja para preencher os próximos pedidos. Sem marcar, nada é guardado para reaproveitar.</p>
+          <p>Ofertas desta loja: a loja pode enviar ofertas e novidades no seu WhatsApp por até 12 meses. Sem marcar, você não entra na base de publicidade da loja. Você pode sair quando quiser no Meu perfil.</p>
+          <p>Ofertas da Express Delivery: a Express pode enviar ofertas no seu WhatsApp por até 12 meses, em base separada que nenhuma loja acessa. A Express não vende nem compartilha sua base.</p>
+          <p>Último endereço em outras lojas: nome, telefone e endereços ficam guardados na Express para sugerir seu último endereço ao pedir em outra loja. Nenhuma loja vê os endereços usados em outras lojas. Revogar apaga esse cofre.</p>
+          <p>Cada escolha é separada e desmarcada por padrão. Você escolhe uma única vez: os próximos pedidos respeitam suas escolhas sem repetir estas opções. Para mudar ou apagar tudo, entre no Meu perfil, em Privacidade e consentimentos — o efeito é imediato. Dados guardados são apagados após 24 meses sem uso ou quando você pedir; pedidos encerrados ficam anonimizados.</p>
+        </details>
       </fieldset>
+      <p class="fine consent-saved" id="consent-saved-note" hidden>Suas escolhas de dados já estão salvas e valem para este pedido. Para mudar ou apagar, entre no <a href="vitrine/?aba=perfil">Meu perfil</a>.</p>
       <fieldset class="schedule-box" id="schedule-box">
         <legend>Quando entregar?</legend>
         <label class="radio-row"><input type="radio" name="quando" value="agora" checked> O quanto antes</label>
@@ -398,8 +408,8 @@
 <script src="../vendor/firebase.bundle.js"></script>
 <script src="./loja-modo.js?v=20261224-visual"></script>
 <script src="./qr.js?v=20261223-avisos"></script>
-<script src="./loja.js?v=20261224-dashboard"></script>
-<script src="./chat-loja.js?v=20261223-avisos"></script>
-<script src="./chat-loja-ui.js?v=20261223-avisos"></script>
+<script src="./loja.js?v=20261225-perfil"></script>
+<script src="./chat-loja.js?v=20261225-perfil"></script>
+<script src="./chat-loja-ui.js?v=20261225-perfil"></script>
 </body>
 </html>
