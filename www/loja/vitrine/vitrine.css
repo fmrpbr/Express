@@ -238,7 +238,7 @@ main{max-width:1090px;padding-inline:3%}
 .tag[data-kind="assistencia"]{color:#19712a;background:#e5f6dd}
 .tag[data-kind="farmacias"]{color:#086a77;background:#def5fa}
 .tag svg{color:inherit}
-@media(min-width:360px) and (max-width:385px){.tag{max-width:28%;padding-inline:4px}.fee{font-size:10.5px}}
+@media(min-width:360px) and (max-width:385px){.tag{max-width:31%;padding-inline:4px;text-align:center}.tag svg{display:none}.fee{font-size:10.5px}}
 #lista .chev{position:absolute;right:6px;top:53%;color:#e44600;pointer-events:none}
 #lista .chev svg{width:17px;stroke-width:2.5}
 #lista .fav-btn{position:absolute;right:0;top:0;color:#605e64;padding:7px}
