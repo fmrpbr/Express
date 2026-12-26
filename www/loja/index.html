@@ -7,7 +7,7 @@
 <meta name="description" content="Express Delivery: sua loja, seu cliente, seu pagamento. Entrega pela Express Entregas ou retirada no local.">
 <link rel="icon" type="image/svg+xml" href="./express-delivery-logo.svg">
 <link rel="stylesheet" href="../login.css">
-<link rel="stylesheet" href="./loja.css?v=20261225-checkout-limpo">
+<link rel="stylesheet" href="./loja.css?v=20261225-checkout-essencial">
 </head>
 <body>
 <div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração — loja, produtos, pagamentos e pedidos são exemplos. Entre como lojista ou abra o link de uma loja para ver a loja real.</div>
@@ -218,6 +218,12 @@
       </button>
       <label id="cart-coupon-wrap" hidden><span class="sr-only">Cupom de desconto</span>
         <input id="cart-coupon" placeholder="Ex.: BEMVINDO10" autocomplete="off" style="text-transform:uppercase"></label>
+      <fieldset class="schedule-box" id="loyalty-box" hidden>
+        <legend>Fidelidade desta loja</legend>
+        <p class="fine" id="loyalty-text"></p>
+        <label class="radio-row" id="loyalty-use-row" hidden><input form="delivery-form" type="checkbox" name="useLoyalty" id="use-loyalty" checked><span>Usar meu benefício neste pedido (não acumula com cupom)</span></label>
+        <label>Código de fidelidade (opcional)<input form="delivery-form" name="fidelidadeCodigo" placeholder="Ex.: FID-XXXXXX-XXXX" autocomplete="off" style="text-transform:uppercase"></label>
+      </fieldset>
     </section>
     <h3 class="flow-total-title">Total do pedido</h3>
     <dl class="totals cart-summary" aria-label="Total do pedido">
@@ -269,21 +275,8 @@
         </label>
         <p class="fine" id="payment-fine"></p>
       </fieldset>
-      <section class="flow-section" aria-label="Cupons">
-        <h3>Cupons</h3>
-        <button class="flow-row" type="button" id="checkout-coupon-row" aria-expanded="false">
-          <span>Adicionar cupom</span><span class="flow-row-value" id="checkout-coupon-value"></span><span class="flow-chev" aria-hidden="true">›</span>
-        </button>
-        <div id="checkout-coupon-wrap" hidden>
-          <label><span class="sr-only">Cupom de desconto</span><input name="cupom" placeholder="Ex.: BEMVINDO10" autocomplete="off" style="text-transform:uppercase"></label>
-          <fieldset class="schedule-box" id="loyalty-box" hidden>
-            <legend>Fidelidade desta loja</legend>
-            <p class="fine" id="loyalty-text"></p>
-            <label class="radio-row" id="loyalty-use-row" hidden><input type="checkbox" name="useLoyalty" id="use-loyalty" checked><span>Usar meu benefício neste pedido (não acumula com cupom)</span></label>
-            <label>Código de fidelidade (opcional)<input name="fidelidadeCodigo" placeholder="Ex.: FID-XXXXXX-XXXX" autocomplete="off" style="text-transform:uppercase"></label>
-          </fieldset>
-        </div>
-      </section>
+      <!-- Cupom fica só no carrinho; aqui só o valor sincronizado. -->
+      <input type="hidden" name="cupom">
       <fieldset class="schedule-box consent-box" id="consent-box">
         <legend><span class="consent-shield" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg></span> Guardar meus dados (opcional) <span class="consent-tag">Opcional</span></legend>
         <p class="fine consent-intro">Escolha uma única vez — depois, só muda no seu perfil.</p>
@@ -301,18 +294,6 @@
           <p>Cada escolha é separada e desmarcada por padrão. Você escolhe uma única vez: os próximos pedidos respeitam suas escolhas sem repetir estas opções. Para mudar ou apagar tudo, entre no Meu perfil, em Privacidade e consentimentos — o efeito é imediato. Dados guardados são apagados após 24 meses sem uso ou quando você pedir; pedidos encerrados ficam anonimizados.</p>
         </details>
       </fieldset>
-      <details class="checkout-options schedule-discreet">
-        <summary>Agendar para depois</summary>
-      <fieldset class="schedule-box" id="schedule-box">
-        <legend id="schedule-legend">Quando entregar?</legend>
-        <label class="radio-row"><input type="radio" name="quando" value="agora" checked> O quanto antes</label>
-        <label class="radio-row"><input type="radio" name="quando" value="agendar"> Agendar para depois</label>
-        <label id="schedule-when-wrap" hidden>Data e hora da entrega
-          <input type="datetime-local" name="agendadoPara" id="schedule-when">
-          <small class="fine" id="schedule-hint">A loja prepara perto do horário e o motoboy é chamado no momento certo.</small>
-        </label>
-      </fieldset>
-      </details>
       <h3 class="flow-total-title">Total do pedido</h3>
       <dl class="totals">
         <div><dt>Subtotal</dt><dd id="tot-products">R$ 0,00</dd></div>
@@ -531,11 +512,11 @@
      para a demonstração identificada (ver loja.js). -->
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
-<script src="./loja-modo.js?v=20261225-checkout-limpo"></script>
-<script src="./qr.js?v=20261225-checkout-limpo"></script>
-<script src="./avaliacao.js?v=20261225-checkout-limpo"></script>
-<script src="./loja.js?v=20261225-checkout-limpo"></script>
-<script src="./chat-loja.js?v=20261225-checkout-limpo"></script>
-<script src="./chat-loja-ui.js?v=20261225-checkout-limpo"></script>
+<script src="./loja-modo.js?v=20261225-checkout-essencial"></script>
+<script src="./qr.js?v=20261225-checkout-essencial"></script>
+<script src="./avaliacao.js?v=20261225-checkout-essencial"></script>
+<script src="./loja.js?v=20261225-checkout-essencial"></script>
+<script src="./chat-loja.js?v=20261225-checkout-essencial"></script>
+<script src="./chat-loja-ui.js?v=20261225-checkout-essencial"></script>
 </body>
 </html>

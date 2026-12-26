@@ -109,7 +109,7 @@ test("navegação simples: lojas primeiro, secundário recolhido, cliente nunca 
   assert.match(lojaHtml, /Ver outras lojas/);
   assert.match(lojaHtml, /id="track-reorder"/);
   assert.doesNotMatch(lojaHtml, /Cupons, fidelidade e mensagem/);
-  assert.match(lojaHtml, /schedule-discreet/);
+  assert.doesNotMatch(lojaHtml, /Agendar para depois/);
   assert.doesNotMatch(lojaHtml, /class="brand" href="#"/);
 });
 
@@ -121,10 +121,10 @@ test("checkout limpo: sem blocos circulados, alteração só no perfil", () => {
   // Caixa verde e avisos fora do checkout
   assert.doesNotMatch(checkout, /saved-customer|Repetir último|Adicionar favoritos|Apagar meus dados|Suas escolhas de dados/);
   assert.doesNotMatch(lojaJs, /Olá, \$\{esc\(profile/);
-  // Cupom uma vez no checkout; mensagem/fidelidade sem bloco duplicado
-  assert.equal((checkout.match(/name="cupom"/g) || []).length, 1);
-  assert.doesNotMatch(checkout, /Cupons, fidelidade e mensagem/);
-  assert.match(checkout, /id="checkout-coupon-wrap" hidden/);
+  // Cupom só no carrinho; no checkout só o valor sincronizado
+  assert.equal((lojaHtml.match(/Adicionar cupom/g) || []).length, 1);
+  assert.doesNotMatch(checkout, /Adicionar cupom|Agendar para depois/);
+  assert.match(checkout, /<input type="hidden" name="cupom">/);
   // Contato salvo não mostra campos abertos; faltando, pede
   assert.match(checkout, /id="contact-fields"/);
   assert.match(lojaJs, /contactSaved/);

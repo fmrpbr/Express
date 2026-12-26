@@ -303,10 +303,6 @@ function demoCouponDiscountCents(subtotalCents, deliveryCents) {
     ? { products: 0, delivery: value } : { products: value, delivery: 0 };
 }
 function quoteKey() {
-  const form = document.querySelector("#delivery-form");
-  const scheduled = form?.querySelector('input[name="quando"]:checked')
-    ?.value === "agendar"
-    ? form.querySelector("#schedule-when")?.value || "" : "";
   return JSON.stringify({
     cart: cart.map((l) => [l.productId, l.qty, l.options, l.note]),
     fulfillment: checkoutFulfillment, payment: checkoutPaymentMethod,
@@ -317,7 +313,6 @@ function quoteKey() {
       : document.querySelector("#bairro")?.value || "",
     neighborhood: checkoutFulfillment === "pickup" ? ""
       : document.querySelector("#bairro-nome")?.value || "",
-    scheduled,
   });
 }
 /* Cotação real (quoteCart) com debounce: cupom, taxa da forma de
@@ -349,9 +344,7 @@ function scheduleQuote() {
             loyaltyCode: loyaltyCodeTyped(),
             customerToken: checkoutCustomerToken(),
             useLoyalty: loyaltyUseChecked(),
-            scheduledFor: String(data.get("quando") || "") === "agendar"
-              ? new Date(String(data.get("agendadoPara") || "")).getTime()
-              : null,
+            scheduledFor: null,
           },
         }));
       if (quoteKey() === key) {
@@ -480,8 +473,6 @@ function syncCheckoutOptions() {
     }
   }
   renderContactFields();
-  const legend = $("#schedule-legend");
-  if (legend) legend.textContent = isPickup ? "Quando retirar?" : "Quando entregar?";
   const box = $("#payment-methods");
   if (box) {
     const groupOf = (m) => m.method === "pix" ? "Pagar agora"
@@ -539,9 +530,7 @@ function syncCartFlowFields() {
   const mv = $("#cart-message-value");
   if (mv) mv.textContent = msg?.value.trim() ? "Adicionada" : "Opcional";
   const code = (cup?.value || form?.elements?.cupom?.value || "").trim().toUpperCase();
-  for (const id of ["#cart-coupon-value", "#checkout-coupon-value"]) {
-    const el = $(id); if (el) el.textContent = code;
-  }
+  const cv = $("#cart-coupon-value"); if (cv) cv.textContent = code;
 }
 function renderCart() {
   const storeLine = $("#cart-store-name");
@@ -4998,13 +4987,7 @@ function syncCustomerPreview() {
       mode = "preview"; realStore = store;
       products = Modo.mapCatalog(store);
       if (!categories().includes(activeCat)) activeCat = "Tudo";
-      const canSchedule = store.scheduling.enabled && !store.paused &&
-        store.approvalStatus === "approved" &&
-        (store.pixConfigured ||
-          Modo.enabledPaymentMethods(store).some((m) => m.method !== "pix")) &&
-        (store.areas.length > 0 || Modo.normalizePickup(store.pickup).enabled);
-      storeOpen = store.acceptingOrders || canSchedule;
-      $("#schedule-box").hidden = !store.scheduling.enabled;
+      storeOpen = store.acceptingOrders;
       const factsHtml = storeFactsHtml(store);
       renderCustomerHero({
         name: store.name,
@@ -5474,14 +5457,6 @@ $("#cart-coupon")?.addEventListener("input", (e) => {
   if (el) el.value = e.target.value;
   lastQuote = null; renderCart();
 });
-$("#checkout-coupon-row")?.addEventListener("click", () => {
-  const wrap = $("#checkout-coupon-wrap");
-  if (!wrap) return;
-  wrap.hidden = !wrap.hidden;
-  $("#checkout-coupon-row").setAttribute("aria-expanded", String(!wrap.hidden));
-  if (!wrap.hidden)
-    document.querySelector('#delivery-form [name="cupom"]')?.focus();
-});
 $("#sheet-close").addEventListener("click", closeSheet);
 $("#track-reorder")?.addEventListener("click", () => {
   closeSheet();
@@ -5514,26 +5489,11 @@ $("#change-for")?.addEventListener("input", () => {
 });
 $("#bairro-nome")?.addEventListener("input", () => { lastQuote = null; });
 $("#gps-btn")?.addEventListener("click", useMyLocation);
-document.querySelectorAll('input[name="quando"]').forEach((radio) =>
-  radio.addEventListener("change", () => {
-    const agendar = document.querySelector('input[name="quando"]:checked')?.value === "agendar";
-    $("#schedule-when-wrap").hidden = !agendar;
-    const input = $("#schedule-when");
-    const lead = mode !== "demo" ? (realStore?.scheduling?.leadMinutes ?? 60) : 60;
-    const maxDays = mode !== "demo" ? (realStore?.scheduling?.maxDays ?? 7) : 7;
-    input.min = toLocalInput(Date.now() + lead * 60000);
-    input.max = toLocalInput(Date.now() + maxDays * 86400000);
-    if (agendar && !input.value) input.value = input.min;
-    $("#schedule-hint").textContent =
-      `Agende com pelo menos ${lead} minutos de antecedência, até ${maxDays} dia(s) à frente, dentro dos horários da loja.`;
-  }));
 $("#delivery-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  const querAgendar = document.querySelector('input[name="quando"]:checked')?.value === "agendar";
-  if (!storeOpen && !(querAgendar && mode === "real" && realStore?.scheduling?.enabled !== false)) {
-    toast(mode === "real" ? "A loja não está recebendo pedidos agora. Você pode agendar para um horário de funcionamento." : "A loja está pausada e não está recebendo pedidos agora."); return;
+  if (!storeOpen) {
+    toast("A loja não está recebendo pedidos agora."); return;
   }
-  if (querAgendar && !$("#schedule-when").value) { toast("Escolha a data e a hora do agendamento."); return; }
   if (cartTotals().count === 0) { toast("Adicione pelo menos um item."); return; }
   if (!checkoutMethods().length) { toast("Nenhuma forma de pagamento ativada nesta loja agora."); return; }
   if (checkoutFulfillment === "delivery") {
@@ -5687,13 +5647,6 @@ function applyRealStore(store) {
   mode = "real";
   realStore = store;
   storeOpen = store.acceptingOrders === true;
-  // Fechada agora mas com Pix/áreas: ainda aceita agendamento.
-  const canSchedule = store.scheduling?.enabled !== false && !store.paused &&
-    (store.pixConfigured ||
-      Modo.enabledPaymentMethods(store).some((m) => m.method !== "pix")) &&
-    ((store.areas || []).length > 0 || Modo.normalizePickup(store.pickup).enabled);
-  if (!storeOpen && canSchedule) storeOpen = true;
-  $("#schedule-box").hidden = store.scheduling?.enabled === false;
   products = Modo.mapCatalog(store);
   cart = [];
   activeCat = "Tudo";
@@ -5900,8 +5853,7 @@ async function createRealOrder(formEl) {
     useLoyalty: data.get("useLoyalty") === "on" ||
       !savedCustomer?.loyalty?.benefits?.length,
     observacao: String(data.get("observacao") || ""),
-    scheduledFor: String(data.get("quando") || "") === "agendar"
-      ? new Date(String(data.get("agendadoPara") || "")).getTime() : null,
+    scheduledFor: null,
     origin: Modo.originFromUrl(location.search),
     addressId: selectedAddressId || "",
     addressLabel: String(data.get("addressLabelCustom") || "").trim() ||
