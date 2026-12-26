@@ -7,7 +7,7 @@
 <meta name="description" content="Express Delivery: sua loja, seu cliente, seu pagamento. Entrega pela Express Entregas ou retirada no local.">
 <link rel="icon" type="image/svg+xml" href="./express-delivery-logo.svg">
 <link rel="stylesheet" href="../login.css">
-<link rel="stylesheet" href="./loja.css?v=20261225-fluxo-video">
+<link rel="stylesheet" href="./loja.css?v=20261225-checkout-limpo">
 </head>
 <body>
 <div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração — loja, produtos, pagamentos e pedidos são exemplos. Entre como lojista ou abra o link de uma loja para ver a loja real.</div>
@@ -253,28 +253,13 @@
           <span id="fulfillment-delivery-note"></span>
         </span>
       </fieldset>
-      <h3 id="checkout-contact-title">Entrega</h3>
-      <label>Seu nome<input name="nome" required autocomplete="name" placeholder="Nome e sobrenome"></label>
-      <label>WhatsApp<input name="telefone" required inputmode="tel" autocomplete="tel" pattern="[0-9()\- ]{10,16}" title="Informe o WhatsApp com DDD" placeholder="(27) 99999-0000"></label>
-      <details class="checkout-options" id="coupon-options">
-        <summary>Cupons, fidelidade e mensagem (opcional)</summary>
-      <label>Mensagem para a loja (opcional)<input name="observacao" placeholder="Ex.: sem cebola, ponto da carne…"></label>
-      <label>Cupom de desconto (opcional)<input name="cupom" placeholder="Ex.: BEMVINDO10" autocomplete="off" style="text-transform:uppercase"></label>
-      <fieldset class="schedule-box" id="loyalty-box" hidden>
-        <legend>Fidelidade desta loja</legend>
-        <p class="fine" id="loyalty-text"></p>
-        <label class="radio-row" id="loyalty-use-row" hidden><input type="checkbox" name="useLoyalty" id="use-loyalty" checked><span>Usar meu benefício neste pedido (não acumula com cupom)</span></label>
-        <label>Código de fidelidade (opcional)<input name="fidelidadeCodigo" placeholder="Ex.: FID-XXXXXX-XXXX" autocomplete="off" style="text-transform:uppercase">
-        <small class="fine">Se você já está reconhecido neste aparelho, o benefício entra automaticamente; o código serve para chat/Muse ou outro aparelho. O servidor confirma tudo ao fechar.</small></label>
-      </fieldset>
-      </details>
-      <section class="flow-section" aria-label="Cupons">
-        <h3>Cupons</h3>
-        <button class="flow-row" type="button" id="checkout-coupon-row">
-          <span>Adicionar cupom</span><span class="flow-row-value" id="checkout-coupon-value"></span><span class="flow-chev" aria-hidden="true">›</span>
-        </button>
-      </section>
-      <div id="saved-customer" class="saved-customer" hidden></div>
+      <!-- Nome/WhatsApp só aparecem se ainda faltarem; já salvos,
+           alteração é no Meu perfil (Fabio, 2026-12-25). -->
+      <div id="contact-fields">
+        <label>Seu nome<input name="nome" required autocomplete="name" placeholder="Nome e sobrenome"></label>
+        <label>WhatsApp<input name="telefone" required inputmode="tel" autocomplete="tel" pattern="[0-9()\- ]{10,16}" title="Informe o WhatsApp com DDD" placeholder="(27) 99999-0000"></label>
+      </div>
+      <input type="hidden" name="observacao">
       <fieldset class="schedule-box" id="payment-box">
         <legend>Forma de pagamento</legend>
         <div id="payment-methods" class="payment-methods"></div>
@@ -284,6 +269,21 @@
         </label>
         <p class="fine" id="payment-fine"></p>
       </fieldset>
+      <section class="flow-section" aria-label="Cupons">
+        <h3>Cupons</h3>
+        <button class="flow-row" type="button" id="checkout-coupon-row" aria-expanded="false">
+          <span>Adicionar cupom</span><span class="flow-row-value" id="checkout-coupon-value"></span><span class="flow-chev" aria-hidden="true">›</span>
+        </button>
+        <div id="checkout-coupon-wrap" hidden>
+          <label><span class="sr-only">Cupom de desconto</span><input name="cupom" placeholder="Ex.: BEMVINDO10" autocomplete="off" style="text-transform:uppercase"></label>
+          <fieldset class="schedule-box" id="loyalty-box" hidden>
+            <legend>Fidelidade desta loja</legend>
+            <p class="fine" id="loyalty-text"></p>
+            <label class="radio-row" id="loyalty-use-row" hidden><input type="checkbox" name="useLoyalty" id="use-loyalty" checked><span>Usar meu benefício neste pedido (não acumula com cupom)</span></label>
+            <label>Código de fidelidade (opcional)<input name="fidelidadeCodigo" placeholder="Ex.: FID-XXXXXX-XXXX" autocomplete="off" style="text-transform:uppercase"></label>
+          </fieldset>
+        </div>
+      </section>
       <fieldset class="schedule-box consent-box" id="consent-box">
         <legend><span class="consent-shield" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg></span> Guardar meus dados (opcional) <span class="consent-tag">Opcional</span></legend>
         <p class="fine consent-intro">Escolha uma única vez — depois, só muda no seu perfil.</p>
@@ -301,9 +301,8 @@
           <p>Cada escolha é separada e desmarcada por padrão. Você escolhe uma única vez: os próximos pedidos respeitam suas escolhas sem repetir estas opções. Para mudar ou apagar tudo, entre no Meu perfil, em Privacidade e consentimentos — o efeito é imediato. Dados guardados são apagados após 24 meses sem uso ou quando você pedir; pedidos encerrados ficam anonimizados.</p>
         </details>
       </fieldset>
-      <p class="fine consent-saved" id="consent-saved-note" hidden>Suas escolhas de dados já estão salvas e valem para este pedido. Para mudar ou apagar, entre no <a href="vitrine/?aba=perfil">Meu perfil</a>.</p>
-      <details class="checkout-options">
-        <summary>Agendar para depois (opcional)</summary>
+      <details class="checkout-options schedule-discreet">
+        <summary>Agendar para depois</summary>
       <fieldset class="schedule-box" id="schedule-box">
         <legend id="schedule-legend">Quando entregar?</legend>
         <label class="radio-row"><input type="radio" name="quando" value="agora" checked> O quanto antes</label>
@@ -532,11 +531,11 @@
      para a demonstração identificada (ver loja.js). -->
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
-<script src="./loja-modo.js?v=20261225-fluxo-video"></script>
-<script src="./qr.js?v=20261225-fluxo-video"></script>
-<script src="./avaliacao.js?v=20261225-fluxo-video"></script>
-<script src="./loja.js?v=20261225-fluxo-video"></script>
-<script src="./chat-loja.js?v=20261225-fluxo-video"></script>
-<script src="./chat-loja-ui.js?v=20261225-fluxo-video"></script>
+<script src="./loja-modo.js?v=20261225-checkout-limpo"></script>
+<script src="./qr.js?v=20261225-checkout-limpo"></script>
+<script src="./avaliacao.js?v=20261225-checkout-limpo"></script>
+<script src="./loja.js?v=20261225-checkout-limpo"></script>
+<script src="./chat-loja.js?v=20261225-checkout-limpo"></script>
+<script src="./chat-loja-ui.js?v=20261225-checkout-limpo"></script>
 </body>
 </html>
