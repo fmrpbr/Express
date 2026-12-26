@@ -406,7 +406,7 @@ function createCustomerBase(deps) {
             : (base.addresses || []);
           next.lastOrder = {
             code: order.code, at: order.createdAt, totalCents: order.totalCents,
-            neighborhood: order.neighborhood, zone: order.zone,
+            neighborhood: order.neighborhood ?? "", zone: order.zone ?? "",
             items: (order.items || []).map(item => ({
               productId: item.productId || null,
               comboId: item.comboId || null,

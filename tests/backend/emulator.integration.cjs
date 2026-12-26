@@ -113,7 +113,10 @@ test('push: aceite durante preparação impede os próximos envios e não ressus
 });
 test('primeiro cadastro funciona em banco vazio e não permite segundo papel', { timeout:30000 }, async () => {
   await db.ref().set(null);
-  await execute(auth('newUser'),request('createProfile',null,{role:'courier',name:'MOTO',phone:'27999999999'}));
+  const profile={role:'courier',name:'MOTO',phone:'27999999999'};
+  await assert.rejects(execute(auth('newUser'),request('createProfile',null,profile)),/aceite/);
+  const legalAcceptance={...require('../../functions/legal-release.json'),channel:'pwa',termsAccepted:true,privacyAcknowledged:true};
+  await execute(auth('newUser'),request('createProfile',null,{...profile,legalAcceptance}));
   assert.equal((await db.ref('profiles/couriers/newUser/name').get()).val(),'MOTO');
   await assert.rejects(()=>execute(auth('newUser'),request('createProfile',null,{role:'store',name:'LOJA',phone:'27999999999'})),/já possui/);
 });
@@ -230,4 +233,12 @@ test('agendador libera devolução sem app aberto e não reabre corrida já acei
  await execute(auth('courierA'),request('accept',first));await execute(auth('courierA'),request('picked',first));await execute(auth('courierA'),request('finish',first));const id=first+'_return';await execute(auth('storeA'),request('requestReturn',id));
  await releaseDueReturns(db,now+300000);assert.equal((await db.ref('orders/'+id+'/status').get()).val(),'open');
  const late=createCommandHandler(db,()=>now+300000);await late(auth('courierB'),request('accept',id));await releaseDueReturns(db,now+600000);assert.equal((await db.ref('orders/'+id+'/status').get()).val(),'run');
+});
+
+test('inscrição Web Push é gravada pelo comando da conta', async()=>{
+  const input={endpoint:'https://fcm.googleapis.com/fcm/send/browser',keys:{p256dh:'a'.repeat(40),auth:'b'.repeat(20)},deviceId:'browser'};
+  const result=await execute(auth('courierA'), request('registerWebDevice',null,input));
+  const saved=(await db.ref('pushSubscriptions/courierA/'+result.subscriptionId).get()).val();
+  assert.equal(saved.deviceId,input.deviceId);
+  assert.equal(saved.endpoint,input.endpoint);
 });

@@ -30,7 +30,7 @@ beforeEach(async () => {
     await set(ref(db, "orders/orderB"), { storeId: "storeB", courierId: "courierB", status: "open" });
     await set(ref(db, "availableOrders/orderPublic"), { status: "open", area: "Centro" });
     await set(ref(db, "quoteBoard/quotePublic"), { status: "cotacao", area: "Centro" });
-    await set(ref(db, "publicTracking/token-longo-aleatorio-123456789"), { status: "run", expiresAt:Date.now()+600000, revoked:false });
+    await set(ref(db, "publicTracking/" + "a".repeat(64)), { status: "run", expiresAt:Date.now()+600000, revoked:false });
     await set(ref(db, "config/rates"), { base: 10 });
     await set(ref(db, "courierPresence/courierA"), { registered:true, online:false, busy:false, lastSeen:Date.now() });
   });
@@ -103,9 +103,9 @@ test("loja não acessa mural exclusivo de motoboys", async () => {
 
 test("rastreamento permite somente leitura do token existente", async () => {
   const db = env.unauthenticatedContext().database();
-  await assertSucceeds(get(ref(db, "publicTracking/token-longo-aleatorio-123456789")));
+  await assertSucceeds(get(ref(db, "publicTracking/" + "a".repeat(64))));
   await assertFails(get(ref(db, "orders/orderA")));
-  await assertFails(get(ref(db, "publicTracking/token-inexistente")));
+  await assertFails(get(ref(db, "publicTracking/" + "b".repeat(64))));
 });
 
 test("gravações em perfis, pedidos, índices e presença ficam bloqueadas", async () => {
@@ -187,12 +187,12 @@ test("presença ocupada e identidade de motoboy não são forjáveis", async () 
 });
 test("token vencido ou revogado e enumeração do rastreio são negados", async () => {
   await env.withSecurityRulesDisabled(async context => {
-    await set(ref(context.database(), "publicTracking/expired"), { expiresAt: Date.now()-1, revoked: false });
-    await set(ref(context.database(), "publicTracking/revoked"), { expiresAt: Date.now()+600000, revoked: true });
+    await set(ref(context.database(), "publicTracking/" + "b".repeat(64)), { expiresAt: Date.now()-1, revoked: false });
+    await set(ref(context.database(), "publicTracking/" + "c".repeat(64)), { expiresAt: Date.now()+600000, revoked: true });
   });
   const db = env.unauthenticatedContext().database();
-  await assertFails(get(ref(db, "publicTracking/expired")));
-  await assertFails(get(ref(db, "publicTracking/revoked")));
+  await assertFails(get(ref(db, "publicTracking/" + "b".repeat(64))));
+  await assertFails(get(ref(db, "publicTracking/" + "c".repeat(64))));
   await assertFails(get(ref(db, "publicTracking")));
 });
 test("tokens e preferências são privados, com esquema e tipo de perfil validados", async () => {
@@ -216,12 +216,17 @@ test("alerta não pode falsificar perfil, remetente ou nome", async () => {
   await assertFails(set(ref(store, "alerts/fakeName"), { ...alert, senderRole: "store", senderName: "ADMINISTRADOR" }));
   await assertFails(set(ref(store, "alerts/expired"), { ...alert, senderRole: "store", expiresAt: now-1 }));
 });
-test("Web Push só aceita endpoints conhecidos e esquema privado de inscrição", async () => {
+test("Web Push exige registro pelo servidor e conserva a leitura privada", async () => {
   const db = env.authenticatedContext("courierA").database();
   const subscription = { endpoint: "https://fcm.googleapis.com/fcm/send/fake", keys:{p256dh:"a".repeat(87),auth:"b".repeat(22)}, updatedAt:Date.now() };
-  await assertSucceeds(set(ref(db,"pushSubscriptions/courierA/device"),subscription));
+  const path = "pushSubscriptions/courierA/device";
+  await assertFails(set(ref(db,path),subscription));
+  await env.withSecurityRulesDisabled(ctx => set(ref(ctx.database(),path),subscription));
+  const saved = await assertSucceeds(get(ref(db,path)));
+  assert.equal(saved.val().endpoint,subscription.endpoint);
   await assertFails(set(ref(db,"pushSubscriptions/courierA/device"),{...subscription,endpoint:"https://127.0.0.1/private"}));
   await assertFails(get(ref(env.authenticatedContext("storeA").database(),"pushSubscriptions/courierA")));
+  await assertSucceeds(set(ref(db,path),null));
 });
 test("cliente não forja capacidade, prioridade ou GPS compartilhado do motoboy", async () => {
   const db = env.authenticatedContext("courierA").database();
