@@ -878,3 +878,31 @@ body.dash-open{background:var(--paper)}
  #view-lojista .dash-app-head{padding-top:30px}
  #view-lojista .dash-wrap{padding-bottom:24px}
 }
+
+/* Experience alpha 3 — cart, checkout and operational order cards. */
+#step-cart .cart-store{color:var(--ink);font-size:1.15rem;margin-block:12px}
+#step-cart .cart-items li.cart-line{grid-template-columns:64px minmax(0,1fr);padding-block:16px}
+#step-cart .cart-thumb{width:64px;height:64px}
+#step-cart .cart-line-actions .qty button{min-width:44px;min-height:44px}
+#step-cart .cart-remove{min-height:44px}
+#step-cart .cart-add-more{min-height:44px;color:var(--red-dark)}
+#step-cart .flow-section,#step-checkout .flow-total-title{border-top:1px solid var(--line);margin:18px 0 0;padding:16px 0 0}
+#step-cart .flow-row,#step-checkout .flow-row{border:1px solid var(--line);border-radius:12px;padding:12px;min-height:54px}
+#step-cart #cart-message,#step-cart #cart-coupon{width:100%;font:inherit;border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:8px}
+#step-cart .cart-summary,#step-checkout .totals{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+#step-cart .cart-summary .grand,#step-checkout .totals .grand{font-size:1.25rem;font-weight:850;border-top:1px solid var(--line);margin-top:8px;padding-top:10px}
+#step-checkout .payment-row{border:1px solid var(--line);padding:12px;min-height:52px}
+#step-checkout .payment-methods{gap:8px}
+#step-checkout .payment-group{border:0;margin:8px 0 0;padding:4px 0}
+#step-checkout #contact-fields input{min-height:48px}
+#step-cart .sheet-foot,#step-checkout .sheet-foot{box-shadow:none;border-top:1px solid var(--line)}
+.summary-card{border-color:var(--line);border-radius:16px;box-shadow:0 3px 12px rgba(23,33,43,.04)}
+.summary-card.active{border-color:var(--red);box-shadow:0 0 0 1px var(--red);background:#fff7ed}
+.order-card .order-primary{box-shadow:0 4px 12px rgba(154,52,18,.15)}
+.order-card .order-avatar{background:#fff1e7}
+.order-card .order-actions .btn-danger{color:#b42318}
+.order-card .order-total strong{font-variant-numeric:tabular-nums}
+.order-card .order-items-text{min-width:0}
+.order-card .order-copy{min-width:44px;min-height:44px}
+@media(min-width:1100px){.orders-summary{gap:16px}.summary-card{padding:20px 12px}.order-card{padding:22px}.order-card .order-primary{max-width:100%}}
+@media(max-width:380px){#step-cart .cart-items li.cart-line{grid-template-columns:48px minmax(0,1fr);gap:8px}#step-cart .cart-thumb{width:48px;height:48px}.order-card .order-items-line{flex-wrap:wrap}.order-card .order-total{margin-left:auto}}
