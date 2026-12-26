@@ -473,3 +473,6 @@ body:has(#merchant-links[open]) {overflow:hidden}
 .subscriptions [role=alert] {color:#aa1919}
 .subscriptions .sub-due {border:0;border-bottom:1px solid #eee1d9;background:white;padding:12px 4px;display:grid;gap:4px;width:100%;text-align:left;color:inherit;cursor:pointer}
 .subscriptions .sub-due span {font-size:.85rem;color:#824029}
+.subscriptions .plan-result {padding:14px;background:#fff5ed;border-radius:14px;margin:12px 0}
+.subscriptions .plan-result progress {display:block;width:100%;accent-color:#bc4500;margin-block:8px;height:10px}
+.subscriptions #plan-review small {display:block;color:#63564d;line-height:1.5}

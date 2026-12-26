@@ -3817,11 +3817,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   }
 
   const subscription = require("./shop-subscriptions").subscriptions({
-    read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock,
+    read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock, ceiling: MAX_PRODUCTS,
   });
   const handler = async function shop(auth, data = {}, context = {}) {
     const { action, input } = data || {};
     switch (action) {
+      case "adminPlanGrants":
+      case "adminPlanReview":
+      case "myPlanReview":
       case "mySubscription":
       case "adminSubscriptions":
       case "adminSubscriptionRecord":

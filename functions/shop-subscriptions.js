@@ -61,7 +61,7 @@ function project(contract, now) {
     phase: exempt ? "Isenção" : trial ? "Degustação" : promo ? "Oferta Fundador" : "Plano previsto",
   };
 }
-function subscriptions({ read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock }) {
+function subscriptions({ read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock, ceiling }) {
   function validatePlan(p) {
     fail(p && typeof p === "object", "Plano inválido.");
     const plan = { name: text(p.name, 40, true), features: {} };
@@ -82,7 +82,18 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
   }
   async function handle(auth, action, input = {}) {
     const now = clock();
-    const shared = { billing: false, commission: 0, unrestricted: true, benefits };
+    const shared = { billing: false, commission: 0, unrestricted: true, ceiling, benefits };
+    if (action === "myPlanReview" || action === "adminPlanReview") {
+      let uid;
+      if (action === "myPlanReview") {
+        uid = (await approvedStore(auth)).uid;
+      } else {
+        requireAdmin(auth);
+        uid = key(input?.uid, "Loja");
+        fail(!Object.hasOwn(Object.prototype,uid) && await read("storefronts/" + uid), "Loja inválida.");
+      }
+      return require("./shop-plan-review").review({read, uid, now, root:ROOT, benefits, defaults, ceiling});
+    }
     if (action === "mySubscription") {
       const { uid } = await approvedStore(auth);
       const [plans, contract] = await Promise.all([read(ROOT + "/plans"), read(ROOT + "/stores/" + uid)]);
@@ -120,7 +131,20 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
       state.founders ||= {};
       state.history ||= {};
       const event = { at: now, by: auth.uid, reason };
-      if (action === "adminSubscriptionRecord") {
+      if (action === "adminPlanGrants") {
+        const {features, products, unlimited} = input;
+        fail(Array.isArray(features) && features.length <= benefits.length &&
+          features.every(id => benefits.some(([k]) => k === id)), "Recurso inválido.");
+        intIn(products, 0, ceiling, "Limite individual");
+        fail(typeof unlimited === "boolean" && !(unlimited && products), "Limite incompatível.");
+        state.grants ||= {};
+        event.uid = uid;
+        event.before = state.grants[uid] || null;
+        event.label = shop.name + " · Benefícios individuais";
+        if (features.length || products || unlimited) {
+          state.grants[uid] = {features:[...new Set(features)], products, unlimited};
+        } else delete state.grants[uid];
+      } else if (action === "adminSubscriptionRecord") {
         const received = intIn(input.received, 0, 99999999, "Valor recebido");
         const tokens = intIn(input.tokens, 0, 1000000000, "Tokens");
         const due = intIn(input.due, 0, 31, "Dia de vencimento");

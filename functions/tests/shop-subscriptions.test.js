@@ -102,3 +102,42 @@ test("conferência manual separa meses, rejeita data inválida e não duplica va
   assert.equal(feb.monthlyCents,0);
   assert.equal((await call("adminSubscriptions")).received,0);
 });
+
+test("comparação somente leitura usa a loja autenticada e diferencia teto técnico e comercial", async () => {
+  const {call,data} = setup();
+  data.catalogs = {store1:{products:Object.fromEntries(Array.from({length:32},(_,i) => ["p"+i,{available:false}]))}};
+  data.shopCoupons = {store1:{expired:{endsAt:now-1},spent:{maxUses:2,usedCount:2}}};
+  data.shopPromotions = {store1:{promo:{type:"combo",active:true}}};
+  data.storefronts.store1.loyalty = {enabled:true};
+  const before = structuredClone(data);
+  const view = await call("myPlanReview",{uid:"store2"},owner);
+  assert.equal(view.usage.products,32);
+  assert.equal(view.current.limit,500);
+  assert.equal(view.options.find(x=>x.id==="inicial").excess,2);
+  assert.deepEqual(view.options.find(x=>x.id==="inicial").missing,["schedule","loyalty","promos","combos"]);
+  assert.deepEqual(view.options.find(x=>x.id==="premium").missing,[]);
+  assert.deepEqual(data,before);
+  await assert.rejects(call("adminPlanReview",{uid:"store1"},owner),/administrador/);
+  await assert.rejects(call("myPlanReview",{},null),/Entre/);
+});
+
+test("benefícios individuais ampliam a simulação, têm histórico e não alteram outras lojas", async () => {
+  const {call,assign,data} = setup();
+  const input = {uid:"store1",revision:0,features:["schedule"],products:60,unlimited:false,reason:"Parceria"};
+  await assert.rejects(call("adminPlanGrants",input,owner),/administrador/);
+  await assert.rejects(call("adminPlanGrants",{...input,features:["admin"]}),/Recurso/);
+  await assert.rejects(call("adminPlanGrants",{...input,products:501}),/Limite/);
+  await call("adminPlanGrants",input);
+  await assign({revision:1,planId:"inicial"});
+  const review = () => call("myPlanReview",{},owner);
+  assert.equal((await review()).current.limit,60);
+  assert.deepEqual((await review()).current.missing,[]);
+  assert.equal((await call("adminPlanReview",{uid:"store2"})).options.find(p=>p.id==="inicial").limit,30);
+  await assert.rejects(call("adminPlanGrants",input),/painel mudou/);
+  await call("adminPlanGrants",{...input,revision:2,products:0,unlimited:true});
+  assert.equal((await review()).current.limit,500);
+  await call("adminPlanGrants",{...input,revision:3,products:0,features:[]});
+  assert.equal((await review()).current.limit,30);
+  assert.equal(data.shopSubscriptions.history.r4.before.unlimited,true);
+  assert.equal((await call("mySubscription",{},owner)).unrestricted,true);
+});
