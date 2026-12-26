@@ -380,3 +380,37 @@ button,input,select,textarea {font-family:inherit}
 #view-lojista .desk-open .order-status {max-width:100%}
 #view-lojista .desk-ticket .desk-body .fine {line-height:1.45}
 #login-screen.shop-login .login-panel h2 {font-size:clamp(1.3rem,4.7vw,1.6rem);line-height:1.2}
+
+/* Atalhos do lojista */
+.dash-brand-row .merchant-menu-open:not([hidden]) {
+  order:-1;display:grid;place-items:center;width:42px;height:42px;flex:none;
+  color:white;background:#9e300066;border:1px solid #ffffff70;border-radius:14px;
+}
+#merchant-links {
+  position:fixed;inset:0 auto 0 0;margin:0;border:0;padding:0 0 env(safe-area-inset-bottom);
+  width:min(90vw,350px);max-width:100%;height:100dvh;max-height:100%;box-sizing:border-box;
+  background:#fffaf6;color:#241914;overscroll-behavior:contain;overflow:auto;
+}
+#merchant-links::backdrop {background:#23150c80}
+body:has(#merchant-links[open]) {overflow:hidden}
+#merchant-links header {
+  position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;
+  background:var(--action);color:#fff;padding:calc(12px + env(safe-area-inset-top)) 16px 12px 20px;
+}
+#merchant-links h2 {margin:0;font-size:1.18rem;color:inherit}
+#merchant-links header button {width:42px;height:42px;border:0;border-radius:50%;background:#ffffff24;color:white;font-size:1.55rem}
+#merchant-links nav {padding:0 14px 20px}
+#merchant-links h3 {color:#9d370b;font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;margin:20px 10px 8px}
+#merchant-links nav :is(a,button) {
+  box-sizing:border-box;display:flex;gap:12px;align-items:center;width:100%;min-height:46px;padding:9px 10px;
+  border:0;border-radius:12px;color:#2e211d;background:transparent;text-decoration:none;font:600 .95rem/1.35 Arial,sans-serif;text-align:left;
+}
+#merchant-links nav :is(a,button):is(:hover,:focus-visible) {background:#ffe7d5}
+#merchant-links svg {width:20px;height:20px;flex:none;color:#c94300}
+#merchant-links .outbound {margin-left:auto;color:#9d370b;width:16px;height:16px}
+#more-links {width:100%;margin-bottom:12px}
+@media(max-width:420px){
+  #view-lojista .dash-brand-row {gap:9px}
+  #view-lojista .dash-brand-text {flex:1 1 150px;min-width:0}
+  #view-lojista .dash-wordmark strong {font-size:clamp(1rem,4.6vw,1.16rem)}
+}

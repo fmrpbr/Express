@@ -11,7 +11,7 @@
 <link rel="icon" type="image/svg+xml" href="./express-delivery-logo.svg">
 <link rel="stylesheet" href="../login.css">
 <link rel="stylesheet" href="./loja.css?v=experience-3.0-alpha3">
-<link rel="stylesheet" href="./experience.css?v=5-central">
+<link rel="stylesheet" href="./experience.css?v=5-central-menu">
 </head>
 <body>
 <div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração · Dados de exemplo. Nada será salvo.</div>
@@ -429,6 +429,9 @@
   <section class="merchant-head dash-app-head">
     <div class="dash-brand-row">
       <span class="dash-logo" aria-hidden="true"><img src="./express-delivery-logo.svg" alt="" width="64" height="64"></span>
+      <button type="button" class="merchant-menu-open" data-action="merchant-links" aria-label="Abrir menu do lojista" aria-haspopup="dialog" aria-controls="merchant-links" hidden>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
       <div class="dash-brand-text">
         <p class="dash-wordmark"><strong>Express Delivery</strong><span>3.0 Experience</span></p>
         <h1 id="dash-title">Sua loja</h1>
@@ -450,6 +453,12 @@
     </div>
   </section>
 
+  <dialog id="merchant-links" aria-labelledby="merchant-links-title">
+    <header><h2 id="merchant-links-title">Menu do lojista</h2>
+      <form method="dialog"><button type="submit" aria-label="Fechar menu" autofocus>×</button></form>
+    </header>
+    <nav aria-label="Atalhos do lojista"></nav>
+  </dialog>
   <div id="desk-inbox" hidden></div>
   <div id="dash-auth"></div>
   <div id="dash-alert"></div>
@@ -484,6 +493,7 @@
         </div>
       </div>
       <div id="dash-account"></div>
+      <button type="button" class="btn-soft" id="more-links" data-action="merchant-links" aria-haspopup="dialog" aria-controls="merchant-links" hidden>Páginas úteis e suporte</button>
       <nav class="more-menu" id="more-menu" aria-label="Mais seções do painel"></nav>
     </section>
   </div>
@@ -511,7 +521,7 @@
 <script src="./qr.js?v=20261225-checkout-essencial"></script>
 <script src="./avaliacao.js?v=20261225-checkout-essencial"></script>
 <script src="./central.js?v=1"></script>
-<script src="./loja.js?v=integrado-1-retorno-central"></script>
+<script src="./loja.js?v=integrado-1-retorno-central-menu"></script>
 <script src="./chat-loja.js?v=20261225-checkout-essencial"></script>
 <script src="./chat-loja-ui.js?v=clientes-privados-1"></script>
 </body>

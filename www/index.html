@@ -3634,6 +3634,9 @@
       (view === id ? ' class="active" aria-current="page"' : '') + '>' + storeIcon(id) + '<span class="store-nav-label">' + label + '</span></button>';
     const request = pageHasRequest ? '' : '<button type="button" data-open-sheet data-sheet-mode="delivery" aria-label="Pedir motoboy">' +
       storeIcon("delivery") + '<span class="store-nav-label">Pedir motoboy</span></button>';
+    const deliveryLinks = [["delivery-panel","shop","Express Delivery"], ["delivery-market","favorites","Vitrine de lojas"]]
+      .map(([action,icon,label]) => '<button type="button" data-action="'+action+'" aria-label="'+label+'" title="'+label+'">'+
+        storeIcon(icon)+'<span class="store-nav-label">'+label+'</span></button>').join("");
     const help = '<button type="button" data-action="open-help">'+storeIcon('support')+'<span class="store-nav-label">Central de Ajuda</span></button>';
     const preferences = '<button type="button" data-action="push-settings">' + storeIcon("sound") + '<span class="store-nav-label">Notificações e som</span></button>';
     const menuButton = '<button type="button" data-store-dialog="store-menu" data-store-menu-anchor aria-haspopup="dialog" aria-controls="store-menu">' + storeIcon("menu") + '<span class="store-nav-label">Menu</span></button>';
@@ -3641,7 +3644,7 @@
     if(nav.dataset.role !== role || nav.dataset.storeView !== view || !nav.querySelector('.store-nav-desktop')){
       const selectedNav = nav.contains(document.activeElement) ? document.activeElement.closest('[data-nav]') : null;
       const selectedGroup = selectedNav?.closest('.store-nav-desktop') ? '.store-nav-desktop' : '.store-nav-mobile';
-      nav.innerHTML = '<div class="store-nav-desktop">' + main.map(button).join("") + extra.map(button).join("") + preferences + help + supportShortcut() + request + '</div>' +
+      nav.innerHTML = '<div class="store-nav-desktop">' + main.map(button).join("") + extra.map(button).join("") + deliveryLinks + preferences + help + supportShortcut() + request + '</div>' +
         '<div class="store-nav-mobile">' + main.map(button).join("") + menuButton + '</div>';
       nav.dataset.storeView = view;
       nav.dataset.role = role;
@@ -3650,7 +3653,7 @@
 
     const menu = document.getElementById("store-menu-links");
     if(menu.dataset.role !== role || menu.dataset.requestInPage !== String(pageHasRequest)){
-      menu.innerHTML = extra.map(button).join("") + preferences + help + supportShortcut() + request;
+      menu.innerHTML = extra.map(button).join("") + deliveryLinks + preferences + help + supportShortcut() + request;
       menu.dataset.role = role;
       menu.dataset.requestInPage = String(pageHasRequest);
     }
@@ -6675,6 +6678,13 @@
       if (action === 'courier-identification') return openCourierIdentification();
       if(currentUser&&!accountAllowed())throw Error('Aguarde a liberação do administrador.');
       if(action==='support-settings') return openSupportSettings(id);
+      if (role === "store" && (action === "delivery-panel" || action === "delivery-market")) {
+        const path = action === "delivery-panel" ? "/loja/" : "/loja/vitrine/";
+        const href = new URL(path, window.Capacitor?.isNativePlatform?.()
+          ? "https://www.expressentregas.com.br" : location.href).href;
+        window.open(href, "_blank", "noopener,noreferrer");
+        return;
+      }
       if(action==='open-help'&&role==='store'){
         const href=helpHref();
         if(window.Capacitor?.isNativePlatform?.())location.assign(href);
