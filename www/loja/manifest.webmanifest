@@ -1,0 +1,14 @@
+{
+  "id": "./",
+  "name": "Express Delivery",
+  "short_name": "Delivery",
+  "lang": "pt-BR",
+  "start_url": "./vitrine/",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#e01e26",
+  "background_color": "#ffffff",
+  "icons": [
+    {"src": "./express-delivery-logo.svg", "sizes": "any", "type": "image/svg+xml"}
+  ]
+}
