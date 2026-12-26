@@ -107,6 +107,8 @@
           Math.max(0, Math.round(Number(raw?.feePercentBps) || 0))),
         feeFixedCents: Math.min(100000,
           Math.max(0, Math.round(Number(raw?.feeFixedCents) || 0))),
+        ...(raw?.returnPolicy && raw.returnPolicy !== "delivery"
+          ? { returnPolicy: raw.returnPolicy } : {}),
         feePayer: raw?.feePayer === "store" ? "store" : "customer",
       };
     }
@@ -139,6 +141,8 @@
           enabled: true,
           feePercentBps: Math.max(0, Math.round(Number(m.feePercentBps) || 0)),
           feeFixedCents: Math.max(0, Math.round(Number(m.feeFixedCents) || 0)),
+          ...(m?.returnPolicy && m.returnPolicy !== "delivery"
+          ? { returnPolicy: m.returnPolicy } : {}),
           feePayer: m.feePayer === "store" ? "store" : "customer",
           feeText: String(m.feeText || ""),
         }))
@@ -222,8 +226,11 @@
       const percentRaw = String(row.percent ?? "").trim().replace("%", "")
         .replace(",", ".");
       const percent = percentRaw === "" ? 0 : Number(percentRaw);
-      if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
-        return { error: `Taxa percentual de ${paymentLabel(method)} entre 0% e 100%.` };
+      if (!Number.isFinite(percent) || percent < 0 || percent > 30) {
+        return { error: `Taxa percentual de ${paymentLabel(method)} entre 0% e 30%.` };
+      }
+      if (row.returnPolicy === "percent" && (row.feePayer !== "customer" || percent < 0.01)) {
+        return { error: paymentLabel(method) + ": informe o percentual e escolha Cliente como pagador." };
       }
       const fixedRaw = String(row.fixed ?? "").trim();
       const feeFixedCents = fixedRaw ? parseMoneyToCents(fixedRaw) : 0;
@@ -234,6 +241,8 @@
         enabled: row.enabled === true,
         feePercentBps: Math.round(percent * 100),
         feeFixedCents,
+        ...(row?.returnPolicy && row.returnPolicy !== "delivery"
+          ? { returnPolicy: row.returnPolicy } : {}),
         feePayer: row.feePayer === "store" ? "store" : "customer",
       };
       if (config[method].enabled) enabledCount += 1;

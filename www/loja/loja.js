@@ -352,6 +352,11 @@ function scheduleQuote() {
         renderCart();
       }
     } catch (error) {
+      if (quoteKey() === key && checkoutPaymentMethod !== "pix" && checkoutFulfillment === "delivery") {
+        const note = $("#totals-note");
+        note.hidden = false;
+        note.textContent = error?.message || "Cotação indisponível. Tente novamente antes de confirmar.";
+      }
       console.warn("quoteCart falhou.", error?.code || error);
     } finally {
       if (quotePendingKey === key) quotePendingKey = "";
@@ -483,7 +488,9 @@ function syncCheckoutOptions() {
       const heading = group !== lastGroup
         ? `<p class="payment-group">${esc(group)}</p>` : "";
       lastGroup = group;
-      const fee = m.feeText || window.LojaModo.paymentFeeText(m, money);
+      const fee = isPickup && m.returnPolicy === "automatic"
+        ? window.LojaModo.paymentFeeText(m, money)
+        : m.feeText || window.LojaModo.paymentFeeText(m, money);
       const when = m.method === "pix" ? "pague agora, direto para a loja"
         : `pague ${isPickup ? "na retirada" : "na entrega"}`;
       return heading + `<label class="radio-row payment-row">
@@ -617,7 +624,7 @@ function renderCart() {
     const loyaltyReason = mode === "real" && t.quoted &&
       t.loyaltyNotAppliedReason;
     note.hidden = !(loyaltyReason ||
-      (mode === "real" && (coupon || loyaltyPending) && !t.quoted));
+      (mode === "real" && (coupon || loyaltyPending || (!t.pickup && checkoutPaymentMethod !== "pix")) && !t.quoted));
     note.textContent = note.hidden ? ""
       : loyaltyReason ? `Fidelidade: ${t.loyaltyNotAppliedReason}`
       : "Cupom, benefício de fidelidade e taxa final são confirmados pelo servidor ao cotar/fechar; o total acima é prévia.";
@@ -648,6 +655,10 @@ function renderCart() {
     $("#sum-delivery").textContent = t.pickup ? "Grátis"
       : t.courierFeeCents === null ? "a confirmar"
       : t.delivery === 0 ? "Grátis" : money(t.delivery);
+  }
+  if ($("#sum-payment-row")) {
+    $("#sum-payment-row").hidden = !t.paymentFeeCents;
+    $("#sum-payment").textContent = money(t.paymentFeeCents / 100);
   }
   if ($("#sum-total")) $("#sum-total").textContent = money(t.total);
   const sumNote = $("#sum-note");
@@ -1922,7 +1933,13 @@ function paymentReportHtml(bucket) {
     </div>` : ""}
     ${rows.length ? `<ul class="top-list">${rows.map((r) => `
       <li><div class="top-row"><span><strong>${esc(r.label || Modo.paymentLabel(r.method))}</strong>
-        <small>${r.orders || 0} pedido(s)${r.feesChargedCents ? ` · taxa cobrada do cliente ${centsMoney(r.feesChargedCents)}` : ""}${r.storeFeeCostCents ? ` · custo de taxa da loja ${centsMoney(r.storeFeeCostCents)}` : ""}</small></span>
+        <small>${r.orders || 0} pedido(s)${r.feesChargedCents ? ` · taxa cobrada do cliente ${centsMoney(r.feesChargedCents)}` : ""}${r.storeFeeCostCents ? ` · custo de taxa da loja ${centsMoney(r.storeFeeCostCents)}` : ""}</small>
+        ${r.estimatedNetCents == null ? "" : `<details class="fine"><summary>Detalhes financeiros</summary>
+        <p>Frete normal · ${centsMoney(r.regularFeeCents)}<br>Frete cobrado · ${centsMoney(r.customerDeliveryCents)}<br>
+        Motoboy · ${centsMoney(r.courierCents)}<br>Retorno · ${centsMoney(r.returnCostCents)}<br>
+        Retorno absorvido · ${centsMoney(r.absorbedReturnCents)}</p>
+        <strong>Líquido estimado · ${centsMoney(r.estimatedNetCents)}</strong>
+        <p>Vendas menos motoboy e taxas pagas pela loja. O retorno já está incluído na corrida.</p></details>`}</span>
         <strong>${centsMoney(r.revenueCents)}</strong></div></li>`).join("")}</ul>` : ""}`;
 }
 
@@ -2706,18 +2723,32 @@ function paymentConfigFormHtml() {
       <div class="form-grid">
         <label>Taxa percentual (%)<input name="${method}-percent" inputmode="decimal"
           value="${percent}" placeholder="0,00">
-          <small>Ex.: 2,99 = 2,99% sobre o pedido.</small></label>
+          <small>Ex.: 2,99 = 2,99% sobre produtos com descontos e frete. Limite de 30%.</small></label>
         <label>Taxa fixa (R$)<input name="${method}-fixed" inputmode="decimal"
           value="${Modo.centsToInput(cfg.feeFixedCents)}" placeholder="0,00"></label>
         <label>Quem paga a taxa<select name="${method}-feePayer">
-          <option value="customer" ${cfg.feePayer === "customer" ? "selected" : ""}>Cliente (entra no total, aparece antes de fechar)</option>
-          <option value="store" ${cfg.feePayer === "store" ? "selected" : ""}>Loja (custo seu, não entra no total)</option>
+          <option value="customer" ${cfg.feePayer === "customer" ? "selected" : ""}>Cliente</option>
+          <option value="store" ${cfg.feePayer === "store" ? "selected" : ""}>Loja</option>
         </select></label>
-      </div></fieldset>`;
+      </div>
+      ${method === "pix" ? "" : `<label>Retorno do motoboy
+        <select name="${method}-returnPolicy">
+          ${[["delivery","Repassar no frete"], ["store","Loja assume"],
+            ["automatic","Somar ao adicional"], ["percent","Incluir no percentual"]]
+            .map(([key, label]) => `<option value="${key}" ${(cfg.returnPolicy || "delivery") === key ? "selected" : ""}>${label}</option>`).join("")}
+        </select></label>`}
+      </fieldset>`;
   };
   return `<div class="panel"><div class="panel-head"><h2>Formas de pagamento e taxas</h2></div>
     <p class="fine">Ative o que a loja aceita. A taxa da maquininha é a que a sua operadora cobra de você: escolha se repassa ao cliente (aparece no fechamento, antes de confirmar) ou se fica como custo da loja. A tarifa do motoboy não muda.</p>
     <form class="dash-form" data-form="payment-config">
+      <details class="fine"><summary>Como funciona o retorno?</summary>
+        <p>O motoboy recebe a tarifa integral. Pix e retirada no balcão não têm retorno.</p>
+        <p><strong>Repassar no frete</strong> usa a corrida com maquininha como base do frete. Nas demais opções o cliente vê o frete normal.</p>
+        <p><strong>Loja assume</strong> mantém a diferença por conta da loja.</p>
+        <p><strong>Somar ao adicional</strong> cobra do cliente a diferença exata além da taxa de pagamento, mesmo se a loja pagar a taxa da operadora.</p>
+        <p><strong>Incluir no percentual</strong> usa o percentual acima como total, sem somar o retorno de novo. Escolha Cliente. A loja cobre eventual diferença. A taxa fixa continua separada.</p>
+      </details>
       ${Modo.PAYMENT_METHOD_IDS.map(row).join("")}
       <div class="btn-row"><button class="btn-primary" type="submit">Salvar formas de pagamento</button></div>
     </form></div>`;
@@ -4495,6 +4526,7 @@ const dashForms = {
         percent: data.get(`${method}-percent`),
         fixed: data.get(`${method}-fixed`),
         feePayer: data.get(`${method}-feePayer`),
+        returnPolicy: data.get(`${method}-returnPolicy`),
       };
     }
     const { input, error } = Modo.buildPaymentConfigInput(rows);
@@ -5918,6 +5950,15 @@ async function createRealOrder(formEl) {
   if (form.fulfillment === "delivery" && !form.bairroNome.trim()) { toast("Informe o nome do bairro."); $("#bairro-nome").focus(); return; }
   const slug = Modo.slugFromUrl(location.search, location.pathname);
   const sansId = Modo.buildCreateOrderInput({ slug, requestId: "", cart, form });
+  if (form.fulfillment === "delivery" && form.paymentMethod !== "pix") {
+    const totals = cartTotals();
+    if (!totals.quoted) {
+      scheduleQuote();
+      toast("Aguarde a cotação da entrega e confira o total antes de confirmar.");
+      return;
+    }
+    sansId.expectedTotalCents = totals.totalCents;
+  }
   lastRequest = Modo.requestIdFor(sansId, lastRequest, newRequestId);
   const input = { ...sansId, requestId: lastRequest.requestId,
     expressToken: storedToken(EXPRESS_TOKEN_KEY) };
@@ -5969,6 +6010,10 @@ async function createRealOrder(formEl) {
     openSheet("pix");
   } catch (error) {
     // Erro do servidor/rede: nenhum pedido fingido; retry reusa o requestId.
+    if (input.expectedTotalCents !== undefined) {
+      lastQuote = null;
+      renderCart();
+    }
     console.warn("createOrder falhou.", error?.code || error);
     toast(error?.message || "Não foi possível criar o pedido agora. Confira os dados e tente de novo — nada foi cobrado.");
   } finally {

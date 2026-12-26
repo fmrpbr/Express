@@ -262,3 +262,70 @@ test("tarifa da maquininha é um mínimo, sem duplicar corrida ou alterar Pix", 
     assert.equal((await quote(method)).courierFeeCents, 1900);
   }
 });
+
+for (const [policy, freight, fee, absorbed] of [
+  ["delivery", 1000, 120, 0],
+  ["store", 700, 114, 300],
+  ["automatic", 700, 414, 0],
+  ["percent", 700, 114, 186],
+]) {
+  test("retorno " + policy + ": cotação, cobrança, corrida, relatório e retirada", async () => {
+    let trip;
+    const { shop, data } = setup(async (_, payload) => {
+      trip = payload.input;
+      return { orderId: "corrida1" };
+    });
+    const paymentConfig = data.storefronts.loja1.paymentConfig;
+    paymentConfig.debit.returnPolicy = policy;
+    await shop(auth, { action: "saveStore", input: { paymentConfig } });
+    const input = base({ paymentMethod: "debit" });
+    const quote = await shop(null, { action: "quoteCart", input });
+    assert.equal(quote.deliveryFeeCents, freight);
+    assert.equal(quote.paymentFeeCents, fee);
+    assert.equal(quote.totalCents, 5000 + freight + fee);
+    assert.equal(quote.returnPricing.absorbedCents, absorbed);
+    await assert.rejects(shop(null, { action: "createOrder",
+      input: { ...input, expectedTotalCents: 1 } }), /total mudou/);
+    const sale = await shop(null, { action: "createOrder",
+      input: { ...input, expectedTotalCents: quote.totalCents } });
+    assert.equal(sale.payment.collectAmountCents, quote.totalCents);
+    assert.equal(sale.payment.returnPricing.policy, policy);
+    await shop(auth, { action: "markReady", input: { orderId: sale.id } });
+    assert.equal(trip.expectedFee, 10);
+    assert.equal(trip.paymentMethod, "card");
+    const dash = await shop(auth, { action: "dashboard", input: { days: 7 } });
+    const [row] = dash.period.paymentMethods;
+    assert.equal(row.absorbedReturnCents, absorbed);
+    assert.equal(row.estimatedNetCents, quote.totalCents - 1000);
+    const pickup = await shop(null, { action: "quoteCart",
+      input: { ...input, fulfillment: "pickup", neighborhood: "" } });
+    assert.equal(pickup.totalCents, 5100);
+    assert.equal(pickup.returnPricing.costCents, 0);
+    data.storefronts.loja1.deliveryDiscount = { type: "free", value: 0, minOrderCents: 0 };
+    const free = await shop(null, { action: "quoteCart", input });
+    assert.equal(free.deliveryFeeCents, 0);
+    assert.equal(free.courierFeeCents, 1000);
+    assert.equal(free.paymentFeeCents, policy === "automatic" ? 400 : 100);
+  });
+}
+
+test("retorno automático separado da taxa da loja e sem diferença acima do piso", async () => {
+  const { shop, data } = setup();
+  data.storefronts.loja1.paymentConfig.credit.returnPolicy = "automatic";
+  const input = base({ paymentMethod: "credit" });
+  const quote = await shop(null, { action: "quoteCart", input });
+  assert.equal(quote.storeFeeCostCents, 271);
+  assert.equal(quote.paymentFeeCents, 300);
+  assert.equal(quote.totalCents, 6000);
+  data.config.rates = { zones: { [Tariffs.SEDE]: 15 }, cardMinimum: 10 };
+  assert.equal((await shop(null, { action: "quoteCart", input })).paymentFeeCents, 0);
+});
+
+test("recusa retorno inválido, percentual sem repasse e retorno no Pix", async () => {
+  const { shop } = setup();
+  for (const paymentConfig of [
+    { pix: { enabled: true, returnPolicy: "store" } },
+    { cash: { enabled: true, returnPolicy: "extra" } },
+    { debit: { enabled: true, returnPolicy: "percent", feePayer: "store", feePercent: 5 } },
+  ]) await assert.rejects(shop(auth, { action: "saveStore", input: { paymentConfig } }), /retorno/);
+});

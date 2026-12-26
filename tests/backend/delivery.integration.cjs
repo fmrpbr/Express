@@ -110,11 +110,15 @@ test(
     );
 
     await db.ref("config/rates/cardMinimum").set(13);
+    await owner("saveStore", { paymentConfig: { pix: { enabled: true },
+      cash: { enabled: true, returnPolicy: "automatic" } } });
     const cash = orderInput({
       requestId: "cash-return", paymentMethod: "cash", changeForCents: 100000,
     });
     const quote = await call("quoteCart", cash);
     assert.equal(quote.courierFeeCents, 1300);
+    assert.equal(quote.deliveryFeeCents, 700);
+    assert.equal(quote.paymentFeeCents, 600);
     const sale = await call("createOrder", cash);
     assert.equal(sale.totalCents, quote.totalCents);
     assert.equal(sale.payment.method, "cash");
