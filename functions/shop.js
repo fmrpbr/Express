@@ -3816,9 +3816,17 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return { expired };
   }
 
+  const subscription = require("./shop-subscriptions").subscriptions({
+    read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock,
+  });
   const handler = async function shop(auth, data = {}, context = {}) {
     const { action, input } = data || {};
     switch (action) {
+      case "mySubscription":
+      case "adminSubscriptions":
+      case "adminSubscriptionRecord":
+      case "adminSavePlan":
+      case "adminAssignSubscription": return subscription(auth, action, input);
       case "getStorefront": return getStorefront(input);
       case "museStore": return getStorefront(input);
       case "quoteCart": return quoteCart(input);

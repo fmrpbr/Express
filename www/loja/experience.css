@@ -454,3 +454,22 @@ body:has(#merchant-links[open]) {overflow:hidden}
 .catalog-tools .chat-fab {position:static;z-index:auto;padding:5px 11px 5px 5px;gap:6px;box-shadow:none}
 .catalog-tools .chat-fab img {width:32px;height:32px}
 .catalog-tools .chat-fab-label {font-size:.8rem}
+
+/* Gestão comercial exclusiva do painel Delivery */
+.subscriptions {overflow-wrap:anywhere;color:#30221c}
+.subscriptions :is(.sub-grid,.sub-fields) {display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));border:0;padding:0;margin:12px 0;min-width:0}
+.subscriptions .sub-grid .panel {margin:0;min-width:0}
+.subscriptions .sub-grid strong {display:block;color:#ac3900;font-size:1.32rem;margin-top:6px}
+.subscriptions .sub-grid small {font-size:.82rem;color:#665650}
+.subscriptions :is(.sub-note,.sub-current) {padding:15px;border-radius:16px;background:#fff0e4;color:#893200;margin:14px 0}
+.subscriptions .sub-current {display:grid;gap:5px;background:#e7f6ef;color:#126447}
+.subscriptions p {font-size:.92rem;line-height:1.48;margin:8px 0}
+.subscriptions label {display:grid;gap:6px;margin:12px 0;min-width:0;font-weight:600;font-size:.89rem}
+.subscriptions :is(input:not([type=checkbox]),select) {width:100%;min-width:0;border:1px solid #dfd6d0;border-radius:12px;background:white;padding:10px;font-size:16px;color:inherit;min-height:46px}
+.subscriptions .sub-check {display:flex;align-items:center;gap:10px;min-height:36px}
+.subscriptions input[type=checkbox] {width:20px;height:20px;flex:none;accent-color:#c34000}
+.subscriptions summary {padding:12px 0;font-weight:700;cursor:pointer;color:#9d3400}
+.subscriptions li {margin-block:8px}
+.subscriptions [role=alert] {color:#aa1919}
+.subscriptions .sub-due {border:0;border-bottom:1px solid #eee1d9;background:white;padding:12px 4px;display:grid;gap:4px;width:100%;text-align:left;color:inherit;cursor:pointer}
+.subscriptions .sub-due span {font-size:.85rem;color:#824029}

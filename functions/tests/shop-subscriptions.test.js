@@ -1,0 +1,104 @@
+"use strict";
+const {test} = require("node:test");
+const assert = require("node:assert/strict");
+const { createShop } = require("../shop");
+const { project, defaults } = require("../shop-subscriptions");
+const admin = {uid:"adm", token:{admin:true}};
+const owner = {uid:"store1", token:{}};
+const now = Date.UTC(2026, 0, 10, 12);
+const day = 86400000;
+function setup() {
+  const data = {storefronts:{store1:{name:"Loja A",approvalStatus:"approved"}, store2:{name:"Loja B",approvalStatus:"approved"}},
+    profiles:{stores:{store1:{accessStatus:"approved"},store2:{accessStatus:"blocked"}}}};
+  const db = {ref(path) {
+    const get = () => structuredClone(path.split("/").reduce((a,k) => a?.[k],data) ?? null);
+    return {
+      once:async () => ({val:get}),
+      transaction:async update => {
+        assert.equal(path,"shopSubscriptions");
+        let v = update(null);
+        if (v !== undefined && get()) v = update(get());
+        if (v !== undefined) data[path] = structuredClone(v);
+        return {committed:v !== undefined, snapshot:{val:get}};
+      },
+    };
+  }};
+  const shop = createShop(db, () => now);
+  const call = (action,input={},auth=admin) => shop(auth,{action,input});
+  const assign = (options={}) => call("adminAssignSubscription", {revision:0,uid:"store1",
+    reason:"Piloto", planId:"profissional",days:0,discount:0,duration:0,exempt:false,founder:false,...options});
+  return {call,assign,data};
+}
+test("assinaturas exigem administrador e o lojista só vê sua própria condição", async () => {
+  const {data,call,assign} = setup();
+  for (const action of ["adminSubscriptions","adminSavePlan","adminSubscriptionRecord","adminAssignSubscription"])
+    for (const auth of [owner,null]) await assert.rejects(call(action,{},auth),/administrador/);
+  await assert.rejects(call("mySubscription",{},null),/Entre/);
+  await assert.rejects(call("mySubscription",{},{uid:"store2"}),/bloqueado/);
+  const empty = await call("mySubscription",{},owner);
+  assert.equal(empty.billing,false);
+  assert.equal(empty.unrestricted,true);
+  assert.equal(empty.current.cents,0);
+  assert.equal(data.shopSubscriptions,undefined);
+  await assign({uid:"store2"});
+  const mine = await call("mySubscription",{uid:"store2"},owner);
+  assert.deepEqual(mine,empty);
+  assert.equal(mine.stores,undefined);
+});
+test("catálogo editável, preços preservados, revisão concorrente e downgrade sem perda",async () => {
+  const {data,call,assign} = setup();
+  const original = structuredClone(data.storefronts);
+  await assign({discount:10});
+  const save = (id, plan, revision=1) => call("adminSavePlan",{revision,id,plan,reason:"Preço"});
+  await assert.rejects(save("inicial",{...defaults.inicial,cents:50}),/gratuito/);
+  await assert.rejects(save("premium",{...defaults.premium,features:{}}),/Recurso/);
+  await save("profissional",{...defaults.profissional,cents:3990});
+  await assert.rejects(assign({revision:1}),/painel mudou/);
+  assert.equal((await call("adminSubscriptions")).monthlyCents,2691);
+  await save("",{...defaults.premium,name:"Especial"},2);
+  assert.equal((await call("adminSubscriptions")).plans.plano_3.name,"Especial");
+  await assign({revision:3,planId:"inicial"});
+  assert.equal((await call("mySubscription",{},owner)).current.cents,0);
+  assert.deepEqual(data.storefronts,original);
+  assert.equal(data.shopSubscriptions.history.r4.before.discount,10);
+  assert.equal(data.shopSubscriptions.history.r4.by,admin.uid);
+});
+test("Fundador oferece 90 dias, 12 meses promocionais e reserva única com limite de 50",async () => {
+  const {data,assign} = setup();
+  const offer = {planId:"premium",founder:true};
+  await assign(offer);
+  const c = data.shopSubscriptions.stores.store1;
+  assert.equal(project(c,now + 90*day - 1).cents,0);
+  assert.equal(project(c,now + 90*day).cents,2990);
+  assert.equal(project(c,Date.UTC(2027,3,10,12)).cents,4990);
+  await assert.rejects(assign({...offer,revision:1}),/esgotada/);
+  for(let i=0;i<49;i++) data.shopSubscriptions.founders["f"+i] = now;
+  await assert.rejects(assign({...offer,uid:"store2",revision:1}),/esgotada/);
+});
+test("período, isenção e fim da simulação", async () => {
+  const {data,assign,call} = setup();
+  await assert.rejects(assign({days:30,duration:20}),/Duração/);
+  await assert.rejects(assign({discount:101}),/Desconto/);
+  await assert.rejects(assign({uid:"ausente"}),/Loja/);
+  await assign({days:1,duration:3});
+  const c = data.shopSubscriptions.stores.store1;
+  assert.equal(project(c,now).cents,0);
+  assert.equal(project(c,now+day).cents,2990);
+  assert.equal(project(c,now+3*day).cents,0);
+  await assign({exempt:true,revision:1});
+  assert.equal((await call("adminSubscriptions")).monthlyCents,0);
+  await assign({planId:"",revision:2});
+  assert.equal((await call("mySubscription",{},owner)).current.phase,"Sem adesão");
+});
+test("conferência manual separa meses, rejeita data inválida e não duplica valores",async () => {
+  const {call} = setup();
+  const input = {revision:0,uid:"store1",period:"2026-02",tokens:301,received:2990,due:28,reason:"Conferência"};
+  await assert.rejects(call("adminSubscriptionRecord",{...input,due:29}),/Dia inexistente/);
+  await call("adminSubscriptionRecord",input);
+  await call("adminSubscriptionRecord",{...input,revision:1});
+  const feb = await call("adminSubscriptions",{period:"2026-02"});
+  assert.equal(feb.received,2990);
+  assert.equal(feb.tokens,301);
+  assert.equal(feb.monthlyCents,0);
+  assert.equal((await call("adminSubscriptions")).received,0);
+});

@@ -1,0 +1,186 @@
+"use strict";
+window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
+  const root = document.createElement("div");
+  panel.replaceChildren(root);
+  const alive = () => active() && root.isConnected;
+  const brl = cents => (cents / 100).toLocaleString("pt-BR", {style:"currency", currency:"BRL"});
+  const date = ms => new Date(ms).toLocaleDateString("pt-BR", {timeZone:"America/Sao_Paulo"});
+  const cents = value => Math.round(Number(value) * 100);
+  const option = (id, label) => '<option value="' + esc(id) + '">' + esc(label) + '</option>';
+  const field = (name, label, value, max, step = 1, min = 0) =>
+    `<label>${label}<input required name="${name}" type="number" inputmode="${step === 1 ? "numeric" : "decimal"}"
+      min="${min}" step="${step}" max="${max}" value="${value}"></label>`;
+  const check = (name, label, checked) =>
+    `<label class="sub-check"><input type="checkbox" name="${name}" ${checked ? "checked" : ""}>${label}</label>`;
+  const choices = (name, label, list, current) =>
+    `<label>${label}<select name="${name}">${list.map(x =>
+      `<option ${current === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>`;
+  const save = title => `<label>Motivo do registro<input name="reason" required maxlength="160" placeholder="Sem dados pessoais"></label>
+    <button type="submit" class="btn-primary">${title}</button><p role="alert"></p>`;
+  let data, uid = "", period, busy = false;
+  const summary = c => `<div class="sub-current"><b>${c.founder ? "★ Fundador · " : ""}${esc(c.name)}</b>
+    <span>${esc(c.phase)} · ${brl(c.cents)}/mês em simulação</span>
+    ${c.discount ? "<span>Desconto de " + c.discount + "%</span>" : ""}
+    ${c.trialEnd ? "<span>Fim do teste em " + date(c.trialEnd) + "</span>" : ""}
+    ${c.promoCents != null ? "<span>Oferta de " + brl(c.promoCents) + "/mês até " + date(c.promoEnd) + "</span>" : ""}
+    ${c.regularCents !== undefined && c.regularCents !== c.cents ? "<span>Preço mensal após a oferta · " + brl(c.regularCents) + "</span>" : ""}
+    ${c.end ? "<span>Fim do período em " + date(c.end) + "</span>" : ""}</div>`;
+  function planCard(p) {
+    const features = data.benefits.filter(([id]) => p.features[id]);
+    return `<article class="panel"><h3>${esc(p.name)}</h3><strong class="sub-price">${brl(p.cents)}<small> / mês</small></strong>
+      <p>${p.products || "Sem limite de"} produtos · ${p.photos} ${p.photos === 1 ? "foto" : "fotos"} por produto · ${p.staff} ${p.staff === 1 ? "acesso" : "acessos"}</p>
+      <p>IA · ${esc(p.ai)}<br>Suporte · ${esc(p.support)}</p>
+      <details><summary>${features.length} recursos previstos</summary>
+        <ul>${features.map(([,name]) => "<li>" + esc(name) + "</li>").join("")}</ul></details></article>`;
+  }
+  function editPlan(id) {
+    const p = data.plans[id] || {...data.plans.inicial, name:""};
+    root.querySelector("#sub-editor").innerHTML = `
+      <form data-task="adminSavePlan">
+        <label>Nome do plano<input name="title" value="${esc(p.name)}" required maxlength="40"></label>
+        <div class="sub-fields">
+          ${field("price","Mensalidade (R$)",(p.cents/100).toFixed(2),id === "inicial" ? 0 : 9999.99,0.01)}
+          ${field("products","Produtos (0 ilimitado)",p.products,100000)}
+          ${field("photos","Fotos por item",p.photos,100,1,1)}
+          ${field("staff","Acessos",p.staff,10000,1,1)}
+          ${choices("ai","IA",["Sem IA","Limitada","Avançada"],p.ai)}
+          ${choices("support","Suporte",["Normal","Preferencial","Prioritário"],p.support)}
+        </div>
+        <details><summary>Recursos do plano</summary>
+          ${data.benefits.map(([k,v]) => check(k,esc(v),p.features[k])).join("")}</details>
+        <small>As alterações valem para novas atribuições. Condições existentes são preservadas.</small>
+        ${save(id ? "Salvar plano" : "Criar plano")}
+      </form>`;
+  }
+  function editStore() {
+    const s = data.stores.find(x => x.uid === uid);
+    const slot = root.querySelector("#sub-store");
+    if (!s) { slot.replaceChildren(); return; }
+    const r = s.record;
+    slot.innerHTML = `${summary(s.current)}
+      <details><summary>Definir nova condição</summary>
+      <form data-task="adminAssignSubscription">
+        <p>Substitui a condição anterior a partir de hoje. Para retirar a simulação, selecione Sem adesão.</p>
+        <label>Plano<select name="planId">${option("","Sem adesão")}${planOptions()}</select></label>
+        ${!s.usedFounder && data.founders < 50 ? check("founder","Fundador · Premium por 90 dias grátis e 12 meses por até R$ 29,90/mês") : ""}
+        <fieldset class="sub-fields">
+          ${field("days","Teste em dias",0,365)}
+          ${field("duration","Dias totais (0 sem fim)",0,3650)}
+          ${field("discount","Desconto (%)",0,100)}
+          ${check("exempt","Isenção total")}
+        </fieldset>
+        ${save("Salvar condição")}
+      </form></details>
+      <details><summary>Conferência mensal · ${esc(data.period)}</summary>
+        <form data-task="adminSubscriptionRecord">
+          <p>Registro manual de totais externos. Não emite cobranças. Ao atualizar, informe o total do mês.</p>
+          ${field("due","Dia de vencimento (0 sem data)",r?.due || 0,31)}
+          ${field("received","Recebido (R$)",((r?.received || 0)/100).toFixed(2),999999.99,0.01)}
+          ${field("tokens","Tokens de IA",r?.tokens || 0,1000000000)}
+          ${save("Registrar conferência")}
+        </form></details>`;
+    const f = slot.querySelector("form");
+    const plan = f.elements.planId;
+    plan.value = s.planId;
+    const founder = f.elements.founder;
+    const toggle = () => {
+      if (founder?.checked) plan.value = "premium";
+      plan.disabled = !!founder?.checked;
+      f.querySelector("fieldset").disabled = !!founder?.checked || !plan.value;
+    };
+    plan.onchange = toggle;
+    if (founder) founder.onchange = toggle;
+    toggle();
+  }
+  function planOptions() {
+    return Object.entries(data.plans).map(([id,p]) => option(id,p.name)).join("");
+  }
+  function calendar() {
+    const rows = data.stores.filter(s => s.record?.due).sort((a,b) => a.record.due - b.record.due);
+    if (!rows.length) return '<p>Nenhum vencimento registrado neste mês.</p>';
+    const items = rows.map(s => {
+      const day = data.period + "-" + String(s.record.due).padStart(2,"0");
+      const info = s.record.received ? brl(s.record.received) + " registrados"
+        : day < data.today ? "Conferir recebimento" : day === data.today ? "Vence hoje" : "Previsto";
+      return `<button type="button" class="sub-due" data-shop="${esc(s.uid)}">
+        <b>Dia ${s.record.due} · ${esc(s.name)}</b><span>${info}</span></button>`;
+    });
+    return `<details><summary>Vencimentos do mês (${rows.length})</summary>${items.join("")}</details>`;
+  }
+  function render() {
+    root.innerHTML = `<h2>Planos e assinaturas</h2>
+      <div class="sub-note"><strong>Cobrança desativada · 0% de comissão</strong>
+      <p>Seu acesso continua integral. Os planos abaixo são propostas. Corridas e taxas de pagamento são separadas.</p></div>
+      ${admin ? `<div class="sub-grid">
+        <div class="panel">Projeção mensal atual<strong>${brl(data.monthlyCents)}</strong></div>
+        <div class="panel">Fundadores<strong>${data.founders} de 50</strong></div>
+      </div>
+      <div class="panel"><h3>Gestão por loja</h3>
+        <label>Mês de conferência<input type="month" id="sub-period" value="${esc(data.period)}"></label>
+        <p>Registros manuais · ${brl(data.received)} recebidos · ${data.tokens} tokens de IA</p>
+        ${calendar()}
+        <label>Estabelecimento<select id="sub-select">${option("","Selecionar loja")}
+        ${data.stores.map(s => option(s.uid,s.name + " · " + s.slug + " · " + s.current.name)).join("")}</select></label>
+        <div id="sub-store"></div></div>
+      <details class="panel"><summary>Criar ou editar plano</summary>
+        <label>Catálogo<select id="sub-plan">${option("","Novo plano")}${planOptions()}</select></label>
+        <div id="sub-editor"></div></details>
+      <details class="panel"><summary>Últimas alterações</summary>
+        ${data.changes.map(e => `<p>${date(e.at)} · <b>${esc(e.label)}</b><br>${esc(e.reason)}</p>`).join("") || "<p>Nenhuma alteração.</p>"}</details>`
+        : summary(data.current)}
+      <h3>Planos previstos</h3><div class="sub-grid">${Object.values(data.plans).map(planCard).join("")}</div>
+      <button type="button" class="btn-ghost" data-reload>Atualizar</button>`;
+    if (!admin) return;
+    const select = root.querySelector("#sub-select");
+    select.value = uid;
+    root.querySelectorAll("[data-shop]").forEach(button => {
+      button.onclick = () => {
+        select.value = button.dataset.shop;
+        select.onchange();
+        select.focus();
+        select.scrollIntoView({block:"center"});
+      };
+    });
+    select.onchange = () => { uid = select.value; editStore(); };
+    root.querySelector("#sub-period").onchange = e => { period = e.target.value || undefined; load(); };
+    root.querySelector("#sub-plan").onchange = e => editPlan(e.target.value);
+    editStore();
+    editPlan("");
+  }
+  async function load() {
+    root.innerHTML = '<p role="status">Consultando planos…</p>';
+    try {
+      data = await call(admin ? "adminSubscriptions" : "mySubscription", period ? {period} : {});
+      if (alive()) render();
+    } catch {
+      if (alive()) root.innerHTML = '<p role="alert">Não foi possível consultar os planos.</p><button class="btn-ghost" type="button" data-reload>Tentar novamente</button>';
+    }
+  }
+  root.onclick = e => { if (!busy && e.target.closest("[data-reload]")) load(); };
+  root.onsubmit = async e => {
+    e.preventDefault();
+    if (!admin || busy || !alive()) return;
+    const f = e.target, action = f.dataset.task;
+    const v = Object.fromEntries(new FormData(f));
+    const input = {revision:data.revision, reason:v.reason, period:data.period};
+    if (action === "adminSavePlan") {
+      input.id = root.querySelector("#sub-plan").value;
+      input.plan = {name:v.title, cents:cents(v.price), products:+v.products, photos:+v.photos,
+        staff:+v.staff, ai:v.ai, support:v.support,
+        features:Object.fromEntries(data.benefits.map(([k]) => [k,!!v[k]]))};
+    } else if (action === "adminAssignSubscription") {
+      Object.assign(input,{uid, planId:f.elements.planId.value, founder:!!v.founder,
+        discount:Number(v.discount || 0), exempt:!!v.exempt, days:Number(v.days || 0), duration:Number(v.duration || 0)});
+      if (!confirm("Substituir a condição desta loja sem cobrar ou restringir o acesso?")) return;
+    } else Object.assign(input,{uid, received:cents(v.received), tokens:+v.tokens, due:+v.due});
+    busy = true;
+    root.inert = true;
+    try {
+      await call(action,input);
+      if (alive()) { toast("Registro salvo. Cobrança desativada."); await load(); }
+    } catch (err) {
+      f.querySelector("[role=alert]").textContent = err.message || "Falha ao salvar. Atualize o painel.";
+    } finally { busy = false; root.inert = false; }
+  };
+  load();
+};
