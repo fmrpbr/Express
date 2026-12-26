@@ -64,6 +64,7 @@ let realOrder = null; // { code, phone } do pedido real criado
 let lastSeenNoticeId = null; // último aviso de status mostrado na tela
 let lastRequest = null; // { fingerprint, requestId } p/ retry idempotente
 let savedCustomer = null; // perfil consentido desta loja (token do aparelho)
+let contactSaved = false; // nome/WhatsApp vieram do perfil: fora do checkout
 let trackTimer = null;
 let activeCat = "Tudo";
 let storeOpen = true;
@@ -469,7 +470,6 @@ function syncCheckoutOptions() {
   }
   const addressFields = $("#delivery-address-fields");
   if (addressFields) addressFields.hidden = isPickup;
-  $("#saved-customer")?.classList.toggle("pickup-hidden", isPickup);
   const form = $("#delivery-form");
   if (form) {
     // Endereço fica na etapa "Entregar em": validação manual ao
@@ -479,8 +479,7 @@ function syncCheckoutOptions() {
       if (el) el.required = false;
     }
   }
-  const title = $("#checkout-contact-title");
-  if (title) title.textContent = isPickup ? "Retirada no local" : "Entrega";
+  renderContactFields();
   const legend = $("#schedule-legend");
   if (legend) legend.textContent = isPickup ? "Quando retirar?" : "Quando entregar?";
   const box = $("#payment-methods");
@@ -927,10 +926,18 @@ function saveConsentChoice(slug, consent) {
   applyConsentBox();
 }
 function applyConsentBox() {
+  // Escolha já feita: nenhum bloco nem aviso no checkout; alteração
+  // de dados/consentimentos é só no Meu perfil (Fabio, 2026-12-25).
   const box = $("#consent-box");
-  const note = $("#consent-saved-note");
   if (box) box.hidden = consentChosen;
-  if (note) note.hidden = !consentChosen;
+}
+function renderContactFields() {
+  const wrap = $("#contact-fields");
+  if (!wrap) return;
+  const form = $("#delivery-form");
+  const filled = Boolean(String(form?.elements?.nome?.value || "").trim() &&
+    String(form?.elements?.telefone?.value || "").trim());
+  wrap.hidden = contactSaved && filled;
 }
 function fillAddressForm(address) {
   if (!address) return;
@@ -1072,30 +1079,10 @@ async function revokeCrossStore() {
   } catch (error) { toast(error?.message || "Não foi possível revogar agora."); }
 }
 function renderSavedCustomer() {
-  const box = $("#saved-customer");
-  if (!box) return;
-  const profile = savedCustomer?.profile;
-  box.hidden = !profile;
-  if (!profile) { box.innerHTML = ""; renderAddressChoices(); return; }
-  const favorites = (profile.favorites || []).slice(0, 5);
-  box.innerHTML = `<strong>Olá, ${esc(profile.name.split(" ")[0])}!</strong>
-    <p class="fine">Dados guardados nesta loja com sua permissão. Confira antes de pedir.</p>
-    <div class="btn-row">
-      ${profile.lastOrder?.items?.length ? `<button class="btn-soft" type="button" id="repeat-last-order">Repetir último pedido</button>` : ""}
-      ${favorites.length ? `<button class="btn-ghost" type="button" id="add-favorites">Adicionar favoritos</button>` : ""}
-      <button class="btn-ghost" type="button" id="customer-export">Meus dados</button>
-      <a class="btn-ghost" href="vitrine/?aba=perfil">Meu perfil</a>
-      <button class="btn-ghost" type="button" id="customer-delete">Apagar meus dados</button>
-    </div>
-    ${favorites.length ? `<p class="fine">Favoritos: ${favorites.map((f) => esc(f.name)).join(" · ")}</p>` : ""}`;
-  $("#repeat-last-order")?.addEventListener("click", () => {
-    addSavedItems(profile.lastOrder.items);
-  });
-  $("#add-favorites")?.addEventListener("click", () => {
-    addSavedItems(favorites.map((f) => ({ productId: f.productId, qty: 1 })));
-  });
-  $("#customer-export")?.addEventListener("click", exportSavedCustomer);
-  $("#customer-delete")?.addEventListener("click", deleteSavedCustomer);
+  // Sem caixa de perfil no checkout: repetir pedido, favoritos, meus
+  // dados e apagar ficam só no Meu perfil (Fabio, 2026-12-25). Aqui
+  // só atualizamos endereços salvos e o contato já preenchido.
+  renderContactFields();
   renderAddressChoices();
 }
 function addSavedItems(items) {
@@ -1116,6 +1103,7 @@ function addSavedItems(items) {
 }
 async function loadSavedCustomer(slug) {
   savedCustomer = null; crossSuggestion = null; crossWasGranted = false;
+  contactSaved = false;
   consentChosen = false; applyConsentBox();
   selectedAddressId = null; editingAddressId = null;
   renderSavedCustomer();
@@ -1141,6 +1129,7 @@ async function loadSavedCustomer(slug) {
         savedCustomer = result;
         const profile = result.profile;
         set("nome", profile.name); set("telefone", profile.phone);
+        contactSaved = Boolean(profile.name && profile.phone);
         fillAddressForm(profile.addresses?.find((a) => a.isPrimary) ||
           profile.addresses?.[0]);
         check("consentReuse", profile.consents?.reuse?.granted);
@@ -1185,6 +1174,7 @@ async function loadSavedCustomer(slug) {
         crossSuggestion = suggestion;
         crossWasGranted = true;
         set("nome", suggestion.name); set("telefone", suggestion.phone);
+        contactSaved = Boolean(suggestion.name && suggestion.phone);
         fillAddressForm(suggestion.lastAddress);
         check("consentCrossStore", true);
         const status = $("#gps-status");
@@ -5485,9 +5475,12 @@ $("#cart-coupon")?.addEventListener("input", (e) => {
   lastQuote = null; renderCart();
 });
 $("#checkout-coupon-row")?.addEventListener("click", () => {
-  const details = $("#coupon-options");
-  if (details) details.open = true;
-  document.querySelector('#delivery-form [name="cupom"]')?.focus();
+  const wrap = $("#checkout-coupon-wrap");
+  if (!wrap) return;
+  wrap.hidden = !wrap.hidden;
+  $("#checkout-coupon-row").setAttribute("aria-expanded", String(!wrap.hidden));
+  if (!wrap.hidden)
+    document.querySelector('#delivery-form [name="cupom"]')?.focus();
 });
 $("#sheet-close").addEventListener("click", closeSheet);
 $("#track-reorder")?.addEventListener("click", () => {

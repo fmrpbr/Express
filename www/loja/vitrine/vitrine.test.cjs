@@ -71,11 +71,11 @@ test("consentimento uma única vez: bloco some e alteração é no perfil", () =
   assert.match(lojaHtml, /Guardar meus dados nesta loja para pedir mais rápido\./);
   assert.match(lojaHtml, /Você pode mudar ou apagar tudo no seu perfil\./);
   assert.match(lojaHtml, /Entender como usamos seus dados/);
-  assert.match(lojaHtml, /id="consent-saved-note" hidden/);
+  assert.doesNotMatch(lojaHtml, /consent-saved-note/);
   assert.doesNotMatch(lojaHtml, /name="consentReuse" checked/);
   assert.match(lojaJs, /express-delivery-consentimento-/);
   assert.match(lojaJs, /consentChosen/);
-  assert.match(lojaJs, /vitrine\/\?aba=perfil/);
+  assert.match(lojaHtml, /vitrine\/\?aba=perfil/);
 });
 
 test("vitrine: selo de retirada e pagamentos resumidos", () => {
@@ -108,7 +108,28 @@ test("navegação simples: lojas primeiro, secundário recolhido, cliente nunca 
   assert.match(lojaHtml, /vitrine\/\?aba=pedidos/);
   assert.match(lojaHtml, /Ver outras lojas/);
   assert.match(lojaHtml, /id="track-reorder"/);
-  assert.match(lojaHtml, /Cupons, fidelidade e mensagem \(opcional\)/);
-  assert.match(lojaHtml, /Agendar para depois \(opcional\)/);
+  assert.doesNotMatch(lojaHtml, /Cupons, fidelidade e mensagem/);
+  assert.match(lojaHtml, /schedule-discreet/);
   assert.doesNotMatch(lojaHtml, /class="brand" href="#"/);
+});
+
+test("checkout limpo: sem blocos circulados, alteração só no perfil", () => {
+  const lojaHtml = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const lojaJs = fs.readFileSync(path.join(__dirname, "..", "loja.js"), "utf8");
+  const checkout = lojaHtml.slice(lojaHtml.indexOf('id="step-checkout"'),
+    lojaHtml.indexOf('id="step-address"'));
+  // Caixa verde e avisos fora do checkout
+  assert.doesNotMatch(checkout, /saved-customer|Repetir último|Adicionar favoritos|Apagar meus dados|Suas escolhas de dados/);
+  assert.doesNotMatch(lojaJs, /Olá, \$\{esc\(profile/);
+  // Cupom uma vez no checkout; mensagem/fidelidade sem bloco duplicado
+  assert.equal((checkout.match(/name="cupom"/g) || []).length, 1);
+  assert.doesNotMatch(checkout, /Cupons, fidelidade e mensagem/);
+  assert.match(checkout, /id="checkout-coupon-wrap" hidden/);
+  // Contato salvo não mostra campos abertos; faltando, pede
+  assert.match(checkout, /id="contact-fields"/);
+  assert.match(lojaJs, /contactSaved/);
+  assert.match(lojaJs, /wrap\.hidden = contactSaved && filled/);
+  // Essencial presente
+  for (const re of [/Entregar em/, /Retirar no local/, /Forma de pagamento/,
+    /Total do pedido/, /Fazer pedido/]) assert.match(checkout, re);
 });

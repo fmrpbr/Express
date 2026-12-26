@@ -574,7 +574,7 @@ test("rastreio visível: link oficial, rótulos da corrida e botão do lojista",
   assert.match(ui, /showTracking\(order\)/);
   assert.match(ui, /Acompanhar entrega no rastreio/);
   // Cache velho não segura a página sem rastreio.
-  assert.match(html, /loja\.js\?v=20261225-fluxo-video/);
+  assert.match(html, /loja\.js\?v=20261225-checkout-limpo/);
 });
 
 test("dashboard mostra consulta e último aviso visto pelo cliente", () => {
@@ -621,8 +621,8 @@ test("dashboard logado tem atalho Entregas Express — Pedir motoboy (nova aba)"
   assert.doesNotMatch(js, /Abrir o painel Express/);
   assert.match(css, /\.dash-head-btn\{/);
   // Cache velho não segura a página sem o atalho.
-  assert.match(html, /loja\.css\?v=20261225-fluxo-video/);
-  assert.match(html, /loja\.js\?v=20261225-fluxo-video/);
+  assert.match(html, /loja\.css\?v=20261225-checkout-limpo/);
+  assert.match(html, /loja\.js\?v=20261225-checkout-limpo/);
 });
 
 
@@ -738,7 +738,7 @@ test("página não pisca exemplo: HTML neutro e sincronização ligada", () => {
   assert.doesNotMatch(js, /back-to-demo/);
   // Prévia do lojista não cria pedido.
   assert.match(js, /mode === "preview"[\s\S]*?nenhum pedido é criado aqui/);
-  assert.match(html, /loja-modo\.js\?v=20261225-fluxo-video/);
+  assert.match(html, /loja-modo\.js\?v=20261225-checkout-limpo/);
 });
 
 test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => {
@@ -755,7 +755,7 @@ test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => 
   assert.match(js, /visibilitychange/);
   assert.match(js, /Pedidos e status atualizam automaticamente a cada 15 segundos/);
   assert.match(js, /ordersUpdatedAt = Date\.now\(\)/);
-  assert.match(html, /loja\.js\?v=20261225-fluxo-video/);
+  assert.match(html, /loja\.js\?v=20261225-checkout-limpo/);
 });
 
 test("identidade Express Delivery com sacola; entregas seguem Express Entregas", () => {
@@ -790,7 +790,7 @@ test("base de clientes: consentimentos separados e aba Clientes", () => {
   assert.match(js, /\["clientes", "Clientes"\]/);
   assert.match(js, /Exportar contatos consentidos/);
   assert.match(js, /customerProfile/);
-  assert.match(js, /Repetir último pedido/);
+  assert.doesNotMatch(js, /Repetir último pedido/); // só no Meu perfil
   const input = Modo.buildCreateOrderInput({
     slug: "loja", requestId: "r1", cart: [{ productId: "p1", qty: 1 }],
     form: { nome: "Maria", telefone: "27999990001", rua: "Rua A", numero: "1",
@@ -870,8 +870,8 @@ test("dashboard app: Pedidos primeiro, barra inferior e Mais com link/conta/conf
   assert.match(js, /Imprimir comanda/);
   assert.equal(Modo.orderMatchesFilter({ status: "ready" }, "prontos"), true);
   assert.equal(Modo.orderMatchesFilter({ status: "ready" }, "preparo"), false);
-  assert.match(html, /loja\.css\?v=20261225-fluxo-video/);
-  assert.match(html, /loja\.js\?v=20261225-fluxo-video/);
+  assert.match(html, /loja\.css\?v=20261225-checkout-limpo/);
+  assert.match(html, /loja\.js\?v=20261225-checkout-limpo/);
 });
 
 test("desconto/preço de entrega da loja: prévia do cliente, motoboy cheio", () => {
@@ -1164,8 +1164,8 @@ test("sacola enxuta: revisão separada do formulário", () => {
   assert.match(js, /cart-thumb/);
   assert.match(js, /cart-detail/);
   assert.match(css, /\.sheet-foot\{position:sticky/);
-  assert.match(html, /loja\.css\?v=20261225-fluxo-video/);
-  assert.match(html, /loja\.js\?v=20261225-fluxo-video/);
+  assert.match(html, /loja\.css\?v=20261225-checkout-limpo/);
+  assert.match(html, /loja\.js\?v=20261225-checkout-limpo/);
 });
 
 test("fluxo carrinho/checkout/endereços organizado por etapas", () => {
@@ -1197,6 +1197,6 @@ test("fluxo carrinho/checkout/endereços organizado por etapas", () => {
   assert.match(js, /"Entregar em"/);
   assert.match(js, /Pagar agora/);
   assert.match(js, /Adicionar item/);
-  assert.match(html, /loja\.css\?v=20261225-fluxo-video/);
-  assert.match(html, /loja\.js\?v=20261225-fluxo-video/);
+  assert.match(html, /loja\.css\?v=20261225-checkout-limpo/);
+  assert.match(html, /loja\.js\?v=20261225-checkout-limpo/);
 });
