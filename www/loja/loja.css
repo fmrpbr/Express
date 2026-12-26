@@ -824,3 +824,85 @@ body.shop-login-open{padding-bottom:0}
 .payment-group{border-top:8px solid #f4f5f7;margin:10px -4px 0;padding:10px 4px 2px}
 .payment-methods>.payment-group:first-child{border-top:0;margin-top:2px;padding-top:2px}
 #step-checkout .flow-total-title{margin-top:10px}
+
+
+/* Express Delivery 3.0 Experience — visual layer, exclusive to /loja/. */
+:root{--red:#c2410c;--red-dark:#9a3412;--navy:#17212b;--ink:#17212b;--muted:#536273;--paper:#f6f7f9;--line:#e2e7ed;--radius:16px;--shadow:0 8px 28px rgba(23,33,43,.08)}
+body{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+.topbar{background:#fff;border-bottom:1px solid var(--line)}
+.hero-cover{background:linear-gradient(120deg,#9a3412,#ea580c,#fb923c);height:clamp(148px,23vw,230px)}
+.hero-card,.product,.order-card{border:1px solid var(--line);box-shadow:var(--shadow)}
+.hero-card{border-radius:20px}
+.product{border-radius:16px;gap:14px}
+.product-info{min-width:0}
+.product-info h3{letter-spacing:-.015em;overflow-wrap:anywhere}
+.product-price{color:var(--red-dark)}
+.product-thumb{border-radius:12px}
+.btn-primary,.cart-bar{background:var(--red);color:#fff;box-shadow:0 4px 12px rgba(154,52,18,.15)}
+.btn-soft{background:#fff1e7;color:var(--red-dark)}
+.btn-danger{color:#b42318}
+.btn-express{background:#c70c1d;color:#fff}
+.btn-express:hover{background:#a50b18}
+.sheet{border-radius:24px 24px 0 0;box-shadow:0 -12px 48px rgba(23,33,43,.18)}
+.sheet-head{gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.sheet-head h2{letter-spacing:-.025em}
+.cart-summary .grand,.flow-total-title{color:var(--ink)}
+.payment-row{border-radius:12px}
+.payment-row:has(input:checked){outline:2px solid var(--red);outline-offset:-2px;background:#fff7ed}
+.flow-row{padding-inline:8px}
+.customer-nav{background:#fff;border-color:var(--line)}
+.dash-app-head,.dash-wrap{max-width:1200px}
+.dash-section h2.sec-title{letter-spacing:-.035em}
+.order-card{border-radius:16px}
+.order-status.bad,.dash-open-pill.closed{color:#b42318}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #c2410c;outline-offset:3px}
+@media(min-width:1024px){.dash-app-head,.dash-wrap{padding-inline:32px}.product-grid{gap:18px}.sheet{max-width:660px}}
+@media(max-width:380px){.product{padding:12px;gap:10px}.product-thumb{width:86px;min-height:86px}.hero-card{margin-inline:4px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* Experience alpha 2 — desktop navigation and catalogue hierarchy. */
+.catalog-heading{font-size:clamp(1.3rem,3vw,1.65rem);letter-spacing:-.03em;margin:0 0 14px}
+.search-box input:focus{border-color:var(--red);box-shadow:0 0 0 3px #fed7aa}
+.catalog-wrap .chips{padding-block:12px}
+.product-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+body.dash-open{background:var(--paper)}
+#dash-auth,#dash-alert{max-width:1200px}
+@media(min-width:1100px){
+ #view-lojista{padding-left:216px;padding-bottom:32px}
+ #view-lojista .dash-nav{position:fixed;inset:0 auto 0 0;width:216px;transform:none;border-radius:0;border:0;border-right:1px solid var(--line);display:flex;flex-direction:column;justify-content:flex-start;gap:8px;padding:32px 14px;background:#fff;box-shadow:none;overflow-y:auto}
+ #view-lojista .dash-nav::before{content:"Express Delivery";font-size:1.1rem;font-weight:850;color:var(--red-dark);padding:8px 12px 24px}
+ #view-lojista .dash-tab{flex:0 0 auto;flex-direction:row;justify-content:flex-start;gap:12px;padding:12px;min-height:52px;font-size:.95rem}
+ #view-lojista .dash-tab.active{background:#fff1e7;color:var(--red-dark)}
+ #view-lojista .dash-tab.active::before{display:none}
+ #view-lojista .dash-tab .count{position:static;margin-left:auto}
+ #view-lojista .dash-app-head{padding-top:30px}
+ #view-lojista .dash-wrap{padding-bottom:24px}
+}
+
+/* Experience alpha 3 — cart, checkout and operational order cards. */
+#step-cart .cart-store{color:var(--ink);font-size:1.15rem;margin-block:12px}
+#step-cart .cart-items li.cart-line{grid-template-columns:64px minmax(0,1fr);padding-block:16px}
+#step-cart .cart-thumb{width:64px;height:64px}
+#step-cart .cart-line-actions .qty button{min-width:44px;min-height:44px}
+#step-cart .cart-remove{min-height:44px}
+#step-cart .cart-add-more{min-height:44px;color:var(--red-dark)}
+#step-cart .flow-section,#step-checkout .flow-total-title{border-top:1px solid var(--line);margin:18px 0 0;padding:16px 0 0}
+#step-cart .flow-row,#step-checkout .flow-row{border:1px solid var(--line);border-radius:12px;padding:12px;min-height:54px}
+#step-cart #cart-message,#step-cart #cart-coupon{width:100%;font:inherit;border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:8px}
+#step-cart .cart-summary,#step-checkout .totals{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+#step-cart .cart-summary .grand,#step-checkout .totals .grand{font-size:1.25rem;font-weight:850;border-top:1px solid var(--line);margin-top:8px;padding-top:10px}
+#step-checkout .payment-row{border:1px solid var(--line);padding:12px;min-height:52px}
+#step-checkout .payment-methods{gap:8px}
+#step-checkout .payment-group{border:0;margin:8px 0 0;padding:4px 0}
+#step-checkout #contact-fields input{min-height:48px}
+#step-cart .sheet-foot,#step-checkout .sheet-foot{box-shadow:none;border-top:1px solid var(--line)}
+.summary-card{border-color:var(--line);border-radius:16px;box-shadow:0 3px 12px rgba(23,33,43,.04)}
+.summary-card.active{border-color:var(--red);box-shadow:0 0 0 1px var(--red);background:#fff7ed}
+.order-card .order-primary{box-shadow:0 4px 12px rgba(154,52,18,.15)}
+.order-card .order-avatar{background:#fff1e7}
+.order-card .order-actions .btn-danger{color:#b42318}
+.order-card .order-total strong{font-variant-numeric:tabular-nums}
+.order-card .order-items-text{min-width:0}
+.order-card .order-copy{min-width:44px;min-height:44px}
+@media(min-width:1100px){.orders-summary{gap:16px}.summary-card{padding:20px 12px}.order-card{padding:22px}.order-card .order-primary{max-width:100%}}
+@media(max-width:380px){#step-cart .cart-items li.cart-line{grid-template-columns:48px minmax(0,1fr);gap:8px}#step-cart .cart-thumb{width:48px;height:48px}.order-card .order-items-line{flex-wrap:wrap}.order-card .order-total{margin-left:auto}}
