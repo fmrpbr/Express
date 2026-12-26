@@ -375,7 +375,14 @@ function validPaymentConfig(value) {
     const feePayer = raw.feePayer === undefined ? "customer" : text(raw.feePayer, 20, true);
     fail(["customer", "store"].includes(feePayer),
       "Quem paga a taxa de pagamento deve ser o cliente ou a loja.", "invalid-argument");
+    const policy = raw.returnPolicy ?? "delivery";
+    fail(["delivery", "store", "automatic", "percent"].includes(policy) &&
+      (method !== "pix" || policy === "delivery"),
+      "Opção de retorno inválida.", "invalid-argument");
+    fail(policy !== "percent" || (feePayer === "customer" && feePercentBps > 0),
+      "Para incluir o retorno no percentual, informe a taxa e selecione Cliente.", "invalid-argument");
     config[method] = {
+      ...(policy === "delivery" ? {} : { returnPolicy: policy }),
       enabled: raw.enabled === true,
       feePercentBps,
       feeFixedCents: raw.feeFixedCents !== undefined
@@ -396,6 +403,10 @@ function paymentFeeText(entry) {
   const parts = [];
   if (entry.feePercentBps) parts.push(percentText(entry.feePercentBps));
   if (entry.feeFixedCents) parts.push(`R$ ${(entry.feeFixedCents / 100).toFixed(2).replace(".", ",")}`);
+  if (entry.returnPolicy === "automatic") {
+    const base = parts.length && entry.feePayer === "customer" ? parts.join(" + ") + " + " : "";
+    return base + "diferença da corrida com retorno, se houver, apenas na entrega";
+  }
   if (!parts.length) return "sem taxa extra";
   return entry.feePayer === "store"
     ? `taxa de ${parts.join(" + ")} por conta da loja`
@@ -640,8 +651,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
 
   // Taxa da corrida pelas tarifas vigentes; mesma regra da chatBridge:
   // bairro que pertence a outra zona exige a zona correspondente.
-  function deliveryFeeCents(zone, neighborhood, rates, config, now) {
-    const fields = { selectedZone: zone, clientNeighborhood: neighborhood, paymentMethod: "" };
+  // "card" seleciona a tarifa de maquininha no Express Entregas.
+  // A forma real de cobrança continua no pagamento do Delivery.
+  function courierPayment(method) {
+    return ["cash", "credit", "debit"].includes(method) ? "card" : "";
+  }
+
+  function deliveryFeeCents(zone, neighborhood, rates, config, now, method) {
+    const fields = { selectedZone: zone, clientNeighborhood: neighborhood, paymentMethod: courierPayment(method) };
     const mismatched = Tariffs.mismatchedNeighborhoodZones(fields, rates, null);
     fail(!mismatched.length,
       `${Tariffs.neighborhoodTariffMessage(mismatched, false)} ${mismatched.join(" ou ")}`,
@@ -1877,6 +1894,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const discountConfig = deliveryDiscountOf(storefront);
     const areas = zonesView(areasOf(storefront, rates), rates, config, now,
       discountConfig, itemsTotalCents);
+    const returnPolicy = paymentEntry.returnPolicy || "delivery";
+    let regularFee = 0, regularCustomerFee = 0, returnCost = 0;
     let zone = null, deliveryFee = null, courierFee = null, courierBaseFee = null,
       courierExtra = 0, deliveryDiscount = 0,
       deliveryAdjustment = 0, couponDeliveryDiscountCents = 0;
@@ -1892,10 +1911,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       }
       fail(areasOf(storefront, rates).includes(zone),
         "A loja não entrega neste bairro/região.", "failed-precondition");
-      courierBaseFee = deliveryFeeCents(zone, neighborhood || "", rates, config, now);
-      const pricedDelivery = applyDeliveryDiscount(
-        discountConfig, courierBaseFee, itemsTotalCents);
-      courierFee = pricedDelivery.courierTotalFeeCents;
+      courierBaseFee = deliveryFeeCents(zone, neighborhood || "", rates, config, now, paymentMethod);
+      regularFee = deliveryFeeCents(zone, neighborhood || "", rates, config, now);
+      returnCost = Math.max(0, courierBaseFee - regularFee);
+      const regular = applyDeliveryDiscount(discountConfig, regularFee, itemsTotalCents);
+      regularCustomerFee = regular.customerFeeCents;
+      const pricedDelivery = returnPolicy === "delivery"
+        ? applyDeliveryDiscount(discountConfig, courierBaseFee, itemsTotalCents) : regular;
+      courierFee = courierBaseFee + pricedDelivery.courierExtraCents;
       courierExtra = pricedDelivery.courierExtraCents;
       deliveryDiscount = pricedDelivery.deliveryDiscountCents;
       deliveryAdjustment = pricedDelivery.deliveryAdjustmentCents;
@@ -1907,6 +1930,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         fail(couponDeliveryDiscountCents > 0,
           "Este cupom não gera desconto neste pedido (a entrega já está grátis ou zerada).",
           "failed-precondition");
+        regularCustomerFee -= coupon.type === "percent"
+          ? Math.floor(regularCustomerFee * coupon.value / 100)
+          : Math.min(coupon.value, regularCustomerFee);
         deliveryFee -= couponDeliveryDiscountCents;
         discountCents = couponDeliveryDiscountCents;
       }
@@ -1979,6 +2005,18 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const paymentFee = paymentBaseCents === null
       ? { feeCents: null, storeFeeCostCents: null }
       : paymentFeeFor(paymentEntry, paymentBaseCents);
+    // O percentual personalizado já integra a taxa normal. Nunca somar duas vezes.
+    const automatic = returnPolicy === "automatic" ? returnCost : 0;
+    if (automatic) paymentFee.feeCents += automatic;
+    const viaPercent = returnPolicy === "percent"
+      ? Math.max(0, paymentFee.feeCents - paymentEntry.feeFixedCents) : 0;
+    const viaDelivery = returnPolicy === "delivery"
+      ? Math.max(0, deliveryFee - Math.max(0, regularCustomerFee - loyaltyDeliveryDiscountCents)) : 0;
+    const returnPricing = {
+      policy: returnPolicy, regularFeeCents: regularFee, costCents: returnCost,
+      absorbedCents: Math.max(0, returnCost - automatic - viaPercent - viaDelivery),
+      automaticCents: automatic,
+    };
     const totalCents = paymentBaseCents === null ? null
       : paymentBaseCents + paymentFee.feeCents;
     if (totalCents !== null) {
@@ -2016,7 +2054,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       deliveryDiscount: discountConfig, totalCents,
       fulfillment, pickup: pickupOf(storefront),
       paymentMethod, paymentLabel: PAYMENT_METHODS[paymentMethod],
-      paymentEntry, paymentFeeCents: paymentFee.feeCents,
+      paymentEntry, returnPricing, paymentFeeCents: paymentFee.feeCents,
       storeFeeCostCents: paymentFee.storeFeeCostCents };
   }
 
@@ -2150,6 +2188,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       deliveryDiscount: priced.deliveryDiscount,
       fulfillment, pickup: priced.pickup,
       paymentMethod, paymentLabel: priced.paymentLabel,
+      returnPricing: priced.returnPricing,
       paymentFeeCents: priced.paymentFeeCents,
       storeFeeCostCents: priced.storeFeeCostCents,
       payment: {
@@ -2314,6 +2353,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       loyaltyProductDiscountCents, loyaltyDeliveryDiscountCents,
       paymentFeeCents, storeFeeCostCents,
       totalCents } = priced;
+    fail(input.expectedTotalCents === undefined || input.expectedTotalCents === totalCents,
+      "O total mudou. Atualize a cotação e confira antes de confirmar.", "failed-precondition");
     fail(!loyaltyApplied?.pendingDelivery,
       "Informe o bairro para aplicar a entrega grátis da fidelidade.",
       "failed-precondition");
@@ -2362,6 +2403,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const onDeliveryPayment = paymentMethod !== "pix";
     const payment = {
       method: paymentMethod, label: PAYMENT_METHODS[paymentMethod],
+      returnPricing: priced.returnPricing,
       feeCents: paymentFeeCents, storeFeeCostCents,
       feePayer: priced.paymentEntry.feePayer,
       feePercentBps: priced.paymentEntry.feePercentBps,
@@ -3158,6 +3200,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const today = new Intl.DateTimeFormat("en-CA", {
       timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
     }).format(new Date(clock()));
+    const collection = courierPayment(order.payment?.method);
     const orderInput = {
       serviceType: "delivery",
       serviceDate: today,
@@ -3170,17 +3213,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         .filter(Boolean).join(" - "),
       clientNeighborhood: order.neighborhood,
       selectedZone: order.zone,
-      // A corrida é paga direto ao motoboy como combinado (não é cartão).
-      // Desconto de entrega é custo da loja: a corrida sempre nasce
-      // pelo valor cheio, nunca pelo valor descontado do cliente.
-      paymentMethod: "",
-      notes: (`Loja própria ${order.code}${order.channel === "muse" ? " (pelo Muse)" : order.channel === "loja-chat" ? " (pelo chat da loja)" : ""}: ${itemsSummary}${pickup}` +
-        (order.payment && order.payment.method !== "pix"
-          ? ` | RECEBER DO CLIENTE: ${brl(order.totalCents)} em ${order.payment.label}` +
+      paymentMethod: collection,
+      importantNotes: Boolean(collection),
+      notes: (`Loja própria ${order.code}${order.channel === "muse" ? " (pelo Muse)" : order.channel === "loja-chat" ? " (pelo chat da loja)" : ""}` +
+        (collection
+          ? ` | Retirar pedido e maquininha na loja. RECEBER DO CLIENTE: ${brl(order.totalCents)} em ${order.payment.label}` +
             (order.payment.changeForCents
               ? `, troco para ${brl(order.payment.changeForCents)} (troco ${brl(order.payment.changeCents || 0)})` : "") +
-            ` e repassar à loja. Corrida separada: ${brl(order.courierFeeCents ?? order.deliveryFeeCents)}.`
+            `. Retornar à loja com a maquininha e repassar o valor recebido. Corrida separada: ${brl(order.courierFeeCents ?? order.deliveryFeeCents)}.`
           : "") +
+        `${pickup} | ${itemsSummary}` +
         (order.loyalty?.type === "gift"
           ? ` | BRINDE FIDELIDADE: ${order.loyalty.giftDescription} (loja entrega junto)` : "") +
         `${order.notes ? ` | ${order.notes}` : ""}`).slice(0, 500),
@@ -3556,6 +3598,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           method, label: order.payment?.label || PAYMENT_METHODS[method] || method,
           orders: 0, revenueCents: 0, feesChargedCents: 0, storeFeeCostCents: 0,
         };
+        const pricing = order.payment?.returnPricing;
+        const courier = order.courierFeeCents ?? order.deliveryFeeCents ?? 0;
+        for (const [key, value] of Object.entries({
+          regularFeeCents: pricing?.regularFeeCents ?? order.courierBaseFeeCents ?? courier,
+          customerDeliveryCents: order.deliveryFeeCents, courierCents: courier,
+          returnCostCents: pricing?.costCents, absorbedReturnCents: pricing?.absorbedCents,
+          estimatedNetCents: order.totalCents - courier - (order.payment?.storeFeeCostCents || 0),
+        })) entry[key] = (entry[key] || 0) + (value || 0);
         entry.orders += 1;
         entry.revenueCents += order.totalCents || 0;
         entry.feesChargedCents += order.paymentFeeCents || 0;

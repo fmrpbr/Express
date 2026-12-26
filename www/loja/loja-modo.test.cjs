@@ -1253,3 +1253,20 @@ test("retirada respeita limites do servidor sem cortar instruções", () => {
   assert.match(Modo.buildPickupInput({ instructions: instructions + "b" }).error, /300/);
   for (const minutes of [-1, 481, 1.5, "abc"]) assert.ok(Modo.buildPickupInput({ minutes }).error);
 });
+
+test("configuração do retorno preserva escolhas independentes e valida o percentual", () => {
+  const rows = {
+    pix: { enabled: true }, cash: { enabled: true, returnPolicy: "store" },
+    debit: { enabled: true, returnPolicy: "automatic" },
+    credit: { enabled: true, returnPolicy: "percent", percent: "4,99", feePayer: "customer" },
+  };
+  const { input } = Modo.buildPaymentConfigInput(rows);
+  const saved = Modo.normalizePaymentConfig(input);
+  assert.equal(saved.cash.returnPolicy, "store");
+  assert.equal(saved.debit.returnPolicy, "automatic");
+  assert.equal(saved.credit.returnPolicy, "percent");
+  assert.equal(saved.credit.feePercentBps, 499);
+  assert.equal(saved.pix.returnPolicy, undefined);
+  rows.credit.feePayer = "store";
+  assert.match(Modo.buildPaymentConfigInput(rows).error, /percentual/);
+});
