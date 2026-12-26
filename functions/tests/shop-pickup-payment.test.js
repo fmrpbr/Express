@@ -256,6 +256,12 @@ test("tarifa da maquininha é um mínimo, sem duplicar corrida ou alterar Pix", 
   for (const method of ["cash", "debit", "credit", "pix"]) {
     assert.equal((await quote(method)).courierFeeCents, 1600);
   }
+  // Texto coerente: sem Pix a entrega sobe pelo retorno, então a
+  // opção não pode dizer "sem taxa extra"; Pix continua sem taxa.
+  const methods = (await quote("cash")).paymentMethods;
+  assert.match(methods.find(m => m.method === "cash").feeText,
+    /entrega com retorno incluído/);
+  assert.equal(methods.find(m => m.method === "pix").feeText, "sem taxa extra");
   data.config.rates.cardMinimum = 19;
   assert.equal((await quote("pix")).courierFeeCents, 1600);
   for (const method of ["cash", "debit", "credit"]) {

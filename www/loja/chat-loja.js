@@ -274,13 +274,18 @@
         feePercentBps: Math.max(0, Math.round(Number(config[method]?.feePercentBps) || 0)),
         feeFixedCents: Math.max(0, Math.round(Number(config[method]?.feeFixedCents) || 0)),
         feePayer: config[method]?.feePayer === "store" ? "store" : "customer",
+        ...(config[method]?.returnPolicy ? { returnPolicy: config[method].returnPolicy } : {}),
         feeText: "" }));
   }
   function paymentFeeText(method) {
     if (method?.feeText) return method.feeText;
     const bps = Number(method?.feePercentBps) || 0;
     const fixed = Number(method?.feeFixedCents) || 0;
-    if (!bps && !fixed) return "sem taxa";
+    if (!bps && !fixed) {
+      return method?.method && method.method !== "pix" &&
+        (!method.returnPolicy || method.returnPolicy === "delivery")
+        ? "entrega com retorno incluído" : "sem taxa";
+    }
     const parts = [];
     if (bps) parts.push(`${(bps / 100).toFixed(2).replace(".", ",").replace(/,?0+$/, "")}%`);
     if (fixed) parts.push(money(fixed));

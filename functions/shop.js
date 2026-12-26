@@ -399,7 +399,7 @@ function paymentConfigOf(storefront) {
   catch { return validPaymentConfig(null); }
 }
 const percentText = bps => `${(bps / 100).toFixed(2).replace(".", ",").replace(/,?0+$/, "")}%`;
-function paymentFeeText(entry) {
+function paymentFeeText(entry, method) {
   const parts = [];
   if (entry.feePercentBps) parts.push(percentText(entry.feePercentBps));
   if (entry.feeFixedCents) parts.push(`R$ ${(entry.feeFixedCents / 100).toFixed(2).replace(".", ",")}`);
@@ -407,10 +407,24 @@ function paymentFeeText(entry) {
     const base = parts.length && entry.feePayer === "customer" ? parts.join(" + ") + " + " : "";
     return base + "diferença da corrida com retorno, se houver, apenas na entrega";
   }
+  // Sem Pix, a entrega usa a tarifa com retorno/maquininha (ex.: Pix
+  // R$ 7,00, cartão R$ 10,00): dizer "sem taxa extra" era incoerente
+  // com o total. O texto precisa avisar que a entrega já inclui isso.
+  const returnInDelivery = method && method !== "pix" &&
+    (!entry.returnPolicy || entry.returnPolicy === "delivery");
+  if (returnInDelivery) {
+    const fee = parts.length
+      ? (entry.feePayer === "store"
+        ? `taxa de ${parts.join(" + ")} por conta da loja · `
+        : `+ ${parts.join(" + ")} de taxa de pagamento · `)
+      : "";
+    return fee + "entrega com retorno incluído";
+  }
   if (!parts.length) return "sem taxa extra";
+  const suffix = entry.returnPolicy === "percent" ? " (inclui o retorno)" : "";
   return entry.feePayer === "store"
     ? `taxa de ${parts.join(" + ")} por conta da loja`
-    : `+ ${parts.join(" + ")} de taxa de pagamento`;
+    : `+ ${parts.join(" + ")} de taxa de pagamento${suffix}`;
 }
 // Lista pública/dashboard das formas habilitadas. Pix só conta como
 // habilitado de verdade com chave configurada.
@@ -421,7 +435,7 @@ function paymentMethodsView(storefront, pixConfigured) {
       (method !== "pix" || pixConfigured))
     .map(method => ({
       method, label: PAYMENT_METHODS[method], enabled: true,
-      ...config[method], feeText: paymentFeeText(config[method]),
+      ...config[method], feeText: paymentFeeText(config[method], method),
       onDelivery: method !== "pix",
     }));
 }
@@ -2198,7 +2212,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         feePayer: priced.paymentEntry.feePayer,
         feePercentBps: priced.paymentEntry.feePercentBps,
         feeFixedCents: priced.paymentEntry.feeFixedCents,
-        feeText: paymentFeeText(priced.paymentEntry),
+        feeText: paymentFeeText(priced.paymentEntry, paymentMethod),
         changeForCents,
         changeCents: changeForCents && priced.totalCents !== null
           ? changeForCents - priced.totalCents : 0,
@@ -2408,7 +2422,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       feePayer: priced.paymentEntry.feePayer,
       feePercentBps: priced.paymentEntry.feePercentBps,
       feeFixedCents: priced.paymentEntry.feeFixedCents,
-      feeText: paymentFeeText(priced.paymentEntry),
+      feeText: paymentFeeText(priced.paymentEntry, paymentMethod),
       changeForCents: paymentMethod === "cash" ? changeForCents : null,
       changeCents: paymentMethod === "cash" && changeForCents
         ? changeForCents - totalCents : 0,

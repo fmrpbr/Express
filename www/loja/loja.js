@@ -488,8 +488,9 @@ function syncCheckoutOptions() {
       const heading = group !== lastGroup
         ? `<p class="payment-group">${esc(group)}</p>` : "";
       lastGroup = group;
-      const fee = isPickup && m.returnPolicy === "automatic"
-        ? window.LojaModo.paymentFeeText(m, money)
+      const fee = isPickup && m.method !== "pix"
+        ? window.LojaModo.paymentFeeText(
+            { ...m, method: "pix", returnPolicy: undefined }, money)
         : m.feeText || window.LojaModo.paymentFeeText(m, money);
       const when = m.method === "pix" ? "pague agora, direto para a loja"
         : `pague ${isPickup ? "na retirada" : "na entrega"}`;
