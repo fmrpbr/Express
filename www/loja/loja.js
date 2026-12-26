@@ -1341,17 +1341,17 @@ const DASH_SECTIONS = [
   ["promocoes", "Promoções"], ["fidelidade", "Fidelidade"],
   ["relatorios", "Relatórios"],
   ["divulgacao", "Divulgação"],
-  ["config", "Configurações"], ["aprovacoes", "Lojas e aprovações"],
+  ["config", "Configurações"], ["assinaturas", "Planos e assinaturas"], ["aprovacoes", "Lojas e aprovações"],
 ];
 /* Aprovações só aparece para administrador (claim admin) logado; conta
  * admin sem loja própria vê só essa seção. */
 function visibleDashSections() {
   if (dash?.mode === "real" && dash.isAdmin) {
     return dash.adminOnly
-      ? DASH_SECTIONS.filter(([id]) => id === "aprovacoes")
+      ? DASH_SECTIONS.filter(([id]) => ["aprovacoes","assinaturas"].includes(id))
       : DASH_SECTIONS;
   }
-  return DASH_SECTIONS.filter(([id]) => id !== "aprovacoes");
+  return DASH_SECTIONS.filter(([id]) => id !== "aprovacoes" && (id !== "assinaturas" || dash?.mode === "real"));
 }
 /* Barra inferior do app (imagem aprovada por Fabio em 2026-12-24):
  * Pedidos primeiro; o resto das seções mora em "Mais", junto do link
@@ -1361,7 +1361,7 @@ const DASH_BOTTOM = [
   ["relatorios", "Relatórios"], ["mais", "Mais"],
 ];
 const DASH_MORE = ["visao", "loja", "horarios", "pix", "entrega", "cupons",
-  "promocoes", "fidelidade", "divulgacao", "config", "aprovacoes"];
+  "promocoes", "fidelidade", "divulgacao", "config", "assinaturas", "aprovacoes"];
 const DASH_ICONS = {
   visao: '<path d="M3 12 12 3l9 9M5 10v11h14V10M10 21v-7h4v7"/>',
   loja: '<path d="M3 10l2-6h14l2 6M5 13v8h14v-8M3 10q3 6 6 0 3 6 6 0 3 6 6 0M10 21v-5h4v5"/>',
@@ -1378,6 +1378,7 @@ const DASH_ICONS = {
   clientes: '<circle cx="9" cy="8" r="3.4"/><path d="M3 20c.8-3.4 3.1-5 6-5s5.2 1.6 6 5"/><path d="M16 5.2a3.4 3.4 0 0 1 0 5.9M17.6 15.4c1.8.7 3 2.2 3.4 4.6"/>',
   relatorios: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
   mais: '<circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/>',
+  assinaturas: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h5"/>',
   aprovacoes: '<path d="M4 5h16M4 12h16M4 19h10"/>',
   promocoes: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9-9-9z"/><circle cx="7.5" cy="7.5" r="1.6"/>',
 };
@@ -1767,7 +1768,7 @@ function merchantLinks() {
     ${buttons(["visao","pedidos","catalogo","clientes","relatorios"])}
     ${publicLink ? link(publicLink,"Link público da loja","loja") : ""}
     <h3>Configurar loja</h3>
-    ${buttons(["loja","horarios","pix","entrega","config"])}`;
+    ${buttons(["loja","horarios","pix","entrega","config","assinaturas"])}`;
   dialog.showModal();
   dialog.scrollTop = 0;
 }
@@ -3581,6 +3582,14 @@ const DASH_RENDERERS = {
   promocoes: renderPromocoes, fidelidade: renderFidelidade,
   relatorios: renderRelatorios,
   divulgacao: renderDivulgacao,
+  assinaturas: () => {
+    if (dash.mode !== "real" || dash.section !== "assinaturas") return;
+    const session = dash;
+    window.ShopSubscriptions(dashPanel("assinaturas"), {
+      admin: !!dash.isAdmin, call: callShop, esc, toast,
+      active: () => session === dash && dash.mode === "real" && dash.section === "assinaturas",
+    });
+  },
   config: renderConfig, aprovacoes: renderAprovacoes,
 };
 function renderSection(name) { DASH_RENDERERS[name]?.(); }
@@ -3598,6 +3607,7 @@ function syncModeChrome() {
   }
 }
 function renderDashboard() {
+  if (dash.mode !== "real") dashPanel("assinaturas").replaceChildren();
   syncCustomerPreview();
   syncModeChrome();
   const visible = visibleDashSections().map(([id]) => id);

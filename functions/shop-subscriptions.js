@@ -1,0 +1,205 @@
+"use strict";
+
+// Piloto comercial. Nenhum caminho desta API debita, emite fatura ou bloqueia pedidos.
+const ROOT = "shopSubscriptions";
+const DAY = 86400000;
+const benefits = [
+  ["orders", "Pedidos ilimitados e pedido mínimo"],
+  ["store", "Vitrine, link, logo, capa e QR Code"],
+  ["catalog", "Adicionais e complementos"],
+  ["payments", "Pix, dinheiro e cartão"],
+  ["delivery", "Entregas, rastreamento e retirada"],
+  ["ratings", "Avaliações e favoritos"],
+  ["basic", "Alertas, comandas e relatórios básicos"],
+  ["schedule", "Agendamento de pedidos"],
+  ["freight", "Regras de frete grátis"],
+  ["coupons", "Cupons"],
+  ["loyalty", "Fidelidade"],
+  ["promos", "Promoções programadas"],
+  ["combos", "Combos"],
+  ["reports", "Relatórios avançados e exportação"],
+  ["stock", "Controle de estoque"],
+  ["tables", "QR Code para mesas"],
+  ["descriptions", "Descrições com IA"],
+  ["recovery", "Recuperação de carrinho"],
+  ["campaigns", "Campanhas com consentimento"],
+  ["spotlight", "Destaque rotativo"],
+  ["roles", "Permissões por funcionário"],
+  ["kitchen", "Painel de cozinha"],
+  ["import", "Importação inteligente"],
+  ["analysis", "Análise de vendas e sugestões com IA"],
+  ["colors", "Cores personalizadas"],
+];
+const template = (name, cents, products, photos, staff, ai, support, count) => ({
+  name, cents, products, photos, staff, ai, support,
+  features: Object.fromEntries(benefits.map(([id], i) => [id, i < count])),
+});
+const defaults = {
+  inicial: template("Inicial", 0, 30, 1, 1, "Sem IA", "Normal", 7),
+  profissional: template("Profissional", 2990, 0, 3, 3, "Limitada", "Preferencial", 17),
+  premium: template("Premium", 4990, 0, 5, 10, "Avançada", "Prioritário", benefits.length),
+};
+function annualEnd(start) {
+  const d = new Date(start);
+  const month = d.getUTCMonth();
+  d.setUTCFullYear(d.getUTCFullYear() + 1);
+  if (d.getUTCMonth() !== month) d.setUTCDate(0);
+  return d.getTime();
+}
+function project(contract, now) {
+  if (!contract) return { name: "Acesso integral", cents: 0, phase: "Sem adesão" };
+  const { plan, trialEnd, founder, discount, exempt, end } = contract;
+  const promoEnd = founder ? annualEnd(trialEnd) : null;
+  if (end && now >= end) return { name: "Inicial", cents: 0, phase: "Período encerrado" };
+  const trial = now < trialEnd;
+  const promo = founder && now < promoEnd;
+  const price = promo ? Math.min(2990, plan.cents) : plan.cents;
+  return {
+    name: plan.name, founder, trialEnd: trial ? trialEnd : null, promoEnd, end, discount, exempt,
+    promoCents: promo ? price : null, regularCents: exempt ? 0 : Math.round(plan.cents * (100 - discount) / 100),
+    cents: trial || exempt ? 0 : Math.round(price * (100 - discount) / 100),
+    phase: exempt ? "Isenção" : trial ? "Degustação" : promo ? "Oferta Fundador" : "Plano previsto",
+  };
+}
+function subscriptions({ read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock, ceiling }) {
+  function validatePlan(p) {
+    fail(p && typeof p === "object", "Plano inválido.");
+    const plan = { name: text(p.name, 40, true), features: {} };
+    for (const [field, min, max] of [["cents",0,999999], ["products",0,100000],
+      ["photos",1,100], ["staff",1,10000]]) {
+      plan[field] = intIn(p[field], min, max, field);
+    }
+    for (const [field, choices] of [["ai",["Sem IA","Limitada","Avançada"]],
+      ["support",["Normal","Preferencial","Prioritário"]]]) {
+      fail(choices.includes(p[field]), "Opção inválida.");
+      plan[field] = p[field];
+    }
+    for (const [id] of benefits) {
+      fail(typeof p.features?.[id] === "boolean", "Recurso inválido.");
+      plan.features[id] = p.features[id];
+    }
+    return plan;
+  }
+  async function handle(auth, action, input = {}) {
+    const now = clock();
+    const shared = { billing: false, commission: 0, unrestricted: true, ceiling, benefits };
+    if (action === "myPlanReview" || action === "adminPlanReview") {
+      let uid;
+      if (action === "myPlanReview") {
+        uid = (await approvedStore(auth)).uid;
+      } else {
+        requireAdmin(auth);
+        uid = key(input?.uid, "Loja");
+        fail(!Object.hasOwn(Object.prototype,uid) && await read("storefronts/" + uid), "Loja inválida.");
+      }
+      return require("./shop-plan-review").review({read, uid, now, root:ROOT, benefits, defaults, ceiling});
+    }
+    if (action === "mySubscription") {
+      const { uid } = await approvedStore(auth);
+      const [plans, contract] = await Promise.all([read(ROOT + "/plans"), read(ROOT + "/stores/" + uid)]);
+      return { ...shared, plans: plans || defaults, current: project(contract, now) };
+    }
+    requireAdmin(auth);
+    const today = new Date(now - 3 * 3600000).toISOString().slice(0,10);
+    const period = input?.period ?? today.slice(0,7);
+    fail(typeof period === "string" && /^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(period), "Mês inválido.");
+    if (action === "adminSubscriptions") {
+      const [state, shops] = await Promise.all([read(ROOT), read("storefronts")]);
+      const stores = Object.entries(shops || {}).map(([uid, s]) => ({
+        record: state?.records?.[period]?.[uid] || null, uid, slug: s.slug || uid, name: s.name || s.slug || uid, current: project(state?.stores?.[uid], now),
+        planId: state?.stores?.[uid]?.planId || "", usedFounder: !!state?.founders?.[uid],
+      })).sort((a,b) => a.name.localeCompare(b.name, "pt-BR"));
+      return { ...shared, stores, period, today,
+        received: stores.reduce((v,s) => v + (s.record?.received || 0), 0),
+        tokens: stores.reduce((v,s) => v + (s.record?.tokens || 0), 0),
+        plans: state?.plans || defaults, revision: state?.revision || 0,
+        founders: Object.keys(state?.founders || {}).length,
+        monthlyCents: stores.reduce((v,s) => v + s.current.cents, 0),
+        changes: Object.values(state?.history || {}).sort((a,b) => a.at - b.at).slice(-20).reverse()
+          .map(({ at, label, reason }) => ({ at, label, reason })) };
+    }
+    fail(input && typeof input === "object", "Dados inválidos.");
+    const reason = text(input.reason, 160, true);
+    const uid = action !== "adminSavePlan" ? key(input.uid, "Loja") : null;
+    const shop = uid && await read("storefronts/" + uid);
+    if (uid) fail(shop && !Object.hasOwn(Object.prototype, uid), "Loja inválida.");
+    const result = await transact(ROOT, previous => {
+      const state = previous || { revision: 0 };
+      fail(input.revision === state.revision, "O painel mudou. Atualize antes de salvar.");
+      state.plans ||= structuredClone(defaults);
+      state.stores ||= {};
+      state.founders ||= {};
+      state.history ||= {};
+      const event = { at: now, by: auth.uid, reason };
+      if (action === "adminPlanGrants") {
+        const {features, products, unlimited} = input;
+        fail(Array.isArray(features) && features.length <= benefits.length &&
+          features.every(id => benefits.some(([k]) => k === id)), "Recurso inválido.");
+        intIn(products, 0, ceiling, "Limite individual");
+        fail(typeof unlimited === "boolean" && !(unlimited && products), "Limite incompatível.");
+        state.grants ||= {};
+        event.uid = uid;
+        event.before = state.grants[uid] || null;
+        event.label = shop.name + " · Benefícios individuais";
+        if (features.length || products || unlimited) {
+          state.grants[uid] = {features:[...new Set(features)], products, unlimited};
+        } else delete state.grants[uid];
+      } else if (action === "adminSubscriptionRecord") {
+        const received = intIn(input.received, 0, 99999999, "Valor recebido");
+        const tokens = intIn(input.tokens, 0, 1000000000, "Tokens");
+        const due = intIn(input.due, 0, 31, "Dia de vencimento");
+        if (due) fail(new Date(period + "-" + String(due).padStart(2,"0") + "T12:00:00Z").getUTCDate() === due,
+          "Dia inexistente no mês escolhido.");
+        state.records ||= {};
+        const month = state.records[period] ||= {};
+        event.before = month[uid] || null;
+        event.uid = uid;
+        event.period = period;
+        event.label = shop.name + " · Conferência " + period;
+        month[uid] = { due, tokens, received };
+      } else if (action === "adminSavePlan") {
+        const plan = validatePlan(input.plan);
+        const id = input.id ? key(input.id, "Plano") : "plano_" + (state.revision + 1);
+        if (input.id) fail(Object.hasOwn(state.plans, id), "Plano inexistente.");
+        else fail(Object.keys(state.plans).length < 50, "Limite de planos atingido.");
+        if (id === "inicial") fail(!plan.cents, "O plano Inicial é gratuito.");
+        fail(!Object.entries(state.plans).some(([k,p]) => k !== id &&
+          p.name.toLowerCase() === plan.name.toLowerCase()), "Nome já utilizado.");
+        event.before = state.plans[id] || null;
+        event.label = "Catálogo · " + plan.name;
+        event.id = id;
+        state.plans[id] = plan;
+      } else {
+        fail(uid && action === "adminAssignSubscription", "Operação inválida.");
+        const { planId, founder, exempt, discount, days, duration } = input;
+        fail(typeof founder === "boolean" && typeof exempt === "boolean", "Condição inválida.");
+        fail(planId === "" || (typeof planId === "string" && Object.hasOwn(state.plans, planId)), "Plano inválido.");
+        intIn(days, 0, 365, "Degustação");
+        intIn(duration, 0, 3650, "Duração");
+        intIn(discount, 0, 100, "Desconto");
+        fail(!duration || duration > days, "Duração deve superar a degustação.");
+        if (founder) {
+          fail(planId === "premium" && !days && !discount && !exempt && !duration, "Oferta exclusiva Premium.");
+          fail(shop.approvalStatus === "approved", "A oferta exige uma loja aprovada.");
+          fail(!state.founders[uid] && Object.keys(state.founders).length < 50, "Oferta já usada ou esgotada.");
+          state.founders[uid] = now;
+        }
+        event.before = state.stores[uid] || null;
+        event.uid = uid;
+        event.label = shop.name + " · " + (founder ? "Fundador" : state.plans[planId]?.name || "Sem adesão");
+        if (!planId) delete state.stores[uid];
+        else state.stores[uid] = {
+          planId, plan: state.plans[planId], founder, discount, exempt,
+          start: now, trialEnd: now + (founder ? 90 : days) * DAY,
+          end: duration ? now + duration * DAY : null,
+        };
+      }
+      state.history["r" + (++state.revision)] = event;
+      return state;
+    });
+    fail(result.committed && result.value, "Não foi possível registrar. Atualize o painel.");
+    return { revision: result.value.revision };
+  }
+  return handle;
+}
+module.exports = { subscriptions, project, defaults };
