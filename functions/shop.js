@@ -2676,6 +2676,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const settingsIn = input.settings ?? {};
     fail(settingsIn && typeof settingsIn === "object" && !Array.isArray(settingsIn),
       "Configurações inválidas.", "invalid-argument");
+    let orderMinutes;
+    if (settingsIn.orderMinutes !== undefined) {
+      orderMinutes = {};
+      for (const name of ["reminder", "urgent", "prepWarning", "ready", "offer", "returns"]) {
+        orderMinutes[name] = intIn(settingsIn.orderMinutes?.[name], 1, 240, "Tempo do alerta");
+      }
+      fail(orderMinutes.urgent >= orderMinutes.reminder, "Confira os tempos de alerta.", "invalid-argument");
+    }
     const editable = {
       slug, name,
       description: text(input.description ?? existing?.description, 300),
@@ -2737,6 +2745,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           }
         }
         merged.settings = {
+          ...((orderMinutes || base.settings?.orderMinutes)
+            ? { orderMinutes: orderMinutes || base.settings.orderMinutes } : {}),
           notifyNewOrder: settingsIn.notifyNewOrder !== undefined
             ? settingsIn.notifyNewOrder !== false
             : base.settings?.notifyNewOrder !== false,
@@ -3114,6 +3124,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
               : (OWNER_STATUS_LABELS[order.status] || order.status) };
   }
 
+  // Somente corridas já concluídas. Evita reler todo o histórico em cada ciclo.
+  const completedTrips = new Set();
   async function listOrders(auth, input = {}) {
     const { uid } = await approvedStore(auth);
     const limit = input.limit !== undefined ? intIn(input.limit, 1, 100, "Limite") : 50;
@@ -3123,7 +3135,27 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     orders = await Promise.all(orders.map(order => lazyExpire(order)));
     if (input.status) orders = orders.filter(order => order.status === input.status);
     orders.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-    return { orders: await Promise.all(orders.slice(0, limit).map(ownerOrderView)) };
+    const recent = orders.slice(0, limit);
+    if (input.includeActive === true) {
+      const older = orders.slice(limit).filter(o =>
+        !["expired","cancelled","rejected"].includes(o.status));
+      for (let i = 0; i < older.length; i += 20) {
+        const batch = await Promise.all(older.slice(i, i + 20).map(async o => {
+          const unpaid = o.payment?.method && o.payment.method !== "pix" &&
+            !["confirmed","paid","completed","received","settled"].includes(o.payment.status);
+          if (unpaid) return o;
+          if (["completed","delivered"].includes(o.status)) return null;
+          if (!o.deliveryOrderId) return o;
+          if (completedTrips.has(o.deliveryOrderId)) return null;
+          if (await read(`orders/${o.deliveryOrderId}/status`) !== "done") return o;
+          if (completedTrips.size >= 5000) completedTrips.clear();
+          completedTrips.add(o.deliveryOrderId);
+          return null;
+        }));
+        recent.push(...batch.filter(Boolean));
+      }
+    }
+    return { orders: await Promise.all(recent.map(ownerOrderView)) };
   }
 
   // Transição de estado do lojista dono, com a regra conferida dentro da

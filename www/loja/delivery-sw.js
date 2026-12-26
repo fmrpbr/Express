@@ -22,3 +22,21 @@ self.addEventListener('fetch', event => {
     { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }
   )));
 });
+
+self.addEventListener("push", event => {
+  let payload;
+  try { payload = event.data.json(); } catch { return; }
+  const delivery = payload.type === "announcement" && /^delivery_/.test(payload.noticeId || "");
+  event.waitUntil(self.registration.showNotification(payload.title || "Express", {
+    body: payload.body || "Abra o painel para conferir.",
+    tag: payload.tag, data: { delivery },
+  }));
+});
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.delivery ? "./" : "../", self.registration.scope);
+  event.waitUntil(self.clients.matchAll({type:"window"}).then(windows => {
+    const existing = windows.find(w => w.url === url.href);
+    return existing ? existing.focus() : self.clients.openWindow(url.href);
+  }));
+});

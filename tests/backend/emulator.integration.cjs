@@ -242,3 +242,30 @@ test('inscrição Web Push é gravada pelo comando da conta', async()=>{
   assert.equal(saved.deviceId,input.deviceId);
   assert.equal(saved.endpoint,input.endpoint);
 });
+
+test("central envia Pix apenas à loja correta, deduplica e respeita preferências", async () => {
+  const {enqueue, change} = require("../../functions/shop-alerts");
+  const {createUpdateDispatcher} = require("../../functions/notifications");
+  const after = {status:"awaiting_confirmation",storeUid:"storeA"};
+  const event = {time:new Date().toISOString(),params:{orderId:"sale1"},
+    data:{before:{val:()=>({status:"awaiting_payment"})},after:{val:()=>after}}};
+  await db.ref("shopOrders/sale1").set(after);
+  await db.ref("fcmTokens").set({storeA:{d:{token:"store-token"}},courierA:{d:{token:"other"}}});
+  await db.ref("storefronts/storeA/settings/notifyPix").set(false);
+  await enqueue(db,event);
+  assert.equal((await db.ref("pushUpdates").get()).val(),null);
+  await db.ref("storefronts/storeA/settings/notifyPix").set(true);
+  await Promise.all([enqueue(db,event),enqueue(db,event)]);
+  const queued = (await db.ref("pushUpdates").get()).val();
+  assert.equal(Object.keys(queued).length,1);
+  const sent = [];
+  const dispatch = createUpdateDispatcher(db,{send:async m=>sent.push(m)});
+  await dispatch(Object.keys(queued)[0]);
+  await dispatch(Object.keys(queued)[0]);
+  assert.deepEqual(sent.map(m=>m.token),["store-token"]);
+  assert.equal(change(null,{status:"confirmed"}),"new");
+  assert.equal(change({status:"confirmed"},{status:"confirmed"}),null);
+  assert.equal(change({}, {status:"done"},true),null);
+  assert.equal(change({}, {status:"done",manualOrigin:"loja-propria"},true),"done");
+  assert.equal(change({}, {status:"run",manualOrigin:"loja-propria",arrivedAt:1,arrivalPhase:"to-pickup"},true),"arrived");
+});

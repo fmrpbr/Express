@@ -388,3 +388,11 @@ exports.notificationTools = onCall(async request => {
     throw new HttpsError('internal','Não foi possível preparar a notificação. Tente novamente.');
   }
 });
+
+const shopAlerts = require("./shop-alerts");
+exports.onDeliveryShopAlert = onValueWritten({
+  ref: "/shopOrders/{orderId}", region: "us-central1", retry: true,
+}, event => shopAlerts.enqueue(db, event));
+exports.onDeliveryTripAlert = onValueUpdated({
+  ref: "/orders/{orderId}", region: "us-central1", retry: true,
+}, event => shopAlerts.enqueue(db, event, true));

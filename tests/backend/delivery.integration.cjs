@@ -122,6 +122,14 @@ test(
     const sale = await call("createOrder", cash);
     assert.equal(sale.totalCents, quote.totalCents);
     assert.equal(sale.payment.method, "cash");
+    const times = { reminder: 2, urgent: 8, prepWarning: 5, ready: 3, offer: 5, returns: 10 };
+    const configured = await owner("saveStore", { settings: { orderMinutes: times } });
+    assert.deepEqual(configured.storefront.settings.orderMinutes, times);
+    await assert.rejects(owner("saveStore", { settings: { orderMinutes: { ...times, urgent: 0 } } }));
+    await db.ref("shopOrders/recent").set({ id:"recent", storeUid:"loja1", status:"expired", createdAt:NOW+1000 });
+    const list = await owner("listOrders", { limit:1, includeActive:true });
+    assert.ok(list.orders.some(o=>o.id===sale.id));
+    assert.ok(!list.orders.some(o=>o.id===order.id));
     const dispatch = await owner("markReady", { orderId: sale.id });
     const trip = (await db.ref("orders/" + dispatch.deliveryOrderId).get()).val();
     assert.equal(trip.fee, 13);
