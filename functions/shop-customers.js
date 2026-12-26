@@ -293,8 +293,11 @@ function createCustomerBase(deps) {
     const now = clock();
     const path = crossPath(phone);
     if (revoke) {
+      const before = await read(path);
       const { committed } = await transact(path, current =>
         owns(current, proof, now) ? null : undefined);
+      if (committed && before?.account) await transact(`shopDeliveryAccounts/${before.account}`,
+        current => current?.binding === before.binding ? null : undefined);
       return { granted: false, revoked: committed };
     }
     if (!granted) return { granted: false };
@@ -443,6 +446,7 @@ function createCustomerBase(deps) {
             .slice(0, MAX_FAVORITES);
         } else {
           // Sem reaproveitamento: não guarda endereço, histórico nem favoritos.
+          delete next.recoveryBinding;
           next.addresses = [];
           next.favorites = [];
           next.preferences = {};
@@ -524,6 +528,51 @@ function createCustomerBase(deps) {
       express: sameOrigin(express, storeUid, slug) ? express : null };
   }
 
+  const audience = ["new", "second", "regular", "inactive30", "inactive60", "inactive90"];
+  function matchesAudience(profile, segment, now) {
+    const history = profile.summary;
+    if (!history?.orders || !profile.consents?.reuse?.granted) return false;
+    if (segment === "new") return history.firstOrderAt >= now - 30 * DAY;
+    if (segment === "second") return history.orders === 1;
+    if (segment === "regular") return history.orders >= 3;
+    return audience.includes(segment) && history.lastOrderAt <= now - Number(segment.slice(8)) * DAY;
+  }
+
+  // Uma vitrine de cupom por loja. Não muda as condições do cupom e não
+  // transmite mensagens, listas de contatos ou identificadores ao lojista.
+  async function campaign(auth, input = {}) {
+    const { uid } = await approvedStore(auth);
+    const now = clock();
+    const path = `shopDeliveryCampaigns/${uid}`;
+    if (input.stop === true) {
+      await db.ref(path).set(null);
+      return { campaign: null };
+    }
+    fail(audience.includes(input.segment) && typeof input.code === "string",
+      "Selecione o público e o cupom.", "invalid-argument");
+    const all = await read(`shopCoupons/${uid}`) || {};
+    const coupon = Object.values(all).find(c => c.code === input.code);
+    fail(coupon && coupon.active !== false && (!coupon.startsAt || coupon.startsAt <= now) &&
+      (!coupon.endsAt || coupon.endsAt > now) && (!coupon.maxUses || (coupon.usedCount || 0) < coupon.maxUses),
+      "Escolha um cupom vigente.", "failed-precondition");
+    const entry = { segment: input.segment, code: coupon.code, start: now,
+      end: Math.min(now + 7 * DAY, coupon.endsAt || Infinity) };
+    const result = await transact(path, current => current?.end > now ? undefined : entry);
+    fail(result.committed, "Encerre a campanha atual primeiro.", "failed-precondition");
+    return { campaign: entry };
+  }
+
+  async function appOffers(input = {}) {
+    const { storeUid, profile, now } = await profileByProof(input);
+    fail(profile && typeof input.enabled === "boolean", "Escolha inválida.", "invalid-argument");
+    const result = await transact(`shopCustomers/${storeUid}/${profile.id}`, current =>
+      owns(current, input.customerToken, now) ? { ...current,
+        inAppOffers: { granted: input.enabled, at: now, expiresAt: input.enabled ? now + OFFERS_TTL_MS : now,
+          version: 1 } } : undefined);
+    fail(result.committed, "Sessão expirada.", "permission-denied");
+    return { enabled: input.enabled };
+  }
+
   async function customerProfile(input = {}) {
     const { storeUid, storefront, profile, express, cross, now } =
       await profileByProof(input);
@@ -539,7 +588,13 @@ function createCustomerBase(deps) {
       .map(coupon => ({ code: coupon.code, type: coupon.type,
         value: coupon.value, minOrderCents: coupon.minOrderCents || 0,
         endsAt: coupon.endsAt || null }));
+    const optedIn = profile?.inAppOffers?.granted === true && profile.inAppOffers.expiresAt > now;
+    const offer = optedIn && storefront.approvalStatus === "approved"
+      ? await read(`shopDeliveryCampaigns/${storeUid}`) : null;
+    const highlight = offer?.end > now && matchesAudience(profile, offer.segment, now)
+      ? coupons.find(c => c.code === offer.code) : null;
     return {
+      inAppOffers: optedIn, highlightedCoupon: highlight || null,
       coupons,
       // Fidelidade desta loja para este cliente (progresso só com
       // consentimento de guardar dados; ver shop-loyalty.js).
@@ -618,6 +673,7 @@ function createCustomerBase(deps) {
           };
           next.optOutAt = consent.storeOffers ? null : now;
           if (!consent.reuse) {
+            delete next.recoveryBinding;
             next.addresses = []; next.favorites = []; next.preferences = {};
             next.summary = null; next.lastOrder = null; next.orders = [];
           }
@@ -699,6 +755,101 @@ function createCustomerBase(deps) {
     return { record, now };
   }
 
+  // Uma identidade verificada só recupera um perfil vinculado antes, no
+  // aparelho reconhecido. Nunca localizar ou mesclar históricos por telefone.
+  async function deliveryAccount(auth, input = {}) {
+    const now = clock();
+    const claims = auth?.token;
+    const provider = claims?.firebase?.sign_in_provider;
+    const google = provider === "google.com" && claims.email_verified === true;
+    const phone = provider === "phone" && claims.phone_number;
+    fail(auth?.uid && (google || phone) && Number.isFinite(claims.auth_time) &&
+      Math.abs(now - claims.auth_time * 1000) <= 600000,
+      "Entre novamente com Google ou telefone verificado.", "unauthenticated");
+    const owner = sha256("delivery:" + auth.uid);
+    const path = `shopDeliveryAccounts/${owner}`;
+    const link = await read(path);
+    const existing = link ? await read(`shopExpressReuse/${link.key}`) : null;
+    const active = existing?.account === owner && existing.binding === link?.binding;
+    if (input.operation === "status") return { linked: Boolean(active) };
+    fail(input.confirm === true, "Confirme a operação.", "failed-precondition");
+    if (input.operation === "link") {
+      const { record } = await expressSession(input);
+      fail(crossActive(record, now) && (!phone ||
+        claims.phone_number === "+55" + record.phone), "Confira a conta e o perfil.", "permission-denied");
+      const key = phoneHash(record.phone);
+      fail(!active, "A conta já tem um perfil.", "failed-precondition");
+      const binding = crypto.randomBytes(24).toString("hex");
+      // Adesão individual no aparelho de origem. Só o cliente que apresenta
+      // as duas sessões pode incluir o histórico de uma loja no vínculo.
+      const proofs = input.stores ?? [];
+      fail(Array.isArray(proofs) && proofs.length <= 20, "Selecione até 20 lojas.", "invalid-argument");
+      const stores = [];
+      for (const item of proofs) {
+        fail(typeof item?.slug === "string" && /^[a-z0-9-]{1,40}$/.test(item.slug),
+          "Loja inválida.", "invalid-argument");
+        const { profile, storeUid } = await profileByProof({ slug: item.slug, customerToken: item.customerToken });
+        fail(profile?.phone === record.phone && profile.consents?.reuse?.granted === true,
+          "O perfil da loja precisa da mesma identificação e permissão de histórico.", "permission-denied");
+        if (!stores.some(st => st.storeUid === storeUid)) {
+          stores.push({ storeUid, id: profile.id, slug: item.slug, proof: item.customerToken });
+        }
+      }
+      const reservation = await transact(path, current =>
+        (current?.binding || null) === (link?.binding || null)
+          ? { key, binding, stores: stores.map(({ storeUid, id, slug }) => ({ storeUid, id, slug })) } : undefined);
+      fail(reservation.committed, "Tente novamente.", "aborted");
+      const result = await transact(crossPath(record.phone), current =>
+        owns(current, input.expressToken, now) && (!current.account || current.account === owner)
+          ? { ...current, account: owner, binding } : undefined);
+      if (!result.committed) {
+        await transact(path, current => current?.binding === binding ? link || null : undefined);
+        fail(false, "O perfil não está disponível para vínculo.", "failed-precondition");
+      }
+      let included = 0;
+      for (const st of stores) {
+        const saved = await transact(`shopCustomers/${st.storeUid}/${st.id}`, current =>
+          owns(current, st.proof, now) && current.consents?.reuse?.granted
+            ? { ...current, recoveryBinding: binding } : undefined);
+        if (saved.committed) included++;
+      }
+      return { linked: true, included };
+    }
+    fail(active, "Nenhum perfil vinculado.", "failed-precondition");
+    const restore = input.operation === "restore";
+    fail(restore || input.operation === "unlink", "Operação inválida.", "invalid-argument");
+    const token = link.key + "." + crypto.randomBytes(32).toString("hex");
+    const result = await transact(`shopExpressReuse/${link.key}`, current => {
+      if (current?.account !== owner || current.binding !== link.binding) return undefined;
+      if (!restore) {
+        const { account, binding, ...rest } = current;
+        return rest;
+      }
+      if (!crossActive(current, now) || (phone && claims.phone_number !== "+55" + current.phone)) return undefined;
+      return { ...current, tokenHashes: [
+        ...(current.tokenHashes || []).filter(t => t.expiresAt > now),
+        { hash: sha256(token), createdAt: now, expiresAt: now + TOKEN_TTL_MS },
+      ].slice(-3) };
+    });
+    fail(result.committed, "Vínculo indisponível.", "failed-precondition");
+    if (!restore) await transact(path, current => current?.binding === link.binding ? null : undefined);
+    if (!restore) return { linked: false };
+    const stores = [];
+    for (const st of link.stores || []) {
+      if (await read(`shopSlugs/${st.slug}`) !== st.storeUid) continue;
+      const customerToken = st.id + "." + crypto.randomBytes(32).toString("base64url");
+      const saved = await transact(`shopCustomers/${st.storeUid}/${st.id}`, current => {
+        if (current?.recoveryBinding !== link.binding || !current.consents?.reuse?.granted ||
+            current.phone !== result.value.phone || (current.lastSeenAt || current.createdAt) + PROFILE_TTL_MS <= now) return undefined;
+        const tokenHashes = (current.tokenHashes || []).filter(t => t.expiresAt > now);
+        tokenHashes.push({ hash: sha256(customerToken), createdAt: now, expiresAt: now + TOKEN_TTL_MS });
+        return { ...current, tokenHashes: tokenHashes.slice(-3) };
+      });
+      if (saved.committed) stores.push({ slug: st.slug, customerToken });
+    }
+    return { expressToken: token, favorites: result.value.favoriteStores || [], stores };
+  }
+
   async function enableExpressProfile(input = {}) {
     const { profile, storefront } = await profileByProof(input);
     fail(profile && input.crossStore === true, "Confirme o uso entre lojas.", "failed-precondition");
@@ -718,6 +869,12 @@ function createCustomerBase(deps) {
     let profile = record;
     if (edit) {
       const changes = {};
+      if (input.favorites !== undefined) {
+        fail(Array.isArray(input.favorites) && input.favorites.length <= 30 &&
+          input.favorites.every(x => typeof x === "string" && /^[a-z0-9-]{1,40}$/.test(x)),
+          "Favoritas inválidas.", "invalid-argument");
+        changes.favoriteStores = [...new Set(input.favorites)];
+      }
       if (input.name !== undefined) changes.name = text(input.name, 120, true);
       if (input.addresses !== undefined) {
         changes.addresses = validAddresses(input.addresses, now);
@@ -730,7 +887,7 @@ function createCustomerBase(deps) {
       fail(result.committed, "Sessão expirada.", "permission-denied");
       profile = result.value;
     }
-    return { name: profile.name, phone: profile.phone, ...publicCross(profile, now) };
+    return { name: profile.name, phone: profile.phone, favorites: profile.favoriteStores || [], ...publicCross(profile, now) };
   }
 
   async function crossStoreSuggestion(input = {}) {
@@ -791,7 +948,7 @@ function createCustomerBase(deps) {
 
   return {
     CONSENT_TEXTS, CONSENT_VERSION, parseConsent, recordOrderCustomer,
-    profileByProof, customerIdFor,
+    profileByProof, customerIdFor, deliveryAccount, campaign, appOffers,
     customerProfile, updateCustomerProfile, deleteCustomerProfile,
     exportCustomerData, crossStoreSuggestion, revokeCrossStore, expressProfile, enableExpressProfile,
     listCustomers, exportCustomers: privateContacts, recordCustomerOutreach: privateContacts,

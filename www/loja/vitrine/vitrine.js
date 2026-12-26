@@ -181,6 +181,7 @@ async function loadDetails(queue) {
       const info = await callShop("getStorefront", { slug: st.slug });
       st.hours = info.hours;
       st.areas = info.areas;
+      st.menu = info.products || [];
       st.products = (info.products || []).map(item => item.name).join(" ");
       if (typeof info.acceptingOrders === "boolean") st.acceptingOrders = info.acceptingOrders;
     } catch { /* conserva o resumo público */ }
@@ -195,6 +196,27 @@ function matchesCategory(st) {
   return !category || tags.some(t => aliases[norm(category)]?.test(t) || t.includes(norm(category)));
 }
 
+function recommendations(list, query) {
+  const favs = favoriteSlugs();
+  const chosen = list.filter(st => favs.includes(st.slug));
+  $("personal").hidden = Boolean(query || category || filter || !chosen.length);
+  if (!$("personal").hidden) rail($("favorites-rail"), chosen);
+  const box = $("compare");
+  box.hidden = true;
+  if (query.length < 2) return;
+  const matches = list.flatMap(st => (st.menu || [])
+    .filter(p => p.available !== false && norm(p.name).includes(query) && Number.isInteger(p.priceCents))
+    .map(p => ({ st, name: p.name, price: p.promoPriceCents ?? p.priceCents })))
+    .sort((a,b) => a.price - b.price).slice(0, 5);
+  if (!matches.length) return;
+  box.hidden = false;
+  box.innerHTML = `<strong>Muse · comparar produtos</strong>
+    <p class="muted">Preço inicial do cardápio, sem adicionais e entrega. Confira a quantidade e as opções na loja.</p>
+    ${matches.map(({ st, name, price }) => `<a class="relationship-row" href="${esc(st.link)}">
+      <span>${esc(name)}<small>${esc(st.name)} · ${st.acceptingOrders ? "Aberta" : "Indisponível"}</small></span>
+      <b>${brl(price)}</b></a>`).join("")}`;
+}
+
 function render() {
   const q = norm($("busca").value.trim());
   const list = stores.filter((st) =>
@@ -203,10 +225,13 @@ function render() {
     (filter !== "abertas" || st.acceptingOrders) &&
     (filter !== "ofertas" || st.hasPromotion || st.freeDelivery));
   const ord = $("ordenar").value;
-  list.sort((a, b) => ord === "nome" ? a.name.localeCompare(b.name)
+  const free = st => listedFee(st) === 0 || (st.freeDelivery && ($("bairro").selectedIndex <= 0 || Boolean(deliveryArea(st))));
+  list.sort((a, b) => ord === "gratis" ? Number(free(b)) - Number(free(a))
+    : ord === "nome" ? a.name.localeCompare(b.name)
     : ord === "taxa" ? (listedFee(a) ?? 1e9) - (listedFee(b) ?? 1e9)
     : ord === "tempo" ? (a.prepMinutes ?? 999) - (b.prepMinutes ?? 999)
     : Number(b.acceptingOrders) - Number(a.acceptingOrders) || b.productCount - a.productCount);
+  recommendations(list, q);
   $("lista").innerHTML = list.length
     ? list.map((st) => `<div class="card">${logo(st)}
         <a class="card-main" href="${esc(st.link)}"><span class="card-body"><h3>${esc(st.name)}</h3>
@@ -412,6 +437,10 @@ async function renderPerfil() {
       centralProfile = { slug: CENTRAL, token, profile, store: { name: "Express Delivery · entre lojas" } };
     } catch { /* Exibe aviso e mantém a sessão para nova tentativa. */ }
   }
+  $("recover-stores").innerHTML = centralProfile ? profiles.filter(p =>
+    p.profile.phone === centralProfile.profile.phone && p.profile.consents?.reuse?.granted)
+    .map(p => `<label class="switch-row"><input type="checkbox" data-recover-store="${esc(p.slug)}">
+      <span>Incluir ${esc(p.store.name)}</span></label>`).join("") : "";
   const choices = localChoices();
   const favs = favoriteSlugs();
   if (!token && !profiles.length && !choices.length && !favs.length) {
@@ -440,6 +469,7 @@ async function renderPerfil() {
       (p.loyalty.benefits || []).length))
     .map((p) => ({ slug: p.slug, storeName: p.store?.name || p.slug,
       loyalty: p.loyalty }));
+  const offers = profiles.filter(p => p.highlightedCoupon);
   const loyaltyBenefitCount = loyaltyStores.reduce(
     (sum, entry) => sum + (entry.loyalty.benefits || []).length, 0);
   const favStores = favs.map((slug) =>
@@ -463,6 +493,17 @@ async function renderPerfil() {
       </details>
     </article>` : ""}
     <div class="menu-card">
+      <details class="menu-item club">${menuRow(ICON.ticket, "Express Club", offers.length + loyaltyBenefitCount || "")}
+        <div class="menu-body"><p>Benefícios das lojas, sem mensalidade. Consulte códigos e regras em Fidelidade e Promoções.</p>
+        ${offers.map(p => `<div class="coupon"><strong>${esc(p.store.name)} · oferta para você</strong>
+          <span class="coupon-code">${esc(p.highlightedCoupon.code)}
+            <button type="button" class="btn-soft" data-copy-coupon="${esc(p.highlightedCoupon.code)}">Copiar</button></span></div>`).join("")}
+        ${loyaltyStores.map(({storeName,loyalty}) => `<div class="coupon"><strong>${esc(storeName)}</strong>
+          ${loyalty.enabled ? `<progress max="${Number(loyalty.ordersRequired) || 1}" value="${Number(loyalty.progress) || 0}"></progress>` : ""}
+          <span>${esc(loyalty.message || "")}</span>
+          ${(loyalty.benefits || []).map(b => `<span>${esc(b.benefitLabel)} · vence em ${esc(fmtDate(b.expiresAt))}</span>`).join("")}</div>`).join("")}
+        ${!offers.length && !loyaltyStores.length ? "<p>Nenhum benefício disponível no momento.</p>" : ""}</div>
+      </details>
       <details class="menu-item">${menuRow(ICON.bag, "Meus pedidos", allOrders.length || "")}
         <div class="menu-body">${allOrders.length
           ? allOrders.map(orderCard).join("")
@@ -512,7 +553,7 @@ async function renderPerfil() {
             <button type="button" class="fav-btn on" data-fav="${esc(st.slug)}"
               aria-pressed="true" aria-label="Remover ${esc(st.name)} das favoritas">${svg(ICON.heart)}</button></div>`).join("")
           : "<p>Toque no coração de uma loja para guardá-la aqui, neste aparelho.</p>"}
-        <p class="muted">Favoritas ficam guardadas só neste aparelho.</p></div>
+        ${centralProfile ? '<button data-sync-favorites class="btn-soft">Salvar favoritas no perfil Express</button>' : '<p class="muted">Favoritas ficam guardadas só neste aparelho.</p>'}</div>
       </details>
     </div>
     <div class="menu-card">
@@ -523,6 +564,7 @@ async function renderPerfil() {
         ${profiles.map((p) => { const c = consentOf(p); return `
           <h4>${esc(p.store?.name || p.slug)}</h4>
           ${switchRow(p.slug, "reuse", "Guardar meus dados nesta loja para pedir mais rápido", c.reuse, ICON.user)}
+          ${switchRow(p.slug, "inApp", "Receber destaques no Express Club por 12 meses com base nos pedidos guardados", p.inAppOffers, ICON.ticket)}
           ${switchRow(p.slug, "storeOffers", "Receber ofertas desta loja no WhatsApp", c.storeOffers, ICON.chat)}`; }).join("")}
         ${profiles.length ? (() => { const c = consentOf(profiles[0]); return `
           <h4>Express Delivery</h4>
@@ -636,6 +678,19 @@ document.addEventListener("click", async (e) => {
     toggleFavorite(favBtn.dataset.fav);
     render();
     if (!$("view-perfil").hidden) renderPerfil();
+    return;
+  }
+  if (e.target.closest("[data-sync-favorites]") && centralProfile) {
+    const favorites = [...new Set([...favoriteSlugs(), ...(centralProfile.profile.favorites || [])])];
+    if (favorites.length > 30) { alert("O perfil aceita até 30 favoritas."); return; }
+    if (!confirm("Combinar as favoritas deste aparelho com as do perfil Express?")) return;
+    try {
+      await callShop("updateExpressProfile", { expressToken: centralProfile.token, favorites });
+      localStorage.setItem(FAV_KEY, JSON.stringify(favorites));
+      await renderPerfil();
+      render();
+      alert("Favoritas salvas no perfil Express.");
+    } catch { alert("Não foi possível sincronizar as favoritas."); }
     return;
   }
   const copyBtn = e.target.closest("[data-copy-coupon]");
@@ -763,6 +818,18 @@ document.addEventListener("change", async (e) => {
   const name = input.dataset.consent;
   const entry = (profilesLoaded || []).find((x) => x.slug === slug);
   const msg = document.querySelector(".profile-msg");
+  if (name === "inApp" && entry) {
+    input.disabled = true;
+    try {
+      await callShop("appOffers", { slug, customerToken: entry.token, enabled: input.checked });
+      profilesLoaded = null;
+      await renderPerfil();
+    } catch {
+      input.checked = !input.checked;
+      if (msg) msg.textContent = "Não foi possível salvar a escolha.";
+    } finally { input.disabled = false; }
+    return;
+  }
   if (name === "crossStore") {
     input.disabled = true;
     try {

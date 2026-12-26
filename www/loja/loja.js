@@ -1613,6 +1613,7 @@ function applyMyStore(data) {
   dash.products = (Array.isArray(data?.products) ? data.products : [])
     .map((p) => ({ ...p, featured: p.featured === true,
       optionGroups: Array.isArray(p.optionGroups) ? p.optionGroups : [] }));
+  if (data && "campaign" in data) dash.campaign = data.campaign;
   if (Array.isArray(data?.coupons)) dash.coupons = data.coupons;
   if (data?.loyaltyUsage) dash.loyaltyUsage = data.loyaltyUsage;
   dash.promotions = Array.isArray(data?.promotions) ? data.promotions : [];
@@ -3126,13 +3127,34 @@ const PROMO_ORIGINS = [
   ["google", "Google"], ["panfleto", "Panfleto"], ["muse", "Muse (conversa)"],
   ["loja-chat", "Chat da loja"],
 ];
+const campaignSegments = {
+  new: "Novos em 30 dias", second: "Uma compra", regular: "Três compras ou mais",
+  inactive30: "Inativos há 30 dias", inactive60: "Inativos há 60 dias", inactive90: "Inativos há 90 dias",
+};
+function campaignHtml() {
+  const current = dash.campaign;
+  const coupons = dash.coupons.filter(c => c.active !== false);
+  return `<div class="panel"><div class="panel-head"><h2>Marketing · Express Club</h2></div>
+    <p class="fine">Destaque um cupom por até sete dias para clientes que autorizaram ofertas no aplicativo. O público usa o histórico de pedidos guardados. O cupom continua público. Sem disparos externos.</p>
+    ${current?.end > Date.now() ? `<p><strong>${esc(current.code)}</strong> · ${esc(campaignSegments[current.segment])} · até ${fmtDate(current.end)}</p>
+      <button type="button" class="btn-ghost" data-action="campaign-stop">Encerrar campanha</button>`
+      : coupons.length ? `<form class="dash-form" data-form="campaign">
+      <label>Público<select name="segment">${Object.entries(campaignSegments).map(([key,label]) =>
+        `<option value="${key}">${label}</option>`).join("")}</select></label>
+      <label>Cupom<select name="code">${coupons.map(c =>
+        `<option>${esc(c.code)}</option>`).join("")}</select></label>
+      <button type="submit" class="btn-primary">Revisar campanha</button></form>`
+      : '<button class="btn-soft" data-action="section" data-section="cupons">Criar cupom</button>'}
+    </div>`;
+}
 function renderDivulgacao() {
   const slug = dash.store.slug;
   const selected = dash.promoOrigin || "instagram";
   const link = slug ? Modo.originLink(slug, selected, location.origin) : "";
   const qr = link && window.LojaQr ? window.LojaQr.svg(link, 240) : "";
   dashPanel("divulgacao").innerHTML = `
-    <h2 class="sec-title">Divulgação</h2>
+    <h2 class="sec-title">Marketing e divulgação</h2>
+    ${campaignHtml()}
     <p class="sec-sub">QR Code e links com origem: você mede visitas, pedidos e valor de cada canal nos Relatórios.</p>
     ${slug ? `<div class="dash-cols">
       <div class="panel"><div class="panel-head"><h2>QR Code da loja</h2></div>
@@ -3230,6 +3252,27 @@ function renderClientes() {
     </div>`;
 }
 
+function salesInsights(stats) {
+  const c = stats?.comparison;
+  if (!c) return "";
+  const delta = stats.period.revenueCents - c.previousCents;
+  const change = c.previousCents ? (delta / c.previousCents).toLocaleString("pt-BR",
+    { style:"percent", maximumFractionDigits:1, signDisplay:"exceptZero" }) : "Sem base percentual";
+  const max = Math.max(1, ...c.trend.map(b => b.revenueCents));
+  const best = stats.period.topProducts?.[0];
+  return `<div class="panel"><div class="panel-head"><h2>Evolução das vendas</h2>
+    <strong class="sales-change">${change}</strong></div>
+    <p class="fine">Período anterior · ${centsMoney(c.previousCents)} em ${c.previousOrders} pedidos totais</p>
+    <div class="sales-trend" aria-hidden="true">${c.trend.map(b => `<span title="${fmtDate(b.start)} · ${centsMoney(b.revenueCents)}" style="height:${100*b.revenueCents/max}%"></span>`).join("")}</div>
+    <details><summary>Receita e pedidos por intervalo de 24 horas</summary>
+    ${c.trend.map(b => `<p class="fine">${fmtDate(b.start)} · ${b.orders} pedidos · ${centsMoney(b.revenueCents)}</p>`).join("")}</details>
+    <p>Cancelados ou recusados · ${c.cancelled}</p>
+    <div class="merchant-tip"><strong>Muse · sugestão da loja</strong>
+    <p>${c.peakHour == null ? "Aguardando pedidos para identificar o horário de maior movimento." :
+      `O maior volume começou às ${c.peakHour}h, no horário de Brasília. Confira a equipe e o estoque${best ? " de " + esc(best.name) : ""} antes desse horário.`}</p></div>
+    </div>`;
+}
+
 function renderRelatorios() {
   const stats = dash.stats;
   dashPanel("relatorios").innerHTML = `
@@ -3249,6 +3292,7 @@ function renderRelatorios() {
         <div class="stat-card"><span>Fidelidade (custo da loja)</span><strong>${centsMoney(stats.period.loyaltyDiscountCents || 0)}</strong><small>${stats.period.loyaltyOrders || 0} pedido(s) com benefício no período${stats.period.loyaltyGiftOrders ? ` · ${stats.period.loyaltyGiftOrders} com brinde` : ""}</small></div>
         <div class="stat-card"><span>Promoções (combos e descontos)</span><strong>${centsMoney(stats.period.promotionDiscountCents || 0)}</strong><small>${stats.period.promotionOrders || 0} pedido(s) com promoção no período · custo da loja</small></div>
       </div>
+      ${salesInsights(stats)}
       <div class="panel"><div class="panel-head"><h2>Por forma de pagamento · retirada x entrega</h2></div>
         ${paymentReportHtml(stats.period)}</div>
       <div class="panel"><div class="panel-head"><h2>Mais pedidos no período</h2></div>
@@ -3353,6 +3397,7 @@ function adminStoreListHtml() {
     if (status !== "blocked") actions.push(
       `<button class="btn-danger" type="button" data-action="admin-review"
         data-id="${esc(store.storeUid)}" data-status="blocked">Bloquear</button>`);
+    actions.push(`<button class="btn-soft" type="button" data-action="admin-sales" data-id="${esc(store.storeUid)}">Vendas · 30 dias</button>`);
     actions.push(`<button class="btn-ghost" type="button" data-rv-admin-store="${esc(store.storeUid)}" data-rv-admin-name="${esc(store.name || "")}">Avaliações</button>`);
     return `<article class="approval-card">
       <div class="approval-head">
@@ -3381,6 +3426,11 @@ function renderAprovacoes() {
     ["blocked", "Bloqueadas"], ["all", "Todas"]];
   panel.innerHTML = `
     <h2 class="sec-title">Lojas e aprovações</h2>
+    ${dash.adminSummary ? `<div class="dash-grid">${Object.entries({ approved:"Aprovadas", pending:"Pendentes", blocked:"Bloqueadas", paused:"Aprovadas em pausa" }).map(([key,label]) =>
+      `<div class="stat-card"><span>${label}</span><strong>${Number(dash.adminSummary[key])}</strong></div>`).join("")}</div>
+    <details class="panel"><summary>Lojas aprovadas por cidade</summary>
+      ${Object.entries(dash.adminSummary.cities).map(([city,n]) =>
+        `<div class="relationship-row">${esc(city)}<b>${Number(n)}</b></div>`).join("")}</details>` : ""}
     <p class="sec-sub">Gestão das lojas próprias da Express: aprove, bloqueie, volte para pendente ou pause uma loja. Catálogo, Pix e horários são do lojista.</p>
     <div class="panel"><div class="panel-head"><h2>Lojas próprias</h2>
       <button class="btn-ghost" type="button" data-action="admin-refresh">Atualizar</button></div>
@@ -3485,6 +3535,7 @@ async function loadAdminStores() {
   try {
     const result = await callShop("listStoreApprovals",
       { approvalStatuses: ["pending", "approved", "blocked"] });
+    dash.adminSummary = result?.summary;
     dash.adminStores = Array.isArray(result?.stores) ? result.stores : [];
     return true;
   } catch (error) {
@@ -3850,6 +3901,25 @@ async function reloadMyStore() {
 }
 
 const dashActions = {
+  "admin-sales": async btn => {
+    if (!dash.isAdmin || dash.mode !== "real") return;
+    btn.disabled = true;
+    try {
+      const data = await callShop("adminStoreSales", { storeUid: btn.dataset.id });
+      if (!btn.isConnected) return;
+      const card = btn.closest(".approval-card");
+      const detail = card.querySelector(".sales-detail") || document.createElement("p");
+      detail.className = "sales-detail merchant-tip";
+      detail.textContent = `Últimos 30 dias · ${data.orders} pedidos, ${data.accepted} aceitos. Total bruto dos aceitos com taxas: ${centsMoney(data.grossCents)}. ${data.pickup} retiradas e ${data.delivery} entregas.`;
+      card.append(detail);
+    } finally { btn.disabled = false; }
+  },
+  "campaign-stop": async () => {
+    if (!confirm("Encerrar o destaque agora? O cupom continuará disponível.")) return;
+    if (!isDemoDash()) await callShop("deliveryCampaign", { stop: true });
+    dash.campaign = null;
+    renderDivulgacao();
+  },
   "image-remove": (btn) => handleImageRemove(btn),
   section: (btn) => setDashSection(btn.dataset.section),
   "view-customer": () => setView(false),
@@ -4285,6 +4355,13 @@ function syncImportDraftFromDom() {
 }
 
 const dashForms = {
+  campaign: async form => {
+    const { code, segment } = Object.fromEntries(new FormData(form));
+    if (!confirm(`Destacar ${code} para o grupo “${campaignSegments[segment]}” por até sete dias?`)) return;
+    dash.campaign = isDemoDash() ? { code, segment, end: Date.now() + 604800000 } :
+      (await callShop("deliveryCampaign", { code, segment })).campaign;
+    renderDivulgacao();
+  },
   store: async (form) => {
     const data = new FormData(form);
     const name = String(data.get("name") || "").trim();
@@ -5138,6 +5215,7 @@ async function loadRealDashboard(user, force = false) {
     dash.mode = "real";
     applyMyStore(data); // já sincroniza a visão do cliente com a loja real
     dash.hasStorefront = Boolean(data?.storefront);
+    dash.campaign = data?.campaign;
     dash.coupons = Array.isArray(data?.coupons) ? data.coupons : [];
     if (!dash.zones.length) {
       try {

@@ -2547,6 +2547,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       storefront?.cityId || City.cityForProfile(profile), now);
     return {
       loyalty: loyalty.publicConfig(storefront),
+      campaign: await read(`shopDeliveryCampaigns/${uid}`),
       loyaltyUsage: await loyalty.usageStats(uid),
       rating: await reviews.publicSummary(uid),
       coupons: Object.entries(coupons || {})
@@ -2773,7 +2774,37 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           Object.keys(storefront.hours).length),
       };
     }));
-    return { stores };
+    const summary = { approved: 0, blocked: 0, pending: 0, paused: 0, cities: {} };
+    const cities = new Map();
+    for (const st of Object.values(storefronts).filter(Boolean)) {
+      const status = st.approvalStatus || "pending";
+      if (["approved", "blocked", "pending"].includes(status)) summary[status]++;
+      if (status !== "approved") continue;
+      if (st.paused || Number(st.pauseUntil) > clock()) summary.paused++;
+      const city = st.city || (st.cityId === City.PILOT ? "Aracruz" : st.cityId || "Sem cidade");
+      cities.set(city, (cities.get(city) || 0) + 1);
+    }
+    summary.cities = Object.fromEntries(cities);
+    return { stores, summary };
+  }
+
+  // Consulta explícita por estabelecimento com o índice storeUid existente.
+  async function adminStoreSales(auth, input = {}) {
+    requireAdmin(auth);
+    const uid = key(input.storeUid, "Loja");
+    const since = clock() - 30 * 86400000;
+    const snapshot = await db.ref("shopOrders").orderByChild("storeUid").equalTo(uid).once("value");
+    const totals = { orders: 0, accepted: 0, pickup: 0, delivery: 0, grossCents: 0 };
+    for (const order of Object.values(snapshot.val() || {})) {
+      if (order.storeUid !== uid || !(order.createdAt >= since)) continue;
+      totals.orders++;
+      if (!["confirmed", "preparing", "ready", "dispatched", "completed"].includes(order.status)) continue;
+      totals.accepted++;
+      totals.grossCents += order.totalCents || 0;
+      if (order.fulfillment === "pickup") totals.pickup++;
+      else totals.delivery++;
+    }
+    return totals;
   }
 
   async function approveStore(auth, input = {}) {
@@ -3624,7 +3655,23 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         conversionPercent: entry.origin !== "muse" && entry.visits
           ? Math.round(entry.orders / entry.visits * 1000) / 10 : null }))
       .sort((a, b) => b.revenueCents - a.revenueCents || b.orders - a.orders || b.visits - a.visits);
+    const previous = withFlags.filter(({ order }) => order.createdAt >= periodStart - days * 86400000 &&
+      order.createdAt < periodStart);
+    const trend = Array.from({ length: days }, (_, i) => ({
+      start: periodStart + i * 86400000, orders: 0, revenueCents: 0,
+    }));
+    const hours = Array(24).fill(0);
+    const hourFormat = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Sao_Paulo", hour: "2-digit", hourCycle: "h23" });
+    for (const { order } of period) {
+      const bucket = trend[Math.min(days - 1, Math.floor((order.createdAt - periodStart) / 86400000))];
+      bucket.orders++;
+      if (paid(order)) bucket.revenueCents += order.totalCents || 0;
+      hours[Number(hourFormat.format(order.createdAt))]++;
+    }
     return {
+      comparison: { previousCents: revenue(previous), previousOrders: previous.length, trend,
+        peakHour: period.length ? hours.indexOf(Math.max(...hours)) : null,
+        cancelled: period.filter(({order}) => ["cancelled", "rejected"].includes(order.status)).length },
       reviewsSummary: await reviews.publicSummary(uid),
       origins,
       today: {
@@ -3695,6 +3742,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "updateCustomerProfile": return customers.updateCustomerProfile(input);
       case "deleteCustomerProfile": return customers.deleteCustomerProfile(input);
       case "exportCustomerData": return customers.exportCustomerData(input);
+      case "adminStoreSales": return adminStoreSales(auth, input);
+      case "deliveryCampaign": return customers.campaign(auth, input);
+      case "appOffers": return customers.appOffers(input);
+      case "deliveryAccount": return customers.deliveryAccount(auth, input);
       case "enableExpressProfile": return customers.enableExpressProfile(input);
       case "expressProfile": return customers.expressProfile(input);
       case "updateExpressProfile": return customers.expressProfile(input, true);
