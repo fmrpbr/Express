@@ -172,3 +172,25 @@ h2{font-size:21px;letter-spacing:-.02em;margin:28px 0 14px}
 .more-info>summary::after{content:"›";font-size:1.4rem;line-height:1;color:var(--muted);transform:rotate(90deg);transition:transform .18s ease}
 .more-info[open]>summary::after{transform:rotate(-90deg)}
 .more-info h2{margin-top:18px}
+
+
+/* Express Delivery 3.0 Experience — isolated storefront theme. */
+:root{--red:#c2410c;--ink:#17212b;--muted:#536273;--line:#e2e7ed;--soft:#fff1e7;--green:#087f3d}
+body{background:#f6f7f9;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+.top{background:#fff;color:var(--ink);border-bottom:1px solid var(--line);padding-block:12px}
+.loc{background:#fff1e7}
+.hero{background:transparent;padding-top:16px;padding-bottom:10px;border-radius:0}
+.search{border:1px solid var(--line);border-radius:14px;min-height:50px;box-shadow:0 4px 14px rgba(23,33,43,.05)}
+.search:focus-within{outline:2px solid var(--red);outline-offset:2px}
+.chips button{border-color:var(--line);min-height:44px}
+.chips button[aria-pressed="true"]{background:var(--red);border-color:var(--red);color:#fff}
+.card,.store,.panel,.profile-card,.order-card,.more-info{border:1px solid var(--line);border-radius:16px;box-shadow:0 5px 18px rgba(23,33,43,.05)}
+.card h3{letter-spacing:-.02em}
+.cat[aria-pressed="true"]{background:#ffedd5}
+.bottom{background:#fff;border-color:var(--line)}
+.bottom button{min-height:48px}
+.bottom button[aria-current="page"]{color:var(--red)}
+.fav-btn{min-width:44px;min-height:44px}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #c2410c;outline-offset:2px}
+@media(min-width:900px){main{max-width:1120px}.top{padding-inline:max(24px,calc((100% - 1088px)/2))}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
