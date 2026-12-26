@@ -46,7 +46,7 @@ const ICON = {
   chat: '<path d="M21 12a9 9 0 0 1-13.2 8L3 21l1.1-4.6A9 9 0 1 1 21 12Z"/>',
   truck: '<path d="M3 7h11v10H3zM14 10h4l3 3v4h-7z"/><circle cx="7" cy="19" r="1.8"/><circle cx="17" cy="19" r="1.8"/>',
 };
-const iconFor = (category) => {
+const iconKey = (category) => {
   const key = norm(category).replace(/[^a-z]/g, "");
   const map = {
     restaurantes: "restaurantes", restaurante: "restaurantes",
@@ -55,11 +55,12 @@ const iconFor = (category) => {
     mercados: "mercados", mercado: "mercados", acai: "acai",
     hamburguer: "hamburguer", lanches: "hamburguer",
     pizzas: "pizzas", pizzaemassas: "pizzas", doces: "doces",
-    assistenciatecnica: "assistencia", marmitas: "restaurantes",
+    eletronicos: "assistencia", assistenciatecnica: "assistencia", marmitas: "restaurantes",
     acaiesobremesas: "acai",
   };
-  return ICON[map[key]] || ICON.bag;
+  return map[key] || "bag";
 };
+const iconFor = category => ICON[iconKey(category)];
 const svg = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 
 const CATEGORIES = ["Restaurantes", "Farmácias", "Pets", "Bebidas", "Mercados",
@@ -142,31 +143,84 @@ function toggleFavorite(slug) {
   return next;
 }
 
+function deliveryArea(st) {
+  if ($("bairro").selectedIndex <= 0) return null;
+  return st.areas?.find(a => a.zone === $("bairro").value);
+}
+function listedFee(st) {
+  return $("bairro").selectedIndex > 0 && st.areas
+    ? deliveryArea(st)?.deliveryFeeCents : st.minDeliveryFeeCents;
+}
+
+function cardInfo(st) {
+  const rating = window.LojaAvaliacao?.ratingLineHtml(st.rating);
+  const open = st.acceptingOrders;
+  const zone = $("bairro").selectedIndex > 0 ? $("bairro").value : "";
+  const area = deliveryArea(st);
+  const fee = listedFee(st);
+  const delivery = zone && st.areas && !area ? "Sem entrega neste bairro"
+    : fee === 0 || st.freeDelivery ? "Entrega grátis"
+    : fee == null ? "" : ("Entrega " + (area ? "" : "a partir de ") + brl(fee));
+  const day = new Intl.DateTimeFormat("en-US", {
+    weekday: "short", timeZone: "America/Sao_Paulo"
+  }).format(new Date());
+  const hours = st.hours?.[["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(day)];
+  const times = [rating, Number(st.prepMinutes) > 0 && esc(st.prepMinutes) + " min de preparo",
+    Number(st.deliveryMinutes) > 0 && esc(st.deliveryMinutes) + " min de entrega"].filter(Boolean);
+  return `<span class="status ${open ? "open" : "closed"}">${open ? "Aberta agora" : st.paused ? "Pausada" : st.openNow ? "Indisponível" : "Fechada agora"}</span>
+    ${hours?.open && hours.close ? esc(hours.open + " – " + hours.close) : ""}
+    ${times.length ? '<span class="times">' + times.join(" · ") + "</span>" : ""}
+    ${delivery ? '<span class="fee">' + svg(ICON.truck) + esc(delivery) + "</span>" : ""}
+    ${st.hasPromotion && st.promotionLabel ? '<span class="promo-badge">' + esc(st.promotionLabel) + "</span>" : ""}`;
+}
+
+// A vitrine resumida não contém os nomes dos produtos nem os horários.
+async function loadDetails(queue) {
+  while (queue.length) {
+    const st = queue.shift();
+    try {
+      const info = await callShop("getStorefront", { slug: st.slug });
+      st.hours = info.hours;
+      st.areas = info.areas;
+      st.products = (info.products || []).map(item => item.name).join(" ");
+      if (typeof info.acceptingOrders === "boolean") st.acceptingOrders = info.acceptingOrders;
+    } catch { /* conserva o resumo público */ }
+  }
+}
+
+function matchesCategory(st) {
+  const tags = [st.category, ...(st.categories || [])].map(norm);
+  const aliases = { restaurantes: /restaurante|marmita|lanche|pizza|hamburguer/,
+    farmacias: /farmacia|drogaria/, pets: /pet/, eletronicos: /eletronic|assistencia tecnica|celular/,
+    mercado: /mercado/ };
+  return !category || tags.some(t => aliases[norm(category)]?.test(t) || t.includes(norm(category)));
+}
+
 function render() {
-  const q = norm($("busca").value);
+  const q = norm($("busca").value.trim());
   const list = stores.filter((st) =>
-    (!q || norm(`${st.name} ${st.category} ${(st.categories || []).join(" ")}`).includes(q)) &&
-    (!category || norm(`${st.category} ${(st.categories || []).join(" ")}`).includes(norm(category))) &&
+    (!q || norm(`${st.name} ${st.products || ""} ${st.category} ${(st.categories || []).join(" ")}`).includes(q)) &&
+    matchesCategory(st) &&
     (filter !== "abertas" || st.acceptingOrders) &&
     (filter !== "ofertas" || st.hasPromotion || st.freeDelivery));
   const ord = $("ordenar").value;
   list.sort((a, b) => ord === "nome" ? a.name.localeCompare(b.name)
-    : ord === "taxa" ? (a.minDeliveryFeeCents ?? 1e9) - (b.minDeliveryFeeCents ?? 1e9)
+    : ord === "taxa" ? (listedFee(a) ?? 1e9) - (listedFee(b) ?? 1e9)
     : ord === "tempo" ? (a.prepMinutes ?? 999) - (b.prepMinutes ?? 999)
     : Number(b.acceptingOrders) - Number(a.acceptingOrders) || b.productCount - a.productCount);
   $("lista").innerHTML = list.length
     ? list.map((st) => `<div class="card">${logo(st)}
         <a class="card-main" href="${esc(st.link)}"><span class="card-body"><h3>${esc(st.name)}</h3>
-        <span class="meta">${meta(st)}</span>
-        ${st.description ? `<span class="desc">${esc(st.description)}</span>` : ""}
-        </span></a>
+        <span class="desc">${esc(st.description || st.category)}</span>
+        <span class="meta">${cardInfo(st)}</span>
+        </span><span class="tag" data-kind="${iconKey(st.category)}">${svg(iconFor(st.category))}${esc(st.category)}</span></a>
         <button type="button" class="fav-btn${favoriteSlugs().includes(st.slug) ? " on" : ""}"
           data-fav="${esc(st.slug)}" aria-pressed="${favoriteSlugs().includes(st.slug)}"
           aria-label="Favoritar ${esc(st.name)}">${svg(ICON.heart)}</button>
         <span class="chev">${svg(ICON.chev)}</span></div>`).join("")
     : `<p class="muted">Nenhuma loja real aprovada encontrada${category ? ` em ${esc(category)}` : ""}. Novas lojas aparecem aqui após aprovação.</p>`;
   document.querySelectorAll("[data-filter]").forEach((b) =>
-    b.setAttribute("aria-pressed", String(b.dataset.filter === filter)));
+    b.setAttribute("aria-pressed", String(b.dataset.filter === filter && (filter || !category))));
   document.querySelectorAll("[data-cat]").forEach((b) =>
     b.setAttribute("aria-pressed", String(b.dataset.cat === category)));
 }
@@ -488,9 +542,15 @@ async function load() {
   try {
     const d = await callShop("marketplace", {});
     stores = d.stores || [];
+    const city = d.cityName || "Aracruz";
+    $("titulo-lojas").textContent = "Lojas em " + city;
+    $("bairro").options[0].textContent = city;
+    render();
+    const queue = [...stores];
+    Promise.all([loadDetails(queue), loadDetails(queue)]).then(render);
     try {
       const z = await callShop("deliveryZones", {});
-      $("bairro").innerHTML = "<option>Aracruz</option>" +
+      $("bairro").innerHTML = "<option>" + esc(city) + "</option>" +
         (z.areas || []).map((a) => `<option>${esc(a.zone)}</option>`).join("");
     } catch { /* localização continua Aracruz */ }
     rail($("top"), stores.slice(0, 10));
@@ -502,8 +562,8 @@ async function load() {
       rail($("ultimas"), ultimas);
     }
     const cats = [...new Set([...CATEGORIES, ...(d.categories || [])])];
-    $("atalhos").innerHTML = cats.slice(0, 8)
-      .map((c) => `<button type="button" data-cat="${esc(c)}" aria-pressed="false">${esc(c)}</button>`).join("");
+    $("atalhos").innerHTML = ["Restaurantes", "Farmácias", "Pets", "Eletrônicos", "Mercado"]
+      .map((c) => `<button type="button" data-cat="${esc(c)}" aria-pressed="false">${svg(c === "Restaurantes" ? ICON.hamburguer : iconFor(c))}${esc(c)}</button>`).join("");
     $("categorias").innerHTML = cats.map((c) =>
       `<button type="button" class="cat" data-cat="${esc(c)}" aria-pressed="false">
          <span class="icon">${svg(iconFor(c))}</span>${esc(c)}</button>`).join("");
@@ -526,7 +586,12 @@ document.addEventListener("click", async (e) => {
     return;
   }
   const filterBtn = e.target.closest("[data-filter]");
-  if (filterBtn) { filter = filterBtn.dataset.filter; render(); return; }
+  if (filterBtn) {
+    filter = filterBtn.dataset.filter;
+    if (!filter) category = "";
+    render();
+    return;
+  }
 
   const trackBtn = e.target.closest("[data-track]");
   if (trackBtn) {
@@ -612,6 +677,27 @@ document.addEventListener("click", async (e) => {
   }
 });
 
+$("bairro").addEventListener("change", render);
+$("todas").onclick = () => {
+  $("busca").value = category = filter = "";
+  $("ordenar").selectedIndex = 0;
+  render();
+  showView("lojas");
+};
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (Speech) {
+  $("voz").hidden = false;
+  $("voz").onclick = () => {
+    const voice = new Speech();
+    voice.lang = "pt-BR";
+    voice.onresult = event => {
+      $("busca").value = event.results[0][0].transcript;
+      render();
+    };
+    voice.onerror = () => $("busca").focus();
+    voice.start();
+  };
+}
 $("busca").addEventListener("input", render);
 $("ordenar").addEventListener("change", render);
 $("pedido-busca").addEventListener("submit", async (e) => {
