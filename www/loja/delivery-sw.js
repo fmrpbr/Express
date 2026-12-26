@@ -6,9 +6,17 @@ self.addEventListener('fetch', event => {
   event.respondWith(fetch(request).catch(() => new Response(
     `<!doctype html><html lang="pt-BR"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Express Delivery</title>
-    <main style="font:1rem system-ui;margin:12vh auto;padding:1rem;max-width:30rem">
-    <h1>Express Delivery</h1><p>Não foi possível conectar à loja.</p>
+    <title>Express Delivery</title><meta name="theme-color" content="#e74802">
+    <style>
+      body{margin:0;background:#fbf8f6;color:#201a16;font:16px/1.5 Arial,sans-serif}
+      header{background:linear-gradient(120deg,#c83600,#ff740a);padding:40px 6% 62px;color:white;font-size:24px;font-weight:bold}
+      small{display:block;font-size:14px;font-weight:400}
+      main{margin:-26px auto;width:min(88%,460px);box-sizing:border-box;padding:24px;border-radius:20px;background:white;box-shadow:0 4px 16px #42200812}
+      h1{font-size:22px;margin-top:0}a{display:block;text-align:center;padding:12px;border-radius:25px;background:#cc3900;color:white;font-weight:bold;text-decoration:none}
+    </style>
+    <header>Express Delivery<small>3.0 Experience</small></header>
+    <main>
+    <h1>Não foi possível conectar à loja</h1>
     <p>Confira sua conexão e recarregue a página. Se já enviou um pedido, verifique o status antes de repetir.</p>
     <a href="">Tentar novamente</a></main></html>`,
     { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }

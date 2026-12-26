@@ -17,3 +17,44 @@ test('loja e vitrine compartilham o manifesto e o registro do Delivery', () => {
     assert.equal(resolve(html.match(/src="([^"]*pwa.js)"/)[1]), 'pwa.js');
   }
 });
+
+test('o tema Experience é exclusivo do Delivery e usa os recursos publicados no seu escopo', () => {
+  const theme = read('experience.css');
+  const manifest = JSON.parse(read('manifest.webmanifest'));
+  for (const file of ['index.html', 'vitrine/index.html']) {
+    const html = read(file);
+    assert.ok(html.includes('content="' + manifest.theme_color + '"'));
+    const href = html.match(/href="([^"]*experience\.css)\?v=/)[1];
+    assert.equal(path.posix.join(path.posix.dirname(file), href), 'experience.css');
+  }
+  for (const [, url] of theme.matchAll(/url\(["']?([^"')]+)["']?\)/g)) {
+    assert.ok(!url.startsWith('/') && !url.includes('..'));
+    assert.ok(fs.statSync(path.join(__dirname, url)).size > 0);
+  }
+  assert.doesNotMatch(read('../index.html'), /loja\/experience\.css/);
+});
+
+test('a resposta offline do Delivery contém a marca e a opção de tentar novamente', async () => {
+  const vm = require('node:vm');
+  let handler;
+  const scope = 'https://localhost/loja/';
+  const self = { registration: { scope }, addEventListener: (name, fn) => {
+    if (name === 'fetch') handler = fn;
+  }};
+  vm.runInNewContext(read('delivery-sw.js'), {
+    self, Response, fetch: async () => { throw Error('offline'); }
+  });
+  const navigate = (url, method = 'GET') => {
+    let result;
+    handler({ request: { method, url, mode: 'navigate' }, respondWith: promise => { result = promise; } });
+    return result;
+  };
+  assert.equal(navigate('https://localhost/'), undefined);
+  assert.equal(navigate(scope, 'POST'), undefined);
+  const offline = await navigate(scope + 'vitrine/');
+  assert.equal(offline.status, 503);
+  assert.equal(offline.headers.get('cache-control'), 'no-store');
+  const html = await offline.text();
+  assert.match(html, /Express Delivery/);
+  assert.match(html, /Tentar novamente/);
+});

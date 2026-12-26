@@ -850,7 +850,7 @@ test("dashboard app: Pedidos primeiro, barra inferior e Mais com link/conta/conf
   const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
   const css = fs.readFileSync(path.join(__dirname, "loja.css"), "utf8");
   // Topo enxuto aprovado: marca, loja, cidade/status e botões discretos.
-  assert.match(html, /dash-wordmark[\s\S]*?<strong>EXPRESS<\/strong><span>DELIVERY<\/span>/);
+  assert.match(html, /dash-wordmark[\s\S]*?<strong>Express Delivery<\/strong><span>3\.0 Experience<\/span>/);
   assert.match(html, /id="dash-store-status"/);
   assert.match(html, /Ver como cliente/);
   assert.match(js, /"view-customer": \(\) => setView\(false\)/);
