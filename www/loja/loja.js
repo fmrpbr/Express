@@ -1710,9 +1710,43 @@ function renderDashboardStoreButton() {
     : "Dashboard da loja");
 }
 
+function merchantLinks() {
+  const dialog = $("#merchant-links");
+  const visible = new Map(visibleDashSections());
+  const buttons = ids => ids.filter(id => visible.has(id)).map(id =>
+    `<button type="button" data-action="merchant-section" data-section="${id}">${dashIcon(id)}${esc(visible.get(id))}</button>`).join("");
+  const link = (href,label,icon) =>
+    `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${dashIcon(icon)}${esc(label)}<svg class="outbound" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a>`;
+  const site = "https://www.expressentregas.com.br";
+  const publicLink = dash.mode === "real" && dash.store.approvalStatus === "approved" && dashStoreLink();
+  dialog.querySelector("nav").innerHTML = `
+    <h3>Páginas úteis</h3>
+    ${link(site + "/loja/vitrine/","Vitrine de lojas","loja")}
+    ${link(site + "/","Express Entregas","entrega")}
+    ${link(site + "/download/","Baixar aplicativo","divulgacao")}
+    ${link("https://wa.me/5527997042327","Suporte por WhatsApp","clientes")}
+    ${link(site + "/termos/","Termos de utilização","config")}
+    ${link(site + "/privacidade/","Política de privacidade","config")}
+    <h3>Minha loja</h3>
+    ${buttons(["visao","pedidos","catalogo","clientes","relatorios"])}
+    ${publicLink ? link(publicLink,"Link público da loja","loja") : ""}
+    <h3>Configurar loja</h3>
+    ${buttons(["loja","horarios","pix","entrega","config"])}`;
+  dialog.showModal();
+  dialog.scrollTop = 0;
+}
+$("#merchant-links").addEventListener("click", event => {
+  if (event.target === event.currentTarget && event.clientX >= event.currentTarget.getBoundingClientRect().right)
+    event.currentTarget.close();
+});
+
 function renderDashHeader() {
   const demo = isDemoDash();
   const blocked = ["loading", "denied", "error"].includes(dash.mode);
+  const hideLinks = blocked || !!dash.adminOnly;
+  $(".merchant-menu-open").hidden = hideLinks;
+  $("#more-links").hidden = hideLinks;
+  if (hideLinks) $("#merchant-links").close();
   $("#dash-eyebrow").textContent = demo
     ? "Demonstração · dados de exemplo"
     : dash.adminOnly ? "Administração Express" : "";
@@ -4203,6 +4237,11 @@ const dashActions = {
     btn.disabled = true;
     const ok = await refreshRealData();
     toast(ok ? "Pedidos atualizados." : "Não foi possível atualizar agora.");
+  },
+  "merchant-links": merchantLinks,
+  "merchant-section": btn => {
+    $("#merchant-links").close();
+    setDashSection(btn.dataset.section);
   },
   "desk-mode": () => setOperation(!dash.operation),
   "desk-alerts": () => { dash.inboxOpen = !dash.inboxOpen; renderInbox(); },
