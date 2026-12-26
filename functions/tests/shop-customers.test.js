@@ -502,3 +502,123 @@ test("sessões legadas do aparelho seguem válidas até expirar, sem migrar regi
   }
   assert.equal(Object.keys(data.shopExpressReuse).length, 1);
 });
+
+test("Conta Express requer confirmação e uma sessão verificada recente, sem fusão de cadastros", async () => {
+  const { shop, data } = setup();
+  const order = await shop(null, { action: "createOrder",
+    input: orderWithConsent({ customerConsent: consent({ crossStore: true }) }) });
+  const expressToken = order.customerProfile.crossStore.expressToken;
+  const google = { uid: "cliente", token: { email_verified: true, auth_time: NOW / 1000,
+    firebase: { sign_in_provider: "google.com" } } };
+  const account = (auth, operation, extra = {}) => shop(auth, {
+    action: "deliveryAccount", input: { operation, confirm: true, ...extra },
+  });
+  const phone = { uid: "outro", token: { phone_number: "+5527999990002",
+    auth_time: NOW / 1000, firebase: { sign_in_provider: "phone" } } };
+  await assert.rejects(account(null, "restore"), /Entre novamente/);
+  await assert.rejects(account({ ...google, token: { ...google.token, auth_time: 1 } }, "link",
+    { expressToken }), /Entre novamente/);
+  await assert.rejects(account(google, "link", { expressToken, confirm: false }), /Confirme/);
+  await assert.rejects(account(phone, "link", { expressToken }), /Confira/);
+  await assert.rejects(account(google, "restore"), /Nenhum perfil/);
+  await shop(null, { action: "updateExpressProfile", input: {
+    expressToken, favorites: ["loja-exemplo", "loja-exemplo"] } });
+  await account(google, "link", { expressToken });
+  assert.equal((await account(google, "status")).linked, true);
+  await assert.rejects(account({ ...google, uid: "outro" }, "restore"), /Nenhum perfil/);
+  const result = await account(google, "restore");
+  assert.deepEqual(result.favorites, ["loja-exemplo"]);
+  assert.equal(JSON.stringify(data).includes(result.expressToken), false);
+  const restored = await shop(null, { action: "expressProfile", input: result });
+  assert.equal(restored.addresses[0].street, customer.street);
+  assert.equal(restored.orders, undefined);
+  await account(google, "unlink");
+  await assert.rejects(account(google, "restore"), /Nenhum perfil/);
+  phone.token.phone_number = "+5527999990001";
+  await account(phone, "link", { expressToken });
+  await shop(null, { action: "revokeCrossStore", input: { expressToken } });
+  assert.equal((await account(phone, "status")).linked, false);
+});
+
+test("Express Club só destaca cupom ativo da loja com autorização própria e segmento válido", async () => {
+  const { shop, data, setNow } = setup();
+  const owner = { uid: "loja1" };
+  const order = await shop(null, { action: "createOrder", input: orderWithConsent() });
+  const input = { slug: "loja-exemplo", customerToken: order.customerProfile.customerToken };
+  const profile = () => shop(null, { action: "customerProfile", input });
+  const promo = { action: "deliveryCampaign", input: { segment: "second", code: "ATIVO" } };
+  data.shopCoupons = { loja1: { one: { code: "ATIVO", active: true, type: "percent", value: 10 } } };
+  await assert.rejects(shop({ uid: "loja3" }, promo), /vigente/);
+  const result = await shop(owner, promo);
+  assert.deepEqual(Object.keys(result.campaign).sort(), ["code", "end", "segment", "start"]);
+  assert.equal((await profile()).highlightedCoupon, null);
+  await shop(null, { action: "appOffers", input: { ...input, enabled: true } });
+  assert.equal((await profile()).highlightedCoupon.code, "ATIVO");
+  await assert.rejects(shop(owner, promo), /Encerre/);
+  await shop(null, { action: "appOffers", input: { ...input, enabled: false } });
+  assert.equal((await profile()).highlightedCoupon, null);
+  await shop(null, { action: "appOffers", input: { ...input, enabled: true } });
+  data.shopCoupons.loja1.one.active = false;
+  assert.equal((await profile()).highlightedCoupon, null);
+  data.shopCoupons.loja1.one.active = true;
+  setNow(NOW + 8 * 86400000);
+  assert.equal((await profile()).highlightedCoupon, null);
+  await shop(owner, { action: "deliveryCampaign", input: { stop: true } });
+  await shop(owner, { action: "deliveryCampaign", input: { segment: "regular", code: "ATIVO" } });
+  assert.equal((await profile()).highlightedCoupon, null);
+});
+
+test("admin resume lojas sem depender da página de aprovação e relatório respeita a loja", async () => {
+  const { shop, setNow } = setup();
+  const result = await shop({ uid: "admin", token: { admin: true } },
+    { action: "listStoreApprovals", input: { approvalStatuses: ["pending"] } });
+  assert.equal(result.summary.approved, 2);
+  assert.equal(result.summary.pending, 1);
+  assert.equal(result.summary.cities.Aracruz, 2);
+  assert.equal(result.stores.length, 1);
+  await shop(null, { action: "createOrder", input: orderInput() });
+  const dash = () => shop({ uid: "loja1" }, { action: "dashboard", input: { days: 7 } });
+  const { comparison } = await dash();
+  assert.equal(comparison.peakHour, 15);
+  assert.equal(comparison.trend.length, 7);
+  assert.equal(comparison.trend[6].orders, 1);
+  setNow(NOW + 8 * 86400000);
+  assert.equal((await dash()).comparison.previousOrders, 1);
+});
+
+test("admin consulta vendas por loja e recebe somente totais", async () => {
+  const { shop, data } = setup();
+  await shop(null, { action: "createOrder", input: orderInput() });
+  const order = Object.values(data.shopOrders)[0];
+  order.status = "completed";
+  const sales = { action: "adminStoreSales", input: { storeUid: "loja1" } };
+  await assert.rejects(shop({ uid: "loja1" }, sales), /administrador/);
+  const admin = { uid: "gestor", token: { admin: true } };
+  assert.deepEqual(await shop(admin, sales), { orders: 1, accepted: 1, delivery: 1,
+    pickup: 0, grossCents: order.totalCents });
+  sales.input.storeUid = "loja3";
+  assert.equal((await shop(admin, sales)).orders, 0);
+});
+
+test("recuperação de uma loja só após vínculo das duas sessões e até revogação do histórico", async () => {
+  const { shop, data } = setup();
+  const first = await shop(null, { action: "createOrder",
+    input: orderWithConsent({ customerConsent: consent({ crossStore: true }) }) });
+  const expressToken = first.customerProfile.crossStore.expressToken;
+  const google = { uid: "cliente", token: { email_verified: true, auth_time: NOW / 1000,
+    firebase: { sign_in_provider: "google.com" } } };
+  const account = (operation, stores) => shop(google, { action: "deliveryAccount",
+    input: { operation, confirm: true, expressToken, stores } });
+  const slug = "loja-exemplo";
+  const customerToken = first.customerProfile.customerToken;
+  await assert.rejects(account("link", [{ slug }]), /sessão do cliente/);
+  assert.equal((await account("link", [{ slug, customerToken }])).included, 1);
+  const restored = await account("restore");
+  assert.equal(restored.stores.length, 1);
+  assert.ok(!JSON.stringify(data).includes(restored.stores[0].customerToken));
+  const view = await shop(null, { action: "customerProfile", input: restored.stores[0] });
+  assert.equal(view.profile.orders[0].code, first.code);
+  await shop(null, { action: "updateCustomerProfile",
+    input: { slug, customerToken, consent: consent({ reuse: false }) } });
+  assert.deepEqual((await account("restore")).stores, []);
+});

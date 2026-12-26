@@ -291,3 +291,28 @@ button,input,select,textarea {font-family:inherit}
   width:max-content;max-width:min(420px,calc(100% - 28px));border-radius:15px;
   bottom:calc(90px + env(safe-area-inset-bottom));overflow-wrap:anywhere;pointer-events:none
 }
+
+/* Conta, benefícios e relatórios do Delivery */
+#account-access,#compare {background:white;border:1px solid var(--line);padding:16px;border-radius:18px;margin:12px 0;overflow-wrap:anywhere}
+#account-access summary,.sales-trend + details summary {cursor:pointer;font-weight:700;color:var(--red-dark)}
+#account-access p,#account-access small,#compare p {font-size:.9rem;color:var(--muted);line-height:1.45}
+#account-access .addr-form {display:grid;gap:10px}
+#account-access input:not([type=checkbox]) {display:block;width:100%;font-size:1rem;padding:12px;border:1px solid var(--line);border-radius:12px}
+#account-access button {width:100%}
+#personal {margin:14px 0}
+#personal h2 {font-size:1rem}
+#compare a {text-decoration:none;color:var(--ink)}
+#compare small {display:block;color:var(--muted);margin-top:4px}
+#compare b {white-space:nowrap}
+.club summary,.merchant-tip {background:var(--soft);color:var(--red-dark)}
+.club progress {width:100%;accent-color:var(--red)}
+.merchant-tip {border-radius:14px;padding:14px;line-height:1.4}
+.merchant-tip p {margin:6px 0 0}
+.sales-trend {display:flex;align-items:flex-end;gap:3px;height:105px;margin:16px 0;background:repeating-linear-gradient(0deg,var(--line) 0 1px,transparent 1px 25%)}
+.sales-trend span {background:linear-gradient(#ff8739,var(--red));border-radius:5px 5px 0 0;flex:1}
+.sales-change {color:var(--red-dark)}
+#perfil-conteudo .addr-form .switch-row {display:flex;align-items:center}
+#perfil-conteudo .addr-form input.switch {width:52px;padding:0;border-radius:999px;margin:0}
+#perfil-conteudo .addr-form,#account-access .addr-form {grid-template-columns:minmax(0,1fr)}
+#account-operation {display:block;width:100%;padding:12px;margin:6px 0 12px;border-radius:12px;border:1px solid var(--line);font-size:1rem;background:white;color:var(--ink)}
+#recover-stores input {width:20px;height:20px;accent-color:var(--red)}
