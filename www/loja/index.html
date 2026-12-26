@@ -7,7 +7,7 @@
 <meta name="description" content="Express Delivery: sua loja, seu cliente, seu pagamento. Entrega pela Express Entregas ou retirada no local.">
 <link rel="icon" type="image/svg+xml" href="./express-delivery-logo.svg">
 <link rel="stylesheet" href="../login.css">
-<link rel="stylesheet" href="./loja.css?v=20261225-sacola-enxuta">
+<link rel="stylesheet" href="./loja.css?v=20261225-fluxo-video">
 </head>
 <body>
 <div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração — loja, produtos, pagamentos e pedidos são exemplos. Entre como lojista ou abra o link de uma loja para ver a loja real.</div>
@@ -200,9 +200,27 @@
   </div>
 
   <div id="step-cart">
+    <p class="cart-store" id="cart-store-name"></p>
     <ul class="cart-items" id="cart-items"></ul>
     <button class="link-btn cart-add-more" type="button" id="cart-add-more">+ Adicionar mais itens</button>
-    <dl class="totals cart-summary" aria-label="Resumo da sacola">
+    <section class="flow-section" aria-label="Preferências">
+      <h3>Preferências</h3>
+      <button class="flow-row" type="button" id="cart-message-row" aria-expanded="false">
+        <span>Mensagem para a loja</span><span class="flow-row-value" id="cart-message-value">Opcional</span><span class="flow-chev" aria-hidden="true">›</span>
+      </button>
+      <label id="cart-message-wrap" hidden><span class="sr-only">Mensagem para a loja (opcional)</span>
+        <input id="cart-message" placeholder="Ex.: sem cebola, ponto da carne…" autocomplete="off"></label>
+    </section>
+    <section class="flow-section" aria-label="Cupons">
+      <h3>Cupons</h3>
+      <button class="flow-row" type="button" id="cart-coupon-row" aria-expanded="false">
+        <span>Adicionar cupom</span><span class="flow-row-value" id="cart-coupon-value"></span><span class="flow-chev" aria-hidden="true">›</span>
+      </button>
+      <label id="cart-coupon-wrap" hidden><span class="sr-only">Cupom de desconto</span>
+        <input id="cart-coupon" placeholder="Ex.: BEMVINDO10" autocomplete="off" style="text-transform:uppercase"></label>
+    </section>
+    <h3 class="flow-total-title">Total do pedido</h3>
+    <dl class="totals cart-summary" aria-label="Total do pedido">
       <div><dt>Subtotal</dt><dd id="sum-products">R$ 0,00</dd></div>
       <div id="sum-discount-row" hidden><dt>Descontos</dt><dd id="sum-discount">—</dd></div>
       <div><dt id="sum-delivery-label">Entrega</dt><dd id="sum-delivery">—</dd></div>
@@ -217,49 +235,30 @@
   <div id="step-checkout" hidden>
     <button class="link-btn checkout-back" type="button" id="checkout-back">‹ Voltar para a sacola</button>
     <form id="delivery-form" class="form">
-      <fieldset class="schedule-box" id="fulfillment-box">
-        <legend>Como você quer receber?</legend>
-        <label class="radio-row"><input type="radio" name="fulfillment" value="delivery" checked> Entrega <span class="fine" id="fulfillment-delivery-note"></span></label>
-        <label class="radio-row" id="fulfillment-pickup-row" hidden><input type="radio" name="fulfillment" value="pickup"> Retirada no local <span class="fine" id="fulfillment-pickup-note"></span></label>
+      <fieldset class="schedule-box flow-delivery-box" id="fulfillment-box">
+        <legend>Entrega ou retirada</legend>
+        <button class="flow-row deliver-row" type="button" id="deliver-to-row">
+          <span class="flow-row-main"><strong>Entregar em</strong>
+          <span class="flow-row-sub" id="deliver-to-summary">Informar endereço de entrega</span></span>
+          <span class="flow-chev" aria-hidden="true">›</span>
+        </button>
+        <label class="toggle-row pickup-toggle-row" id="fulfillment-pickup-row" hidden>
+          <span><strong>Retirar no local</strong><small id="fulfillment-pickup-note"></small></span>
+          <input type="checkbox" id="pickup-toggle"><span class="toggle" aria-hidden="true"></span>
+        </label>
         <p class="fine" id="pickup-instructions" hidden></p>
+        <span hidden aria-hidden="true">
+          <input type="radio" name="fulfillment" value="delivery" checked>
+          <input type="radio" name="fulfillment" value="pickup">
+          <span id="fulfillment-delivery-note"></span>
+        </span>
       </fieldset>
       <h3 id="checkout-contact-title">Entrega</h3>
       <label>Seu nome<input name="nome" required autocomplete="name" placeholder="Nome e sobrenome"></label>
       <label>WhatsApp<input name="telefone" required inputmode="tel" autocomplete="tel" pattern="[0-9()\- ]{10,16}" title="Informe o WhatsApp com DDD" placeholder="(27) 99999-0000"></label>
-      <div id="delivery-address-fields">
-      <div id="address-choices" class="saved-customer" hidden></div>
-      <div class="btn-row">
-        <button class="btn-ghost" type="button" id="gps-btn">Usar minha localização</button>
-      </div>
-      <p class="fine" id="gps-status" hidden></p>
-      <div class="form-row">
-        <label class="grow">Rua<input name="rua" required placeholder="Rua / avenida"></label>
-        <label class="small">Número<input name="numero" required placeholder="123"></label>
-      </div>
-      <label id="bairro-nome-wrap" hidden>Bairro (nome)<input name="bairroNome" id="bairro-nome" placeholder="Ex.: Guanabara"></label>
-      <label><span id="bairro-label">Bairro</span>
-        <select name="bairro" id="bairro" required><option value="">Carregando regiões e taxas…</option></select>
-      </label>
-      <p class="fine" id="bairro-fine">Escolha a região do seu bairro; a taxa vem do servidor.</p>
-      <details class="checkout-options">
-        <summary>Complemento, referência e nome do endereço (opcional)</summary>
-      <div class="form-row">
-        <label class="grow">Nome deste endereço
-          <select name="addressLabel" id="address-label">
-            <option value="Casa">Casa</option>
-            <option value="Trabalho">Trabalho</option>
-            <option value="Outro">Outro</option>
-          </select></label>
-        <label class="grow">Ou nomeie (opcional)<input name="addressLabelCustom" maxlength="30" placeholder="Ex.: Casa da mãe"></label>
-      </div>
-      <label class="radio-row"><input type="checkbox" name="addressMakePrimary"> Tornar este meu endereço principal (só vale se eu permitir guardar)</label>
-      <label>Complemento (opcional)<input name="complemento" placeholder="Apto, bloco, casa…"></label>
-      <label>Referência (opcional)<input name="referencia" placeholder="Perto de… / casa de muro…"></label>
-      </details>
-      </div>
-      <details class="checkout-options">
-        <summary>Cupom, fidelidade e observação (opcional)</summary>
-      <label>Observação do pedido (opcional)<input name="observacao" placeholder="Ex.: sem cebola, ponto da carne…"></label>
+      <details class="checkout-options" id="coupon-options">
+        <summary>Cupons, fidelidade e mensagem (opcional)</summary>
+      <label>Mensagem para a loja (opcional)<input name="observacao" placeholder="Ex.: sem cebola, ponto da carne…"></label>
       <label>Cupom de desconto (opcional)<input name="cupom" placeholder="Ex.: BEMVINDO10" autocomplete="off" style="text-transform:uppercase"></label>
       <fieldset class="schedule-box" id="loyalty-box" hidden>
         <legend>Fidelidade desta loja</legend>
@@ -269,6 +268,12 @@
         <small class="fine">Se você já está reconhecido neste aparelho, o benefício entra automaticamente; o código serve para chat/Muse ou outro aparelho. O servidor confirma tudo ao fechar.</small></label>
       </fieldset>
       </details>
+      <section class="flow-section" aria-label="Cupons">
+        <h3>Cupons</h3>
+        <button class="flow-row" type="button" id="checkout-coupon-row">
+          <span>Adicionar cupom</span><span class="flow-row-value" id="checkout-coupon-value"></span><span class="flow-chev" aria-hidden="true">›</span>
+        </button>
+      </section>
       <div id="saved-customer" class="saved-customer" hidden></div>
       <fieldset class="schedule-box" id="payment-box">
         <legend>Forma de pagamento</legend>
@@ -309,8 +314,9 @@
         </label>
       </fieldset>
       </details>
+      <h3 class="flow-total-title">Total do pedido</h3>
       <dl class="totals">
-        <div><dt>Produtos</dt><dd id="tot-products">R$ 0,00</dd></div>
+        <div><dt>Subtotal</dt><dd id="tot-products">R$ 0,00</dd></div>
         <div id="tot-promo-row" hidden><dt>Promoções</dt><dd id="tot-promo">—</dd></div>
         <div id="tot-discount-row" hidden><dt>Desconto (cupom)</dt><dd id="tot-discount">—</dd></div>
         <div id="tot-loyalty-row" hidden><dt id="tot-loyalty-label">Fidelidade (custo da loja)</dt><dd id="tot-loyalty">—</dd></div>
@@ -320,9 +326,50 @@
       </dl>
       <p class="fine" id="totals-note" hidden></p>
       <div class="sheet-foot">
-        <button class="btn-primary" type="submit" id="checkout-submit">Continuar</button>
+        <button class="btn-primary" type="submit" id="checkout-submit">Fazer pedido</button>
       </div>
     </form>
+  </div>
+
+
+  <div id="step-address" hidden>
+    <button class="link-btn checkout-back" type="button" id="address-back">‹ Voltar para finalizar</button>
+      <div id="delivery-address-fields">
+      <div id="address-choices" class="saved-customer"></div>
+      <button class="flow-row" type="button" id="address-add-new"><span>Adicionar novo endereço</span><span class="flow-chev" aria-hidden="true">+</span></button>
+      <h3 class="flow-address-form-title">Endereço selecionado</h3>
+      <div class="btn-row">
+        <button class="btn-ghost" type="button" id="gps-btn">Usar minha localização</button>
+      </div>
+      <p class="fine" id="gps-status" hidden></p>
+      <div class="form-row">
+        <label class="grow">Rua<input form="delivery-form" name="rua" placeholder="Rua / avenida"></label>
+        <label class="small">Número<input form="delivery-form" name="numero" placeholder="123"></label>
+      </div>
+      <label id="bairro-nome-wrap" hidden>Bairro (nome)<input form="delivery-form" name="bairroNome" id="bairro-nome" placeholder="Ex.: Guanabara"></label>
+      <label><span id="bairro-label">Bairro</span>
+        <select form="delivery-form" name="bairro" id="bairro" ><option value="">Carregando regiões e taxas…</option></select>
+      </label>
+      <p class="fine" id="bairro-fine">Escolha a região do seu bairro; a taxa vem do servidor.</p>
+      <details class="checkout-options">
+        <summary>Complemento, referência e nome do endereço (opcional)</summary>
+      <div class="form-row">
+        <label class="grow">Nome deste endereço
+          <select form="delivery-form" name="addressLabel" id="address-label">
+            <option value="Casa">Casa</option>
+            <option value="Trabalho">Trabalho</option>
+            <option value="Outro">Outro</option>
+          </select></label>
+        <label class="grow">Ou nomeie (opcional)<input form="delivery-form" name="addressLabelCustom" maxlength="30" placeholder="Ex.: Casa da mãe"></label>
+      </div>
+      <label class="radio-row"><input type="checkbox" name="addressMakePrimary"> Tornar este meu endereço principal (só vale se eu permitir guardar)</label>
+      <label>Complemento (opcional)<input form="delivery-form" name="complemento" placeholder="Apto, bloco, casa…"></label>
+      <label>Referência (opcional)<input form="delivery-form" name="referencia" placeholder="Perto de… / casa de muro…"></label>
+      </details>
+      </div>
+    <div class="sheet-foot">
+      <button class="btn-primary" type="button" id="address-confirm">Confirmar</button>
+    </div>
   </div>
 
   <div id="step-pix" hidden>
@@ -485,11 +532,11 @@
      para a demonstração identificada (ver loja.js). -->
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
-<script src="./loja-modo.js?v=20261225-sacola-enxuta"></script>
-<script src="./qr.js?v=20261225-sacola-enxuta"></script>
-<script src="./avaliacao.js?v=20261225-sacola-enxuta"></script>
-<script src="./loja.js?v=20261225-sacola-enxuta"></script>
-<script src="./chat-loja.js?v=20261225-sacola-enxuta"></script>
-<script src="./chat-loja-ui.js?v=20261225-sacola-enxuta"></script>
+<script src="./loja-modo.js?v=20261225-fluxo-video"></script>
+<script src="./qr.js?v=20261225-fluxo-video"></script>
+<script src="./avaliacao.js?v=20261225-fluxo-video"></script>
+<script src="./loja.js?v=20261225-fluxo-video"></script>
+<script src="./chat-loja.js?v=20261225-fluxo-video"></script>
+<script src="./chat-loja-ui.js?v=20261225-fluxo-video"></script>
 </body>
 </html>

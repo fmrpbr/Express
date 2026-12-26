@@ -120,7 +120,7 @@ function qtyControl(p) {
   }
   const line = cart.find((l) => String(l.productId) === String(p.id) && !l.options?.length);
   const q = line?.qty || 0;
-  if (q === 0) return `<button class="add-btn" data-add="${p.id}">Adicionar</button>`;
+  if (q === 0) return `<button class="add-btn" data-add="${p.id}">Adicionar item</button>`;
   return `<span class="qty"><button data-dec="${p.id}" aria-label="Diminuir ${esc(p.name)}">−</button><strong>${q}</strong><button data-add="${p.id}" aria-label="Aumentar ${esc(p.name)}">+</button></span>`;
 }
 
@@ -447,6 +447,11 @@ function syncCheckoutOptions() {
   }
   const pickupRow = $("#fulfillment-pickup-row");
   if (pickupRow) pickupRow.hidden = !pickup.enabled;
+  const pickupToggle = $("#pickup-toggle");
+  if (pickupToggle) pickupToggle.checked = checkoutFulfillment === "pickup";
+  const deliverRow = $("#deliver-to-row");
+  if (deliverRow) deliverRow.hidden = checkoutFulfillment === "pickup";
+  renderDeliverTo();
   document.querySelectorAll('input[name="fulfillment"]').forEach((radio) => {
     radio.checked = radio.value === checkoutFulfillment;
   });
@@ -467,9 +472,11 @@ function syncCheckoutOptions() {
   $("#saved-customer")?.classList.toggle("pickup-hidden", isPickup);
   const form = $("#delivery-form");
   if (form) {
+    // Endereço fica na etapa "Entregar em": validação manual ao
+    // confirmar/fazer pedido (required esconderia o campo do cliente).
     for (const name of ["rua", "numero", "bairroNome", "bairro"]) {
       const el = form.elements[name];
-      if (el) el.required = !isPickup;
+      if (el) el.required = false;
     }
   }
   const title = $("#checkout-contact-title");
@@ -478,11 +485,18 @@ function syncCheckoutOptions() {
   if (legend) legend.textContent = isPickup ? "Quando retirar?" : "Quando entregar?";
   const box = $("#payment-methods");
   if (box) {
+    const groupOf = (m) => m.method === "pix" ? "Pagar agora"
+      : `Pagar ${isPickup ? "na retirada" : "na entrega"}`;
+    let lastGroup = "";
     box.innerHTML = methods.length ? methods.map((m) => {
+      const group = groupOf(m);
+      const heading = group !== lastGroup
+        ? `<p class="payment-group">${esc(group)}</p>` : "";
+      lastGroup = group;
       const fee = m.feeText || window.LojaModo.paymentFeeText(m, money);
       const when = m.method === "pix" ? "pague agora, direto para a loja"
         : `pague ${isPickup ? "na retirada" : "na entrega"}`;
-      return `<label class="radio-row payment-row">
+      return heading + `<label class="radio-row payment-row">
         <input type="radio" name="paymentMethod" value="${esc(m.method)}"
           ${m.method === checkoutPaymentMethod ? "checked" : ""}>
         <span><strong>${esc(m.label)}</strong>
@@ -493,11 +507,7 @@ function syncCheckoutOptions() {
   const changeWrap = $("#change-for-wrap");
   if (changeWrap) changeWrap.hidden = checkoutPaymentMethod !== "cash";
   const submit = $("#checkout-submit");
-  if (submit && !submit.disabled) {
-    submit.textContent = checkoutPaymentMethod === "pix"
-      ? "Continuar para o Pix"
-      : `Confirmar pedido · pagar ${isPickup ? "na retirada" : "na entrega"}`;
-  }
+  if (submit && !submit.disabled) submit.textContent = "Fazer pedido";
 }
 
 function renderCartBar() {
@@ -509,7 +519,35 @@ function renderCartBar() {
   $("#cart-bar-total").textContent = money(subtotal);
 }
 
+function renderDeliverTo() {
+  const el = $("#deliver-to-summary");
+  if (!el) return;
+  const form = $("#delivery-form");
+  const get = (n) => String(form?.elements?.[n]?.value || "").trim();
+  const street = get("rua"), number = get("numero"), hood = get("bairroNome");
+  const label = get("addressLabelCustom") || get("addressLabel");
+  el.textContent = street
+    ? `${label ? `${label} · ` : ""}${street}${number ? `, ${number}` : ""}${hood ? ` · ${hood}` : ""}`
+    : "Informar endereço de entrega";
+}
+function syncCartFlowFields() {
+  const form = $("#delivery-form");
+  const msg = $("#cart-message"), cup = $("#cart-coupon");
+  if (msg && document.activeElement !== msg)
+    msg.value = form?.elements?.observacao?.value || "";
+  if (cup && document.activeElement !== cup)
+    cup.value = form?.elements?.cupom?.value || "";
+  const mv = $("#cart-message-value");
+  if (mv) mv.textContent = msg?.value.trim() ? "Adicionada" : "Opcional";
+  const code = (cup?.value || form?.elements?.cupom?.value || "").trim().toUpperCase();
+  for (const id of ["#cart-coupon-value", "#checkout-coupon-value"]) {
+    const el = $(id); if (el) el.textContent = code;
+  }
+}
 function renderCart() {
+  const storeLine = $("#cart-store-name");
+  if (storeLine) storeLine.textContent = $("#store-name")?.textContent || "";
+  syncCartFlowFields(); renderDeliverTo();
   const items = cart.map((line) => ({ line, p: productById(line.productId) })).filter((x) => x.p);
   $("#cart-items").innerHTML = items.length
     ? items.map(({ line, p }) => {
@@ -629,6 +667,9 @@ function renderCart() {
     sumNote.hidden = t.pickup || t.courierFeeCents !== null;
     sumNote.textContent = "A taxa de entrega é confirmada ao informar seu bairro.";
   }
+  const submitBtn = $("#checkout-submit");
+  if (submitBtn && !submitBtn.disabled)
+    submitBtn.textContent = t.count ? `Fazer pedido · ${money(t.total)}` : "Fazer pedido";
   const cont = $("#cart-continue");
   if (cont) {
     cont.disabled = t.count === 0;
@@ -766,12 +807,13 @@ $("#builder-add").addEventListener("click", () => {
 
 function openSheet(step) {
   $("#sheet-backdrop").hidden = false; $("#checkout").hidden = false;
-  ["cart", "checkout", "pix", "track"].forEach((s) => { $("#step-" + s).hidden = s !== step; });
-  $("#sheet-title").textContent = step === "cart" ? "Sua sacola"
+  ["cart", "checkout", "address", "pix", "track"].forEach((s) => { $("#step-" + s).hidden = s !== step; });
+  $("#sheet-title").textContent = step === "cart" ? "Carrinho"
     : step === "checkout" ? "Finalizar pedido"
+    : step === "address" ? "Entregar em"
     : step === "pix" ? "Pagar com Pix" : "Acompanhar pedido";
   $("#checkout").scrollTop = 0;
-  if (step === "cart" || step === "checkout") { syncCheckoutOptions(); renderCart(); }
+  if (["cart", "checkout", "address"].includes(step)) { syncCheckoutOptions(); renderCart(); }
   $("#sheet-close").focus();
 }
 function closeSheet() {
@@ -924,15 +966,18 @@ function renderAddressChoices() {
     [a.street, a.number, a.neighborhood].join("|").toLowerCase()));
   const suggested = cross.filter((a) =>
     !seen.has([a.street, a.number, a.neighborhood].join("|").toLowerCase()));
-  box.hidden = !own.length && !suggested.length;
-  if (box.hidden) { box.innerHTML = ""; return; }
+  box.hidden = false;
+  if (!own.length && !suggested.length) {
+    box.innerHTML = `<p class="fine">Nenhum endereço guardado ainda. Adicione um novo abaixo — ele só fica guardado se você permitir no fechamento.</p>`;
+    return;
+  }
   const summary = (a) => window.LojaModo?.addressSummary(a) ||
     `${a.label || "Outro"} · ${a.street}, ${a.number} · ${a.neighborhood}`;
   box.innerHTML = `<strong>Endereços guardados</strong>
     <p class="fine">Escolha um para preencher (dá para corrigir nos campos abaixo). Principal é o que vem preenchido.</p>
-    ${own.map((a) => `<div class="address-choice">
-      <span class="grow">${esc(summary(a))}${a.isPrimary ? " · <strong>principal</strong>" : ""}</span>
-      <button class="btn-soft" type="button" data-address-use="${esc(a.id)}">Usar</button>
+    ${own.map((a) => `<div class="address-choice${a.id === selectedAddressId ? " selected" : ""}">
+      <span class="grow">${esc(summary(a))}${a.isPrimary ? " · <strong>principal</strong>" : ""}${a.id === selectedAddressId ? " · <strong>selecionado</strong>" : ""}</span>
+      <button class="btn-soft" type="button" data-address-use="${esc(a.id)}">${a.id === selectedAddressId ? "Selecionado" : "Selecionar"}</button>
       <button class="btn-ghost" type="button" data-address-edit="${esc(a.id)}">Editar</button>
       ${a.isPrimary ? "" : `<button class="btn-ghost" type="button" data-address-primary="${esc(a.id)}">Tornar principal</button>`}
       <button class="btn-ghost" type="button" data-address-delete="${esc(a.id)}">Apagar</button>
@@ -951,7 +996,8 @@ function renderAddressChoices() {
   box.querySelectorAll("[data-address-use]").forEach((b) =>
     b.addEventListener("click", () => {
       fillAddressForm(own.find((a) => a.id === b.dataset.addressUse));
-      toast("Endereço preenchido. Confira e corrija se precisar.");
+      renderAddressChoices();
+      toast("Endereço selecionado. Confira e toque em Confirmar.");
     }));
   box.querySelectorAll("[data-address-edit]").forEach((b) =>
     b.addEventListener("click", () => {
@@ -959,7 +1005,7 @@ function renderAddressChoices() {
       fillAddressForm(address);
       editingAddressId = address?.id || null;
       renderAddressChoices();
-      $("#delivery-form")?.elements?.rua?.focus();
+      document.querySelector('#step-address [name="rua"]')?.focus();
       toast("Corrija os campos e toque em Salvar alterações do endereço.");
     }));
   box.querySelectorAll("[data-address-primary]").forEach((b) =>
@@ -5392,6 +5438,57 @@ $("#cart-continue")?.addEventListener("click", () => {
 });
 $("#cart-add-more")?.addEventListener("click", closeSheet);
 $("#checkout-back")?.addEventListener("click", () => openSheet("cart"));
+$("#deliver-to-row")?.addEventListener("click", () => openSheet("address"));
+$("#address-back")?.addEventListener("click", () => openSheet("checkout"));
+$("#address-add-new")?.addEventListener("click", () => {
+  const form = $("#delivery-form");
+  for (const n of ["rua","numero","complemento","referencia","bairroNome","addressLabelCustom"])
+    if (form?.elements?.[n]) form.elements[n].value = "";
+  if (form?.elements?.bairro) form.elements.bairro.value = "";
+  selectedAddressId = null; editingAddressId = null;
+  renderAddressChoices(); renderCart();
+  document.querySelector('#step-address [name="rua"]')?.focus();
+});
+$("#address-confirm")?.addEventListener("click", () => {
+  const form = $("#delivery-form");
+  const get = (n) => String(form?.elements?.[n]?.value || "").trim();
+  if (!get("rua") || !get("numero") || !get("bairroNome")) {
+    toast("Informe rua, número e bairro para entregar."); return;
+  }
+  if (!$("#bairro").value) {
+    toast("Escolha a região de entrega. Se as taxas não carregarem, tente de novo em instantes."); return;
+  }
+  lastQuote = null; openSheet("checkout");
+});
+$("#pickup-toggle")?.addEventListener("change", (e) => {
+  checkoutFulfillment = e.target.checked ? "pickup" : "delivery";
+  lastQuote = null; syncCheckoutOptions(); renderCart();
+});
+for (const [rowId, wrapId, inputId] of [
+  ["#cart-message-row", "#cart-message-wrap", "#cart-message"],
+  ["#cart-coupon-row", "#cart-coupon-wrap", "#cart-coupon"]]) {
+  $(rowId)?.addEventListener("click", () => {
+    const wrap = $(wrapId);
+    wrap.hidden = !wrap.hidden;
+    $(rowId).setAttribute("aria-expanded", String(!wrap.hidden));
+    if (!wrap.hidden) $(inputId)?.focus();
+  });
+}
+$("#cart-message")?.addEventListener("input", (e) => {
+  const el = $("#delivery-form")?.elements?.observacao;
+  if (el) el.value = e.target.value;
+  syncCartFlowFields();
+});
+$("#cart-coupon")?.addEventListener("input", (e) => {
+  const el = $("#delivery-form")?.elements?.cupom;
+  if (el) el.value = e.target.value;
+  lastQuote = null; renderCart();
+});
+$("#checkout-coupon-row")?.addEventListener("click", () => {
+  const details = $("#coupon-options");
+  if (details) details.open = true;
+  document.querySelector('#delivery-form [name="cupom"]')?.focus();
+});
 $("#sheet-close").addEventListener("click", closeSheet);
 $("#track-reorder")?.addEventListener("click", () => {
   closeSheet();
@@ -5446,7 +5543,14 @@ $("#delivery-form").addEventListener("submit", (e) => {
   if (querAgendar && !$("#schedule-when").value) { toast("Escolha a data e a hora do agendamento."); return; }
   if (cartTotals().count === 0) { toast("Adicione pelo menos um item."); return; }
   if (!checkoutMethods().length) { toast("Nenhuma forma de pagamento ativada nesta loja agora."); return; }
-  if (checkoutFulfillment === "delivery" && !$("#bairro").value) { toast("Escolha a região de entrega. Se as taxas não carregarem, tente de novo em instantes."); return; }
+  if (checkoutFulfillment === "delivery") {
+    const formEl = $("#delivery-form");
+    const get = (n) => String(formEl?.elements?.[n]?.value || "").trim();
+    if (!get("rua") || !get("numero") || !get("bairroNome") || !$("#bairro").value) {
+      toast("Confira o endereço de entrega.");
+      openSheet("address"); return;
+    }
+  }
   const totalsNow = cartTotals();
   const changeFor = changeForCents();
   if (checkoutPaymentMethod === "cash" && changeFor > 0 &&

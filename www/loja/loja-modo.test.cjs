@@ -574,7 +574,7 @@ test("rastreio visível: link oficial, rótulos da corrida e botão do lojista",
   assert.match(ui, /showTracking\(order\)/);
   assert.match(ui, /Acompanhar entrega no rastreio/);
   // Cache velho não segura a página sem rastreio.
-  assert.match(html, /loja\.js\?v=20261225-sacola-enxuta/);
+  assert.match(html, /loja\.js\?v=20261225-fluxo-video/);
 });
 
 test("dashboard mostra consulta e último aviso visto pelo cliente", () => {
@@ -621,8 +621,8 @@ test("dashboard logado tem atalho Entregas Express — Pedir motoboy (nova aba)"
   assert.doesNotMatch(js, /Abrir o painel Express/);
   assert.match(css, /\.dash-head-btn\{/);
   // Cache velho não segura a página sem o atalho.
-  assert.match(html, /loja\.css\?v=20261225-sacola-enxuta/);
-  assert.match(html, /loja\.js\?v=20261225-sacola-enxuta/);
+  assert.match(html, /loja\.css\?v=20261225-fluxo-video/);
+  assert.match(html, /loja\.js\?v=20261225-fluxo-video/);
 });
 
 
@@ -738,7 +738,7 @@ test("página não pisca exemplo: HTML neutro e sincronização ligada", () => {
   assert.doesNotMatch(js, /back-to-demo/);
   // Prévia do lojista não cria pedido.
   assert.match(js, /mode === "preview"[\s\S]*?nenhum pedido é criado aqui/);
-  assert.match(html, /loja-modo\.js\?v=20261225-sacola-enxuta/);
+  assert.match(html, /loja-modo\.js\?v=20261225-fluxo-video/);
 });
 
 test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => {
@@ -755,7 +755,7 @@ test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => 
   assert.match(js, /visibilitychange/);
   assert.match(js, /Pedidos e status atualizam automaticamente a cada 15 segundos/);
   assert.match(js, /ordersUpdatedAt = Date\.now\(\)/);
-  assert.match(html, /loja\.js\?v=20261225-sacola-enxuta/);
+  assert.match(html, /loja\.js\?v=20261225-fluxo-video/);
 });
 
 test("identidade Express Delivery com sacola; entregas seguem Express Entregas", () => {
@@ -870,8 +870,8 @@ test("dashboard app: Pedidos primeiro, barra inferior e Mais com link/conta/conf
   assert.match(js, /Imprimir comanda/);
   assert.equal(Modo.orderMatchesFilter({ status: "ready" }, "prontos"), true);
   assert.equal(Modo.orderMatchesFilter({ status: "ready" }, "preparo"), false);
-  assert.match(html, /loja\.css\?v=20261225-sacola-enxuta/);
-  assert.match(html, /loja\.js\?v=20261225-sacola-enxuta/);
+  assert.match(html, /loja\.css\?v=20261225-fluxo-video/);
+  assert.match(html, /loja\.js\?v=20261225-fluxo-video/);
 });
 
 test("desconto/preço de entrega da loja: prévia do cliente, motoboy cheio", () => {
@@ -1164,6 +1164,39 @@ test("sacola enxuta: revisão separada do formulário", () => {
   assert.match(js, /cart-thumb/);
   assert.match(js, /cart-detail/);
   assert.match(css, /\.sheet-foot\{position:sticky/);
-  assert.match(html, /loja\.css\?v=20261225-sacola-enxuta/);
-  assert.match(html, /loja\.js\?v=20261225-sacola-enxuta/);
+  assert.match(html, /loja\.css\?v=20261225-fluxo-video/);
+  assert.match(html, /loja\.js\?v=20261225-fluxo-video/);
+});
+
+test("fluxo carrinho/checkout/endereços organizado por etapas", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  const cartStep = html.split('id="step-cart"')[1].split('id="step-checkout"')[0];
+  assert.match(cartStep, /id="cart-store-name"/);
+  assert.match(cartStep, /Preferências/);
+  assert.match(cartStep, /Mensagem para a loja/);
+  assert.match(cartStep, /Adicionar cupom/);
+  assert.match(cartStep, /Total do pedido/);
+  assert.match(cartStep, /id="cart-continue"/);
+  const checkoutStep = html.split('id="step-checkout"')[1].split('id="step-address"')[0];
+  assert.match(checkoutStep, /Entregar em/);
+  assert.match(checkoutStep, /id="pickup-toggle"/);
+  assert.match(checkoutStep, /Retirar no local/);
+  assert.match(checkoutStep, /Forma de pagamento/);
+  assert.match(checkoutStep, /Total do pedido/);
+  assert.match(checkoutStep, /Fazer pedido/);
+  assert.doesNotMatch(checkoutStep, /id="delivery-address-fields"/);
+  const addressStep = html.split('id="step-address"')[1].split('id="step-pix"')[0];
+  assert.match(addressStep, /id="address-choices"/);
+  assert.match(addressStep, /Adicionar novo endereço/);
+  assert.match(addressStep, /id="address-confirm"[^>]*>Confirmar</);
+  assert.match(addressStep, /form="delivery-form" name="rua"/);
+  assert.match(js, /openSheet\("address"\)/);
+  assert.match(js, /"Entregar em"/);
+  assert.match(js, /Pagar agora/);
+  assert.match(js, /Adicionar item/);
+  assert.match(html, /loja\.css\?v=20261225-fluxo-video/);
+  assert.match(html, /loja\.js\?v=20261225-fluxo-video/);
 });
