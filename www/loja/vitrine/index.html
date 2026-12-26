@@ -2,34 +2,39 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#e74802">
 <title>Express Delivery — lojas de Aracruz</title>
 <link rel="manifest" href="../manifest.webmanifest">
 <script defer src="../pwa.js"></script>
 <meta name="description" content="Peça das lojas de Aracruz na Express Delivery: Pix direto para a loja.">
 <link rel="icon" href="../express-delivery-logo.svg">
-<link rel="stylesheet" href="vitrine.css?v=experience-3.0-alpha2">
+<link rel="stylesheet" href="vitrine.css?v=experience-orange1">
 </head>
 <body>
 <header class="top">
   <div class="brand">
-    <img src="../express-delivery-logo.svg" alt="" width="38" height="38">
-    <strong>Express Delivery</strong>
+    <svg class="speed" viewBox="0 0 48 40" aria-hidden="true"><path d="M19 13C22 -1 35 -1 35 13M9 15h19M2 21h16M8 27h16M5 33h12" stroke-width="3"/><path fill="currentColor" d="M14 13h30l-3 22q-.5 3-4 3H11l1-4h20l2-17H14z"/></svg>
+    <div><strong>Express Delivery</strong><small>3.0 Experience</small></div>
+    <button data-view="pedidos" aria-label="Acompanhar pedidos"><svg viewBox="0 0 24 24"><path d="M4 18h16l-2-4V9a6 6 0 0 0-12 0v5zM10 21h4M12 2v1"/></svg></button>
+    <button data-view="perfil" aria-label="Abrir perfil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-8 16-8 16 0q-8 3-16 0Z"/></svg></button>
   </div>
   <label class="loc">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-5.5-7-11a7 7 0 1 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>
     <select id="bairro" aria-label="Bairro em Aracruz"><option>Aracruz</option></select>
   </label>
+  <svg class="wave" viewBox="0 0 390 30" preserveAspectRatio="none" aria-hidden="true"><path d="M0 3H210C265 3 270 46 390 15V30H0Z"/></svg>
 </header>
 
 <main>
   <section id="view-inicio" class="view">
     <div class="hero">
       <h1 class="discovery-title">O que você deseja pedir hoje?</h1>
-      <label class="search">
+      <div class="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="busca" type="search" placeholder="Buscar loja ou categoria" aria-label="Buscar loja ou categoria">
-      </label>
+        <input id="busca" type="search" placeholder="Buscar loja, produto ou categoria" aria-label="Buscar loja, produto ou categoria">
+        <button id="voz" type="button" aria-label="Pesquisar por voz" hidden><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
+      </div>
       <nav id="atalhos" class="chips" aria-label="Atalhos de categorias"></nav>
     </div>
 
@@ -37,20 +42,23 @@
 
 
     <section id="lojas" aria-labelledby="titulo-lojas">
-      <div class="row">
-        <h2 id="titulo-lojas">Lojas</h2>
+      <div class="chips" role="group" aria-label="Filtrar lojas">
+        <button type="button" data-filter="" aria-pressed="true">Todas</button>
+        <button type="button" data-filter="abertas" aria-pressed="false">Abertas agora</button>
+        <button type="button" data-filter="ofertas" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 14 14 3h7v7L10 21Z"/><circle cx="17" cy="7" r="1"/></svg>Com promoção</button>
+        <label class="sort"><svg viewBox="0 0 24 24"><path d="M2 6h20M2 12h20M2 18h20"/><g fill="white"><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="6" cy="18" r="2"/></g></svg>Ordenar ﹀
         <select id="ordenar" aria-label="Ordenar lojas">
-          <option value="relevancia">Ordenar: relevância</option>
+          <option value="relevancia">Relevância</option>
           <option value="abertas">Abertas primeiro</option>
           <option value="taxa">Menor taxa</option>
-          <option value="tempo">Menor tempo</option>
+          <option value="tempo">Menor preparo</option>
           <option value="nome">Nome</option>
         </select>
+        </label>
       </div>
-      <div class="chips" role="group" aria-label="Filtrar lojas">
-        <button type="button" data-filter="abertas" aria-pressed="false">Abertas agora</button>
-        <button type="button" data-filter="ofertas" aria-pressed="false">Com promoção</button>
-        <button type="button" data-filter="" aria-pressed="true">Todas</button>
+      <div class="row">
+        <h2 id="titulo-lojas">Lojas em Aracruz</h2>
+        <button id="todas">Ver todas <span>›</span></button>
       </div>
       <div id="lista" class="list"><p class="muted">Carregando lojas reais aprovadas…</p></div>
     </section>
@@ -117,6 +125,6 @@
 </nav>
 
 <script src="../avaliacao.js?v=20261225-navegacao-simples"></script>
-<script src="vitrine.js?v=20261225-navegacao-simples"></script>
+<script src="vitrine.js?v=experience-orange1"></script>
 </body>
 </html>
