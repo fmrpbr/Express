@@ -121,7 +121,11 @@
   function paymentFeeText(method, moneyFn) {
     const bps = Number(method?.feePercentBps) || 0;
     const fixed = Number(method?.feeFixedCents) || 0;
-    if (!bps && !fixed) return "sem taxa";
+    if (!bps && !fixed) {
+      return method?.method && method.method !== "pix" &&
+        (!method.returnPolicy || method.returnPolicy === "delivery")
+        ? "entrega com retorno incluído" : "sem taxa";
+    }
     const parts = [];
     if (bps) parts.push(percentText(bps));
     if (fixed) parts.push(moneyFn ? moneyFn(fixed / 100) : `R$ ${(fixed / 100).toFixed(2).replace(".", ",")}`);

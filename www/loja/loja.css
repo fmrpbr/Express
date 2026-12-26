@@ -40,18 +40,18 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .fact-text{color:var(--ink);line-height:1.35;overflow-wrap:anywhere}
 .fact-text strong{font-weight:850}
 .store-info{grid-column:1/-1;border-top:1px solid var(--line);padding-top:4px}
-.store-info summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:46px;cursor:pointer;font-weight:850;list-style:none}
+.store-info summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:42px;cursor:pointer;font-size:.95rem;font-weight:850;list-style:none}
 .store-info summary::-webkit-details-marker{display:none}
 .store-info summary::after{content:"›";font-size:1.45rem;line-height:1;color:var(--muted);transform:rotate(90deg);transition:transform .18s ease}
 .store-info[open] summary::after{transform:rotate(-90deg)}
 .store-info-body{padding:2px 0 6px}
-.store-info-body h3{margin:14px 0 6px;font-size:.78rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
-.info-rows{margin:0}
-.info-rows>div{display:flex;justify-content:space-between;gap:18px;padding:9px 0;border-bottom:1px solid #eef1ee}
+.store-info-body h3{margin:12px 0 4px;font-size:.72rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.info-rows{margin:0;font-size:.88rem;line-height:1.4}
+.info-rows>div{display:flex;justify-content:space-between;gap:14px;padding:7px 0;border-bottom:1px solid #eef1ee;min-width:0}
 .info-rows>div:last-child{border-bottom:0}
-.info-rows dt{color:var(--ink)}
-.info-rows dd{margin:0;font-weight:800;text-align:right;white-space:nowrap}
-.info-note{margin:12px 0 2px;color:var(--muted);font-size:.84rem;line-height:1.5}
+.info-rows dt{color:var(--ink);flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+.info-rows dd{margin:0;font-weight:800;text-align:right;flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.info-note{margin:10px 0 2px;color:var(--muted);font-size:.8rem;line-height:1.45}
 .catalog-wrap{max-width:1080px;margin:0 auto;padding:22px clamp(14px,4vw,40px) 8px}
 .search-box{position:relative;display:block}
 .search-box::before{content:"";position:absolute;left:17px;top:50%;width:17px;height:17px;transform:translateY(-54%);border:2.4px solid #8a979d;border-radius:50%;pointer-events:none}
