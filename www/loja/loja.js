@@ -2447,6 +2447,10 @@ function productThumbHtml(p) {
   return `<div class="product-thumb" style="background:linear-gradient(140deg,hsl(${hue} 72% 46%),hsl(${hue + 28} 78% 58%))" aria-hidden="true">${esc(String(p.name || "LO").slice(0, 2).toUpperCase())}</div>`;
 }
 
+function itemCountLabel(count, noun) {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
 function catalogListHtml() {
   const term = norm(dash.productSearch.trim());
   const visible = dash.products.filter((p) =>
@@ -2463,20 +2467,20 @@ function catalogListHtml() {
   if (orphans.length) groups.push({ cat: { id: "", name: "Sem categoria" }, items: orphans });
   return groups.map(({ cat, items }) => `
     <div class="cat-block"><div class="cat-head"><h3>${esc(cat.name)}</h3>
-      <span class="pill">${items.length} produto(s)</span></div>
+      <span class="pill">${itemCountLabel(items.length, "produto")}</span></div>
     ${items.map((p) => `
       <div class="merchant-item">
         ${productThumbHtml(p)}
         <span class="grow"><strong>${esc(p.name)}</strong>
           ${p.featured ? `<span class="badge-featured">destaque</span>` : ""}
           <small>${(p.optionGroups?.length) ? `a partir de ${centsMoney(p.priceCents)} · ${p.optionGroups.length} grupo(s) de opções` : centsMoney(p.priceCents)}${p.available === false ? " · pausado" : ""}</small></span>
-        <button class="star-btn ${p.featured ? "on" : ""}" type="button" data-action="product-star"
+        <div class="product-controls"><button class="star-btn ${p.featured ? "on" : ""}" type="button" data-action="product-star"
           data-id="${esc(p.id)}" aria-label="${p.featured ? "Tirar destaque de" : "Destacar"} ${esc(p.name)}"
           aria-pressed="${Boolean(p.featured)}">★</button>
         <button class="btn-ghost" type="button" data-action="product-edit" data-id="${esc(p.id)}">Editar</button>
         <label class="toggle-row"><input type="checkbox" data-change="product-available" data-id="${esc(p.id)}"
           aria-label="Disponibilidade de ${esc(p.name)}" ${p.available === false ? "" : "checked"}>
-          <span class="toggle" aria-hidden="true"></span></label>
+          <span class="toggle" aria-hidden="true"></span></label></div>
       </div>`).join("")}
     </div>`).join("");
 }
@@ -2623,8 +2627,8 @@ const importSamplesDash = {
 
 function importHtml() {
   const draft = dash.importDraft;
-  return `<div class="import-box">
-    <strong>Importar cardápio</strong>
+  return `<details class="import-box" ${draft ? "open" : ""}>
+    <summary>Importar cardápio</summary>
     <p>Traga produtos e preços sem recadastrar tudo. A importação entra como rascunho revisável: nada é salvo sem a sua confirmação.${isDemoDash() ? "" : " Foto ou link de outra plataforma: envie para a Muse no chat e ela monta a planilha para importar aqui."}</p>
     <form class="dash-form" data-form="import-csv">
       <label>Planilha CSV (colar ou arquivo)
@@ -2654,24 +2658,25 @@ function importHtml() {
         <button class="btn-ghost" type="button" data-action="import-cancel">Cancelar</button>
       </div>` : `<div class="btn-row"><button class="btn-ghost" type="button" data-action="import-cancel">Fechar</button></div>`}
     </div>` : ""}
-  </div>`;
+  </details>`;
 }
 
 function renderCatalogo() {
   dashPanel("catalogo").innerHTML = `
     <h2 class="sec-title">Cardápio</h2>
-    <p class="sec-sub">Categorias, produtos, preços, fotos e opções de montagem que o cliente vê no seu link.</p>
-    <div class="panel">
+    <p class="sec-sub">${itemCountLabel(dash.products.length, "produto")} · ${itemCountLabel(dash.categories.length, "categoria")}</p>
+    <details class="panel category-panel" ${dash.categoryDraft || !dash.products.length ? "open" : ""}>
+      <summary>Gerenciar categorias</summary>
       <div class="panel-head"><h2>Categorias</h2>
         <button class="btn-ghost" type="button" data-action="category-new">+ Nova categoria</button></div>
       ${categoryFormHtml()}
       ${dash.categories.length ? dash.categories.map((c) => `
         <div class="merchant-item"><span class="grow"><strong>${esc(c.name)}</strong>
-          <small>${dash.products.filter((p) => String(p.categoryId) === String(c.id)).length} produto(s)${c.active === false ? " · inativa" : ""}</small></span>
+          <small>${itemCountLabel(dash.products.filter((p) => String(p.categoryId) === String(c.id)).length, "produto")}${c.active === false ? " · inativa" : ""}</small></span>
           <button class="btn-ghost" type="button" data-action="category-edit" data-id="${esc(c.id)}">Editar</button>
           <button class="btn-danger" type="button" data-action="category-delete" data-id="${esc(c.id)}">Excluir</button>
         </div>`).join("") : `<p class="fine">Nenhuma categoria ainda. Crie a primeira para cadastrar produtos.</p>`}
-    </div>
+    </details>
     <div class="panel">
       <div class="panel-head"><h2>Produtos</h2>
         <button class="btn-ghost" type="button" data-action="product-new">+ Novo produto</button></div>
@@ -3181,17 +3186,24 @@ function demoCustomers() {
   ], totals: { all: 2, offers: 1, reuse: 2 } };
 }
 async function loadCustomers() {
-  if (isDemoDash()) { dash.customers = demoCustomers(); return; }
+  if (isDemoDash()) { renderSection("clientes"); return; }
   if (dash.mode !== "real" || dash.adminOnly || !callShop) return;
   dash.customersLoading = true; renderSection("clientes");
+  const state = dash;
+  const request = { search: state.customerSearch || "", segment: state.customerSegment || "all" };
+  state.customerRequest = request;
   try {
-    dash.customers = await callShop("listCustomers", {
-      search: dash.customerSearch || "", segment: dash.customerSegment || "all",
-    });
+    const result = await callShop("listCustomers", request);
+    if (state === dash && state.customerRequest === request) state.customers = result;
   } catch (error) {
+    if (state !== dash || state.customerRequest !== request) return;
+    state.customers ??= { customers: [] };
     dashError(error, "Não foi possível buscar os clientes.");
   } finally {
-    dash.customersLoading = false; renderSection("clientes");
+    if (state === dash && state.customerRequest === request) {
+      state.customersLoading = false;
+      renderSection("clientes");
+    }
   }
 }
 function renderClientes() {
@@ -3201,44 +3213,73 @@ function renderClientes() {
     loadCustomers();
   }
   const data = isDemoDash() ? (dash.customers || demoCustomers()) : dash.customers;
-  const customers = data?.customers || [];
+  const search = panel.querySelector("[data-input=customer-search]");
+  const cursor = search && document.activeElement === search ? search.selectionStart : null;
+  const toolsOpen = panel.querySelector(".contact-tools")?.open;
+  const customers = (data?.customers || []).filter(c => {
+    if (!isDemoDash()) return true;
+    if (!norm(`${c.name} ${c.phone}`).includes(norm(dash.customerSearch.trim()))) return false;
+    const age = (Date.now() - c.summary.lastOrderAt) / 86400000;
+    switch (dash.customerSegment) {
+      case "offers": return c.canReceiveOffers;
+      case "reuse": return c.consents.reuse.granted;
+      case "recent30": return age <= 30;
+      case "inactive60": return age >= 60;
+      case "frequent": return c.summary.orders >= 3;
+      default: return true;
+    }
+  });
   const segments = [["all", "Todos"], ["offers", "Aceitam ofertas"],
     ["reuse", "Dados guardados"], ["recent30", "Últimos 30 dias"],
     ["inactive60", "Sem pedir há 60 dias"], ["frequent", "Frequentes (3+)"]];
   panel.innerHTML = `
     <h2 class="sec-title">Clientes</h2>
-    <p class="sec-sub">Base da sua loja, só com permissão do cliente. Reaproveitar dados e receber ofertas são escolhas separadas; sem aceitar ofertas, o cliente nunca entra em exportação ou publicidade.</p>
-    <div class="dash-grid">
-      <div class="stat-card highlight"><span>Clientes guardados</span><strong>${data?.totals?.all ?? "—"}</strong></div>
-      <div class="stat-card"><span>Aceitam ofertas</span><strong>${data?.totals?.offers ?? "—"}</strong><small>consentimento válido</small></div>
-      <div class="stat-card"><span>Dados reaproveitáveis</span><strong>${data?.totals?.reuse ?? "—"}</strong></div>
+    <p class="sec-sub">Só quem autoriza ofertas entra na exportação. Guardar dados é uma permissão separada.</p>
+    <div class="dash-grid customer-totals">
+      <div class="stat-card highlight"><span>Na base</span><strong>${data?.totals?.all ?? "—"}</strong></div>
+      <div class="stat-card"><span>Aceitam ofertas</span><strong>${data?.totals?.offers ?? "—"}</strong></div>
+      <div class="stat-card"><span>Com dados salvos</span><strong>${data?.totals?.reuse ?? "—"}</strong></div>
     </div>
     <div class="panel">
-      <div class="panel-head"><h2>Base consentida</h2>
-        <div class="btn-row">
+      <div class="panel-head"><h2>Contatos</h2>
           <button class="btn-ghost" type="button" data-action="customers-refresh">Atualizar</button>
-          <button class="btn-soft" type="button" data-action="customers-export">Exportar contatos consentidos</button>
-        </div></div>
+      </div>
       <label class="search-box"><span class="sr-only">Buscar cliente</span>
         <input type="search" data-input="customer-search" value="${esc(dash.customerSearch || "")}"
-          placeholder="Buscar por nome ou telefone…" autocomplete="off"></label>
+          placeholder="Nome ou telefone" autocomplete="off"></label>
       <div class="filter-chips" role="group" aria-label="Segmentos de clientes">
         ${segments.map(([id, label]) => `<button type="button" class="chip ${dash.customerSegment === id ? "active" : ""}"
           data-action="customers-segment" data-segment="${id}" aria-pressed="${dash.customerSegment === id}">${label}</button>`).join("")}
       </div>
+      <details class="contact-tools" ${toolsOpen ? "open" : ""}>
+        <summary>Exportação e privacidade</summary>
       <p class="fine">Publicidade responsável: exportação só de quem aceitou ofertas desta loja, consentimento por 12 meses, no máximo 1 campanha registrada a cada 7 dias por cliente e nada é enviado automaticamente. Ao enviar por fora, inclua como sair da lista. Você vê só os endereços guardados nesta loja; endereços de outras lojas e o reaproveitamento entre lojas da Express não são acessíveis ao lojista.</p>
+        <button class="btn-soft" type="button" data-action="customers-export">Exportar contatos consentidos</button>
+      </details>
+      <div class="contact-list">
       ${dash.customersLoading ? `<p class="fine">Buscando clientes…</p>`
         : customers.length ? customers.map((c) => `
         <article class="merchant-item customer-item">
-          <span class="grow"><strong>${esc(c.name)}</strong>
+          <div class="grow">
+            <strong>${esc(c.name)}</strong>
             <small>${esc(c.phone)}${c.addresses?.length ? ` · ${c.addresses.map((a) => esc(`${a.label || "Outro"} (${a.neighborhood || ""})${a.isPrimary ? " principal" : ""}`)).join(" · ")}` : ""} · origem ${esc(Modo.originLabel(c.origin || "direto"))}</small>
-            <small>${c.summary?.orders || 0} pedido(s) guardado(s) · ${centsMoney(c.summary?.totalCents || 0)} · último ${c.summary?.lastOrderAt ? fmtDate(c.summary.lastOrderAt) : "—"}</small>
-            <small>Dados: ${c.consents?.reuse?.granted ? "guardados" : "não guardar"} · Ofertas: ${c.canReceiveOffers ? "aceita" : "não aceita"}${c.lastOutreachAt ? ` · última campanha ${fmtDate(c.lastOutreachAt)}` : ""}</small>
-          </span>
+            <span class="contact-orders"><b>${itemCountLabel(c.summary?.orders || 0, "pedido")}</b><b>${centsMoney(c.summary?.totalCents || 0)}</b></span>
+            <small>Último pedido · ${c.summary?.lastOrderAt ? fmtDate(c.summary.lastOrderAt) : "—"}</small>
+            <span class="permissions">
+              <span>${c.consents?.reuse?.granted ? "Dados salvos" : "Não guardar dados"}</span>
+              <span class="${c.canReceiveOffers ? "allowed" : ""}">${c.canReceiveOffers ? "Aceita ofertas" : "Não aceita ofertas"}</span>
+            </span>
+            ${c.lastOutreachAt ? `<small>Última campanha · ${fmtDate(c.lastOutreachAt)}</small>` : ""}
+          </div>
           ${c.canReceiveOffers ? `<button class="btn-ghost" type="button" data-action="customer-outreach" data-id="${esc(c.id)}">Registrar envio</button>` : ""}
         </article>`).join("")
-        : `<p class="fine">Nenhum cliente neste segmento ainda. Quando um cliente marcar a permissão no pedido, ele aparece aqui.</p>`}
+        : `<p class="fine">Nenhum cliente neste segmento ainda. Quando um cliente marcar a permissão no pedido, ele aparece aqui.</p>`}</div>
     </div>`;
+  if (cursor !== null) {
+    const next = panel.querySelector("[data-input=customer-search]");
+    next.focus({ preventScroll: true });
+    next.setSelectionRange(cursor, cursor);
+  }
 }
 
 function renderRelatorios() {
