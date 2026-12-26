@@ -859,3 +859,22 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 @media(min-width:1024px){.dash-app-head,.dash-wrap{padding-inline:32px}.product-grid{gap:18px}.sheet{max-width:660px}}
 @media(max-width:380px){.product{padding:12px;gap:10px}.product-thumb{width:86px;min-height:86px}.hero-card{margin-inline:4px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* Experience alpha 2 — desktop navigation and catalogue hierarchy. */
+.catalog-heading{font-size:clamp(1.3rem,3vw,1.65rem);letter-spacing:-.03em;margin:0 0 14px}
+.search-box input:focus{border-color:var(--red);box-shadow:0 0 0 3px #fed7aa}
+.catalog-wrap .chips{padding-block:12px}
+.product-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+body.dash-open{background:var(--paper)}
+#dash-auth,#dash-alert{max-width:1200px}
+@media(min-width:1100px){
+ #view-lojista{padding-left:216px;padding-bottom:32px}
+ #view-lojista .dash-nav{position:fixed;inset:0 auto 0 0;width:216px;transform:none;border-radius:0;border:0;border-right:1px solid var(--line);display:flex;flex-direction:column;justify-content:flex-start;gap:8px;padding:32px 14px;background:#fff;box-shadow:none;overflow-y:auto}
+ #view-lojista .dash-nav::before{content:"Express Delivery";font-size:1.1rem;font-weight:850;color:var(--red-dark);padding:8px 12px 24px}
+ #view-lojista .dash-tab{flex:0 0 auto;flex-direction:row;justify-content:flex-start;gap:12px;padding:12px;min-height:52px;font-size:.95rem}
+ #view-lojista .dash-tab.active{background:#fff1e7;color:var(--red-dark)}
+ #view-lojista .dash-tab.active::before{display:none}
+ #view-lojista .dash-tab .count{position:static;margin-left:auto}
+ #view-lojista .dash-app-head{padding-top:30px}
+ #view-lojista .dash-wrap{padding-bottom:24px}
+}
