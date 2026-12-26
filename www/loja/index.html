@@ -2,7 +2,8 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e74802">
 <title>Express Delivery — sua loja, seu cliente, seu pagamento</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <script defer src="./pwa.js"></script>
@@ -10,13 +11,13 @@
 <link rel="icon" type="image/svg+xml" href="./express-delivery-logo.svg">
 <link rel="stylesheet" href="../login.css">
 <link rel="stylesheet" href="./loja.css?v=experience-3.0-alpha3">
+<link rel="stylesheet" href="./experience.css?v=1">
 </head>
 <body>
 <div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração — loja, produtos, pagamentos e pedidos são exemplos. Entre como lojista ou abra o link de uma loja para ver a loja real.</div>
 
 
-<!-- Login igual ao painel Express Entregas (mesma conta Firebase Auth,
-     mesma identidade de www/login.css). Sem seletor de perfil: lojista
+<!-- Login do Delivery com a mesma conta Firebase Auth. Sem seletor de perfil: lojista
      e administrador entram pela mesma tela e o sistema identifica a
      conta. Sem slug e sem sessão, esta é a primeira tela; a demonstração
      é uma escolha explícita. Link público de loja (?loja=) nunca pede
@@ -25,7 +26,8 @@
   <div class="login-layout">
     <aside class="login-visual" aria-label="Express Delivery">
       <h1 class="login-wordmark">Express <span>Delivery</span></h1>
-      <p>Sua loja.<span>Seu cliente. Seu pagamento.</span></p>
+      <small>3.0 Experience</small>
+      <a href="vitrine/" class="back-stores">‹ Ver lojas</a>
     </aside>
     <div class="login-card">
       <div class="login-panel">
@@ -103,9 +105,13 @@
 <header class="topbar">
   <a class="brand" href="vitrine/" aria-label="Express Delivery — ver todas as lojas">
     <span class="brand-mark" aria-hidden="true"><img src="./express-delivery-logo.svg" alt="" width="40" height="40"></span>
-    <span class="brand-text"><strong>EXPRESS DELIVERY</strong><small>LOJA E PEDIDOS · ARACRUZ</small></span>
+    <span class="brand-text"><strong aria-label="EXPRESS DELIVERY">Express Delivery</strong><small>3.0 Experience</small></span>
   </a>
   <div class="topbar-actions">
+    <div class="customer-links">
+      <a href="vitrine/?aba=pedidos" aria-label="Meus pedidos"><svg viewBox="0 0 24 24"><path d="M4 18h16l-2-4V9a6 6 0 0 0-12 0v5zM10 21h4M12 2v1"/></svg></a>
+      <a href="vitrine/?aba=perfil" aria-label="Meu perfil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-8 16-8 16 0q-8 3-16 0Z"/></svg></a>
+    </div>
     <nav class="view-switch" id="view-switch" aria-label="Alternar visão cliente e lojista">
       <button id="tab-cliente" class="switch-btn active" type="button" aria-pressed="true">Visão do cliente</button>
       <button id="tab-lojista" class="switch-btn" type="button" aria-pressed="false">Visão do lojista</button>
@@ -144,7 +150,7 @@
         <span class="badge-open" id="store-status">…</span>
       </div>
       <ul class="store-facts" id="store-facts">
-        <li><span class="fact-icon fact-clock" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span><span class="fact-text">Tempo estimado: <strong>30–45 min</strong></span></li>
+        <li><span class="fact-icon fact-clock" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span><span class="fact-text">Tempo estimado: <strong>…</strong></span></li>
         <li><span class="fact-icon fact-bike" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17" r="3.2"/><circle cx="18.5" cy="17" r="3.2"/><path d="M5.5 17 9 10h4l2.5 7M13 10l2-3h2.5M9 10H6.5"/></svg></span><span class="fact-text">Entrega na sede*: <strong id="hero-delivery-fee">…</strong></span></li>
         <li><span class="fact-icon fact-pix" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.5 20.5 12 12 20.5 3.5 12Z"/><path d="M8.2 8.2 12 12l3.8-3.8M8.2 15.8 12 12l3.8 3.8"/></svg></span><span class="fact-text">Pagamento: <strong>direto para a loja</strong></span></li>
       </ul>
@@ -439,7 +445,7 @@
     <div class="dash-brand-row">
       <span class="dash-logo" aria-hidden="true"><img src="./express-delivery-logo.svg" alt="" width="64" height="64"></span>
       <div class="dash-brand-text">
-        <p class="dash-wordmark"><strong>EXPRESS</strong><span>DELIVERY</span></p>
+        <p class="dash-wordmark"><strong>Express Delivery</strong><span>3.0 Experience</span></p>
         <h1 id="dash-title">Sua loja</h1>
         <p class="dash-store-meta">
           <span class="dash-city"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>Aracruz</span>
@@ -504,7 +510,7 @@
 
 <nav class="customer-nav" aria-label="Navegação da Express Delivery">
   <a href="vitrine/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 11 8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1Z"/></svg><span>Início</span></a>
-  <a href="vitrine/?aba=lojas"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Lojas</span></a>
+  <a href="vitrine/?aba=lojas" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Lojas</span></a>
   <a href="vitrine/?aba=pedidos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8h12l-1 12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2Z"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/></svg><span>Pedidos</span></a>
   <a href="vitrine/?aba=perfil"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg><span>Perfil</span></a>
 </nav>

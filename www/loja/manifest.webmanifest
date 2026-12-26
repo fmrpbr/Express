@@ -6,8 +6,8 @@
   "start_url": "./vitrine/",
   "scope": "./",
   "display": "standalone",
-  "theme_color": "#e01e26",
-  "background_color": "#ffffff",
+  "theme_color": "#e74802",
+  "background_color": "#fbf8f6",
   "icons": [
     {"src": "./express-delivery-logo.svg", "sizes": "any", "type": "image/svg+xml"}
   ]

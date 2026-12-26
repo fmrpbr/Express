@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Express Delivery">
-  <rect width="64" height="64" rx="14" fill="#e01e26"/>
-  <path d="M18 24h28l-2.4 26a4 4 0 0 1-4 3.6H24.4a4 4 0 0 1-4-3.6L18 24Z" fill="#fff"/>
-  <path d="M25 24v-3a7 7 0 0 1 14 0v3" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/>
-  <path d="M27 36h10M27 42h7" stroke="#e01e26" stroke-width="3.5" stroke-linecap="round"/>
+  <rect width="64" height="64" rx="15" fill="#e94802"/>
+  <g transform="translate(4 8) scale(1.16)" fill="none" stroke="white" stroke-width="3" stroke-linecap="round">
+    <path d="M19 13C22 -1 35 -1 35 13M9 15h19M2 21h16M8 27h16M5 33h12"/>
+    <path fill="white" stroke-width="1.8" d="M14 13h30l-3 22q-.5 3-4 3H11l1-4h20l2-17H14z"/>
+  </g>
 </svg>
