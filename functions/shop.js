@@ -640,8 +640,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
 
   // Taxa da corrida pelas tarifas vigentes; mesma regra da chatBridge:
   // bairro que pertence a outra zona exige a zona correspondente.
-  function deliveryFeeCents(zone, neighborhood, rates, config, now) {
-    const fields = { selectedZone: zone, clientNeighborhood: neighborhood, paymentMethod: "" };
+  // "card" seleciona a tarifa de maquininha no Express Entregas.
+  // A forma real de cobrança continua no pagamento do Delivery.
+  function courierPayment(method) {
+    return ["cash", "credit", "debit"].includes(method) ? "card" : "";
+  }
+
+  function deliveryFeeCents(zone, neighborhood, rates, config, now, method) {
+    const fields = { selectedZone: zone, clientNeighborhood: neighborhood, paymentMethod: courierPayment(method) };
     const mismatched = Tariffs.mismatchedNeighborhoodZones(fields, rates, null);
     fail(!mismatched.length,
       `${Tariffs.neighborhoodTariffMessage(mismatched, false)} ${mismatched.join(" ou ")}`,
@@ -1892,7 +1898,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       }
       fail(areasOf(storefront, rates).includes(zone),
         "A loja não entrega neste bairro/região.", "failed-precondition");
-      courierBaseFee = deliveryFeeCents(zone, neighborhood || "", rates, config, now);
+      courierBaseFee = deliveryFeeCents(zone, neighborhood || "", rates, config, now, paymentMethod);
       const pricedDelivery = applyDeliveryDiscount(
         discountConfig, courierBaseFee, itemsTotalCents);
       courierFee = pricedDelivery.courierTotalFeeCents;
@@ -3158,6 +3164,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const today = new Intl.DateTimeFormat("en-CA", {
       timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
     }).format(new Date(clock()));
+    const collection = courierPayment(order.payment?.method);
     const orderInput = {
       serviceType: "delivery",
       serviceDate: today,
@@ -3170,17 +3177,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         .filter(Boolean).join(" - "),
       clientNeighborhood: order.neighborhood,
       selectedZone: order.zone,
-      // A corrida é paga direto ao motoboy como combinado (não é cartão).
-      // Desconto de entrega é custo da loja: a corrida sempre nasce
-      // pelo valor cheio, nunca pelo valor descontado do cliente.
-      paymentMethod: "",
-      notes: (`Loja própria ${order.code}${order.channel === "muse" ? " (pelo Muse)" : order.channel === "loja-chat" ? " (pelo chat da loja)" : ""}: ${itemsSummary}${pickup}` +
-        (order.payment && order.payment.method !== "pix"
-          ? ` | RECEBER DO CLIENTE: ${brl(order.totalCents)} em ${order.payment.label}` +
+      paymentMethod: collection,
+      importantNotes: Boolean(collection),
+      notes: (`Loja própria ${order.code}${order.channel === "muse" ? " (pelo Muse)" : order.channel === "loja-chat" ? " (pelo chat da loja)" : ""}` +
+        (collection
+          ? ` | Retirar pedido e maquininha na loja. RECEBER DO CLIENTE: ${brl(order.totalCents)} em ${order.payment.label}` +
             (order.payment.changeForCents
               ? `, troco para ${brl(order.payment.changeForCents)} (troco ${brl(order.payment.changeCents || 0)})` : "") +
-            ` e repassar à loja. Corrida separada: ${brl(order.courierFeeCents ?? order.deliveryFeeCents)}.`
+            `. Retornar à loja com a maquininha e repassar o valor recebido. Corrida separada: ${brl(order.courierFeeCents ?? order.deliveryFeeCents)}.`
           : "") +
+        `${pickup} | ${itemsSummary}` +
         (order.loyalty?.type === "gift"
           ? ` | BRINDE FIDELIDADE: ${order.loyalty.giftDescription} (loja entrega junto)` : "") +
         `${order.notes ? ` | ${order.notes}` : ""}`).slice(0, 500),

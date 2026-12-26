@@ -108,5 +108,26 @@ test(
       ).accepted,
       2,
     );
+
+    await db.ref("config/rates/cardMinimum").set(13);
+    const cash = orderInput({
+      requestId: "cash-return", paymentMethod: "cash", changeForCents: 100000,
+    });
+    const quote = await call("quoteCart", cash);
+    assert.equal(quote.courierFeeCents, 1300);
+    const sale = await call("createOrder", cash);
+    assert.equal(sale.totalCents, quote.totalCents);
+    assert.equal(sale.payment.method, "cash");
+    const dispatch = await owner("markReady", { orderId: sale.id });
+    const trip = (await db.ref("orders/" + dispatch.deliveryOrderId).get()).val();
+    assert.equal(trip.fee, 13);
+    assert.equal(trip.paymentMethod, "card");
+    assert.equal(trip.importantNotes, true);
+    assert.match(trip.notes, /maquininha.*Dinheiro.*troco.*Retornar à loja/i);
+    await execute(
+      { uid: "moto", token: {} },
+      { action: "accept", orderId: dispatch.deliveryOrderId, requestId: "cash-accept",
+        input: { careAcknowledged: true, careRevision: trip.revision || 0 } },
+    );
   },
 );
