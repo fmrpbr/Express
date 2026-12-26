@@ -348,6 +348,11 @@ function scheduleQuote() {
           },
         }));
       if (quoteKey() === key) {
+        if (Number.isSafeInteger(quote.minOrderCents) && realStore &&
+            quote.minOrderCents !== realStore.minOrderCents) {
+          realStore.minOrderCents = quote.minOrderCents;
+          $("#store-facts").innerHTML = storeFactsHtml(realStore);
+        }
         lastQuote = { key, quote };
         renderCart();
       }
@@ -540,6 +545,35 @@ function syncCartFlowFields() {
   const code = (cup?.value || form?.elements?.cupom?.value || "").trim().toUpperCase();
   const cv = $("#cart-coupon-value"); if (cv) cv.textContent = code;
 }
+function cartMinimum(totals = cartTotals()) {
+  const quote = mode === "real" && lastQuote?.key === quoteKey() ? lastQuote.quote : null;
+  return window.LojaModo.minimumProgress(quote?.minOrderCents ?? checkoutStoreConfig()?.minOrderCents,
+    quote?.itemsTotalCents ?? totals.subtotalCents);
+}
+function addMoreProducts() {
+  closeSheet();
+  $("#catalog-heading").scrollIntoView({ block: "start" });
+}
+function renderMinimum(totals) {
+  const { target, value, missing } = cartMinimum(totals);
+  const box = $("#cart-minimum");
+  box.hidden = !target || !totals.count;
+  const remaining = "Faltam " + money(missing / 100) + " em produtos";
+  if (!box.hidden) {
+    box.classList.toggle("reached", !missing);
+    $("#minimum-label").textContent = missing ? remaining : "Pedido mínimo atingido";
+    $("#minimum-hint").textContent = "Mínimo de " + money(target / 100) + " antes dos descontos, sem frete ou taxas.";
+    $("#minimum-bar").max = target;
+    $("#minimum-bar").value = value;
+  }
+  $("#cart-add-more").hidden = Boolean(missing && totals.count);
+  $("#checkout-minimum").hidden = !missing;
+  $("#checkout-minimum").textContent = remaining + " · Adicionar itens";
+  const submit = $("#checkout-submit");
+  if (!submit.dataset.sending) submit.disabled = !!missing;
+  return missing;
+}
+
 function renderCart() {
   const storeLine = $("#cart-store-name");
   if (storeLine) storeLine.textContent = $("#store-name")?.textContent || "";
@@ -667,6 +701,7 @@ function renderCart() {
     sumNote.hidden = t.pickup || t.courierFeeCents !== null;
     sumNote.textContent = "A taxa de entrega é confirmada ao informar seu bairro.";
   }
+  const missing = renderMinimum(t);
   const submitBtn = $("#checkout-submit");
   if (submitBtn && !submitBtn.disabled)
     submitBtn.textContent = t.count ? `Fazer pedido · ${money(t.total)}` : "Fazer pedido";
@@ -674,6 +709,7 @@ function renderCart() {
   if (cont) {
     cont.disabled = t.count === 0;
     cont.textContent = t.count === 0 ? "Sacola vazia"
+      : missing ? "Adicionar mais produtos"
       : `Continuar · ${money(t.total)}`;
   }
   scheduleQuote();
@@ -5018,6 +5054,15 @@ let previewIdentity = null;
  * misturados — embolado e coberto pelo botão do chat. */
 function storeInfoHtml({ areas = [], hours = null, note = "", store = null } = {}) {
   const sections = [];
+  if (store) {
+    if (store.rating !== undefined && !window.LojaAvaliacao?.ratingText(store.rating)) {
+      sections.push("<p>Sem avaliações ainda</p>");
+    }
+    const loyaltyCfg = Modo.normalizeLoyalty(store.loyalty);
+    if (loyaltyCfg.enabled) sections.push(
+      `Fidelidade: <strong>a cada ${loyaltyCfg.ordersRequired} pedidos ` +
+      `concluídos, ${esc(Modo.loyaltyBenefitLabel(loyaltyCfg, money))}</strong>`);
+  }
   const hourRows = Modo.hoursGroupedRows(hours);
   if (hourRows.length) {
     sections.push(`<h3>Horários</h3><dl class="info-rows">${hourRows.map((r) =>
@@ -5100,33 +5145,20 @@ function factLine(icon, html) {
 function storeFactsHtml(store) {
   const fees = (store.areas || []).map((a) => a.deliveryFeeCents).filter(Number.isFinite);
   const facts = [];
-  // Nota só com avaliações reais do servidor; sem avaliação, texto
-  // honesto. Sem o campo (demonstração), nenhuma linha é inventada.
-  if (store.rating !== undefined) {
-    const ratingText = window.LojaAvaliacao?.ratingText(store.rating);
-    facts.push(factLine("star", ratingText
-      ? `Avaliação dos clientes: <strong>${esc(ratingText)}</strong>`
-      : "Avaliação dos clientes: <strong>sem avaliações ainda</strong>"));
+  const metric = (label,value) => `<li class="store-metric"><span>${label}</span><strong>${esc(value)}</strong></li>`;
+  if (store.prepMinutes) facts.push(metric("Preparo", store.prepMinutes + " min"));
+  if (fees.length) {
+    const fee = Math.min(...fees);
+    const free = fees.every(f => f === 0);
+    facts.push(metric(free ? "Frete" : "Frete desde", free ? "Grátis" : money(fee / 100)));
   }
-  if (store.prepMinutes) facts.push(factLine("clock",
-    `Preparo estimado: <strong>${esc(store.prepMinutes)} min</strong>`));
-  const promo = Modo.deliveryDiscountLabel(store.deliveryDiscount, money);
-  if (promo) facts.push(factLine("bike", `<strong>${esc(promo)}</strong>`));
-  else if (fees.length) facts.push(factLine("bike",
-    Math.min(...fees) === 0 ? "Entrega <strong>grátis</strong>"
-      : `Entrega <strong>a partir de ${money(Math.min(...fees) / 100)}</strong>`));
+  if (store.minOrderCents > 0) facts.push(metric("Mínimo", money(store.minOrderCents / 100)));
+  const rating = window.LojaAvaliacao?.ratingText(store.rating);
   const pickup = Modo.normalizePickup(store.pickup);
-  if (pickup.enabled) facts.push(factLine("bag",
-    `Retirada no local: <strong>sem taxa${pickup.minutes ? ` · ~${pickup.minutes} min` : ""}</strong>`));
-  if (store.minOrderCents > 0) facts.push(factLine("bag",
-    `Pedido mínimo: <strong>${money(store.minOrderCents / 100)}</strong> em produtos`));
-  const loyaltyCfg = Modo.normalizeLoyalty(store.loyalty);
-  if (loyaltyCfg.enabled) facts.push(factLine("bag",
-    `Fidelidade: <strong>a cada ${loyaltyCfg.ordersRequired} pedidos ` +
-    `concluídos, ${esc(Modo.loyaltyBenefitLabel(loyaltyCfg, money))}</strong>`));
-  const paySummary = Modo.paymentSummaryText(store);
-  facts.push(factLine("pix",
-    `Pagamento: <strong>${esc(paySummary || "direto para a loja")}</strong>`));
+  const badges = [rating && "★ " + rating, pickup.enabled && "Retirada grátis"].filter(Boolean);
+  if (badges.length) facts.push(`<li class="store-badges">${esc(badges.join("  ·  "))}</li>`);
+  const promo = Modo.deliveryDiscountLabel(store.deliveryDiscount, money);
+  if (promo) facts.push(`<li class="store-badges">${esc(promo)}</li>`);
   return facts.join("");
 }
 const demoFactsHtml = () => [
@@ -5668,10 +5700,12 @@ $("#search").addEventListener("input", renderCatalog);
 $("#cart-bar").addEventListener("click", () => openSheet("cart"));
 $("#cart-continue")?.addEventListener("click", () => {
   if (cartTotals().count === 0) { toast("Adicione pelo menos um item."); return; }
+  if (cartMinimum().missing) return addMoreProducts();
   openSheet("checkout");
   document.querySelector('#delivery-form [name="nome"]')?.focus({ preventScroll: true });
 });
-$("#cart-add-more")?.addEventListener("click", closeSheet);
+$("#cart-add-more")?.addEventListener("click", addMoreProducts);
+$("#checkout-minimum").addEventListener("click", addMoreProducts);
 $("#checkout-back")?.addEventListener("click", () => openSheet("cart"));
 $("#deliver-to-row")?.addEventListener("click", () => openSheet("address"));
 $("#address-back")?.addEventListener("click", () => openSheet("checkout"));
@@ -5757,6 +5791,7 @@ $("#delivery-form").addEventListener("submit", (e) => {
     toast("A loja não está recebendo pedidos agora."); return;
   }
   if (cartTotals().count === 0) { toast("Adicione pelo menos um item."); return; }
+  if (cartMinimum().missing) { openSheet("cart"); return; }
   if (!checkoutMethods().length) { toast("Nenhuma forma de pagamento ativada nesta loja agora."); return; }
   if (checkoutFulfillment === "delivery") {
     const formEl = $("#delivery-form");
@@ -6146,6 +6181,7 @@ async function createRealOrder(formEl) {
   const input = { ...sansId, requestId: lastRequest.requestId,
     expressToken: storedToken(EXPRESS_TOKEN_KEY) };
   const submit = $("#checkout-submit");
+  submit.dataset.sending = "1";
   submit.disabled = true; submit.textContent = "Criando pedido…";
   try {
     const order = await callShop("createOrder", input);
@@ -6199,7 +6235,8 @@ async function createRealOrder(formEl) {
     console.warn("createOrder falhou.", error?.code || error);
     toast(error?.message || "Não foi possível criar o pedido agora. Confira os dados e tente de novo — nada foi cobrado.");
   } finally {
-    submit.disabled = false;
+    delete submit.dataset.sending;
+    submit.disabled = !!cartMinimum().missing;
     syncCheckoutOptions();
   }
 }

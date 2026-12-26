@@ -414,3 +414,43 @@ body:has(#merchant-links[open]) {overflow:hidden}
   #view-lojista .dash-brand-text {flex:1 1 150px;min-width:0}
   #view-lojista .dash-wordmark strong {font-size:clamp(1rem,4.6vw,1.16rem)}
 }
+
+/* Resumo da loja e mínimo calculado sobre os produtos. */
+.store-hero .hero-card {row-gap:10px;padding-block:16px 6px}
+.store-hero .hero-cover.has-image {height:clamp(74px,15vw,155px)}
+.store-hero .hero-cover.has-image::before {filter:brightness(.92)}
+.store-hero .store-facts:has(.store-metric,.store-badges) {
+  display:flex;flex-flow:row wrap;gap:0;margin:3px 0 0
+}
+.store-hero .store-facts:empty {display:none}
+.store-facts .store-metric {flex:1 1 0;flex-direction:column;gap:4px;text-align:center;
+  font-size:.8rem;color:#6a5a51;line-height:1.3;overflow-wrap:anywhere}
+.store-metric+.store-metric {border-left:1px solid #eee3da}
+.store-metric strong {color:#221c18;font-weight:700;font-size:clamp(.84rem,3.7vw,1rem)}
+.store-facts .store-badges {flex:1 0 100%;justify-content:center;text-align:center;
+  color:#336550;font-size:.82rem;padding:8px 0 0;font-weight:600;overflow-wrap:anywhere}
+.store-hero .store-info summary {font-size:.89rem;min-height:40px}
+#lista .card-minimum {display:block;color:#655448;font-weight:600}
+#cart-minimum {background:#fff5ec;border-radius:14px;padding:12px 14px;margin:10px 0;
+  font-size:.94rem;color:#a33300;line-height:1.35}
+#minimum-label {font-weight:700}
+#minimum-hint {color:#665750;font-size:.81rem}
+#minimum-bar {display:block;border:0;width:100%;height:7px;margin:9px 0;
+  border-radius:10px;background:#ebded4;accent-color:currentColor;overflow:hidden}
+#minimum-bar::-webkit-progress-bar {background:#ebded4}
+#minimum-bar::-webkit-progress-value {background:currentColor;border-radius:10px}
+#minimum-bar::-moz-progress-bar {background:currentColor;border-radius:10px}
+#cart-minimum.reached {background:#ecf8f1;color:#08764d}
+#checkout-minimum {padding:10px 0;white-space:normal}
+@media(max-width:480px){
+  .store-hero .hero-card {margin-inline:0;padding-inline:12px;column-gap:10px}
+  .store-hero .hero-cover.has-image+.hero-card {margin-top:-25px}
+  .catalog-wrap #chips {gap:5px;margin-bottom:10px}
+  .catalog-wrap #chips .chip {font-size:.83rem;padding:7px 11px}
+  .catalog-wrap .catalog-heading {margin-block:0 10px}
+}
+.catalog-tools {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.catalog-tools #catalog-heading {margin:0}
+.catalog-tools .chat-fab {position:static;z-index:auto;padding:5px 11px 5px 5px;gap:6px;box-shadow:none}
+.catalog-tools .chat-fab img {width:32px;height:32px}
+.catalog-tools .chat-fab-label {font-size:.8rem}

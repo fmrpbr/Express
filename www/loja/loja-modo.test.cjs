@@ -406,20 +406,16 @@ test("logo/capa: quadro fixo contido e recorte central no upload", () => {
   assert.match(css, /\.hero-cover\{height:148px;[^}]*overflow:hidden/);
   assert.match(css, /\.hero-cover::before\{[^}]*background-image:var\(--hero-cover-image,none\);background-size:cover;[^}]*filter:blur\(3px\)/);
   assert.match(css, /\.hero-card\{display:grid;grid-template-columns:84px minmax\(0,1fr\)/);
-  // Informações em linhas limpas com ícone, fora de cards (2026-12-24):
-  // preparo, entrega "a partir de" e pagamento Pix, sem fundo/borda.
-  assert.match(css, /\.store-facts\{grid-column:1\/-1;display:flex;flex-direction:column/);
-  assert.match(css, /\.store-facts li\{display:flex;align-items:center;gap:11px/);
-  assert.doesNotMatch(css, /\.store-facts li\{[^}]*background:/);
-  assert.match(js, /Entrega <strong>a partir de \$\{money\(Math\.min\(\.\.\.fees\) \/ 100\)\}<\/strong>/);
-  assert.match(js, /Pagamento: <strong>\$\{esc\(paySummary/);
-  assert.match(js, /Preparo estimado: <strong>/);
+  assert.ok(js.includes('metric(free ? "Frete" : "Frete desde", free ? "Grátis" : money(fee / 100)'));
+  assert.ok(js.includes('metric("Mínimo", money(store.minOrderCents / 100))'));
+  assert.ok(js.includes('metric("Preparo", store.prepMinutes'));
+  assert.ok(js.includes('<dt>Formas aceitas</dt><dd>${esc(paySummary)}'));
   assert.doesNotMatch(js, /entrega, conforme a área/);
   assert.match(css, /\.info-rows>div\{display:flex;justify-content:space-between/);
   // Botão do chat compacto em pílula, com área segura do aparelho.
   assert.match(css, /\.chat-fab\{position:fixed;[^}]*env\(safe-area-inset-bottom\)[^}]*border-radius:999px/);
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-  assert.match(html, /<details class="store-info" id="store-info" hidden>\s*<summary>Horários e entrega<\/summary>/);
+  assert.match(html, /<details class="store-info" id="store-info" hidden>\s*<summary>Horários, entrega e pagamento<\/summary>/);
   assert.doesNotMatch(html, /id="hero-note"/);
   assert.doesNotMatch(js, /hero-note|Horários: \$\{hours\}/);
   // Prévia fiel: logo quadrada, capa panorâmica.
@@ -1269,4 +1265,11 @@ test("configuração do retorno preserva escolhas independentes e valida o perce
   assert.equal(saved.pix.returnPolicy, undefined);
   rows.credit.feePayer = "store";
   assert.match(Modo.buildPaymentConfigInput(rows).error, /percentual/);
+});
+
+test("progresso do mínimo usa centavos e limita a barra ao valor da loja", () => {
+  assert.deepEqual(Modo.minimumProgress(null, 100), {target:0, value:0, missing:0});
+  assert.deepEqual(Modo.minimumProgress(1500, 1499), {target:1500, value:1499, missing:1});
+  for (const subtotal of [1500, 2000])
+    assert.deepEqual(Modo.minimumProgress(1500, subtotal), {target:1500, value:1500, missing:0});
 });
