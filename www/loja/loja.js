@@ -3690,12 +3690,13 @@ function printOrder(order, format = "80mm") {
 function startOrderPolling() {
   if (shopOrderPollTimer) return;
   const tick = () => {
+    if (document.hidden) return;
     if (dash?.mode === "real" && !dash.adminOnly &&
         !Modo.slugFromUrl(location.search, location.pathname)) {
       refreshRealData().catch(() => {});
     }
   };
-  shopOrderPollTimer = setInterval(tick, 15000);
+  shopOrderPollTimer = setInterval(tick, 45000);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) tick();
   });
@@ -6037,7 +6038,7 @@ function showRealTrack(order) {
   openSheet("track");
   if (trackTimer) clearInterval(trackTimer);
   if (!Modo.isTerminal(order)) {
-    trackTimer = setInterval(refreshRealStatus, 15000);
+    trackTimer = setInterval(() => { if (!document.hidden) refreshRealStatus(); }, 30000);
   }
 }
 

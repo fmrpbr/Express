@@ -347,7 +347,7 @@ exports.onCourierAvailabilityChanged = onValueWritten({ ref: "/courierPresence/{
   await db.ref().transaction(state => state === null ? {} : queueLowAvailability(state, now) ? state : undefined, undefined, false);
 });
 
-exports.processPushReminders = onSchedule({ schedule: "every 1 minutes", secrets: pushSecrets }, async () => {
+exports.processPushReminders = onSchedule({ schedule: "every 5 minutes", secrets: pushSecrets }, async () => {
   const now=Date.now();
   await db.ref().transaction(state => {
     if (state === null) return null;

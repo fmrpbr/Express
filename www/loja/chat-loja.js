@@ -513,7 +513,7 @@
   /* Avisos de status com o chat aberto: verificação periódica no
    * servidor (orderUpdates com marco since), sem push inventado.
    * Evento já mostrado nunca repete, mesmo se a resposta voltar. */
-  const NOTICE_POLL_MS = 20000;
+  const NOTICE_POLL_MS = 45000;
   const NOTICE_RETRY_MS = 60000;
   function newNoticeEvents(events, seenIds) {
     const seen = new Set(seenIds || []);
