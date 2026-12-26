@@ -618,7 +618,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   let loyalty = null;
   const customers = createCustomerBase({
     db, clock, read, transact, approvedStore, storefrontBySlug,
-    orderByCode, normalizePhone, text, fail, sha256,
+    text, fail, sha256,
     loyaltyView: args => loyalty.profileView(args),
     purgeLoyalty: (storeUid, customerId) =>
       loyalty.purgeCustomer(storeUid, customerId),
@@ -2269,6 +2269,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       const order = await lazyExpire(existing);
       const customerProfile = await customers.recordOrderCustomer({
         storeUid, slug, order, consentInput: customerConsent, channel,
+        customerToken: input.customerToken, expressToken: input.expressToken,
         addressInput,
       });
       return {
@@ -2377,6 +2378,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       status: onDeliveryPayment ? "pending_on_delivery" : "pending",
     };
     const order = {
+      customerLinkVersion: 1,
       id: orderId, code, storeUid, slug, storeName: storefront.name,
       cityId: storefront.cityId || City.PILOT,
       items, itemsTotalCents, promotionDiscountCents, promotionsApplied,
@@ -2511,6 +2513,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const finalOrder = await lazyExpire(saved);
     const customerProfile = await customers.recordOrderCustomer({
       storeUid, slug, order: finalOrder, consentInput: customerConsent, channel,
+      customerToken: input.customerToken, expressToken: input.expressToken,
       addressInput,
     });
     return {
@@ -3692,6 +3695,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "updateCustomerProfile": return customers.updateCustomerProfile(input);
       case "deleteCustomerProfile": return customers.deleteCustomerProfile(input);
       case "exportCustomerData": return customers.exportCustomerData(input);
+      case "enableExpressProfile": return customers.enableExpressProfile(input);
+      case "expressProfile": return customers.expressProfile(input);
+      case "updateExpressProfile": return customers.expressProfile(input, true);
       case "crossStoreSuggestion": return customers.crossStoreSuggestion(input);
       case "revokeCrossStore": return customers.revokeCrossStore(input);
       case "myStore": return myStore(auth);
@@ -3721,6 +3727,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "pixTest": return pixTest(auth);
       case "importCatalog": return importCatalog(auth, input);
       case "dashboard": return dashboard(auth, input);
+      case "customerMetrics":
       case "listCustomers": return customers.listCustomers(auth, input);
       case "exportCustomers": return customers.exportCustomers(auth, input);
       case "recordCustomerOutreach": return customers.recordCustomerOutreach(auth, input);

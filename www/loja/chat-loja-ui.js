@@ -342,11 +342,11 @@
     try {
       if (token) {
         const result = await callShop("customerProfile",
-          { slug, customerToken: token });
+          { slug, customerToken: token, expressToken });
         if (result?.profile) {
           S.customerToken = token;
           S.loyalty = result.loyalty || null;
-          S.customer.name = result.profile.name || S.customer.name;
+          S.customer.name = result.crossStore?.name || result.profile.name || S.customer.name;
           S.customer.phone = result.profile.phone || S.customer.phone;
           S.savedAddresses = result.profile.addresses || [];
           S.consent = {
@@ -369,7 +369,7 @@
           S.consent = { reuse: choice.reuse === true,
             storeOffers: choice.storeOffers === true,
             expressOffers: choice.expressOffers === true,
-            crossStore: choice.crossStore === true };
+            crossStore: false };
           S.crossWasGranted = S.consent.crossStore;
           S.consentChosen = true;
         }
@@ -799,7 +799,8 @@
       () => (bridge().newRequestId ? bridge().newRequestId() : `chat-${Date.now()}`));
     try {
       const order = await callShop("createOrder",
-        { ...sansId, requestId: S.lastRequest.requestId });
+        { ...sansId, requestId: S.lastRequest.requestId,
+          expressToken: storedToken("express-delivery-cliente-express") });
       setBusy(false);
       if (!order?.code) throw new Error(order?.message || "O pedido não pôde ser criado agora.");
       S.order = { code: order.code, phone: S.customer.phone.replace(/\D/g, "") };

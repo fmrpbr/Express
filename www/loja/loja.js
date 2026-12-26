@@ -970,7 +970,7 @@ function renderAddressChoices() {
   const summary = (a) => window.LojaModo?.addressSummary(a) ||
     `${a.label || "Outro"} · ${a.street}, ${a.number} · ${a.neighborhood}`;
   box.innerHTML = `<strong>Endereços guardados</strong>
-    <p class="fine">Escolha um para preencher (dá para corrigir nos campos abaixo). Principal é o que vem preenchido.</p>
+    <p class="fine">Escolha um para preencher (dá para corrigir nos campos abaixo). Confira o endereço sugerido antes de confirmar.</p>
     ${own.map((a) => `<div class="address-choice${a.id === selectedAddressId ? " selected" : ""}">
       <span class="grow">${esc(summary(a))}${a.isPrimary ? " · <strong>principal</strong>" : ""}${a.id === selectedAddressId ? " · <strong>selecionado</strong>" : ""}</span>
       <button class="btn-soft" type="button" data-address-use="${esc(a.id)}">${a.id === selectedAddressId ? "Selecionado" : "Selecionar"}</button>
@@ -1045,7 +1045,7 @@ async function saveOwnAddresses(addresses, message) {
   if (!slug || !token || !callShop) return;
   try {
     savedCustomer = await callShop("updateCustomerProfile",
-      { slug, customerToken: token, addresses });
+      { slug, customerToken: token, expressToken: storedToken(EXPRESS_TOKEN_KEY), addresses });
     renderSavedCustomer(); renderAddressChoices();
     toast(message);
   } catch (error) { toast(error?.message || "Não foi possível salvar agora."); }
@@ -1053,13 +1053,12 @@ async function saveOwnAddresses(addresses, message) {
 async function revokeCrossStore() {
   const slug = realStore?.slug;
   const expressToken = storedToken(EXPRESS_TOKEN_KEY);
-  const token = storedToken(customerTokenKey(slug));
-  if (!slug || !callShop || (!expressToken && !token)) return;
+  if (!slug || !callShop || !expressToken) return;
   if (!window.confirm("Revogar o reaproveitamento entre lojas? Os endereços guardados na Express serão apagados; cada loja mantém só o que você permitiu nela.")) return;
   try {
-    await callShop("revokeCrossStore", { slug,
-      ...(expressToken ? { expressToken } : { customerToken: token }) });
+    await callShop("revokeCrossStore", { slug, expressToken });
     try { localStorage.removeItem(EXPRESS_TOKEN_KEY); } catch { /* ok */ }
+    saveConsentChoice(slug, { ...readConsentChoice(slug), crossStore: false });
     crossSuggestion = null; crossWasGranted = false;
     const input = $("#delivery-form")?.elements?.consentCrossStore;
     if (input) input.checked = false;
@@ -1111,13 +1110,13 @@ async function loadSavedCustomer(slug) {
   if (token) {
     try {
       const result = await callShop("customerProfile",
-        { slug, customerToken: token });
+        { slug, customerToken: token, expressToken: storedToken(EXPRESS_TOKEN_KEY) });
       if (!result?.profile) {
         try { localStorage.removeItem(customerTokenKey(slug)); } catch { /* ok */ }
       } else {
         savedCustomer = result;
         const profile = result.profile;
-        set("nome", profile.name); set("telefone", profile.phone);
+        set("nome", result.crossStore?.name || profile.name); set("telefone", profile.phone);
         contactSaved = Boolean(profile.name && profile.phone);
         fillAddressForm(profile.addresses?.find((a) => a.isPrimary) ||
           profile.addresses?.[0]);
@@ -1135,10 +1134,12 @@ async function loadSavedCustomer(slug) {
         if (crossWasGranted && result.crossStore?.addresses?.length) {
           crossSuggestion = { name: profile.name, phone: profile.phone,
             addresses: result.crossStore.addresses };
+          fillAddressForm(crossSuggestion.addresses[0]);
         }
         renderSavedCustomer(); renderCart();
       }
-    } catch {
+    } catch (error) {
+      if (!error?.code?.endsWith("permission-denied")) return;
       try { localStorage.removeItem(customerTokenKey(slug)); } catch { /* ok */ }
     }
   }
@@ -1148,14 +1149,14 @@ async function loadSavedCustomer(slug) {
       check("consentReuse", choice.reuse);
       check("consentStoreOffers", choice.storeOffers);
       check("consentExpressOffers", choice.expressOffers);
-      check("consentCrossStore", choice.crossStore);
-      crossWasGranted = choice.crossStore === true;
+      check("consentCrossStore", false);
+      crossWasGranted = false;
       consentChosen = true; applyConsentBox();
     }
   }
   // Outra loja (ou mesma, sem perfil nela): só sugere se houver token
   // Express do aparelho e consentimento entre lojas vigente no servidor.
-  if (!savedCustomer && expressToken) {
+  if (expressToken && !crossSuggestion && !savedCustomer) {
     try {
       const suggestion = await callShop("crossStoreSuggestion",
         { slug, expressToken });
@@ -1174,7 +1175,8 @@ async function loadSavedCustomer(slug) {
         check("consentCrossStore", crossWasGranted);
       }
       renderAddressChoices(); renderCart();
-    } catch {
+    } catch (error) {
+      if (!error?.code?.endsWith("permission-denied")) return;
       try { localStorage.removeItem(EXPRESS_TOKEN_KEY); } catch { /* ok */ }
     }
   }
@@ -1245,7 +1247,7 @@ async function exportSavedCustomer() {
   if (!slug || !token || !callShop) return;
   try {
     const data = await callShop("exportCustomerData",
-      { slug, customerToken: token });
+      { slug, customerToken: token, expressToken: storedToken(EXPRESS_TOKEN_KEY) });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(
       [JSON.stringify(data, null, 2)], { type: "application/json" }));
@@ -1257,12 +1259,11 @@ async function deleteSavedCustomer() {
   const slug = realStore?.slug;
   const token = storedToken(customerTokenKey(slug));
   if (!slug || !token || !callShop) return;
-  if (!window.confirm("Apagar seus dados guardados nesta loja, sair das ofertas e apagar o reaproveitamento entre lojas? Pedidos encerrados ficam anonimizados.")) return;
+  if (!window.confirm("Apagar seu perfil nesta loja? O cadastro compartilhado da Express é separado. Pedidos encerrados ficam anonimizados.")) return;
   try {
-    await callShop("deleteCustomerProfile", { slug, customerToken: token });
+    await callShop("deleteCustomerProfile", { slug, customerToken: token, expressToken: storedToken(EXPRESS_TOKEN_KEY) });
     try {
       localStorage.removeItem(customerTokenKey(slug));
-      localStorage.removeItem(EXPRESS_TOKEN_KEY);
       localStorage.removeItem(consentChoiceKey(slug));
     } catch { /* ok */ }
     savedCustomer = null; crossSuggestion = null; crossWasGranted = false;
@@ -1542,7 +1543,7 @@ function demoDashState() {
         benefitLabel: "10% de desconto nos produtos", discountCents: 450 }] },
     zones: [], orders: demoOrders, stats: demoStats(7), statsDays: 7,
     orderFilter: "todos", orderSearch: "", orderLimit: 50, expandedOrders: new Set(["demo-ord-1043"]),
-    customers: null, customersLoading: false, customerSearch: "", customerSegment: "all",
+    customers: null, customersLoading: false, customersError: false,
     trackingByOrder: {}, openTracking: new Set(),
     promotions: [
       { id: "demo-combo-1", type: "combo", name: "Combo marmita + suco (exemplo)",
@@ -3172,114 +3173,61 @@ function renderDivulgacao() {
 }
 
 
-function demoCustomers() {
-  const now = Date.now();
-  return { customers: [
-    { id: "demo-cust-1", name: "Juliana (exemplo)", phone: "27999990001",
-      addresses: [{ neighborhood: "Centro" }], summary: { orders: 4, totalCents: 14800, lastOrderAt: now - 86400000 },
-      consents: { reuse: { granted: true }, storeOffers: { granted: true } },
-      canReceiveOffers: true, origin: "instagram", lastSeenAt: now - 86400000 },
-    { id: "demo-cust-2", name: "Carlos (exemplo)", phone: "27999990003",
-      addresses: [{ neighborhood: "Jequitibá" }], summary: { orders: 1, totalCents: 3900, lastOrderAt: now - 40 * 86400000 },
-      consents: { reuse: { granted: true }, storeOffers: { granted: false } },
-      canReceiveOffers: false, origin: "direto", lastSeenAt: now - 40 * 86400000 },
-  ], totals: { all: 2, offers: 1, reuse: 2 } };
-}
 async function loadCustomers() {
-  if (isDemoDash()) { renderSection("clientes"); return; }
-  if (dash.mode !== "real" || dash.adminOnly || !callShop) return;
-  dash.customersLoading = true; renderSection("clientes");
   const state = dash;
-  const request = { search: state.customerSearch || "", segment: state.customerSegment || "all" };
-  state.customerRequest = request;
+  if (state.mode !== "real" || state.adminOnly || !callShop || state.customersLoading) return;
+  state.customersLoading = true;
+  state.customersError = false;
+  renderSection("clientes");
   try {
-    const result = await callShop("listCustomers", request);
-    if (state === dash && state.customerRequest === request) state.customers = result;
-  } catch (error) {
-    if (state !== dash || state.customerRequest !== request) return;
-    state.customers ??= { customers: [] };
-    dashError(error, "Não foi possível buscar os clientes.");
+    const result = await callShop("customerMetrics", {});
+    state.customers = result.totals;
+  } catch {
+    state.customersError = true;
   } finally {
-    if (state === dash && state.customerRequest === request) {
-      state.customersLoading = false;
-      renderSection("clientes");
-    }
+    state.customersLoading = false;
+    if (dash === state) renderSection("clientes");
   }
 }
+
 function renderClientes() {
   const panel = dashPanel("clientes");
   if (!panel) return;
-  if (dash.mode === "real" && !dash.customers && !dash.customersLoading) {
-    loadCustomers();
+  if (dash.mode === "real" && !dash.adminOnly && !dash.customers &&
+      !dash.customersLoading && !dash.customersError && callShop) {
+    return loadCustomers();
   }
-  const data = isDemoDash() ? (dash.customers || demoCustomers()) : dash.customers;
-  const search = panel.querySelector("[data-input=customer-search]");
-  const cursor = search && document.activeElement === search ? search.selectionStart : null;
-  const toolsOpen = panel.querySelector(".contact-tools")?.open;
-  const customers = (data?.customers || []).filter(c => {
-    if (!isDemoDash()) return true;
-    if (!norm(`${c.name} ${c.phone}`).includes(norm(dash.customerSearch.trim()))) return false;
-    const age = (Date.now() - c.summary.lastOrderAt) / 86400000;
-    switch (dash.customerSegment) {
-      case "offers": return c.canReceiveOffers;
-      case "reuse": return c.consents.reuse.granted;
-      case "recent30": return age <= 30;
-      case "inactive60": return age >= 60;
-      case "frequent": return c.summary.orders >= 3;
-      default: return true;
-    }
-  });
-  const segments = [["all", "Todos"], ["offers", "Aceitam ofertas"],
-    ["reuse", "Dados guardados"], ["recent30", "Últimos 30 dias"],
-    ["inactive60", "Sem pedir há 60 dias"], ["frequent", "Frequentes (3+)"]];
+  const totals = isDemoDash()
+    ? { all: 2, new30: 1, returning: 1, frequent: 1, recent30: 1, inactive60: 0 }
+    : dash.customers;
+  const card = (label, value, detail, highlight = false) => `
+    <div class="stat-card${highlight ? " highlight" : ""}"><span>${label}</span>
+      <strong>${esc(String(value ?? "—"))}</strong><small>${detail}</small></div>`;
+  const rate = totals?.all ? Math.round(100 * totals.returning / totals.all) + "%" : "—";
   panel.innerHTML = `
-    <h2 class="sec-title">Clientes</h2>
-    <p class="sec-sub">Só quem autoriza ofertas entra na exportação. Guardar dados é uma permissão separada.</p>
-    <div class="dash-grid customer-totals">
-      <div class="stat-card highlight"><span>Na base</span><strong>${data?.totals?.all ?? "—"}</strong></div>
-      <div class="stat-card"><span>Aceitam ofertas</span><strong>${data?.totals?.offers ?? "—"}</strong></div>
-      <div class="stat-card"><span>Com dados salvos</span><strong>${data?.totals?.reuse ?? "—"}</strong></div>
+    <h2 class="sec-title">Clientes e relacionamento</h2>
+    <p class="sec-sub">Indicadores desta loja com base nos pedidos que os clientes autorizaram guardar.</p>
+    <div class="panel-head"><h3>Visão geral</h3>
+      <button class="btn-ghost" type="button" data-action="customers-refresh"
+        ${dash.customersLoading ? "disabled" : ""}>Atualizar</button></div>
+    <div role="status">${dash.customersLoading ? "Atualizando indicadores…" :
+      dash.customersError ? "Não foi possível atualizar. Tente novamente." : ""}</div>
+    <div class="dash-grid">
+      ${card("Clientes", totals?.all, "Com histórico nesta loja", true)}
+      ${card("Recorrentes", totals?.returning, "2 ou mais pedidos")}
+      ${card("Recompra", rate, "Parcela de recorrentes")}
+      ${card("Frequentes", totals?.frequent, "3 ou mais pedidos")}
     </div>
-    <div class="panel">
-      <div class="panel-head"><h2>Contatos</h2>
-          <button class="btn-ghost" type="button" data-action="customers-refresh">Atualizar</button>
-      </div>
-      <label class="search-box"><span class="sr-only">Buscar cliente</span>
-        <input type="search" data-input="customer-search" value="${esc(dash.customerSearch || "")}"
-          placeholder="Nome ou telefone" autocomplete="off"></label>
-      <div class="filter-chips" role="group" aria-label="Segmentos de clientes">
-        ${segments.map(([id, label]) => `<button type="button" class="chip ${dash.customerSegment === id ? "active" : ""}"
-          data-action="customers-segment" data-segment="${id}" aria-pressed="${dash.customerSegment === id}">${label}</button>`).join("")}
-      </div>
-      <details class="contact-tools" ${toolsOpen ? "open" : ""}>
-        <summary>Exportação e privacidade</summary>
-      <p class="fine">Publicidade responsável: exportação só de quem aceitou ofertas desta loja, consentimento por 12 meses, no máximo 1 campanha registrada a cada 7 dias por cliente e nada é enviado automaticamente. Ao enviar por fora, inclua como sair da lista. Você vê só os endereços guardados nesta loja; endereços de outras lojas e o reaproveitamento entre lojas da Express não são acessíveis ao lojista.</p>
-        <button class="btn-soft" type="button" data-action="customers-export">Exportar contatos consentidos</button>
-      </details>
-      <div class="contact-list">
-      ${dash.customersLoading ? `<p class="fine">Buscando clientes…</p>`
-        : customers.length ? customers.map((c) => `
-        <article class="merchant-item customer-item">
-          <div class="grow">
-            <strong>${esc(c.name)}</strong>
-            <small>${esc(c.phone)}${c.addresses?.length ? ` · ${c.addresses.map((a) => esc(`${a.label || "Outro"} (${a.neighborhood || ""})${a.isPrimary ? " principal" : ""}`)).join(" · ")}` : ""} · origem ${esc(Modo.originLabel(c.origin || "direto"))}</small>
-            <span class="contact-orders"><b>${itemCountLabel(c.summary?.orders || 0, "pedido")}</b><b>${centsMoney(c.summary?.totalCents || 0)}</b></span>
-            <small>Último pedido · ${c.summary?.lastOrderAt ? fmtDate(c.summary.lastOrderAt) : "—"}</small>
-            <span class="permissions">
-              <span>${c.consents?.reuse?.granted ? "Dados salvos" : "Não guardar dados"}</span>
-              <span class="${c.canReceiveOffers ? "allowed" : ""}">${c.canReceiveOffers ? "Aceita ofertas" : "Não aceita ofertas"}</span>
-            </span>
-            ${c.lastOutreachAt ? `<small>Última campanha · ${fmtDate(c.lastOutreachAt)}</small>` : ""}
-          </div>
-          ${c.canReceiveOffers ? `<button class="btn-ghost" type="button" data-action="customer-outreach" data-id="${esc(c.id)}">Registrar envio</button>` : ""}
-        </article>`).join("")
-        : `<p class="fine">Nenhum cliente neste segmento ainda. Quando um cliente marcar a permissão no pedido, ele aparece aqui.</p>`}</div>
+    <div class="panel"><div class="panel-head"><h2>Atividade</h2></div>
+      <div class="relationship-row"><span>Novos em 30 dias</span><b>${totals?.new30 ?? "—"}</b></div>
+      <div class="relationship-row"><span>Com pedido em 30 dias</span><b>${totals?.recent30 ?? "—"}</b></div>
+      <div class="relationship-row"><span>Sem pedir há 60 dias</span><b>${totals?.inactive60 ?? "—"}</b></div>
+      <p class="fine">Um cliente pode aparecer em mais de um grupo. Pedidos de visitantes sem histórico ficam fora destes indicadores.</p>
+    </div>
+    <div class="panel"><div class="panel-head"><h2>Privacidade do cliente</h2></div>
+      <p class="fine">O cadastro é privado. Consulte os dados necessários para atender cada pedido na aba Pedidos.</p>
+      <button type="button" class="btn-soft" data-action="section" data-section="pedidos">Ver pedidos</button>
     </div>`;
-  if (cursor !== null) {
-    const next = panel.querySelector("[data-input=customer-search]");
-    next.focus({ preventScroll: true });
-    next.setSelectionRange(cursor, cursor);
-  }
 }
 
 function renderRelatorios() {
@@ -4311,39 +4259,6 @@ const dashActions = {
     } catch (error) { dashError(error); }
   },
   "customers-refresh": async () => { await loadCustomers(); },
-  "customers-segment": async (btn) => {
-    dash.customerSegment = btn.dataset.segment;
-    if (isDemoDash()) { renderSection("clientes"); return; }
-    await loadCustomers();
-  },
-  "customers-export": async (btn) => {
-    if (isDemoDash()) { demoToast("Exportação de exemplo: só contatos que aceitam ofertas."); return; }
-    btn.disabled = true;
-    try {
-      const result = await callShop("exportCustomers", {});
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob(["\ufeff" + (result.csv || "")],
-        { type: "text/csv;charset=utf-8" }));
-      a.download = result.filename || "clientes-consentidos.csv";
-      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-      toast(`${result.count || 0} contato(s) consentido(s) exportado(s).`);
-    } catch (error) { dashError(error, "Não foi possível exportar agora."); }
-    finally { btn.disabled = false; }
-  },
-  "customer-outreach": async (btn) => {
-    const campaign = window.prompt(
-      "Nome da campanha que você enviou por fora (a Express não envia automaticamente):",
-      "Oferta da loja");
-    if (!campaign) return;
-    if (isDemoDash()) { demoToast("Envio de exemplo registrado."); return; }
-    try {
-      const result = await callShop("recordCustomerOutreach",
-        { campaign, customerIds: [btn.dataset.id] });
-      toast(result.recorded ? "Envio registrado para controle de frequência."
-        : `Não registrado: ${result.skipped?.[0]?.reason || "cliente não elegível"}.`);
-      await loadCustomers();
-    } catch (error) { dashError(error, "Não foi possível registrar o envio."); }
-  },
   "report-days": async (btn) => {
     dash.statsDays = +btn.dataset.days;
     if (isDemoDash()) {
@@ -4799,13 +4714,6 @@ function bindDashboard() {
       renderSection("pedidos");
       const again = document.querySelector("[data-input=order-search]");
       if (again) { again.focus(); again.setSelectionRange(pos, pos); }
-      return;
-    }
-    const customerSearch = event.target.closest("[data-input=customer-search]");
-    if (customerSearch) {
-      dash.customerSearch = customerSearch.value;
-      clearTimeout(dash.customerSearchTimer);
-      dash.customerSearchTimer = setTimeout(() => loadCustomers(), 350);
       return;
     }
     const search = event.target.closest("[data-input=product-search]");
@@ -5933,7 +5841,8 @@ async function createRealOrder(formEl) {
   const slug = Modo.slugFromUrl(location.search, location.pathname);
   const sansId = Modo.buildCreateOrderInput({ slug, requestId: "", cart, form });
   lastRequest = Modo.requestIdFor(sansId, lastRequest, newRequestId);
-  const input = { ...sansId, requestId: lastRequest.requestId };
+  const input = { ...sansId, requestId: lastRequest.requestId,
+    expressToken: storedToken(EXPRESS_TOKEN_KEY) };
   const submit = $("#checkout-submit");
   submit.disabled = true; submit.textContent = "Criando pedido…";
   try {
@@ -5949,13 +5858,13 @@ async function createRealOrder(formEl) {
       try {
         localStorage.setItem(customerTokenKey(slug),
           order.customerProfile.customerToken);
-      } catch { /* aparelho sem storage: código+telefone continua valendo */ }
+      } catch { /* aparelho sem storage: o pedido continua acessível */ }
     }
     if (order.customerProfile?.crossStore?.expressToken) {
       try {
         localStorage.setItem(EXPRESS_TOKEN_KEY,
           order.customerProfile.crossStore.expressToken);
-      } catch { /* sem storage: código+telefone continua valendo */ }
+      } catch { /* sem storage: o pedido continua acessível */ }
     }
     if (order.customerProfile?.crossStore?.revoked) {
       try { localStorage.removeItem(EXPRESS_TOKEN_KEY); } catch { /* ok */ }

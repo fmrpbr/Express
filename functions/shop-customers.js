@@ -3,8 +3,7 @@
 // Base de clientes da Express Delivery.
 //
 // Separação de responsabilidades:
-// - shopCustomers/{storeUid}/{customerId}: base DA LOJA (pertence ao
-//   lojista). Só nasce com consentimento explícito do cliente para
+// - shopCustomers/{storeUid}/{customerId}: histórico privado por loja. Só nasce com consentimento explícito do cliente para
 //   reaproveitar dados e/ou receber ofertas daquela loja.
 // - shopExpressCustomers/{phoneHash}: base DA EXPRESS, separada, só com
 //   consentimento próprio para ofertas da Express. Sem endereço, sem
@@ -19,12 +18,12 @@
 //
 // Prova de identidade do cliente (sem conta/senha): token aleatório do
 // aparelho (guardado no servidor só como hash, 180 dias) emitido após um
-// pedido consentido, ou código do pedido + telefone daquela loja.
+// pedido consentido. Dados de um pedido não dão acesso ao perfil.
 // Telefone sozinho nunca libera perfil (evita enumerar clientes).
 //
 // Retenção implementada: consentimento de ofertas expira em 12 meses;
 // perfil sem atividade por 24 meses é apagado na faxina preguiçosa;
-// exclusão a pedido apaga perfil/índices/base Express e anonimiza o
+// exclusão a pedido apaga perfil e índices locais e anonimiza o
 // cliente nos pedidos encerrados da loja (totais/itens/status ficam
 // para o histórico da loja, sem nome/telefone/endereço).
 
@@ -34,7 +33,7 @@ const crypto = require("node:crypto");
 // fechamento + Meu perfil). O cliente escolhe uma única vez; pedidos
 // seguintes respeitam as escolhas salvas e alterações são só no
 // Meu perfil. O texto completo fica acessível no link do fechamento.
-const CONSENT_VERSION = "2026-12-25-v3";
+const CONSENT_VERSION = "express-profile-v4";
 const CONSENT_TEXTS = {
   reuse: "Guardar meus dados nesta loja para pedir mais rápido.",
   storeOffers: "Receber ofertas desta loja no WhatsApp.",
@@ -43,7 +42,7 @@ const CONSENT_TEXTS = {
 };
 const CONSENT_FULL_TEXT = [
   "Guardar meus dados nesta loja: nome, telefone e até 5 endereços ficam guardados só nesta loja para preencher os próximos pedidos. É também esse consentimento que permite contar seus pedidos concluídos na fidelidade da loja (progresso e benefícios), quando ela tiver fidelidade ativa. Sem marcar, nada é guardado para reaproveitar nem para fidelidade; desmarcar depois apaga endereços, histórico guardado e o progresso/benefícios de fidelidade desta loja.",
-  "Ofertas desta loja: a loja pode enviar ofertas e novidades no seu WhatsApp por até 12 meses. Sem marcar, você não entra na base de publicidade da loja. Você pode sair quando quiser no Meu perfil.",
+  "Ofertas desta loja: a permissão vale por até 12 meses. O lojista não recebe uma lista de contatos. Você pode sair quando quiser no Meu perfil.",
   "Ofertas da Express Delivery: a Express pode enviar ofertas no seu WhatsApp por até 12 meses, em base separada que nenhuma loja acessa. A Express não vende nem compartilha sua base.",
   "Último endereço em outras lojas: nome, telefone e endereços ficam guardados na Express para sugerir seu último endereço ao pedir em outra loja. Nenhuma loja vê os endereços usados em outras lojas. Revogar apaga esse cofre.",
   "Cada escolha é separada e desmarcada por padrão. Você escolhe uma única vez: os próximos pedidos respeitam suas escolhas sem repetir estas opções. Para mudar ou apagar tudo, entre no Meu perfil, em Privacidade e consentimentos — o efeito é imediato. Dados guardados são apagados após 24 meses sem uso ou quando você pedir; pedidos encerrados ficam anonimizados.",
@@ -53,14 +52,14 @@ const TOKEN_TTL_MS = 180 * DAY;
 const OFFERS_TTL_MS = 365 * DAY;
 const PROFILE_TTL_MS = 730 * DAY;
 const CROSS_TTL_MS = 730 * DAY;
-const OUTREACH_MIN_INTERVAL_MS = 7 * DAY;
+
 const MAX_ADDRESSES = 5;
 const MAX_FAVORITES = 30;
 const MAX_AUDIT = 50;
 
 function createCustomerBase(deps) {
   const { db, clock, read, transact, approvedStore, storefrontBySlug,
-    orderByCode, normalizePhone, text, fail, sha256,
+    text, fail, sha256,
     // Fidelidade (shop-loyalty.js): visão no Meu perfil e faxina ao
     // revogar/excluir. Hooks opcionais para não acoplar os módulos.
     loyaltyView, purgeLoyalty } = deps;
@@ -224,14 +223,19 @@ function createCustomerBase(deps) {
     };
   }
 
-  async function saveExpressConsent({ phone, name, granted, source, slug }) {
+  // Não propagar preferências de marketing só pela coincidência de telefone.
+  const sameOrigin = (record, storeUid, slug) => record?.ownerStoreUid
+    ? record.ownerStoreUid === storeUid : record?.firstSourceSlug === slug;
+
+  async function saveExpressConsent({ phone, name, granted, source, slug, storeUid, recognized }) {
     const now = clock();
     const id = phoneHash(phone);
     const path = `shopExpressCustomers/${id}`;
+    const authorized = current => recognized && sameOrigin(current, storeUid, slug);
     if (!granted) {
       const existing = await read(path);
       if (existing) {
-        await transact(path, current => current ? {
+        await transact(path, current => current && authorized(current) ? {
           ...current,
           consent: consentRecord(false, current.consent, now, source),
           optOutAt: now, updatedAt: now,
@@ -239,8 +243,9 @@ function createCustomerBase(deps) {
       }
       return { granted: false };
     }
-    await transact(path, current => ({
-      id,
+    const { committed } = await transact(path, current =>
+      current && !authorized(current) ? undefined : ({
+      id, ownerStoreUid: storeUid,
       name: text(name, 120),
       phone,
       consent: consentRecord(true, current?.consent, now, source),
@@ -251,10 +256,14 @@ function createCustomerBase(deps) {
       updatedAt: now,
       lastSeenAt: now,
     }));
-    return { granted: true, expiresAt: now + OFFERS_TTL_MS };
+    return committed ? { granted: true, expiresAt: now + OFFERS_TTL_MS } : { granted: false };
   }
 
   // --- Reaproveitamento entre lojas (consentimento Express separado) ---
+  // O telefone localiza o registro. Só uma sessão válida autoriza reutilizá-lo.
+  const owns = (record, token, now) => typeof token === "string" && token.length > 0 &&
+    token.length <= 200 && Boolean(record?.tokenHashes?.some(entry =>
+      entry.expiresAt > now && entry.hash === sha256(token)));
   const crossPath = phone => `shopExpressReuse/${phoneHash(phone)}`;
   const crossActive = (record, now) => Boolean(record?.consent?.granted &&
     !record.optOutAt && (!record.consent.expiresAt ||
@@ -280,20 +289,18 @@ function createCustomerBase(deps) {
   // granted=false sem revoke NÃO apaga consentimento dado em outro
   // aparelho: só não cria nem atualiza neste pedido.
   async function saveCrossConsent({ phone, name, granted, revoke, source,
-      slug, address, makePrimary, channel }) {
+      slug, address, makePrimary, channel, expressToken: proof }) {
     const now = clock();
     const path = crossPath(phone);
     if (revoke) {
-      const existing = await read(path);
-      if (existing) await db.ref(path).set(null);
-      return { granted: false, revoked: true };
+      const { committed } = await transact(path, current =>
+        owns(current, proof, now) ? null : undefined);
+      return { granted: false, revoked: committed };
     }
-    if (!granted) {
-      const existing = await read(path);
-      return { granted: crossActive(existing, now) };
-    }
+    if (!granted) return { granted: false };
     let expressToken = null;
-    const { value } = await transact(path, current => {
+    const { value, committed } = await transact(path, current => {
+      if (current && !owns(current, proof, now)) return undefined;
       const base = current || { id: phoneHash(phone), createdAt: now,
         addresses: [], tokenHashes: [] };
       const addresses = address
@@ -311,7 +318,7 @@ function createCustomerBase(deps) {
           : (base.lastAddressId || null),
         updatedAt: now, lastSeenAt: now };
       if (channel === "link" || channel === "loja-chat") {
-        expressToken = crypto.randomBytes(32).toString("hex");
+        expressToken = phoneHash(phone) + "." + crypto.randomBytes(32).toString("hex");
         next.tokenHashes = [
           ...(base.tokenHashes || []).filter(item => item.expiresAt > now),
           { hash: sha256(expressToken), createdAt: now,
@@ -320,6 +327,7 @@ function createCustomerBase(deps) {
       }
       return next;
     });
+    if (!committed) return { granted: false, saved: false };
     return { granted: crossActive(value, now),
       expiresAt: value?.consent?.expiresAt || null,
       ...(expressToken ? { expressToken,
@@ -328,17 +336,19 @@ function createCustomerBase(deps) {
 
   // Chamado pelo createOrder depois que o pedido foi gravado. Sem
   // consentimento explícito, nada é criado nem alterado.
-  async function recordOrderCustomer({ storeUid, slug, order, consentInput, channel, addressInput = {} }) {
+  async function recordOrderCustomer({ storeUid, slug, order, consentInput, channel, customerToken, expressToken, addressInput = {} }) {
     const consent = parseConsent(consentInput);
     if (!consent?.explicit) return null;
     const now = clock();
     const phone = order.customer.phone;
     const id = customerIdFor(storeUid, phone);
     const source = channel || order.channel || "link";
-    const express = await saveExpressConsent({
+    const existing = await read(`shopCustomers/${storeUid}/${id}`);
+    const localAccess = !existing || owns(existing, customerToken, now);
+    const express = localAccess ? await saveExpressConsent({
       phone, name: order.customer.name, granted: consent.expressOffers,
-      source, slug,
-    });
+      source, slug, storeUid, recognized: Boolean(existing),
+    }) : { granted: false };
     // Retirada não tem endereço de entrega: nada a guardar/sugerir.
     const orderAddress = order.fulfillment === "pickup" ||
         !order.customer.street
@@ -352,12 +362,11 @@ function createCustomerBase(deps) {
           phone, name: order.customer.name, granted: consent.crossStore,
           revoke: consent.crossStoreRevoke, source, slug,
           address: orderAddress, makePrimary: addressInput.makePrimary === true,
-          channel,
+          channel, expressToken,
         })
       : { granted: consent.crossStore === true, saved: false };
     const anyStoreConsent = consent.reuse || consent.storeOffers;
-    const existing = await read(`shopCustomers/${storeUid}/${id}`);
-    if (!anyStoreConsent && !existing) {
+    if (!localAccess || (!anyStoreConsent && !existing)) {
       return { saved: false, crossStore: cross,
         consents: { reuse: false, storeOffers: false,
           expressOffers: express.granted, crossStore: cross.granted } };
@@ -366,8 +375,9 @@ function createCustomerBase(deps) {
     const countedPath = `shopCustomerOrders/${storeUid}/${id}/${order.id}`;
     const alreadyCounted = Boolean(await read(countedPath));
     let token = null;
-    const { value: profile } = await transact(
+    const { value: profile, committed } = await transact(
       `shopCustomers/${storeUid}/${id}`, current => {
+        if (current && !owns(current, customerToken, now)) return undefined;
         const base = current || {
           id, storeUid, createdAt: now, firstSeenAt: now,
           origin: order.origin || "direto", addresses: [], favorites: [],
@@ -441,7 +451,7 @@ function createCustomerBase(deps) {
           next.orders = [];
         }
         if (anyStoreConsent && (channel === "link" || channel === "loja-chat")) {
-          token = crypto.randomBytes(32).toString("base64url");
+          token = id + "." + crypto.randomBytes(32).toString("base64url");
           const tokenHash = sha256(token);
           next.tokenHashes = [
             ...(base.tokenHashes || []).filter(item => item.expiresAt > now),
@@ -455,6 +465,7 @@ function createCustomerBase(deps) {
         }].slice(-MAX_AUDIT);
         return next;
       });
+    if (!committed) return { saved: false, crossStore: cross };
     await db.ref().update({
       [`shopCustomerPhones/${storeUid}/${phoneHash(phone)}`]: id,
       ...(consent.reuse ? { [countedPath]: now } : {}),
@@ -488,17 +499,18 @@ function createCustomerBase(deps) {
     let profile = null;
     if (input.customerToken) {
       const token = text(input.customerToken, 200, true);
-      const all = await read(`shopCustomers/${storeUid}`) || {};
-      profile = Object.values(all).find(item =>
-        (item.tokenHashes || []).some(entry =>
-          entry.hash === sha256(token) && entry.expiresAt > now)) || null;
-      fail(profile, "Sessão do cliente expirada. Faça um pedido ou use código + telefone.",
-        "permission-denied");
+      const [key, secret] = token.split(".");
+      if (secret && /^cust_[a-f0-9]{32}$/.test(key)) {
+        const candidate = await read(`shopCustomers/${storeUid}/${key}`);
+        if (owns(candidate, token, now)) profile = candidate;
+      } else if (/^[a-zA-Z0-9_-]{43}$/.test(token)) {
+        // Sessões anteriores à versão 4 não possuem seletor.
+        const all = await read(`shopCustomers/${storeUid}`) || {};
+        profile = Object.values(all).find(item => owns(item, token, now)) || null;
+      }
+      fail(profile, "Sessão do cliente expirada.", "permission-denied");
     } else {
-      const order = await orderByCode(input.orderCode, input.phone);
-      fail(order.storeUid === storeUid, "Pedido não encontrado.", "not-found");
-      const id = customerIdFor(storeUid, order.customer.phone);
-      profile = await read(`shopCustomers/${storeUid}/${id}`);
+      fail(false, "Use a sessão do cliente neste aparelho.", "permission-denied");
     }
     if (profile && (profile.lastSeenAt || profile.createdAt) + PROFILE_TTL_MS <= now) {
       await deleteProfile(storeUid, profile, "retention-expired");
@@ -506,8 +518,10 @@ function createCustomerBase(deps) {
     }
     const express = profile
       ? await read(`shopExpressCustomers/${phoneHash(profile.phone)}`) : null;
-    const cross = profile ? await read(crossPath(profile.phone)) : null;
-    return { storeUid, storefront, profile, express, cross, now };
+    const shared = profile && input.expressToken ? await read(crossPath(profile.phone)) : null;
+    const cross = owns(shared, input.expressToken, now) ? shared : null;
+    return { storeUid, storefront, profile, cross, now,
+      express: sameOrigin(express, storeUid, slug) ? express : null };
   }
 
   async function customerProfile(input = {}) {
@@ -540,7 +554,7 @@ function createCustomerBase(deps) {
         expiresAt: express?.consent?.expiresAt || null,
         version: CONSENT_VERSION, text: CONSENT_TEXTS.expressOffers,
       },
-      crossStore: publicCross(cross, now),
+      crossStore: { ...publicCross(cross, now), ...(crossActive(cross, now) ? { name: cross.name } : {}) },
       consentTexts: CONSENT_TEXTS,
       consentFullText: CONSENT_FULL_TEXT,
       consentVersion: CONSENT_VERSION,
@@ -573,9 +587,9 @@ function createCustomerBase(deps) {
     const { storeUid, profile, now } = await profileByProof(input);
     fail(profile, "Cliente ainda não guardado nesta loja.", "not-found");
     const consent = parseConsent(input.consent);
-    const { value } = await transact(
+    const { value, committed } = await transact(
       `shopCustomers/${storeUid}/${profile.id}`, current => {
-        if (!current) return undefined;
+        if (!owns(current, input.customerToken, now)) return undefined;
         const next = { ...current, updatedAt: now, lastSeenAt: now };
         if (input.name !== undefined) next.name = text(input.name, 120, true);
         if (input.addresses !== undefined) next.addresses = validAddresses(input.addresses);
@@ -612,21 +626,11 @@ function createCustomerBase(deps) {
           { event: "profile-updated", at: now }].slice(-MAX_AUDIT);
         return next;
       });
+    fail(committed, "Sessão expirada.", "permission-denied");
     if (consent?.explicit) {
       await saveExpressConsent({
         phone: profile.phone, name: value.name, granted: consent.expressOffers,
-        source: "profile", slug: input.slug || input.code,
-      });
-      // Com prova (token/código+telefone) a escolha entre lojas vale
-      // nos dois sentidos: marcar concede (semeia com o endereço
-      // principal desta loja), desmarcar revoga e apaga o cofre.
-      const primary = normalizeAddresses(value.addresses)[0] || null;
-      await saveCrossConsent({
-        phone: profile.phone, name: value.name,
-        granted: consent.crossStore, revoke: !consent.crossStore,
-        source: "profile", slug: input.slug || input.code,
-        address: consent.crossStore ? primary : null,
-        makePrimary: primary?.isPrimary === true, channel: "profile",
+        source: "profile", slug: input.slug || input.code, storeUid, recognized: true,
       });
     }
     if (consent?.explicit && !consent.reuse && purgeLoyalty) {
@@ -642,13 +646,15 @@ function createCustomerBase(deps) {
       [`shopCustomers/${storeUid}/${profile.id}`]: null,
       [`shopCustomerPhones/${storeUid}/${phoneHash(profile.phone)}`]: null,
       [`shopCustomerOrders/${storeUid}/${profile.id}`]: null,
-      [`shopExpressCustomers/${phoneHash(profile.phone)}`]: null,
-      [crossPath(profile.phone)]: null,
     };
+    const linked = await read(`shopCustomerOrders/${storeUid}/${profile.id}`) || {};
+    const offersPath = `shopExpressCustomers/${phoneHash(profile.phone)}`;
+    const offers = await read(offersPath);
+    if (offers?.ownerStoreUid === storeUid) updates[offersPath] = null;
     const snapshot = await db.ref("shopOrders")
       .orderByChild("storeUid").equalTo(storeUid).once("value");
     for (const order of Object.values(snapshot.val() || {})) {
-      if (order.customer?.phone !== profile.phone) continue;
+      if (order.customer?.phone !== profile.phone || !linked[order.id]) continue;
       if (["awaiting_payment", "awaiting_confirmation", "confirmed",
         "preparing", "ready", "dispatched"].includes(order.status)) continue;
       updates[`shopOrders/${order.id}/customer`] = {
@@ -675,36 +681,62 @@ function createCustomerBase(deps) {
     return { exportedAt: clock(), ...result };
   }
 
-  // Sugestão em outra loja: só com consentimento entre lojas vigente e
-  // prova segura — token Express do aparelho, token desta loja, ou
-  // código de um pedido (de qualquer loja) + telefone. Telefone
-  // sozinho nunca libera; sem consentimento, resposta genérica sem
-  // nome/endereço (não confirma que a pessoa já pediu em outra loja).
+  async function expressSession(input) {
+    const now = clock();
+    fail(input.expressToken, "Telefone sozinho não libera dados. Use a sessão Express.", "permission-denied");
+    const token = text(input.expressToken, 200, true);
+    // Sessões novas consultam uma única chave. Compatibilidade com sessões antigas.
+    const [key, secret] = token.split(".");
+    let record;
+    if (secret && /^[a-f0-9]{64}$/.test(key)) {
+      const candidate = await read(`shopExpressReuse/${key}`);
+      if (owns(candidate, token, now)) record = candidate;
+    } else if (/^[a-f0-9]{64}$/.test(token)) {
+      const all = await read("shopExpressReuse") || {};
+      record = Object.values(all).find(item => owns(item, token, now));
+    }
+    fail(record, "Sessão expirada.", "permission-denied");
+    return { record, now };
+  }
+
+  async function enableExpressProfile(input = {}) {
+    const { profile, storefront } = await profileByProof(input);
+    fail(profile && input.crossStore === true, "Confirme o uso entre lojas.", "failed-precondition");
+    const primary = normalizeAddresses(profile.addresses)[0];
+    const result = await saveCrossConsent({
+      phone: profile.phone, name: profile.name, granted: true, source: "profile",
+      slug: storefront.slug, address: primary, makePrimary: true, channel: "link",
+      expressToken: input.expressToken,
+    });
+    fail(result.expressToken, "Use o aparelho que já tem a sessão Express.", "failed-precondition");
+    return result;
+  }
+
+  async function expressProfile(input = {}, edit = false) {
+    const { record, now } = await expressSession(input);
+    fail(crossActive(record, now), "Consentimento expirado.", "permission-denied");
+    let profile = record;
+    if (edit) {
+      const changes = {};
+      if (input.name !== undefined) changes.name = text(input.name, 120, true);
+      if (input.addresses !== undefined) {
+        changes.addresses = validAddresses(input.addresses, now);
+        changes.lastAddressId = changes.addresses.find(a => a.isPrimary)?.id ||
+          changes.addresses[0]?.id || null;
+      }
+      const result = await transact(crossPath(record.phone), current =>
+        owns(current, input.expressToken, now) && crossActive(current, now)
+          ? { ...current, ...changes, updatedAt: now } : undefined);
+      fail(result.committed, "Sessão expirada.", "permission-denied");
+      profile = result.value;
+    }
+    return { name: profile.name, phone: profile.phone, ...publicCross(profile, now) };
+  }
+
   async function crossStoreSuggestion(input = {}) {
     const slug = text(input.slug || input.code, 40, true).toLowerCase();
     const { storefront } = await storefrontBySlug(slug);
-    const now = clock();
-    let record = null;
-    if (input.expressToken) {
-      const token = text(input.expressToken, 200, true);
-      const all = await read("shopExpressReuse") || {};
-      record = Object.values(all).find(item =>
-        (item.tokenHashes || []).some(entry =>
-          entry.hash === sha256(token) && entry.expiresAt > now)) || null;
-      fail(record, "Sessão expirada. Peça normalmente ou use código + telefone.",
-        "permission-denied");
-    } else if (input.customerToken) {
-      const { profile } = await profileByProof(input);
-      fail(profile, "Cliente ainda não guardado nesta loja.", "not-found");
-      record = await read(crossPath(profile.phone));
-    } else if (input.orderCode && input.phone) {
-      const order = await orderByCode(input.orderCode, input.phone);
-      record = await read(crossPath(order.customer.phone));
-    } else {
-      fail(false,
-        "Para sugerir um endereço guardado é preciso o aparelho reconhecido ou código do pedido + telefone. Telefone sozinho não libera dados.",
-        "permission-denied");
-    }
+    const { record, now } = await expressSession(input);
     const cross = publicCross(record, now);
     if (!cross.granted || !cross.addresses.length) {
       return { available: false,
@@ -725,164 +757,44 @@ function createCustomerBase(deps) {
   // Revogação direta do reaproveitamento entre lojas, com a mesma prova
   // da sugestão. Apaga endereços e tokens do cofre Express.
   async function revokeCrossStore(input = {}) {
-    const slug = text(input.slug || input.code, 40, true).toLowerCase();
-    await storefrontBySlug(slug);
-    let phone = null;
-    if (input.expressToken) {
-      const token = text(input.expressToken, 200, true);
-      const all = await read("shopExpressReuse") || {};
-      const record = Object.values(all).find(item =>
-        (item.tokenHashes || []).some(entry =>
-          entry.hash === sha256(token) && entry.expiresAt > clock())) || null;
-      fail(record, "Sessão expirada.", "permission-denied");
-      phone = record.phone;
-    } else if (input.customerToken) {
-      const { profile } = await profileByProof(input);
-      fail(profile, "Cliente ainda não guardado nesta loja.", "not-found");
-      phone = profile.phone;
-    } else if (input.orderCode && input.phone) {
-      phone = (await orderByCode(input.orderCode, input.phone)).customer.phone;
-    } else {
-      fail(false,
-        "Para revogar é preciso o aparelho reconhecido ou código do pedido + telefone.",
-        "permission-denied");
-    }
-    await saveCrossConsent({ phone, name: "", granted: false, revoke: true,
-      source: "revoke", slug });
+    const { record } = await expressSession(input);
+    const result = await saveCrossConsent({ phone: record.phone, name: "", granted: false, revoke: true,
+      source: "revoke", expressToken: input.expressToken });
+    fail(result.revoked, "Sessão expirada.", "permission-denied");
     return { revoked: true,
       message: "Reaproveitamento entre lojas revogado. Seus endereços guardados na Express foram apagados; cada loja mantém só o que você permitiu nela." };
   }
 
-  function merchantView(profile, now) {
-    const view = publicProfile(profile, now);
-    return {
-      ...view,
-      lastOutreachAt: profile.lastOutreachAt || null,
-      outreachCount: profile.outreachCount || 0,
-      canReceiveOffers: offersActive(profile, "storeOffers", now),
-      nextOutreachAt: profile.lastOutreachAt
-        ? profile.lastOutreachAt + OUTREACH_MIN_INTERVAL_MS : null,
-    };
-  }
-
-  async function purgeExpired(storeUid, profiles, now) {
-    const kept = [];
-    for (const profile of profiles) {
-      if ((profile.lastSeenAt || profile.createdAt) + PROFILE_TTL_MS <= now) {
-        await deleteProfile(storeUid, profile, "retention-expired");
-      } else kept.push(profile);
-    }
-    return kept;
-  }
-
-  async function listCustomers(auth, input = {}) {
+  // Só totais fixos da loja autenticada. Sem buscas por pessoa ou segmentos
+  // arbitrários. A leitura do painel não altera cadastros nem pedidos.
+  async function listCustomers(auth) {
     const { uid } = await approvedStore(auth);
     const now = clock();
-    let profiles = Object.values(await read(`shopCustomers/${uid}`) || {});
-    profiles = await purgeExpired(uid, profiles, now);
-    const search = text(input.search, 120).toLowerCase();
-    const segment = text(input.segment, 40) || "all";
-    fail(["all", "reuse", "offers", "recent30", "inactive60", "frequent"]
-      .includes(segment), "Segmento inválido.", "invalid-argument");
-    profiles = profiles.filter(profile => {
-      if (search && !`${profile.name} ${profile.phone}`.toLowerCase().includes(search)) {
-        return false;
-      }
-      if (segment === "reuse") return consentOf(profile, "reuse").granted;
-      if (segment === "offers") return offersActive(profile, "storeOffers", now);
-      if (segment === "recent30") return profile.lastSeenAt >= now - 30 * DAY;
-      if (segment === "inactive60") return profile.lastSeenAt < now - 60 * DAY;
-      if (segment === "frequent") return (profile.summary?.orders || 0) >= 3;
-      return true;
-    }).sort((a, b) => (b.lastSeenAt || 0) - (a.lastSeenAt || 0));
-    return {
-      customers: profiles.slice(0, 200).map(profile => merchantView(profile, now)),
-      totals: {
-        all: profiles.length,
-        offers: profiles.filter(p => offersActive(p, "storeOffers", now)).length,
-        reuse: profiles.filter(p => consentOf(p, "reuse").granted).length,
-      },
-      consentTexts: CONSENT_TEXTS,
-      rules: {
-        offersExpireMonths: 12, profileRetentionMonths: 24,
-        minOutreachIntervalDays: 7,
-        note: "Exportação e publicidade só para quem aceitou ofertas desta loja. Nada é enviado automaticamente.",
-      },
-    };
+    const profiles = Object.values(await read(`shopCustomers/${uid}`) || {})
+      .filter(p => (p.lastSeenAt || p.createdAt) + PROFILE_TTL_MS > now &&
+        consentOf(p, "reuse").granted && p.summary?.orders > 0);
+    const count = predicate => profiles.filter(predicate).length;
+    return { totals: {
+      all: profiles.length,
+      new30: count(p => p.summary.firstOrderAt >= now - 30 * DAY),
+      returning: count(p => p.summary.orders >= 2),
+      frequent: count(p => p.summary.orders >= 3),
+      recent30: count(p => p.summary.lastOrderAt >= now - 30 * DAY),
+      inactive60: count(p => p.summary.lastOrderAt < now - 60 * DAY),
+    } };
   }
 
-  const csvCell = value => `"${String(value ?? "").replace(/"/g, '""')}"`;
-  async function exportCustomers(auth, input = {}) {
-    const { uid } = await approvedStore(auth);
-    const now = clock();
-    let profiles = Object.values(await read(`shopCustomers/${uid}`) || {});
-    profiles = await purgeExpired(uid, profiles, now);
-    const eligible = profiles
-      .filter(profile => offersActive(profile, "storeOffers", now))
-      .sort((a, b) => a.name.localeCompare(b.name));
-    const rows = [["nome", "telefone", "bairro", "pedidos", "ultimo_pedido",
-      "consentimento_ofertas_em", "consentimento_expira_em", "origem"]];
-    for (const profile of eligible) {
-      rows.push([
-        profile.name, profile.phone,
-        profile.addresses?.[0]?.neighborhood || "",
-        profile.summary?.orders || 0,
-        profile.summary?.lastOrderAt
-          ? new Date(profile.summary.lastOrderAt).toISOString() : "",
-        new Date(consentOf(profile, "storeOffers").grantedAt || now).toISOString(),
-        new Date(consentOf(profile, "storeOffers").expiresAt || now).toISOString(),
-        profile.origin || "direto",
-      ]);
-    }
-    await audit(uid, "export", "customers-exported", { count: eligible.length });
-    return {
-      filename: `clientes-consentidos-${new Date(now).toISOString().slice(0, 10)}.csv`,
-      count: eligible.length,
-      csv: rows.map(row => row.map(csvCell).join(";")).join("\n"),
-    };
-  }
-
-  async function recordCustomerOutreach(auth, input = {}) {
-    const { uid } = await approvedStore(auth);
-    const now = clock();
-    const campaign = text(input.campaign, 120, true);
-    const ids = input.customerIds;
-    fail(Array.isArray(ids) && ids.length >= 1 && ids.length <= 200 &&
-      ids.every(id => typeof id === "string" && /^cust_[a-f0-9]{32}$/.test(id)),
-      "Clientes inválidos.", "invalid-argument");
-    const sent = [], skipped = [];
-    for (const id of [...new Set(ids)]) {
-      const profile = await read(`shopCustomers/${uid}/${id}`);
-      if (!profile || !offersActive(profile, "storeOffers", now)) {
-        skipped.push({ id, reason: "sem consentimento de ofertas" });
-        continue;
-      }
-      if (profile.lastOutreachAt &&
-          profile.lastOutreachAt + OUTREACH_MIN_INTERVAL_MS > now) {
-        skipped.push({ id, reason: "frequência mínima de 7 dias" });
-        continue;
-      }
-      await transact(`shopCustomers/${uid}/${id}`, current => current ? {
-        ...current, lastOutreachAt: now,
-        outreachCount: (current.outreachCount || 0) + 1,
-        audit: [...(current.audit || []),
-          { event: "outreach-recorded", at: now, campaign }].slice(-MAX_AUDIT),
-      } : undefined);
-      sent.push(id);
-    }
-    await audit(uid, "outreach", "outreach-recorded",
-      { campaign, count: sent.length, skipped: skipped.length });
-    return { recorded: sent.length, skipped,
-      message: "Envio registrado. Nenhuma mensagem foi enviada automaticamente pela Express." };
+  async function privateContacts(auth) {
+    await approvedStore(auth);
+    fail(false, "A loja não tem acesso ao cadastro de clientes.", "permission-denied");
   }
 
   return {
     CONSENT_TEXTS, CONSENT_VERSION, parseConsent, recordOrderCustomer,
     profileByProof, customerIdFor,
     customerProfile, updateCustomerProfile, deleteCustomerProfile,
-    exportCustomerData, crossStoreSuggestion, revokeCrossStore,
-    listCustomers, exportCustomers,
-    recordCustomerOutreach,
+    exportCustomerData, crossStoreSuggestion, revokeCrossStore, expressProfile, enableExpressProfile,
+    listCustomers, exportCustomers: privateContacts, recordCustomerOutreach: privateContacts,
   };
 }
 

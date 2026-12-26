@@ -136,14 +136,16 @@ function setup(execute = null) {
         value: 10, benefitValidityDays: 30, minOrderCents: 0, ...loyalty },
     });
   // Pedido de retirada em dinheiro já concluído (conta na fidelidade).
+  let deviceToken;
   const completedPickup = async (overrides = {}) => {
     seq += 1;
     const order = await call(null, "createOrder", {
       slug: "loja-exemplo", requestId: `req-pickup-${seq}`,
       items: [{ productId: "prod1", qty: 1 }], customer,
       fulfillment: "pickup", paymentMethod: "cash",
-      customerConsent: consentReuse, ...overrides,
+      customerToken: deviceToken, useLoyalty: false, customerConsent: consentReuse, ...overrides,
     });
+    deviceToken = order.customerProfile?.customerToken || deviceToken;
     await call(auth1, "markPickedUp", { orderId: order.id });
     return order;
   };
@@ -233,13 +235,9 @@ test("sem consentimento não entra: sem base, sem progresso, sem rastrear", asyn
   await completedPickup({ customerConsent: undefined });
   assert.equal(data.shopLoyalty, undefined);
   assert.equal(data.shopCustomers, undefined);
-  // Perfil por código+telefone explica sem inventar progresso.
-  const orders = Object.values(data.shopOrders);
-  const view = await call(null, "customerProfile", {
-    slug: "loja-exemplo", orderCode: orders[0].code, phone: PHONE });
-  assert.equal(view.profile, null);
-  assert.equal(view.loyalty.eligible, false);
-  assert.match(view.loyalty.message, /aceite guardar seus dados/);
+  await assert.rejects(call(null, "customerProfile", {
+    slug: "loja-exemplo", orderCode: Object.values(data.shopOrders)[0].code, phone: PHONE }),
+    /sessão do cliente/);
 });
 
 test("pedido anterior à ativação ou ao consentimento não conta retroativo", async () => {
@@ -522,7 +520,7 @@ test("entrega concluída conta pela tela do pedido e avisa o benefício", async 
   const first = await completedPickup();
   const token = first.customerProfile.customerToken;
   const order = await call(null, "createOrder", {
-    slug: "loja-exemplo", requestId: "req-entrega",
+    slug: "loja-exemplo", requestId: "req-entrega", customerToken: token,
     items: [{ productId: "prod1", qty: 1 }], customer,
     neighborhood: "Guanabara", customerConsent: consentReuse,
   });
@@ -630,4 +628,14 @@ test("integração: fidelidade não acumula com promoção; cupom depois da prom
   assert.equal(after.loyaltyProductDiscountCents, 250);
   assert.equal(after.totalCents, 2500 - 250 + 700);
   assert.equal(after.courierFeeCents, 700);
+});
+
+test("pedido visitante com o mesmo telefone não soma pontos ao cadastro", async () => {
+  const { enableLoyalty, completedPickup, profile } = setup();
+  await enableLoyalty();
+  const first = await completedPickup();
+  await completedPickup({ customerToken: undefined });
+  const result = await profile("loja-exemplo", first.customerProfile.customerToken);
+  assert.equal(result.loyalty.totalCounted, 1);
+  assert.equal(result.loyalty.benefits.length, 0);
 });
