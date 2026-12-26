@@ -52,7 +52,7 @@ test('rota preserva valores, sequência e privacidade; impede aceite individual 
 test('rota exclusiva bloqueia novas corridas, propostas e outra rota; conclusão e pagamentos são individuais',()=>{
  let s=route();s=add(s,'single');s=add(s,'quote',{isQuote:true});s=run(s,'a','accept','route',{logisticsVersion:1}).state;
  assert.equal(courierLoad(s,'a'),2);assert.equal(Object.values(s.pushUpdates||{}).filter(x=>['accept','route-accepted'].includes(x.action)).length,1);assert.equal(s.courierPresence.a.routeActive,true);assert.equal(s.courierOrders.a.one.status,'run');
- assert.throws(()=>run(s,'a','accept','single'),/Limite/);assert.throws(()=>run(s,'a','send-bid','quote',{amount:5}),/Limite/);assert.equal(eligibleRecipient(s,'a',s.orders.single,'order','single',now),false);
+ assert.throws(()=>run(s,'a','accept','single'),/libere uma reserva para ter vaga/);assert.throws(()=>run(s,'a','send-bid','quote',{amount:5}),/libere uma reserva para ter vaga/);assert.equal(eligibleRecipient(s,'a',s.orders.single,'order','single',now),false);
  assert.throws(()=>run(s,'shop','saveOrder','one',fields()),/editado/);assert.throws(()=>run(s,'a','picked','one'),/rota/);assert.throws(()=>run(s,'a','finish','route'),/controles/);
  assert.throws(()=>run(s,'a','finishRouteStop','route',{stopId:'three'}),/coleta/);
  s=run(s,'a','routePickup','route').state;assert.throws(()=>run(s,'a','releaseRoute','route'),/antes da coleta/);
@@ -63,8 +63,8 @@ test('rota exclusiva bloqueia novas corridas, propostas e outra rota; conclusão
  assert.equal(s.orders.route.status,'route_done');assert.equal(courierLoad(s,'a'),0);assert.equal(s.courierPresence.a.routeActive,false);assert.equal(P.summary(Object.values(s.orders)).total,21);assert.equal(run(s,'a','accept','single').state.orders.single.status,'run');
 });
 test('rota exige motoboy totalmente livre e só pode ser devolvida inteira antes da coleta',()=>{
- let s=route();s=add(s,'single');s=run(s,'a','accept','single').state;assert.throws(()=>run(s,'a','accept','route',{logisticsVersion:1}),/Limite/);
- s=run(s,'b','accept','route',{logisticsVersion:1}).state;assert.throws(()=>run(s,'a','accept','route',{logisticsVersion:1}),/Limite|aceita/);
+ let s=route();s=add(s,'single');s=run(s,'a','accept','single').state;assert.throws(()=>run(s,'a','accept','route',{logisticsVersion:1}),/libere uma reserva para ter vaga/);
+ s=run(s,'b','accept','route',{logisticsVersion:1}).state;assert.throws(()=>run(s,'a','accept','route',{logisticsVersion:1}),/libere uma reserva para ter vaga/);
  s=run(s,'b','releaseRoute','route').state;assert.equal(courierLoad(s,'b'),0);assert.equal(s.orders.route.status,'route_open');assert.equal(s.orders.one.status,'grouped');assert.equal(s.courierOrders.b.one,undefined);
  s=run(s,'shop','dissolveRoute','route').state;assert.equal(s.orders.route.status,'route_cancelled');assert.equal(s.orders.one.status,'route_draft');assert.equal(s.orders.one.routeId,undefined);
  s=run(s,'shop','publishDraft','one').state;assert.equal(s.availableOrders.one.fee,7);
@@ -75,7 +75,7 @@ test('cuidados de cada parada entram na confirmação da rota e GPS chega aos cl
  assert.throws(()=>run(s,'a','accept','route',{logisticsVersion:1}),/Leia/);
  s=run(s,'a','accept','route',{logisticsVersion:1,careAcknowledged:true,careRevision:care.revision}).state;
  s=run(s,'shop','tracking','one').state;s=run(s,'a','location','route',{lat:-19.8,lng:-40.2}).state;
- assert.deepEqual(s.orders.one.location,s.orders.route.location);const tracking=Object.values(s.publicTracking)[0];assert.deepEqual(tracking.location,s.orders.one.location);assert.equal(tracking.routeOrderIds,undefined);
+ assert.deepEqual(s.orders.one.location,s.orders.route.location);const tracking=Object.values(s.publicTracking)[0];assert.equal(tracking.location,null);s=run(s,'a','routePickup','route').state;assert.deepEqual(Object.values(s.publicTracking)[0].location,s.orders.one.location);assert.equal(tracking.routeOrderIds,undefined);
 });
 test('rascunho pode ser descartado; rota não coletada pode ser cancelada sem criar cobrança',()=>{
  let s=add(fixture(),'draft',{routeDraft:true});s=run(s,'shop','discardDraft','draft').state;assert.equal(s.orders.draft.status,'cancelled');assert.equal(P.summary(Object.values(s.orders)).total,0);

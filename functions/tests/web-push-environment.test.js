@@ -2,7 +2,7 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const WebPush = require("../../../public/web-push-environment");
+const WebPush = require("../../www/web-push-environment");
 
 function browser(userAgent, standalone, notifications = true) {
   return {

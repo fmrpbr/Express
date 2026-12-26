@@ -51,7 +51,7 @@ test('pedido mantém um único motoboy; motoboy aceita duas corridas e a terceir
   assert.equal(state.orders.orderB.queuePosition, 2);
   assert.equal(state.courierPresence.courierA.occupiedSlots, 2);
   state = run(state, 'storeA', 'saveOrder', null, input(), { newId: 'orderC' }).state;
-  assert.throws(() => run(state, 'courierA', 'accept', 'orderC'), /duas corridas/);
+  assert.throws(() => run(state, 'courierA', 'accept', 'orderC'), /libere uma reserva para ter vaga/);
 });
 test('cotação reservada ocupa vaga, seu aceite não conta duas vezes e cancelamento libera a vaga', () => {
   let state = run(create(), 'courierA', 'accept', 'orderA').state;
@@ -60,7 +60,7 @@ test('cotação reservada ocupa vaga, seu aceite não conta duas vezes e cancela
   state = run(state, 'storeA', 'accept-bid', 'quoteB', {courierId:'courierA',amount:25}).state;
   assert.equal(state.courierPresence.courierA.occupiedSlots, 2);
   state = run(state, 'storeA', 'saveOrder', null, input(), {newId:'orderC'}).state;
-  assert.throws(() => run(state,'courierA','accept','orderC'), /duas corridas/);
+  assert.throws(() => run(state,'courierA','accept','orderC'), /libere uma reserva para ter vaga/);
   state = run(state,'storeA','saveOrder','quoteB',input()).state;
   state = run(state,'courierA','accept','quoteB').state;
   assert.equal(state.courierPresence.courierA.occupiedSlots,2);
@@ -82,13 +82,13 @@ test('prioridade muda apenas pelo dono e promove a próxima ao concluir; cada ra
   for(const p of Object.values(state.publicTracking)) assert.ok(!JSON.stringify(p).includes('orderA') && !JSON.stringify(p).includes('orderB'));
   state = run(state,'courierA','location','orderB',{lat:-19.8,lng:-40.2}).state;
   assert.deepEqual(state.orders.orderA.location,state.orders.orderB.location);
-  assert.deepEqual(state.publicTracking['a'.repeat(64)].location,state.publicTracking['b'.repeat(64)].location);
+  for (const tracking of Object.values(state.publicTracking)) assert.equal(tracking.location, null);
   state = run(state,'courierA','picked','orderB').state;
   state = run(state,'courierA','finish','orderB').state;
   assert.equal(state.orders.orderA.queuePosition,1);
   assert.equal(state.courierPresence.courierA.occupiedSlots,1);
   assert.equal(state.courierPresence.courierA.busy,true);
-  assert.ok(!state.publicTracking['b'.repeat(64)]);
+  assert.equal(state.publicTracking['b'.repeat(64)].status, 'done'); assert.equal(state.publicTracking['b'.repeat(64)].location, null);
   state = run(state,'courierA','cancel','orderA').state;
   assert.equal(state.courierPresence.courierA.occupiedSlots,0);
   assert.ok(!state.courierLocations.courierA);
@@ -154,20 +154,21 @@ test('pagamento sincroniza e preserva primeira autoria em confirmações repetid
   assert.equal(state.orders.orderA.paymentConfirmedAt, confirmed);
   assert.equal(state.courierOrders.courierA.orderA.paid, true);
 });
-test('rastreio tem token mínimo, expira, pode ser revogado e é removido ao concluir', () => {
+test('rastreio tem token mínimo, expira, pode ser revogado e oculta GPS ao concluir', () => {
   let state = run(create(), 'courierA', 'accept', 'orderA').state;
   state = run(state, 'storeA', 'tracking', 'orderA').state;
   assert.equal(state.publicTracking['a'.repeat(64)].expiresAt, now + 86400000);
   state = run(state, 'courierA', 'location', 'orderA', { lat: -19.8, lng: -40.3 }).state;
-  assert.equal(state.publicTracking['a'.repeat(64)].location.updatedAt, now);
+  assert.equal(state.publicTracking['a'.repeat(64)].location, null);
   assert.throws(() => run(state, 'courierB', 'location', 'orderA', { lat: 0, lng: 0 }), /outro motoboy/);
   assert.throws(() => run(state, 'courierA', 'location', 'orderA', { lat: 0, lng: 0 }), /Aguarde/);
   state = run(state, 'storeA', 'tracking', 'orderA', { revoke: true }).state;
   assert.equal(state.publicTracking['a'.repeat(64)], undefined);
   state = run(state, 'storeA', 'tracking', 'orderA').state;
   state = run(state, 'courierA', 'picked', 'orderA').state;
+  assert.equal(state.publicTracking['a'.repeat(64)].location.updatedAt, now);
   state = run(state, 'courierA', 'finish', 'orderA').state;
-  assert.equal(state.publicTracking['a'.repeat(64)], undefined);
+  assert.equal(state.publicTracking['a'.repeat(64)].status, 'done'); assert.equal(state.publicTracking['a'.repeat(64)].location, null);
   assert.throws(() => run(state, 'courierA', 'location', 'orderA', { lat: 0, lng: 0 }), /encerrado/);
 });
 test('loja não altera tarifas ou cria perfil administrativo', () => {
@@ -223,16 +224,19 @@ test('notification channel schema is validated server-side; web registration tra
  assert.equal(moved.state.notificationAccounts.courierB.role,'courier');
 });
 
-test('offer sound is used only for order notifications on couriers’ compatible devices', () => {
+test('offer channel is reserved for courier orders and sound follows the device schema', () => {
  const policy = require('../../functions/notification-policy');
  const input = { token:'token-example-123456789012345', deviceId:'device', notificationSchema:policy.SCHEMA, offerSound:true };
  const registered = run(fixture(), 'courierA', 'registerDevice', null, input);
  const courierDevice = Object.values(registered.state.fcmTokens.courierA)[0];
- assert.equal(policy.channel(courierDevice, 'order'), 'express_courier_offers_v2');
- assert.equal(policy.sound(courierDevice, 'order'), 'express_offer');
+ assert.equal(policy.channel(courierDevice, 'order'), 'express_courier_offers_sound_v2');
+ const previous = {...courierDevice, notificationSchema:policy.PREVIOUS_SCHEMA};
+ assert.equal(policy.sound(previous, 'order'), 'express_offer');
+ assert.equal(policy.sound(previous, 'update'), 'express_alert');
+ assert.equal(policy.sound(courierDevice, 'order'), 'express_bell');
  for (const category of ['quote', 'reminder', 'update', 'alert']) {
    assert.equal(policy.channel(courierDevice, category), policy.CHANNELS[category]);
-   assert.equal(policy.sound(courierDevice, category), 'express_alert');
+   assert.equal(policy.sound(courierDevice, category), 'express_bell');
  }
  const merchant = run(fixture(), 'storeA', 'registerDevice', null, input);
  assert.equal(policy.channel(Object.values(merchant.state.fcmTokens.storeA)[0], 'order'), policy.CHANNELS.order);

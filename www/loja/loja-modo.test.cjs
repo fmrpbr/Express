@@ -621,7 +621,7 @@ test("dashboard logado tem atalho Entregas Express — Pedir motoboy (nova aba)"
   assert.doesNotMatch(js, /Abrir o painel Express/);
   assert.match(css, /\.dash-head-btn\{/);
   // Cache velho não segura a página sem o atalho.
-  assert.match(html, /loja\.css\?v=20261225-checkout-essencial/);
+  assert.match(html, /loja\.css\?v=experience-3\.0-alpha3/);
   assert.match(html, /loja\.js\?v=20261225-checkout-essencial/);
 });
 
@@ -870,7 +870,7 @@ test("dashboard app: Pedidos primeiro, barra inferior e Mais com link/conta/conf
   assert.match(js, /Imprimir comanda/);
   assert.equal(Modo.orderMatchesFilter({ status: "ready" }, "prontos"), true);
   assert.equal(Modo.orderMatchesFilter({ status: "ready" }, "preparo"), false);
-  assert.match(html, /loja\.css\?v=20261225-checkout-essencial/);
+  assert.match(html, /loja\.css\?v=experience-3\.0-alpha3/);
   assert.match(html, /loja\.js\?v=20261225-checkout-essencial/);
 });
 
@@ -1164,7 +1164,7 @@ test("sacola enxuta: revisão separada do formulário", () => {
   assert.match(js, /cart-thumb/);
   assert.match(js, /cart-detail/);
   assert.match(css, /\.sheet-foot\{position:sticky/);
-  assert.match(html, /loja\.css\?v=20261225-checkout-essencial/);
+  assert.match(html, /loja\.css\?v=experience-3\.0-alpha3/);
   assert.match(html, /loja\.js\?v=20261225-checkout-essencial/);
 });
 
@@ -1197,7 +1197,7 @@ test("fluxo carrinho/checkout/endereços organizado por etapas", () => {
   assert.match(js, /"Entregar em"/);
   assert.match(js, /Pagar agora/);
   assert.match(js, /Adicionar item/);
-  assert.match(html, /loja\.css\?v=20261225-checkout-essencial/);
+  assert.match(html, /loja\.css\?v=experience-3\.0-alpha3/);
   assert.match(html, /loja\.js\?v=20261225-checkout-essencial/);
 });
 
@@ -1231,6 +1231,6 @@ test("checkout só essencial: cupom uma vez no carrinho, sem agendar", () => {
   assert.match(js, /scheduledFor: null/);
   assert.doesNotMatch(js, /checkout-coupon|#schedule-box/);
   assert.match(css, /\.payment-row input\[type="radio"\]\{width:20px/);
-  assert.match(html, /loja\.css\?v=20261225-checkout-essencial/);
+  assert.match(html, /loja\.css\?v=experience-3\.0-alpha3/);
   assert.match(html, /loja\.js\?v=20261225-checkout-essencial/);
 });
