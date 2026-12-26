@@ -219,3 +219,32 @@ test("saveStore configura retirada e taxas; Pix continua padrão", async () => {
       debit: { enabled: false }, credit: { enabled: false } },
   } }), /pelo menos uma forma/);
 });
+
+test("painel salva retirada sem reenviar horários em lista do Realtime Database", async () => {
+  const Modo = require("../../www/loja/loja-modo.js");
+  const { data, shop } = setup();
+  const before = data.storefronts.loja1;
+  const hours = Object.values(allWeek);
+  hours[0] = null;
+  before.hours = hours;
+  before.pickup.enabled = false;
+  const { input: pickup } = Modo.buildPickupInput({
+    enabled: true, instructions: "No balcão", minutes: "30",
+  });
+  // Reprodução do envio antigo: o servidor só aceita um objeto ao editar horários.
+  await assert.rejects(shop(auth, { action: "saveStore", input: { hours, pickup } }),
+    /Horários inválidos/);
+  assert.equal(data.storefronts.loja1.pickup.enabled, false);
+  for (const enabled of [true, false]) {
+    const input = Modo.buildStorePayload({ pickup: { ...pickup, enabled } });
+    assert.deepEqual(Object.keys(input), ["pickup"]);
+    const result = await shop(auth, { action: "saveStore", input });
+    assert.deepEqual(result.storefront.pickup, input.pickup);
+    const stored = data.storefronts.loja1;
+    for (const key of ["hours", "prepMinutes", "areas", "slug", "paymentConfig", "approvalStatus"]) {
+      assert.deepEqual(stored[key], before[key], key);
+    }
+    const publicStore = await shop(null, { action: "getStorefront", input: { slug: before.slug } });
+    assert.equal(publicStore.pickup.enabled, enabled);
+  }
+});

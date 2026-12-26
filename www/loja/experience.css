@@ -214,3 +214,33 @@ button,input,select,textarea {font-family:inherit}
   .dash-section .copy-row input {flex-basis:100%}
   .dash-section .copy-row button {flex:1}
 }
+
+/* Painel do lojista */
+.more-item .option-name,.fulfillment-grid h3 {
+  display:flex;align-items:center;gap:10px;text-align:left;min-width:0
+}
+.more-item .option-name svg,.fulfillment-grid h3 svg {
+  width:34px;height:34px;flex:none;padding:7px;border-radius:11px;background:var(--soft);color:var(--red)
+}
+.more-item:is(:hover,:focus-visible) {background:var(--paper)}
+.fulfillment-grid {display:grid;gap:16px;align-items:start;grid-template-columns:minmax(0,1fr)}
+.fulfillment-grid .panel {margin:0;padding:clamp(13px,3vw,22px)}
+.fulfillment-grid h3 {margin:0;font-size:1.06rem;letter-spacing:-.025em}
+.fulfillment-grid .panel-head {gap:8px}
+.fulfillment-grid .dash-form {gap:16px}
+.fulfillment-grid .dash-form label:is(.toggle-row,.zone-row) {flex-direction:row;align-items:center;gap:10px}
+.pickup-panel .toggle-row {background:var(--paper);border-radius:14px;padding:14px 12px}
+.pickup-panel .toggle-row input {width:1px;height:1px;padding:0}
+.pickup-panel .toggle {flex:none}
+.fulfillment-grid label small {font-weight:400;line-height:1.4;color:var(--muted)}
+.fulfillment-grid .zone-row input {width:20px;height:20px;padding:0}
+.fulfillment-grid .zone-fee {white-space:nowrap}
+.fulfillment-grid .btn-primary {width:100%}
+.time-input {position:relative;display:block}
+.time-input input {padding-right:60px}
+.time-input span {position:absolute;right:16px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}
+.pickup-panel .save-note {margin:0;color:var(--red-dark);font-size:.9rem;font-weight:600}
+.pickup-panel .save-note.failed {padding:12px;border-radius:12px;background:#fff0ed;color:#982314}
+@media(min-width:960px) {
+  .fulfillment-grid {grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr)}
+}

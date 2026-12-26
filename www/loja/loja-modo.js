@@ -243,14 +243,30 @@
     }
     return { input: config };
   }
+  // saveStore mantém no servidor os campos omitidos. Horários lidos do
+  // RTDB podem ser arrays com dias nulos. Só a aba Horários envia hours.
+  function buildStorePayload(changes) {
+    const payload = { ...changes };
+    if (Array.isArray(payload.hours)) {
+      payload.hours = Object.fromEntries(Object.entries(payload.hours)
+        .filter(([, range]) => range != null));
+    }
+    if (Array.isArray(payload.areas) && !payload.areas.length) delete payload.areas;
+    return payload;
+  }
+
   function buildPickupInput(form) {
-    const minutes = Math.round(Number(form?.minutes) || 0);
-    if (minutes < 0 || minutes > 480) {
+    const instructions = String(form?.instructions || "").trim();
+    if (instructions.length > 300) {
+      return { error: "Use até 300 caracteres nas instruções de retirada." };
+    }
+    const minutes = Number(form?.minutes ?? 0);
+    if (!Number.isInteger(minutes) || minutes < 0 || minutes > 480) {
       return { error: "Tempo de retirada entre 0 e 480 minutos." };
     }
     return { input: {
       enabled: form?.enabled === true,
-      instructions: String(form?.instructions || "").trim().slice(0, 500),
+      instructions,
       minutes,
     } };
   }
@@ -1501,7 +1517,7 @@
     normalizePaymentConfig, paymentFeeText, enabledPaymentMethods,
     paymentFeePreviewCents, paymentSummaryText, isPickupOrder,
     fulfillmentLabel, orderPayment, paymentIsPaid,
-    customerPaymentInstruction, buildPaymentConfigInput, buildPickupInput,
+    customerPaymentInstruction, buildPaymentConfigInput, buildPickupInput, buildStorePayload,
     LOYALTY_TYPES, normalizeLoyalty, loyaltyBenefitLabel, loyaltyLabel,
     buildLoyaltyInput, loyaltyProgressText,
   };

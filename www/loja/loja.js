@@ -1314,6 +1314,16 @@ const DASH_BOTTOM = [
 const DASH_MORE = ["visao", "loja", "horarios", "pix", "entrega", "cupons",
   "promocoes", "fidelidade", "divulgacao", "config", "aprovacoes"];
 const DASH_ICONS = {
+  visao: '<path d="M3 12 12 3l9 9M5 10v11h14V10M10 21v-7h4v7"/>',
+  loja: '<path d="M3 10l2-6h14l2 6M5 13v8h14v-8M3 10q3 6 6 0 3 6 6 0 3 6 6 0M10 21v-5h4v5"/>',
+  horarios: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
+  pix: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h3"/>',
+  entrega: '<path d="M2 6h12v11H8M2 17h2M14 10h5l3 4v3h-2M14 17h2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>',
+  retirada: '<path d="M4 8h16l1 13H3L4 8ZM8 10V7a4 4 0 0 1 8 0v3"/>',
+  cupons: '<path d="M3 5h18v4a3 3 0 0 0 0 6v4H3v-4a3 3 0 0 0 0-6zM14 5v3m0 3v2m0 3v3"/>',
+  fidelidade: '<path d="M12 21S2 15 2 8a5 5 0 0 1 10-1 5 5 0 0 1 10 1c0 7-10 13-10 13Z"/>',
+  divulgacao: '<path d="M3 9h6l11-5v16L9 15H3zM9 9v6m-4 0 2 6h4l-2-6"/>',
+  config: '<path d="M3 6h3m4 0h11M3 12h11m4 0h3M3 18h3m4 0h11"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="18" r="2"/>',
   pedidos: '<path d="M6 8h15l-1.5 9h-12z"/><path d="M6 8 5 3H2"/><circle cx="9" cy="20" r="1.6"/><circle cx="17" cy="20" r="1.6"/>',
   catalogo: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
   clientes: '<circle cx="9" cy="8" r="3.4"/><path d="M3 20c.8-3.4 3.1-5 6-5s5.2 1.6 6 5"/><path d="M16 5.2a3.4 3.4 0 0 1 0 5.9M17.6 15.4c1.8.7 3 2.2 3.4 4.6"/>',
@@ -1611,39 +1621,6 @@ function applyMyStore(data) {
   if (dash.mode === "real") syncCustomerPreview();
 }
 
-/* Payload completo do saveStore a partir do estado + alterações, para
- * nenhuma aba apagar o que outra configurou. Áreas/slug só vão quando
- * existem (o servidor mantém o atual ou gera do nome). */
-function buildStorePayload(overrides = {}) {
-  const s = { ...dash.store, ...overrides };
-  const payload = {
-    name: s.name, description: s.description || "", category: s.category || "",
-    logoUrl: s.logoUrl || "", coverUrl: s.coverUrl || "",
-    whatsapp: String(s.whatsapp || "").replace(/\D/g, ""),
-    phone: String(s.phone || "").replace(/\D/g, ""),
-    pickupAddress: s.pickupAddress || "",
-    hours: s.hours || null,
-    prepMinutes: Number(s.prepMinutes) || 0,
-    minOrderCents: Number(s.minOrderCents) || 0,
-    deliveryDiscount: Modo.normalizeDeliveryDiscount(s.deliveryDiscount),
-    loyalty: Modo.normalizeLoyalty(s.loyalty),
-    pickup: Modo.normalizePickup(s.pickup),
-    paymentConfig: Modo.normalizePaymentConfig(s.paymentConfig),
-    pauseUntil: s.pauseUntil || null,
-    settings: { ...dash.store.settings, ...(overrides.settings || {}) },
-    schedulingEnabled: s.schedulingEnabled !== false,
-    scheduleLeadMinutes: Number(s.scheduleLeadMinutes) || 60,
-    scheduleMaxDays: Number(s.scheduleMaxDays) || 7,
-  };
-  if (s.slug) payload.slug = s.slug;
-  // Áreas só vão no save da aba Entrega: os demais saves não reenviam
-  // regiões (uma zona que saiu da tabela não bloqueia Horários/Loja).
-  if (Array.isArray(overrides.areas) && overrides.areas.length) {
-    payload.areas = [...overrides.areas];
-  }
-  return payload;
-}
-
 async function dashSaveStore(overrides, successMsg) {
   if (isDemoDash()) {
     const { settings, ...rest } = overrides;
@@ -1659,7 +1636,7 @@ async function dashSaveStore(overrides, successMsg) {
     setDashSection("loja");
     throw Object.assign(new Error("Loja ainda não montada."), { silent: true });
   }
-  const result = await callShop("saveStore", buildStorePayload(overrides));
+  const result = await callShop("saveStore", Modo.buildStorePayload(overrides));
   if (result?.storefront !== undefined || result?.categories) applyMyStore(result);
   else Object.assign(dash.store, overrides);
   dash.hasStorefront = Boolean(dash.store.name);
@@ -1892,7 +1869,7 @@ function renderMoreMenu() {
       const count = id === "aprovacoes" ? pendingApprovalsCount() : 0;
       return `<button type="button" class="more-item ${dash.section === id ? "active" : ""}"
         data-action="section" data-section="${id}">
-        <span>${label}</span>${count ? `<span class="count">${count}</span>` : ""}
+        <span class="option-name">${dashIcon(id)}${label}</span>${count ? `<span class="count">${count}</span>` : ""}
         <span class="more-chevron" aria-hidden="true">›</span></button>`;
     }).join("");
 }
@@ -2771,28 +2748,42 @@ function renderPix() {
     </div>`;
 }
 
+function pickupNote(form, text, failed = false) {
+  const note = form.querySelector(".save-note");
+  note.textContent = text;
+  note.hidden = !text;
+  note.classList.toggle("failed", failed);
+}
+
 function renderEntrega() {
   const s = dash.store;
   const pickup = Modo.normalizePickup(s.pickup);
   dashPanel("entrega").innerHTML = `
     <h2 class="sec-title">Entrega e retirada</h2>
-    <div class="panel"><div class="panel-head"><h2>Retirada no local</h2>
-      <span class="order-status ${pickup.enabled ? "ok" : "warn"}">${pickup.enabled ? "Ativada" : "Desativada"}</span></div>
-      <p class="fine">Cliente pede pelo link e busca na loja, sem taxa de entrega e sem motoboy. Ele vê as instruções e o tempo estimado antes de fechar.</p>
+    <p class="sec-sub">Configure como o cliente recebe o pedido.</p>
+    <div class="fulfillment-grid">
+    <div class="panel pickup-panel">
+      <div class="panel-head">
+        <h3>${dashIcon("retirada")}Retirada no local</h3>
+        <span class="order-status ${pickup.enabled ? "ok" : "warn"}" data-pickup-status>${pickup.enabled ? "Ativada" : "Desativada"}</span>
+      </div>
       <form class="dash-form" data-form="pickup-config">
         <label class="toggle-row"><span><strong>Aceitar retirada no local</strong>
-          <small>Aparece como opção no fechamento e na vitrine.</small></span>
+          <small>Sem taxa de entrega e sem motoboy.</small></span>
           <input type="checkbox" name="pickupEnabled" ${pickup.enabled ? "checked" : ""}>
           <span class="toggle" aria-hidden="true"></span></label>
         <label>Instruções para o cliente
-          <textarea name="pickupInstructions" maxlength="500" placeholder="Ex.: retire no balcão e informe o código do pedido. Endereço: Rua…, nº…">${esc(pickup.instructions)}</textarea></label>
-        <label>Tempo estimado até ficar pronto (minutos)
-          <input name="pickupMinutes" type="number" min="0" max="480" value="${pickup.minutes || ""}" placeholder="20"></label>
-        <div class="btn-row"><button class="btn-primary" type="submit">Salvar retirada</button></div>
-      </form></div>
-    <h3 class="sub">Entrega com motoboy Express</h3>
-    <p class="sec-sub">Escolha as regiões que a loja atende. As taxas ao lado são o <strong>valor cheio que o motoboy recebe</strong>, vigente no servidor. Você pode cobrar menos do cliente, dar desconto ou entrega grátis — a diferença é custo da loja, o motoboy nunca recebe sobre promoção.</p>
-    <div class="panel">
+          <textarea name="pickupInstructions" maxlength="300" rows="3" placeholder="Ex.: retire no balcão e informe o número do pedido.">${esc(pickup.instructions)}</textarea>
+          <small>Até 300 caracteres. O cliente vê as instruções antes de finalizar.</small></label>
+        <label>Tempo estimado de preparo
+          <span class="time-input"><input name="pickupMinutes" type="number" inputmode="numeric" min="0" max="480" step="1" value="${pickup.minutes}" placeholder="20"><span>min</span></span></label>
+        <p class="save-note" role="status" hidden></p>
+        <button class="btn-primary" type="submit">Salvar retirada</button>
+      </form>
+    </div>
+    <div class="panel delivery-panel">
+      <div class="panel-head"><h3>${dashIcon("entrega")}Entrega com motoboy Express</h3></div>
+      <p class="fine">Selecione as regiões atendidas. O motoboy recebe a tarifa integral. A loja cobre os descontos oferecidos ao cliente.</p>
       <form class="dash-form" data-form="delivery">
         ${dash.zones.length ? `<div class="zone-list">${dash.zones.map((z) => `
           <label class="zone-row"><input type="checkbox" name="zone" value="${esc(z.zone)}"
@@ -2828,6 +2819,7 @@ function renderEntrega() {
         </fieldset>
         <div class="btn-row"><button class="btn-primary" type="submit" ${dash.zones.length || pickup.enabled ? "" : "disabled"}>Salvar entrega</button></div>
       </form>
+    </div>
     </div>`;
 }
 
@@ -4445,10 +4437,20 @@ const dashForms = {
       instructions: data.get("pickupInstructions"),
       minutes: data.get("pickupMinutes"),
     });
-    if (error) { toast(error); return; }
-    await dashSaveStore({ pickup: input },
-      input.enabled ? "Retirada no local ativada." : "Retirada no local desativada.");
-    renderDashboard();
+    if (error) { pickupNote(form, error, true); return; }
+    pickupNote(form, "Salvando retirada…");
+    const fields = [...form.querySelectorAll("input, textarea")];
+    fields.forEach(field => { field.disabled = true; });
+    try {
+      await dashSaveStore({ pickup: input },
+        input.enabled ? "Retirada no local ativada." : "Retirada no local desativada.");
+      renderDashboard();
+    } catch (err) {
+      if (!err.silent) pickupNote(form, Modo.cleanErrorMessage(err,
+        "Não foi possível salvar a retirada. Tente novamente."), true);
+    } finally {
+      fields.forEach(field => { field.disabled = false; });
+    }
   },
   "payment-config": async (form) => {
     const data = new FormData(form);
@@ -4631,6 +4633,18 @@ const dashForms = {
 
 function bindDashboard() {
   const root = $("#view-lojista");
+  root.addEventListener("input", event => {
+    const form = event.target.closest('[data-form="pickup-config"]');
+    if (!form) return;
+    const enabled = form.elements.pickupEnabled.checked;
+    const status = form.closest(".pickup-panel").querySelector("[data-pickup-status]");
+    status.textContent = enabled ? "Ativada" : "Desativada";
+    status.classList.toggle("ok", enabled);
+    status.classList.toggle("warn", !enabled);
+    const dirty = [...form.querySelectorAll("input, textarea")].some(field =>
+      field.type === "checkbox" ? field.checked !== field.defaultChecked : field.value !== field.defaultValue);
+    pickupNote(form, dirty ? "Alterações ainda não salvas." : "");
+  });
   root.addEventListener("click", (event) => {
     const btn = event.target.closest("[data-action]");
     if (!btn || btn.disabled) return;
@@ -4645,6 +4659,7 @@ function bindDashboard() {
     const handler = dashForms[form.dataset.form];
     if (!handler) return;
     const submit = form.querySelector("[type=submit]");
+    if (submit?.disabled) return;
     if (submit) submit.disabled = true;
     Promise.resolve(handler(form))
       .catch((error) => dashError(error))
