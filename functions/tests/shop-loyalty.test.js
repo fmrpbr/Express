@@ -629,3 +629,13 @@ test("integração: fidelidade não acumula com promoção; cupom depois da prom
   assert.equal(after.totalCents, 2500 - 250 + 700);
   assert.equal(after.courierFeeCents, 700);
 });
+
+test("pedido visitante com o mesmo telefone não soma pontos ao cadastro", async () => {
+  const { enableLoyalty, completedPickup, profile } = setup();
+  await enableLoyalty();
+  const first = await completedPickup();
+  await completedPickup({ customerToken: undefined });
+  const result = await profile("loja-exemplo", first.customerProfile.customerToken);
+  assert.equal(result.loyalty.totalCounted, 1);
+  assert.equal(result.loyalty.benefits.length, 0);
+});

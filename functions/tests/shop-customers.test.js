@@ -446,3 +446,59 @@ test("perfil central é opcional e independe da fidelidade e do histórico local
   assert.deepEqual(data.shopCustomers, before);
   assert.equal((await call("customerProfile", local)).profile.summary.orders, 1);
 });
+
+test("preferências Express de uma loja não são sobrescritas por outra no mesmo telefone", async () => {
+  const { shop, data } = setup();
+  await shop(null, { action: "createOrder", input: orderWithConsent({
+    customerConsent: consent({ expressOffers: true }),
+  }) });
+  const before = structuredClone(data.shopExpressCustomers);
+  const other = await shop(null, { action: "createOrder", input: orderWithConsent({
+    requestId: "vizinha", slug: "loja-vizinha",
+  }) });
+  const result = await shop(null, { action: "customerProfile", input: {
+    slug: "loja-vizinha", customerToken: other.customerProfile.customerToken,
+  } });
+  assert.equal(result.expressOffers.granted, false);
+  assert.deepEqual(data.shopExpressCustomers, before);
+});
+
+test("perfil Express sem histórico local permite editar, consultar e revogar", async () => {
+  const { shop, data } = setup();
+  const order = await shop(null, { action: "createOrder", input: orderWithConsent({
+    customerConsent: consent({ reuse: false, storeOffers: false, crossStore: true }),
+  }) });
+  const { expressToken } = order.customerProfile.crossStore;
+  assert.equal(data.shopCustomers, undefined);
+  await shop(null, { action: "updateExpressProfile", input: { expressToken, name: "Cliente Express" } });
+  const view = await shop(null, { action: "crossStoreSuggestion", input: { expressToken, slug: "loja-vizinha" } });
+  assert.equal(view.name, "Cliente Express");
+  assert.equal(view.lastAddress.street, customer.street);
+  await shop(null, { action: "revokeCrossStore", input: { expressToken } });
+  assert.deepEqual(data.shopExpressReuse, {});
+});
+
+test("sessões legadas do aparelho seguem válidas até expirar, sem migrar registros", async () => {
+  const { randomBytes, createHash } = require("node:crypto");
+  const { shop, data, setNow } = setup();
+  await shop(null, { action: "createOrder", input: orderWithConsent({
+    customerConsent: consent({ crossStore: true }),
+  }) });
+  const session = (record, encoding) => {
+    const token = randomBytes(32).toString(encoding);
+    record.tokenHashes = [{ hash: createHash("sha256").update(token).digest("hex"),
+      createdAt: NOW, expiresAt: NOW + 60000 }];
+    return token;
+  };
+  const customerToken = session(Object.values(data.shopCustomers.loja1)[0], "base64url");
+  const expressToken = session(Object.values(data.shopExpressReuse)[0], "hex");
+  const input = { customerToken, expressToken, slug: "loja-exemplo" };
+  const result = await shop(null, { action: "customerProfile", input });
+  assert.equal(result.profile.name, customer.name);
+  assert.equal((await shop(null, { action: "expressProfile", input })).name, customer.name);
+  setNow(NOW + 61000);
+  for (const action of ["expressProfile", "customerProfile"]) {
+    await assert.rejects(shop(null, { action, input }), /expirada/);
+  }
+  assert.equal(Object.keys(data.shopExpressReuse).length, 1);
+});

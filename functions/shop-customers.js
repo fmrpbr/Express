@@ -451,7 +451,7 @@ function createCustomerBase(deps) {
           next.orders = [];
         }
         if (anyStoreConsent && (channel === "link" || channel === "loja-chat")) {
-          token = crypto.randomBytes(32).toString("base64url");
+          token = id + "." + crypto.randomBytes(32).toString("base64url");
           const tokenHash = sha256(token);
           next.tokenHashes = [
             ...(base.tokenHashes || []).filter(item => item.expiresAt > now),
@@ -499,10 +499,15 @@ function createCustomerBase(deps) {
     let profile = null;
     if (input.customerToken) {
       const token = text(input.customerToken, 200, true);
-      const all = await read(`shopCustomers/${storeUid}`) || {};
-      profile = Object.values(all).find(item =>
-        (item.tokenHashes || []).some(entry =>
-          entry.hash === sha256(token) && entry.expiresAt > now)) || null;
+      const [key, secret] = token.split(".");
+      if (secret && /^cust_[a-f0-9]{32}$/.test(key)) {
+        const candidate = await read(`shopCustomers/${storeUid}/${key}`);
+        if (owns(candidate, token, now)) profile = candidate;
+      } else if (/^[a-zA-Z0-9_-]{43}$/.test(token)) {
+        // Sessões anteriores à versão 4 não possuem seletor.
+        const all = await read(`shopCustomers/${storeUid}`) || {};
+        profile = Object.values(all).find(item => owns(item, token, now)) || null;
+      }
       fail(profile, "Sessão do cliente expirada.", "permission-denied");
     } else {
       fail(false, "Use a sessão do cliente neste aparelho.", "permission-denied");
@@ -549,7 +554,7 @@ function createCustomerBase(deps) {
         expiresAt: express?.consent?.expiresAt || null,
         version: CONSENT_VERSION, text: CONSENT_TEXTS.expressOffers,
       },
-      crossStore: publicCross(cross, now),
+      crossStore: { ...publicCross(cross, now), ...(crossActive(cross, now) ? { name: cross.name } : {}) },
       consentTexts: CONSENT_TEXTS,
       consentFullText: CONSENT_FULL_TEXT,
       consentVersion: CONSENT_VERSION,

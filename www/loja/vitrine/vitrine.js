@@ -1,8 +1,7 @@
 "use strict";
 /* Vitrine Express Delivery: lojas reais aprovadas, pedidos e perfil do
  * cliente neste aparelho. Dados do cliente só aparecem com prova segura:
- * token consentido por loja guardado no aparelho, ou código do pedido +
- * telefone. Telefone sozinho nunca libera perfil nem pedidos. */
+ * sessão do cliente no aparelho. Código e telefone servem só para o pedido. */
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -411,9 +410,7 @@ async function renderPerfil() {
     try {
       const profile = await callShop("expressProfile", { expressToken: token });
       centralProfile = { slug: CENTRAL, token, profile, store: { name: "Express Delivery · entre lojas" } };
-    } catch {
-      box.innerHTML = '<p class="muted">Não foi possível carregar o cadastro Express. Confira a conexão e tente novamente.</p>';
-    }
+    } catch { /* Exibe aviso e mantém a sessão para nova tentativa. */ }
   }
   const choices = localChoices();
   const favs = favoriteSlugs();
@@ -650,6 +647,9 @@ document.addEventListener("click", async (e) => {
   }
   if (e.target.closest("[data-export-all]")) {
     try {
+      if ((expressToken() && !centralProfile) || deviceTokens().length !== (profilesLoaded || []).length) {
+        throw new Error("Não foi possível obter todos os perfis. Confira sua sessão e tente novamente.");
+      }
       const data = {
         express: centralProfile?.profile || null,
         stores: await Promise.all((profilesLoaded || []).map(entry =>
@@ -667,6 +667,9 @@ document.addEventListener("click", async (e) => {
   if (e.target.closest("[data-delete-account]")) {
     if (!window.confirm("Apagar minha conta? Dados guardados, consentimentos e endereços serão apagados e pedidos encerrados anonimizados.")) return;
     try {
+      if (deviceTokens().length !== (profilesLoaded || []).length) {
+        throw new Error("Há perfis indisponíveis. Confira sua sessão antes de apagar a conta.");
+      }
       if (expressToken()) await stopSharing();
       for (const entry of profilesLoaded || []) {
         await callShop("deleteCustomerProfile",

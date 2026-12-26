@@ -970,7 +970,7 @@ function renderAddressChoices() {
   const summary = (a) => window.LojaModo?.addressSummary(a) ||
     `${a.label || "Outro"} · ${a.street}, ${a.number} · ${a.neighborhood}`;
   box.innerHTML = `<strong>Endereços guardados</strong>
-    <p class="fine">Escolha um para preencher (dá para corrigir nos campos abaixo). Principal é o que vem preenchido.</p>
+    <p class="fine">Escolha um para preencher (dá para corrigir nos campos abaixo). Confira o endereço sugerido antes de confirmar.</p>
     ${own.map((a) => `<div class="address-choice${a.id === selectedAddressId ? " selected" : ""}">
       <span class="grow">${esc(summary(a))}${a.isPrimary ? " · <strong>principal</strong>" : ""}${a.id === selectedAddressId ? " · <strong>selecionado</strong>" : ""}</span>
       <button class="btn-soft" type="button" data-address-use="${esc(a.id)}">${a.id === selectedAddressId ? "Selecionado" : "Selecionar"}</button>
@@ -1058,6 +1058,7 @@ async function revokeCrossStore() {
   try {
     await callShop("revokeCrossStore", { slug, expressToken });
     try { localStorage.removeItem(EXPRESS_TOKEN_KEY); } catch { /* ok */ }
+    saveConsentChoice(slug, { ...readConsentChoice(slug), crossStore: false });
     crossSuggestion = null; crossWasGranted = false;
     const input = $("#delivery-form")?.elements?.consentCrossStore;
     if (input) input.checked = false;
@@ -1115,7 +1116,7 @@ async function loadSavedCustomer(slug) {
       } else {
         savedCustomer = result;
         const profile = result.profile;
-        set("nome", profile.name); set("telefone", profile.phone);
+        set("nome", result.crossStore?.name || profile.name); set("telefone", profile.phone);
         contactSaved = Boolean(profile.name && profile.phone);
         fillAddressForm(profile.addresses?.find((a) => a.isPrimary) ||
           profile.addresses?.[0]);
@@ -1148,8 +1149,8 @@ async function loadSavedCustomer(slug) {
       check("consentReuse", choice.reuse);
       check("consentStoreOffers", choice.storeOffers);
       check("consentExpressOffers", choice.expressOffers);
-      check("consentCrossStore", choice.crossStore);
-      crossWasGranted = choice.crossStore === true;
+      check("consentCrossStore", false);
+      crossWasGranted = false;
       consentChosen = true; applyConsentBox();
     }
   }
