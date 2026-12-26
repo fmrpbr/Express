@@ -108,7 +108,7 @@ test("navegação simples: lojas primeiro, secundário recolhido, cliente nunca 
   assert.match(lojaHtml, /vitrine\/\?aba=pedidos/);
   assert.match(lojaHtml, /Ver outras lojas/);
   assert.match(lojaHtml, /id="track-reorder"/);
-  assert.match(lojaHtml, /Cupom, fidelidade e observação \(opcional\)/);
+  assert.match(lojaHtml, /Cupons, fidelidade e mensagem \(opcional\)/);
   assert.match(lojaHtml, /Agendar para depois \(opcional\)/);
   assert.doesNotMatch(lojaHtml, /class="brand" href="#"/);
 });

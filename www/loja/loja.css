@@ -786,3 +786,23 @@ body.shop-login-open{padding-bottom:0}
 #step-checkout .consent-box .radio-row{padding:7px 0}
 #step-checkout .totals div{padding:4px 0}
 @media(max-width:640px){.sheet{max-height:94dvh}}
+
+/* Fluxo carrinho/checkout/endereços (organização de referência) */
+.cart-store{font-weight:900;font-size:1.05rem;margin:2px 0 4px}
+.flow-section{border-top:8px solid #f4f5f7;margin:14px -4px 0;padding:12px 4px 2px}
+.flow-section h3,.flow-total-title{margin:0 0 8px;font-size:1rem}
+.flow-total-title{border-top:8px solid #f4f5f7;margin:14px -4px 0;padding:12px 4px 0}
+.flow-row{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;background:#fff;border:0;border-bottom:1px solid var(--line);padding:10px 2px;font:inherit;font-weight:700;text-align:left;cursor:pointer;color:var(--ink)}
+.flow-row-main{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+.flow-row-sub{font-weight:500;color:var(--muted);font-size:.9rem;overflow-wrap:anywhere}
+.flow-row-value{margin-left:auto;color:var(--muted);font-weight:600;font-size:.9rem}
+.flow-chev{font-size:1.35rem;color:var(--muted);line-height:1}
+.flow-delivery-box{border:0;padding:0;margin:0}
+.flow-delivery-box legend{font-weight:900;margin-bottom:4px}
+.pickup-toggle-row{border-bottom:1px solid var(--line);min-height:56px}
+.payment-group{font-weight:900;margin:12px 0 2px;color:var(--ink)}
+.flow-address-form-title{margin:16px 0 8px}
+.address-choice{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px;border:1px solid var(--line);border-radius:14px;margin:8px 0}
+.address-choice.selected{border-color:var(--green);background:#f2fbf5}
+.address-choice .grow{flex:1;min-width:180px}
+#step-address .sheet-foot,#step-cart .sheet-foot,#step-checkout .sheet-foot{position:sticky;bottom:0;background:#fff;padding:12px 0 calc(4px + env(safe-area-inset-bottom))}
