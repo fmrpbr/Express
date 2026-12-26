@@ -619,24 +619,10 @@
       "Troco para quanto?…", "decimal");
   }
   function askConsents() {
-    // Escolha única: quem já escolheu não repete; alterar é no perfil.
-    if (S.consentChosen) { doQuote(); return; }
-    S.step = "consents";
-    const rows = [
-      ["reuse", "Guardar meus dados nesta loja para pedir mais rápido"],
-      ["storeOffers", "Receber ofertas desta loja no WhatsApp"],
-      ["expressOffers", "Receber ofertas da Express Delivery no WhatsApp"],
-      ["crossStore", "Usar meu último endereço em outras lojas da Express"],
-    ];
-    ask("Guardar meus dados (opcional). Você escolhe uma única vez, cada escolha é separada (toque para marcar/desmarcar) e depois só muda no seu perfil. Sem marcar, o pedido funciona igual.",
-      [...rows.map(([name, label]) => ({
-        label: `${S.consent[name] ? "✓ " : ""}${label}`,
-        selected: S.consent[name],
-        onClick: () => { S.consent[name] = !S.consent[name]; askConsents(); },
-      })),
-      { label: "Continuar", primary: true, onClick: () => doQuote() },
-      ...abortChips()],
-      "Toque nas opções ou em Continuar…");
+    // Cliente unificado na plataforma: consentimentos só no Meu perfil.
+    // O chat não pergunta nem envia customerConsent; o servidor só
+    // reaproveita a escolha já feita no perfil/conta Express.
+    doQuote();
   }
   function askNotes() {
     S.step = "notes";
@@ -792,8 +778,7 @@
       changeForCents: S.changeForCents,
       addressId: S.addressId, addressLabel: S.addressLabel,
       addressMakePrimary: S.addressMakePrimary,
-      consent: { ...S.consent,
-        crossStoreRevoke: S.crossWasGranted && !S.consent.crossStore },
+      consent: null,
     });
     S.lastRequest = Modo.requestIdFor(sansId, S.lastRequest,
       () => (bridge().newRequestId ? bridge().newRequestId() : `chat-${Date.now()}`));
@@ -805,11 +790,6 @@
       if (!order?.code) throw new Error(order?.message || "O pedido não pôde ser criado agora.");
       S.order = { code: order.code, phone: S.customer.phone.replace(/\D/g, "") };
       S.consentChosen = true;
-      try {
-        localStorage.setItem(
-          `express-delivery-consentimento-${S.store.slug}`,
-          JSON.stringify({ ...S.consent, at: Date.now() }));
-      } catch { /* sem storage */ }
       rememberOrder();
       try {
         if (order.customerProfile?.customerToken) {

@@ -777,15 +777,16 @@ test("identidade Express Delivery com sacola; entregas seguem Express Entregas",
 });
 
 
-test("base de clientes: consentimentos separados e aba Clientes", () => {
+test("base de clientes: checkout unificado sem consentimentos e aba Clientes", () => {
   const fs = require("node:fs");
   const path = require("node:path");
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
-  for (const name of ["consentReuse", "consentStoreOffers", "consentExpressOffers"]) {
-    assert.match(html, new RegExp(`type="checkbox" name="${name}"(?! checked)`));
+  for (const name of ["consentReuse", "consentStoreOffers", "consentExpressOffers", "consentCrossStore"]) {
+    assert.doesNotMatch(html, new RegExp(`name="${name}"`));
   }
-  assert.match(html, /Cada escolha é separada e desmarcada por padrão/);
+  assert.doesNotMatch(html, /Guardar meus dados \(opcional\)/);
+  assert.match(js, /consent: null/);
   assert.match(html, /data-panel="clientes"/);
   assert.match(js, /\["clientes", "Clientes"\]/);
   assert.doesNotMatch(js, /exportCustomers|recordCustomerOutreach|customer-search/);
@@ -803,14 +804,13 @@ test("base de clientes: consentimentos separados e aba Clientes", () => {
   });
 });
 
-test("endereços nomeados, GPS como sugestão e consentimento entre lojas", () => {
+test("endereços nomeados, GPS como sugestão e endereço Express pelo perfil", () => {
   const fs = require("node:fs");
   const path = require("node:path");
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
-  // Quarta escolha separada, desmarcada por padrão.
-  assert.match(html, /type="checkbox" name="consentCrossStore"(?! checked)/);
-  assert.match(html, /outras lojas da Express/);
+  // Sem caixa entre lojas no checkout: escolha é no Meu perfil.
+  assert.doesNotMatch(html, /name="consentCrossStore"/);
   // GPS só no toque do botão, nunca ao abrir a página/checkout.
   assert.match(html, /id="gps-btn"[^>]*>Usar minha localização/);
   assert.equal((js.match(/getCurrentPosition/g) || []).length, 1);

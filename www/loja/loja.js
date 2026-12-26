@@ -5934,15 +5934,11 @@ async function createRealOrder(formEl) {
     addressLabel: String(data.get("addressLabelCustom") || "").trim() ||
       String(data.get("addressLabel") || "Outro"),
     addressMakePrimary: data.get("addressMakePrimary") === "on",
-    consent: {
-      reuse: data.get("consentReuse") === "on",
-      storeOffers: data.get("consentStoreOffers") === "on",
-      expressOffers: data.get("consentExpressOffers") === "on",
-      crossStore: data.get("consentCrossStore") === "on",
-      // Desmarcar depois de já ter permitido = revogar o cofre Express.
-      crossStoreRevoke: crossWasGranted &&
-        data.get("consentCrossStore") !== "on",
-    },
+    // Cliente unificado na plataforma (Fabio, 2026-12-26): o checkout
+    // não pergunta consentimentos. Sem customerConsent, o servidor só
+    // reaproveita a escolha já feita no Meu perfil/conta Express —
+    // nunca cria, renova marketing nem revoga nada a partir daqui.
+    consent: null,
   };
   if (form.scheduledFor && !Number.isFinite(form.scheduledFor)) {
     toast("Escolha uma data e hora válidas para o agendamento."); return;
@@ -5972,7 +5968,6 @@ async function createRealOrder(formEl) {
       return;
     }
     realOrder = { code: order.code, phone: input.customer.phone };
-    saveConsentChoice(slug, form.consent);
     if (order.customerProfile?.customerToken && slug) {
       try {
         localStorage.setItem(customerTokenKey(slug),

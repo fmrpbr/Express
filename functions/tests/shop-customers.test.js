@@ -96,6 +96,30 @@ test("sem consentimento explícito nenhum perfil de cliente é criado", async ()
   assert.equal(data.shopExpressCustomers, undefined);
 });
 
+test("checkout unificado: sem customerConsent reaproveita escolha do perfil sem renovar marketing", async () => {
+  const { data, shop, setNow } = setup();
+  const first = await shop(null, {
+    action: "createOrder", input: orderWithConsent(),
+  });
+  const profileBefore = Object.values(data.shopCustomers.loja1)[0];
+  const offersExpiry = profileBefore.consents.storeOffers.expiresAt;
+  setNow(NOW + 60 * 60 * 1000);
+  const second = await shop(null, { action: "createOrder", input: orderInput({
+    requestId: "req-checkout-unificado",
+    customerToken: first.customerProfile.customerToken,
+  }) });
+  assert.equal(second.customerProfile.saved, true);
+  const profile = Object.values(data.shopCustomers.loja1)[0];
+  assert.equal(profile.summary.orders, 2);
+  assert.equal(profile.consents.storeOffers.expiresAt, offersExpiry);
+  // Telefone sozinho (sem token) não reaproveita nem altera o perfil.
+  const third = await shop(null, { action: "createOrder", input: orderInput({
+    requestId: "req-sem-token",
+  }) });
+  assert.equal(third.customerProfile, null);
+  assert.equal(Object.values(data.shopCustomers.loja1)[0].summary.orders, 2);
+});
+
 test("consentimentos separados: reaproveitar, ofertas da loja e Express", async () => {
   const { data, shop } = setup();
   const order = await shop(null, {

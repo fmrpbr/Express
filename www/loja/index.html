@@ -287,23 +287,7 @@
       </fieldset>
       <!-- Cupom fica só no carrinho; aqui só o valor sincronizado. -->
       <input type="hidden" name="cupom">
-      <fieldset class="schedule-box consent-box" id="consent-box">
-        <legend><span class="consent-shield" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.4-7 10-4-1.6-7-5.5-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg></span> Guardar meus dados (opcional) <span class="consent-tag">Opcional</span></legend>
-        <p class="fine consent-intro">Escolha uma única vez — depois, só muda no seu perfil.</p>
-        <label class="radio-row"><input type="checkbox" name="consentReuse"><span class="consent-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg></span> Guardar meus dados nesta loja para pedir mais rápido.</label>
-        <label class="radio-row"><input type="checkbox" name="consentStoreOffers"><span class="consent-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-13.2 8L3 21l1.1-4.6A9 9 0 1 1 21 12Z"/><path d="M9 9.5c.5 2.5 3 5 5.5 5.5l1.5-1.5 3 1c-.3 1.7-1.6 2.5-3.2 2.3C11 16.2 7.8 13 7.2 8.2 7 6.6 7.8 5.3 9.5 5l1 3Z"/></svg></span> Receber ofertas desta loja no WhatsApp.</label>
-        <label class="radio-row"><input type="checkbox" name="consentExpressOffers"><span class="consent-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7h11v10H3zM14 10h4l3 3v4h-7z"/><circle cx="7" cy="19" r="1.8"/><circle cx="17" cy="19" r="1.8"/></svg></span> Receber ofertas da Express Delivery no WhatsApp.</label>
-        <label class="radio-row"><input type="checkbox" name="consentCrossStore"><span class="consent-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-7-5.5-7-11a7 7 0 1 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg></span> Usar meu último endereço em outras lojas da Express.</label>
-        <p class="fine consent-note">Você pode mudar ou apagar tudo no seu perfil.</p>
-        <details class="consent-full">
-          <summary>Entender como usamos seus dados</summary>
-          <p>Guardar meus dados nesta loja: nome, telefone e até 5 endereços ficam guardados só nesta loja para preencher os próximos pedidos. É também esse consentimento que permite contar seus pedidos concluídos na fidelidade da loja, quando ela tiver fidelidade ativa. Sem marcar, nada é guardado para reaproveitar nem para fidelidade; desmarcar depois apaga o progresso/benefícios desta loja.</p>
-          <p>Ofertas desta loja: a permissão vale por até 12 meses. O lojista não recebe uma lista de contatos. Você pode sair quando quiser no Meu perfil.</p>
-          <p>Ofertas da Express Delivery: a Express pode enviar ofertas no seu WhatsApp por até 12 meses, em base separada que nenhuma loja acessa. A Express não vende nem compartilha sua base.</p>
-          <p>Último endereço em outras lojas: nome, telefone e endereços ficam guardados na Express para sugerir seu último endereço ao pedir em outra loja. Nenhuma loja vê os endereços usados em outras lojas. Revogar apaga esse cofre.</p>
-          <p>Cada escolha é separada e desmarcada por padrão. Você escolhe uma única vez: os próximos pedidos respeitam suas escolhas sem repetir estas opções. Para mudar ou apagar tudo, entre no Meu perfil, em Privacidade e consentimentos — o efeito é imediato. Dados guardados são apagados após 24 meses sem uso ou quando você pedir; pedidos encerrados ficam anonimizados.</p>
-        </details>
-      </fieldset>
+      <!-- Cliente unificado na plataforma: consentimentos só no Meu perfil, nunca no checkout. -->
       <h3 class="flow-total-title">Total do pedido</h3>
       <dl class="totals">
         <div><dt>Subtotal</dt><dd id="tot-products">R$ 0,00</dd></div>

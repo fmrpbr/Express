@@ -64,17 +64,15 @@ test("Meu perfil aprovado: menu, chaves, cupons, favoritas e apagar conta", () =
   assert.match(css, /\.switch:checked\{background:var\(--red\)\}/);
 });
 
-test("consentimento uma única vez: bloco some e alteração é no perfil", () => {
+test("cliente unificado: checkout sem bloco de consentimentos, escolha no perfil", () => {
   const lojaHtml = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   const lojaJs = fs.readFileSync(path.join(__dirname, "..", "loja.js"), "utf8");
-  assert.match(lojaHtml, /Guardar meus dados \(opcional\)/);
-  assert.match(lojaHtml, /Guardar meus dados nesta loja para pedir mais rápido\./);
-  assert.match(lojaHtml, /Você pode mudar ou apagar tudo no seu perfil\./);
-  assert.match(lojaHtml, /Entender como usamos seus dados/);
-  assert.doesNotMatch(lojaHtml, /consent-saved-note/);
-  assert.doesNotMatch(lojaHtml, /name="consentReuse" checked/);
-  assert.match(lojaJs, /express-delivery-consentimento-/);
-  assert.match(lojaJs, /consentChosen/);
+  assert.doesNotMatch(lojaHtml, /Guardar meus dados \(opcional\)/);
+  assert.doesNotMatch(lojaHtml, /name="consentReuse"/);
+  assert.doesNotMatch(lojaHtml, /id="consent-box"/);
+  assert.match(lojaJs, /consent: null/);
+  assert.match(js, /Seu cadastro é da Express Delivery, não de cada loja/);
+  assert.match(js, /o checkout não pergunta de novo/);
   assert.match(lojaHtml, /vitrine\/\?aba=perfil/);
 });
 
