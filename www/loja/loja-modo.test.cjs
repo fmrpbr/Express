@@ -319,7 +319,7 @@ test("abrir dashboard/aprovações com pendente não dispara toast de erro", () 
     js.indexOf(next));
   // Carregamentos são silenciosos: erro vira aviso na tela, não toast.
   for (const [name, next] of [
-    ["loadAdminStores", "function notifyNewOrders"],
+    ["loadAdminStores", "let screenLease"],
     ["refreshRealData", "const DEMO_ORDER_NEXT"],
     ["loadRealDashboard", "function initDashboard"],
   ]) {
@@ -751,7 +751,7 @@ test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => 
   assert.match(js, /dash\?\.mode === "real" &&\s*!Modo\.slugFromUrl/);
   assert.match(js, /dashboard-store-btn"\)\?\.addEventListener\("click"/);
   assert.match(js, /setDashSection\("pedidos"\)/);
-  assert.match(js, /shopOrderPollTimer = setInterval\(tick, 45000\)/);
+  assert.match(js, /shopOrderPollTimer = setInterval\(tick, 15000\)/);
   assert.match(js, /visibilitychange/);
   assert.match(js, /Pedidos e status atualizam automaticamente a cada 15 segundos/);
   assert.match(js, /ordersUpdatedAt = Date\.now\(\)/);
@@ -863,7 +863,7 @@ test("dashboard app: Pedidos primeiro, barra inferior e Mais com link/conta/conf
   assert.match(css, /\.dash-nav\{position:fixed/);
   // Pedidos primeiro também na demonstração; resumo e botão principal.
   assert.match(js, /section: "pedidos"/);
-  for (const label of ["Aguardando Pix", "Em preparo", "Prontos"]) {
+  for (const label of ["Novos", "Preparo", "Prontos", "Entrega", "Histórico"]) {
     assert.match(js, new RegExp(`"${label}"`));
   }
   assert.match(js, /ORDER_PRIMARY_ACTION/);

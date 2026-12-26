@@ -1553,7 +1553,7 @@ function demoDashState() {
       recentUses: [{ orderCode: "EXP-LOJA-1031", usedAt: now - 86400000,
         benefitLabel: "10% de desconto nos produtos", discountCents: 450 }] },
     zones: [], orders: demoOrders, stats: demoStats(7), statsDays: 7,
-    orderFilter: "todos", orderSearch: "", orderLimit: 50, expandedOrders: new Set(["demo-ord-1043"]),
+    orderFilter: "active", orderSearch: "", orderLimit: 50, expandedOrders: new Set(),
     customers: null, customersLoading: false, customersError: false,
     trackingByOrder: {}, openTracking: new Set(),
     promotions: [
@@ -1687,9 +1687,7 @@ function storeStatusInfo() {
 }
 
 const dashStoreLink = () => Modo.storeLink(dash.store.slug, location.origin);
-const needsAttentionOrder = (o) =>
-  ["awaiting_payment", "awaiting_confirmation"].includes(o.status) ||
-  (o.status === "confirmed" && Modo.orderPayment(o).method !== "pix");
+const needsAttentionOrder = (o) => orderState(o).priority > 0;
 const awaitingCount = () => (dash?.orders || []).filter(needsAttentionOrder).length;
 /* Botão de retorno ao dashboard: só conta real logada, sem slug público.
  * Na visão do cliente ele fica visível no topo; o contador mostra pedidos
@@ -1707,7 +1705,7 @@ function renderDashboardStoreButton() {
     badge.textContent = count ? String(count) : "";
   }
   btn.setAttribute("aria-label", count
-    ? `Dashboard da loja, ${count} pedido(s) aguardando confirmação`
+    ? `Dashboard da loja, ${count} pedido(s) com pendências`
     : "Dashboard da loja");
 }
 
@@ -1731,7 +1729,7 @@ function renderDashHeader() {
   }
   const subtitle = $("#dash-subtitle");
   subtitle.textContent = demo
-    ? "Demonstração: navegue por todas as telas. Entre com a conta do painel para configurar a sua loja de verdade."
+    ? ""
     : dash.adminOnly
       ? "Gerencie aprovações, bloqueios e pausas das lojas."
       : dash.mode === "loading"
@@ -1766,14 +1764,10 @@ function renderDashAuth() {
   }
   if (dash.mode === "denied" || dash.mode === "error") { box.innerHTML = ""; return; }
   if (!dash.authAvailable) {
-    box.innerHTML = `<div class="auth-card"><div><strong>Você está na demonstração</strong>
-      <p>O login não está disponível neste endereço agora. As telas abaixo são de exemplo e nada é salvo.</p></div></div>`;
+    box.innerHTML = "";
     return;
   }
-  box.innerHTML = `<div class="auth-card">
-    <div><strong>Você está na demonstração</strong>
-    <p>Entre com a mesma conta do painel Express para configurar a sua loja de verdade. Lojista e administrador usam a mesma tela de login.</p></div>
-    <button class="btn-primary" type="button" data-action="open-login">Entrar na minha conta</button></div>`;
+  box.innerHTML = `<button class="btn-soft" type="button" data-action="open-login">Entrar na minha conta</button>`;
 }
 
 /* Botão discreto Entregas no topo: painel oficial, mesma conta, nova
@@ -1986,7 +1980,7 @@ function renderVisao() {
           <div class="merchant-item"><span class="grow"><strong>${esc(o.code)}</strong>
             <small>${esc(o.customer?.name || "Cliente")} · ${centsMoney(o.totalCents)} · ${fmtDateTime(o.createdAt)}</small></span>
             <span class="order-status warn">${esc(Modo.orderStatusMeta(o).label)}</span></div>`).join("")
-          : `<p class="fine">Nenhum pedido aguardando Pix ou confirmação agora.</p>`}
+          : `<p class="fine">Nenhuma pendência agora.</p>`}
       </div>
       <div class="panel"><div class="panel-head"><h2>Configuração da loja</h2></div>
         <ul class="check-list">${checklist.map((item) => `
@@ -2050,7 +2044,7 @@ const customerInitials = (name) => String(name || "Cliente").trim().split(/\s+/)
  * as demais ações seguem secundárias, nada some. */
 const ORDER_PRIMARY_ACTION = {
   awaiting_payment: "confirmPix", awaiting_confirmation: "confirmPix",
-  confirmed: "markReady", preparing: "markReady", ready: "callCourier",
+  confirmed: "markPreparing", preparing: "markReady", ready: "callCourier",
 };
 function primaryActionFor(order, meta) {
   if (order.status === "ready" && Modo.isPickupOrder(order)) return "markPickedUp";
@@ -2092,37 +2086,41 @@ function orderCardHtml(order) {
   const primary = primaryActionFor(order, meta);
   const secondary = meta.actions.filter((a) => a !== primary);
   const place = [order.neighborhood, order.zone].filter(Boolean).join(" · ");
-  return `<article class="order-card">
-    <header><span class="order-code-wrap"><strong class="order-code">${esc(order.code || order.id)}</strong>
-      <button type="button" class="order-copy" data-action="order-copy-code" data-code="${esc(order.code || order.id)}" aria-label="Copiar código do pedido">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
-      </button></span>
-      <span class="order-status ${meta.tone}">${esc(meta.label)}</span></header>
-    ${order.scheduledFor ? `<p class="order-scheduled"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Agendado para <strong>${fmtDateTime(order.scheduledFor)}</strong></p>` : ""}
+  const state = orderState(order);
+  const payment = { credit:"Crédito", debit:"Débito", cash:"Dinheiro", pix:"Pix" }[Modo.orderPayment(order).method];
+  const status = state.group === "repasse" ? "Repasse pendente" :
+    state.group === "trip" ? (order.delivery?.picked ? "Em entrega" : order.delivery?.acceptedAt || order.delivery?.status === "run" ? "Em coleta" : "Em oferta") :
+    order.status === "awaiting_confirmation" ? "Conferir Pix" :
+    order.status === "confirmed" ? "Confirmado" : meta.label;
+  const timeline = [["Pedido",order.createdAt],["Pix informado",order.pixReportedAt],["Confirmado",order.confirmedAt || order.pixConfirmedAt],["Preparo",order.preparingAt],
+    ["Pronto",order.readyAt],["Despacho",order.dispatchedAt],["Aceite",order.delivery?.acceptedAt],
+    ["Coleta",order.delivery?.pickedAt],["Conclusão",order.delivery?.completedAt || order.completedAt]];
+  return `<article class="order-card desk-ticket level-${state.priority}" data-ticket="${esc(order.id)}">
+    <button type="button" class="desk-open" data-action="order-toggle" data-id="${esc(order.id)}" aria-expanded="${expanded}">
+      <span class="desk-line"><strong>#${esc(order.code || order.id)}</strong><span class="order-status ${meta.tone}">${esc(status)}</span></span>
+      <span class="desk-line"><span>${esc(Modo.fulfillmentLabel(order))} · ${esc(payment || "Outro")}</span><b>${centsMoney(order.totalCents)}</b></span>
+      <span class="desk-line"><span>${fmtDateTime(order.createdAt)}${["history","scheduled"].includes(state.group) ? "" : " · " + state.minutes + " min na etapa"}</span><span class="caret" aria-hidden="true">${expanded ? "⌃" : "⌄"}</span></span>
+      ${order.scheduledFor ? `<span class="desk-time">Agendado · ${fmtDateTime(order.scheduledFor)}</span>` : ""}
+      ${state.message && (state.priority >= 2 || state.group === "trip") ? `<span class="desk-time">${state.priority === 3 ? "Atenção · " : ""}${esc(state.message)}</span>` : ""}
+    </button>
+    ${primary ? `<button type="button" class="btn-primary order-primary" data-action="order-action"
+      data-order-action="${primary}" data-id="${esc(order.id)}">${Modo.orderActionLabel(primary, order)}</button>` : ""}
+    ${expanded ? `<div class="desk-body">
     <div class="order-customer">
       <span class="order-avatar" aria-hidden="true">${esc(customerInitials(customer.name))}</span>
       <span class="order-customer-text"><strong>${esc(customer.name || "Cliente")}</strong>
         ${place ? `<small><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>${esc(place)}</small>` : ""}
         <small>${fmtDateTime(order.createdAt)}${order.origin && order.origin !== "direto" ? ` · Veio de: ${esc(Modo.originLabel(order.origin))}` : ""}</small></span>
     </div>
-    <div class="order-items-line">
-      <span class="order-items-text">${(order.items || []).map((i) => `${i.qty}× ${esc(i.name)}`).join(", ")}</span>
-      <span class="order-total"><small>Total</small><strong>${centsMoney(order.totalCents)}</strong></span>
-    </div>
-    <p class="fine"><strong>${esc(Modo.fulfillmentLabel(order))}</strong> · ${esc(orderPaymentLine(order))}</p>
+    <p class="fine">${esc(orderPaymentLine(order))}</p>
     ${order.delivery && !Modo.isPickupOrder(order) ? `<p class="fine">Corrida Express: <strong>${esc(order.delivery.orderCode || "—")}</strong> · ${esc(Modo.deliveryStatusLabel(order.delivery))}</p>` : ""}
     ${order.customerNotice ? `<p class="fine">Avisos ao cliente: ${esc(Modo.customerNoticeLabel(order, fmtDateTime))}.</p>` : ""}
     ${trackingPanelHtml(order)}
-    ${primary ? `<button type="button" class="btn-primary order-primary"
-        data-action="order-action" data-order-action="${primary}" data-id="${esc(order.id)}">
-        ${primary === "callCourier" || primary === "markReady" ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="17" r="3.2"/><circle cx="18.5" cy="17" r="3.2"/><path d="M5.5 17 9 10h4l2.5 7M13 10l2-3h2.5M9 10H6.5"/></svg>` : ""}
-        ${Modo.orderActionLabel(primary, order)}</button>` : ""}
     <div class="order-actions">
       <button type="button" class="btn-ghost" data-action="order-print" data-id="${esc(order.id)}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 8V3.5h10V8"/><rect x="4" y="8" width="16" height="8" rx="2"/><path d="M7 13h10v7.5H7z"/></svg>
         Imprimir comanda</button>
-      <button type="button" class="btn-ghost" data-action="order-toggle" data-id="${esc(order.id)}"
-        aria-expanded="${expanded}">${expanded ? "Ocultar detalhes" : "Detalhes"} <span aria-hidden="true">›</span></button>
+      <button type="button" class="btn-ghost" data-action="order-copy-code" data-code="${esc(order.code || order.id)}">Copiar código</button>
       ${secondary.map((action) => `
         <button type="button" class="${action === "rejectOrder" ? "btn-danger" : "btn-soft"}"
           data-action="order-action" data-order-action="${action}" data-id="${esc(order.id)}">
@@ -2130,10 +2128,11 @@ function orderCardHtml(order) {
       ${Modo.canSendTracking(order) ? `<button type="button" class="btn-soft"
           data-action="order-tracking" data-id="${esc(order.id)}"
           aria-expanded="${Boolean(dash.openTracking?.has(String(order.id)))}">Enviar rastreio ao cliente</button>` : ""}
-      ${needsAttentionOrder(order)
+      ${state.priority
         ? `<button type="button" class="btn-ghost" data-action="order-silence" data-id="${esc(order.id)}">Silenciar alerta</button>` : ""}
     </div>
-    ${expanded ? `<div class="order-detail">
+    <div class="order-detail">
+      <p class="fine">${timeline.filter(([,at]) => at).map(([label,at]) => label + " " + fmtDateTime(at)).join(" · ")}</p>
       <ul class="order-items">${(order.items || []).map((item) => `
         <li><div class="top-row"><span><strong>${item.qty}× ${esc(item.name)}</strong></span>
           <strong>${centsMoney(item.lineTotalCents)}</strong></div>
@@ -2169,56 +2168,62 @@ function orderCardHtml(order) {
         ${Modo.orderPayment(order).storeFeeCostCents ? `<div><dt>Custo de taxa da maquininha (loja)</dt><dd>${centsMoney(Modo.orderPayment(order).storeFeeCostCents)}</dd></div>` : ""}
         ${Modo.orderPayment(order).method === "cash" && Modo.orderPayment(order).changeForCents ? `<div><dt>Troco para / troco</dt><dd>${centsMoney(Modo.orderPayment(order).changeForCents)} / ${centsMoney(Modo.orderPayment(order).changeCents)}</dd></div>` : ""}
         <div class="grand"><dt>${Modo.orderPayment(order).method === "pix" ? "Total no Pix" : `Total · ${esc(Modo.orderPayment(order).label)}`}</dt><dd>${centsMoney(order.totalCents)}</dd></div>
-      </dl></div>` : ""}
+      </dl></div></div>` : ""}
   </article>`;
 }
 
 function renderPedidos() {
   const term = norm((dash.orderSearch || "").trim());
-  const visible = dash.orders.filter((o) => Modo.orderMatchesFilter(o, dash.orderFilter) &&
+  renderInbox();
+  const rows = dash.orders.map(o => ({ o, state: orderState(o) }));
+  const visible = rows.filter(({o,state}) => OrderDesk.matches(o,state,dash.orderFilter) &&
     (!term || norm([o.code, o.customer?.name, o.customer?.phone, o.neighborhood,
-      Modo.fulfillmentLabel(o), Modo.orderPayment(o).label]
-      .filter(Boolean).join(" ")).includes(term)));
-  const count = (statuses) => dash.orders.filter((o) =>
-    statuses.includes(o.status) && !o.delivery?.done).length;
-  const summary = [
-    ["aguardando", count(["awaiting_payment", "awaiting_confirmation"]), "Aguardando Pix", "pix"],
-    ["preparo", count(["preparing"]), "Em preparo", "prep"],
-    ["prontos", count(["ready"]), "Prontos", "ready"],
-  ];
-  dashPanel("pedidos").innerHTML = `
+      Modo.fulfillmentLabel(o), Modo.orderPayment(o).label].filter(Boolean).join(" ")).includes(term)))
+    .sort((a,b) => dash.orderFilter === "scheduled" ? a.o.scheduledFor - b.o.scheduledFor :
+      b.state.priority - a.state.priority || (a.state.priority ? b.state.minutes - a.state.minutes : 0))
+    .map(row => row.o);
+  const summary = [["new","Novos"],["prep","Preparo"],["ready","Prontos"],["trip","Entrega"]];
+  const tabs = [["active","Em andamento"],["scheduled","Agendados"],["history","Histórico"]];
+  const panel = dashPanel("pedidos");
+  const focused = panel.contains(document.activeElement) ? document.activeElement : null;
+  const anchor = Array.from(panel.querySelectorAll("[data-ticket]")).find(el => el.getBoundingClientRect().bottom > 0);
+  const offset = anchor?.getBoundingClientRect().top;
+  panel.innerHTML = `
     <div class="orders-head"><h2 class="sec-title">Pedidos</h2>
-      <button type="button" class="orders-refresh" data-action="refresh-orders">Hoje <span aria-hidden="true">›</span></button></div>
-    <p class="sec-sub">Acompanhe e gerencie seus pedidos. Confira o Pix na sua conta antes de confirmar; dinheiro/cartão você recebe na entrega ou retirada.</p>
+      <button type="button" class="orders-refresh" data-action="desk-mode" aria-pressed="${!!dash.operation}">${dash.operation ? "Sair" : "Modo operação"}</button>
+      <button type="button" class="orders-refresh" data-action="refresh-orders" aria-label="Atualizar pedidos">↻</button></div>
+    ${dash.offline ? '<p role="alert" class="desk-time">Sem atualização. Confira a conexão e tente novamente.</p>' : ""}
     ${dash.mode === "real" ? `<p class="orders-live-note" role="status"><span class="orders-live-dot" aria-hidden="true"></span>
       Pedidos e status atualizam automaticamente a cada 15 segundos${ordersUpdatedAt
         ? ` · última atualização às ${new Date(ordersUpdatedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`
         : ""}.</p>` : ""}
     ${soundBannerHtml()}
     <div class="orders-summary" role="group" aria-label="Resumo dos pedidos">
-      ${summary.map(([filter, n, label, tone]) => `<button type="button"
-        class="summary-card ${tone} ${dash.orderFilter === filter ? "active" : ""}"
-        data-action="order-filter" data-filter="${filter}" aria-pressed="${dash.orderFilter === filter}">
-        <span class="summary-icon" aria-hidden="true">${tone === "pix"
-          ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>'
-          : tone === "prep"
-            ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M7 13.5A4.5 4.5 0 1 1 8.6 5a5.5 5.5 0 0 1 6.8 0A4.5 4.5 0 1 1 17 13.5V20H7z"/><path d="M7 16.5h10"/></svg>'
-            : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>'}</span>
-        <strong>${n}</strong><span>${label}</span></button>`).join("")}
+      ${summary.map(([id,label]) => `<button type="button" data-action="order-filter" data-filter="${id}" aria-pressed="${dash.orderFilter === id}"><strong>${rows.filter(row=>row.state.group===id).length}</strong>${label}</button>`).join("")}
     </div>
-    <div class="filter-chips" role="group" aria-label="Filtrar pedidos por situação">
-      ${Modo.ORDER_FILTERS.map((f) => `<button type="button"
-        class="chip ${dash.orderFilter === f.id ? "active" : ""}"
-        data-action="order-filter" data-filter="${f.id}" aria-pressed="${dash.orderFilter === f.id}">${f.label}</button>`).join("")}
-    </div>
+    <div class="desk-tabs">${tabs.map(([id,label]) => `<button type="button" data-action="order-filter" data-filter="${id}" aria-pressed="${dash.orderFilter === id}">${label}</button>`).join("")}</div>
     <label class="search-box orders-search"><span class="sr-only">Buscar pedido</span>
       <input type="search" data-input="order-search" value="${esc(dash.orderSearch || "")}"
         placeholder="Buscar pedido" autocomplete="off"></label>
-    ${visible.length ? visible.map(orderCardHtml).join("")
+    ${visible.length ? `<div class="desk-grid">${visible.map(orderCardHtml).join("")}</div>`
       : `<div class="empty-state"><strong>Nenhum pedido aqui</strong>
          ${term ? "Nenhum pedido bate com a busca neste filtro." : "Quando um cliente pedir pelo seu link, o pedido aparece nesta lista."}</div>`}
-    ${dash.mode === "real" && dash.orders.length >= (dash.orderLimit || 50) && (dash.orderLimit || 50) < 100
+    ${dash.mode === "real" && dash.orderFilter === "history" && dash.orders.length >= (dash.orderLimit || 50) && (dash.orderLimit || 50) < 100
       ? `<div class="btn-row"><button class="btn-ghost" type="button" data-action="orders-more">Carregar mais pedidos</button></div>` : ""}`;
+  if (anchor && !panel.hidden && offset < 100) {
+    const next = panel.querySelector('[data-ticket="' + CSS.escape(anchor.dataset.ticket) + '"]');
+    if (next) window.scrollBy(0, next.getBoundingClientRect().top - offset);
+  }
+  if (focused?.dataset.input === "order-search") {
+    const input = panel.querySelector("[data-input=order-search]");
+    input.focus({preventScroll:true});
+    input.setSelectionRange(focused.selectionStart,focused.selectionEnd);
+  } else if (focused?.dataset.action) {
+    const next = [...panel.querySelectorAll("[data-action]")].find(el =>
+      el.dataset.action === focused.dataset.action && el.dataset.id === focused.dataset.id &&
+      el.dataset.filter === focused.dataset.filter && el.dataset.orderAction === focused.dataset.orderAction);
+    next?.focus({preventScroll:true});
+  }
 }
 
 function imageFieldHtml({ name, label, value, cover, kind, productId }) {
@@ -3353,12 +3358,15 @@ function renderConfig() {
           ${notifyRow("notifyPix", "Cliente informou pagamento", "Avisar para conferir o Pix na conta.")}
           ${notifyRow("notifyDelivery", "Entrega concluída", "Avisar quando o motoboy entregar.")}
           ${notifyRow("soundAlert", "Alerta sonoro de pedido novo", "Toca repetindo, com o painel aberto, até você confirmar, recusar ou silenciar o pedido.")}
+          <details><summary>Tempos de alerta em minutos</summary><div class="form-grid">
+            ${Object.entries(OrderDesk.labels).map(([key,label])=>`<label>${label}<input name="minute-${key}" type="number" required min="1" max="240" value="${Number(settings.orderMinutes?.[key]) || OrderDesk.defaults[key]}"></label>`).join("")}
+          </div></details>
           <div class="btn-row"><button class="btn-soft" type="button" data-action="sound-test">Ativar e testar o som</button></div>
           <p class="fine">O navegador só libera som depois de um toque seu: toque em ativar uma vez ao abrir o painel. Com o painel fechado, o alerta sonoro não toca.</p>
-          <p class="fine">Com o painel aberto neste aparelho, pedidos novos são conferidos automaticamente e avisados aqui${typeof Notification !== "undefined" && Notification.permission === "granted" ? " e na notificação do navegador" : ""}.</p>
+          <p class="fine">Com o painel fechado, avisos de pedidos, Pix, chegada e conclusão dependem de um aparelho cadastrado e da permissão do sistema. Lembretes de prazo funcionam no painel aberto.</p>
           <div class="btn-row"><button class="btn-primary" type="submit">Salvar notificações</button>
-          ${dash.mode === "real" && typeof Notification !== "undefined" && Notification.permission !== "granted"
-            ? `<button class="btn-ghost" type="button" data-action="enable-notifications">Ativar avisos neste aparelho</button>` : ""}</div>
+          ${dash.mode === "real" ? `<button class="btn-ghost" type="button" data-action="enable-notifications">Ativar avisos da conta neste aparelho</button>
+          <button class="btn-ghost" type="button" data-action="disable-notifications">Desativar neste painel</button>` : ""}</div>
         </form></div>
       <div class="panel"><div class="panel-head"><h2>Pedido agendado</h2></div>
         <form class="dash-form" data-form="scheduling">
@@ -3533,6 +3541,7 @@ function renderDashboard() {
   dashPanel("mais").hidden = dash.section !== "mais";
 }
 function setDashSection(name) {
+  if (dash.operation && name !== "pedidos") setOperation(false);
   dash.section = name;
   renderDashNav();
   DASH_SECTIONS.forEach(([section]) => { dashPanel(section).hidden = section !== name; });
@@ -3582,37 +3591,78 @@ async function loadAdminStores() {
   }
 }
 
-function notifyNewOrders(orders) {
-  const ids = new Set((orders || []).map((o) => String(o.id)));
-  if (shopKnownOrderIds) {
-    const fresh = (orders || []).filter((o) =>
-      !shopKnownOrderIds.has(String(o.id)) && needsAttentionOrder(o));
-    if (fresh.length && dash.store.settings?.notifyNewOrder !== false) {
-      const message = fresh.length === 1
-        ? `Novo pedido ${fresh[0].code} na loja própria.`
-        : `${fresh.length} pedidos novos na loja própria.`;
-      toast(message);
-      if (typeof Notification !== "undefined" &&
-          Notification.permission === "granted" && document.hidden) {
-        try { new Notification("Express Delivery", { body: message }); } catch { /* sem aviso */ }
-      }
-    }
+let screenLease;
+async function setOperation(active) {
+  dash.operation = active;
+  $("#view-lojista").classList.toggle("operating",active);
+  if (screenLease) await screenLease.release().catch(()=>{});
+  screenLease = null;
+  renderPedidos();
+  if (active) window.scrollTo(0,0);
+  if (active && navigator.wakeLock && !document.hidden) {
+    try { screenLease = await navigator.wakeLock.request("screen"); }
+    catch { toast("Modo operação ativo. O aparelho pode bloquear a tela."); }
   }
-  shopKnownOrderIds = ids;
+}
+function orderState(o) {
+  return OrderDesk.inspect(o,{prepMinutes:dash.store.prepMinutes,...dash.store.settings});
+}
+function alertAllowed(o) {
+  const settings = dash.store.settings || {};
+  if (o.status === "awaiting_confirmation") return settings.notifyPix !== false;
+  if (o.delivery?.done || o.status === "completed" || o.delivery?.arrivalPhase === "to-pickup") return settings.notifyDelivery !== false;
+  return settings.notifyNewOrder !== false;
+}
+function renderInbox() {
+  const box = $("#desk-inbox");
+  box.hidden = !!dash.adminOnly || !dash.store.slug;
+  if (box.hidden) { box.innerHTML = ""; return; }
+  const alerts = dash.orders.map(o=>({o,state:orderState(o)})).filter(row=>row.state.priority)
+    .sort((a,b)=>b.state.priority-a.state.priority || b.state.minutes-a.state.minutes);
+  const history = (dash.alertLog || []).filter(e=>dash.orders.some(o=>o.id===e.id));
+  box.innerHTML = `<button type="button" class="desk-bell" data-action="desk-alerts" aria-expanded="${!!dash.inboxOpen}">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 10a7 7 0 1 1 14 0v5l2 3H3l2-3zM10 21h4"/></svg>
+    ${alerts.length ? alerts.length + " pendência" + (alerts.length === 1 ? "" : "s") : "Avisos"}
+    <span>${dash.offline ? "Sem conexão" : dash.inboxOpen ? "Fechar" : "Ver avisos"}</span></button>
+    ${dash.inboxOpen ? `<div class="desk-notices">
+    ${alerts.map(({o,state})=>`<button data-action="desk-go" data-id="${esc(o.id)}">#${esc(o.code)} · ${esc(state.message)} · ${state.minutes} min</button>`).join("") || "Sem pendências."}
+    <strong>Últimos avisos desta sessão</strong>
+    ${history.map(e=>`<button data-action="desk-go" data-id="${esc(e.id)}">${fmtDateTime(e.at)} · ${esc(e.text)}</button>`).join("") || "Nenhum aviso novo."}</div>` : ""}`;
+}
+function notifyNewOrders(orders) {
+  const current = new Map();
+  const messages = [];
+  for (const o of orders) {
+    const state = orderState(o);
+    const previous = shopKnownOrderIds?.get(o.id);
+    const done = !!o.delivery?.done || o.status === "completed";
+    current.set(o.id,{...state,done});
+    if (!shopKnownOrderIds || !alertAllowed(o)) continue;
+    let message = "";
+    if (previous && done && !previous.done) message = Modo.isPickupOrder(o) ? "Retirada concluída" : "Entrega concluída";
+    else if (!previous && !["history","repasse"].includes(state.group)) message = "Novo pedido";
+    else if (state.priority && (state.key !== previous?.key || state.priority > previous?.priority)) message = state.message;
+    if (!message) continue;
+    const text = "#" + o.code + " · " + message;
+    messages.push(text);
+    (dash.alertLog ||= []).unshift({id:o.id,at:Date.now(),text});
+    dash.alertLog.length = Math.min(40,dash.alertLog.length);
+  }
+  if (messages.length) toast(messages.length === 1 ? messages[0] : messages.length + " novos avisos de pedidos.");
+  shopKnownOrderIds = current;
   updateSoundAlert();
 }
-/* Alerta sonoro: repete enquanto houver pedido aguardando confirmação
- * não silenciado, com o painel aberto. Navegador exige gesto do usuário
- * para liberar áudio: botão ativar/testar cria o contexto. */
 let soundCtx = null, soundTimer = null;
 const silencedOrders = new Set();
 function soundEnabled() {
-  return dash?.store?.settings?.soundAlert !== false &&
-    dash?.store?.settings?.notifyNewOrder !== false;
+  return dash?.store?.settings?.soundAlert !== false;
 }
 function alertingOrders() {
-  return (dash?.orders || []).filter((o) =>
-    needsAttentionOrder(o) && !silencedOrders.has(String(o.id)));
+  return (dash?.orders || []).filter(o => {
+    const state = orderState(o);
+    return alertAllowed(o) && (state.group === "new" || state.priority >= 2) &&
+      !silencedOrders.has(state.key);
+  });
 }
 function beep() {
   if (!soundCtx) return;
@@ -3648,10 +3698,10 @@ function updateSoundAlert() {
 function soundBannerHtml() {
   if (!soundEnabled()) return "";
   const count = alertingOrders().length;
-  if (!count) return "";
-  return `<div class="dash-notice warn sound-banner"><p><strong>${count} pedido(s) aguardando confirmação.</strong>
-    ${soundCtx ? "O alerta sonoro repete até confirmar, recusar ou silenciar." :
-      "Toque para ativar o alerta sonoro neste aparelho."}</p>
+  if (!count) return !soundCtx && dash.mode === "real" ? '<button class="btn-soft" data-action="sound-test">Ativar som dos pedidos</button>' : "";
+  return `<div class="dash-notice warn sound-banner"><p><strong>${count} ${count === 1 ? "alerta" : "alertas"}.</strong>
+    ${soundCtx ? "Som ativo até atender ou silenciar." :
+      "Som desativado."}</p>
     <div class="btn-row">
       ${soundCtx ? "" : `<button class="btn-soft" type="button" data-action="sound-test">Ativar alerta sonoro</button>`}
       <button class="btn-ghost" type="button" data-action="sound-silence-all">Silenciar por agora</button>
@@ -3721,30 +3771,57 @@ function startOrderPolling() {
   if (shopOrderPollTimer) return;
   const tick = () => {
     if (document.hidden) return;
+    if (dash?.mode === "demo" && dash.section === "pedidos") renderPedidos();
     if (dash?.mode === "real" && !dash.adminOnly &&
         !Modo.slugFromUrl(location.search, location.pathname)) {
-      refreshRealData().catch(() => {});
+      refreshRealData(true).catch(() => {});
     }
   };
-  shopOrderPollTimer = setInterval(tick, 45000);
+  shopOrderPollTimer = setInterval(tick, 15000);
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) tick();
+    if (!document.hidden) {
+      tick();
+      if (dash?.operation && navigator.wakeLock && (!screenLease || screenLease.released))
+        navigator.wakeLock.request("screen").then(lease => {
+          if (dash?.operation) screenLease = lease;
+          else lease.release();
+        }).catch(()=>{});
+    }
   });
   window.addEventListener("focus", tick);
 }
-async function refreshRealData() {
+let refreshSequence = 0;
+async function refreshRealData(poll = false) {
+  if (poll && (dash.busyOrder || dash.polling)) return;
+  const owner = dash;
+  const request = ++refreshSequence;
   if (dash.adminOnly) return loadAdminStores();
+  if (poll) owner.polling = true;
   const [ordersResult, statsResult] = await Promise.allSettled([
-    callShop("listOrders", { limit: dash.orderLimit || 50 }),
-    callShop("dashboard", { days: dash.statsDays }),
+    callShop("listOrders", { includeActive: true, limit: dash.orderLimit || 50 }),
+    poll ? null : callShop("dashboard", { days: dash.statsDays }),
   ]);
+  if (poll) owner.polling = false;
+  if (dash !== owner || request !== refreshSequence || owner.busyOrder && poll) return;
+  dash.offline = ordersResult.status !== "fulfilled";
   if (ordersResult.status === "fulfilled") {
     dash.orders = ordersResult.value?.orders || [];
     ordersUpdatedAt = Date.now();
     notifyNewOrders(dash.orders);
   }
-  if (statsResult.status === "fulfilled") dash.stats = statsResult.value;
-  renderDashNav(); renderDashboardStoreButton(); renderSection("visao"); renderSection("pedidos"); renderSection("relatorios");
+  if (poll && ordersResult.status === "fulfilled" && !dash.statsRefreshing &&
+      (!dash.statsAt || Date.now()-dash.statsAt >= 60000)) {
+    dash.statsAt = Date.now();
+    dash.statsRefreshing = true;
+    callShop("dashboard",{days:dash.statsDays}).then(stats=>{
+      if (dash !== owner || request !== refreshSequence) return;
+      dash.stats = stats;
+      renderSection("visao"); renderSection("relatorios");
+    }).catch(()=>{}).finally(()=>{owner.statsRefreshing=false;});
+  }
+  if (!poll && statsResult.status === "fulfilled") dash.stats = statsResult.value;
+  renderDashNav(); renderDashboardStoreButton(); renderSection("pedidos");
+  if (!poll) { renderSection("visao"); renderSection("relatorios"); }
   return ordersResult.status === "fulfilled";
 }
 
@@ -3756,6 +3833,8 @@ const DEMO_ORDER_NEXT = {
 async function handleOrderAction(action, orderId, btn) {
   const order = dash.orders.find((o) => String(o.id) === String(orderId));
   if (!order) return;
+  if (action === "confirmOnDeliveryPayment" && !window.confirm("Confira o recebimento e o retorno, quando aplicável. Confirmar o repasse de " + centsMoney(order.totalCents) + "?")) return;
+  if (action === "confirmPix" && !window.confirm("Confira o Pix de " + centsMoney(order.totalCents) + " na conta da loja. Confirmar o recebimento do pedido " + order.code + "?")) return;
   let reason = "";
   if (action === "rejectOrder") {
     const paid = ["confirmed", "preparing", "ready"].includes(order.status) &&
@@ -3786,7 +3865,7 @@ async function handleOrderAction(action, orderId, btn) {
         demoToast(`Pedido ${order.code}: ${Modo.orderStatusMeta(order).label}.`);
       }
     }
-    silencedOrders.add(String(order.id)); updateSoundAlert();
+    updateSoundAlert();
     renderDashNav(); renderSection("pedidos"); renderSection("visao");
     return;
   }
@@ -3963,14 +4042,27 @@ const dashActions = {
   "share-link": () => shareStoreLink(),
   "sign-out": async () => { await signOutDash(); },
   "open-login": () => showShopLogin(),
-  "enable-notifications": async () => {
-    if (typeof Notification === "undefined") { toast("Este navegador não suporta avisos."); return; }
-    const permission = await Notification.requestPermission().catch(() => "denied");
-    toast(permission === "granted"
-      ? "Avisos ativados neste aparelho."
-      : "Avisos não ativados. Confira a permissão do navegador.");
-    renderSection("config");
+  "enable-notifications": async (btn) => {
+    if (!("Notification" in window && "PushManager" in window && "serviceWorker" in navigator)) {
+      toast("Abra em um navegador compatível ou instale o aplicativo na tela inicial."); return;
+    }
+    btn.disabled = true;
+    try {
+      if (await Notification.requestPermission() !== "granted") { toast("Permita notificações neste aparelho."); return; }
+      const fb = initFirebase();
+      const config = await window.ExpressFirebase.httpsCallable(fb.functions,"notificationTools")({action:"config"});
+      const raw = config.data.vapidPublicKey.replace(/-/g,"+").replace(/_/g,"/");
+      const key = Uint8Array.from(atob(raw), c => c.charCodeAt(0));
+      const reg = await shopWorker();
+      const sub = await reg.pushManager.getSubscription() ||
+        await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+      const deviceId = localStorage.getItem("shop-push-device") || newRequestId();
+      localStorage.setItem("shop-push-device",deviceId);
+      await shopDeviceCommand("registerWebDevice",{deviceId,endpoint:sub.endpoint,keys:sub.toJSON().keys,enable:true});
+      toast("Avisos da conta ativados neste aparelho.");
+    } finally { btn.disabled = false; }
   },
+  "disable-notifications": async () => { await disconnectShopPush(); toast("Avisos deste painel desativados."); },
   "retry-real": () => { if (dash.user) loadRealDashboard(dash.user, true); },
   "admin-refresh": async (btn) => {
     btn.disabled = true;
@@ -4025,14 +4117,17 @@ const dashActions = {
   },
   "sound-test": async () => {
     if (await enableSound(true)) toast("Alerta sonoro ativado neste aparelho.");
+    else toast("Som indisponível. Confira a permissão do navegador.");
+    renderSection("pedidos");
   },
   "sound-silence-all": () => {
-    alertingOrders().forEach((o) => silencedOrders.add(String(o.id)));
+    alertingOrders().forEach((o) => silencedOrders.add(orderState(o).key));
     updateSoundAlert(); renderSection("pedidos");
     toast("Alerta silenciado para os pedidos atuais.");
   },
   "order-silence": (btn) => {
-    silencedOrders.add(String(btn.dataset.id));
+    const order = dash.orders.find(o => o.id === btn.dataset.id);
+    if (order) silencedOrders.add(orderState(order).key);
     updateSoundAlert(); renderSection("pedidos");
   },
   "order-print": (btn) => {
@@ -4108,7 +4203,20 @@ const dashActions = {
     const ok = await refreshRealData();
     toast(ok ? "Pedidos atualizados." : "Não foi possível atualizar agora.");
   },
-  "order-filter": (btn) => { dash.orderFilter = btn.dataset.filter; renderSection("pedidos"); },
+  "desk-mode": () => setOperation(!dash.operation),
+  "desk-alerts": () => { dash.inboxOpen = !dash.inboxOpen; renderInbox(); },
+  "desk-go": (btn) => {
+    const order = dash.orders.find(o => o.id === btn.dataset.id);
+    if (!order) return;
+    dash.inboxOpen = false;
+    dash.orderSearch = "";
+    dash.orderFilter = orderState(order).group;
+    if (dash.orderFilter !== "history" && dash.orderFilter !== "scheduled") dash.orderFilter = "active";
+    dash.expandedOrders = new Set([order.id]);
+    setDashSection("pedidos");
+    dashPanel("pedidos").querySelector('[data-ticket="' + CSS.escape(order.id) + '"]')?.scrollIntoView({block:"start"});
+  },
+  "order-filter": (btn) => { dash.orderFilter = btn.dataset.filter; dash.expandedOrders.clear(); renderSection("pedidos"); },
   "orders-more": async () => {
     dash.orderLimit = Math.min(100, (dash.orderLimit || 50) + 50);
     await refreshRealData();
@@ -4116,10 +4224,16 @@ const dashActions = {
   "order-toggle": (btn) => {
     const id = btn.dataset.id;
     if (dash.expandedOrders.has(id)) dash.expandedOrders.delete(id);
-    else dash.expandedOrders.add(id);
+    else dash.expandedOrders = new Set([id]);
     renderSection("pedidos");
   },
-  "order-action": (btn) => handleOrderAction(btn.dataset.orderAction, btn.dataset.id, btn),
+  "order-action": async (btn) => {
+    const owner = dash;
+    if (owner.busyOrder) { toast("Aguarde a atualização do pedido."); return; }
+    owner.busyOrder = true;
+    try { await handleOrderAction(btn.dataset.orderAction,btn.dataset.id,btn); }
+    finally { owner.busyOrder = false; updateSoundAlert(); }
+  },
   "resume-store": async (btn) => {
     btn.disabled = true;
     try {
@@ -4675,7 +4789,10 @@ const dashForms = {
   },
   settings: async (form) => {
     const data = new FormData(form);
+    const orderMinutes = Object.fromEntries(Object.keys(OrderDesk.defaults).map(key=>[key,Number(data.get("minute-"+key))]));
+    if (orderMinutes.urgent < orderMinutes.reminder) { toast("O aviso urgente deve vir após o primeiro lembrete."); return; }
     await dashSaveStore({ settings: {
+      orderMinutes,
       notifyNewOrder: data.get("notifyNewOrder") === "on",
       notifyPix: data.get("notifyPix") === "on",
       notifyDelivery: data.get("notifyDelivery") === "on",
@@ -5165,9 +5282,32 @@ function resetDashToDemo() {
   if (shopDemoChosen && !dash.zones.length) loadDemoZones();
 }
 
+async function shopWorker() {
+  const reg = await navigator.serviceWorker.getRegistration(new URL("./",location.href));
+  if (!reg?.active?.scriptURL.endsWith("/loja/delivery-sw.js")) throw new Error("Reabra o painel para ativar os avisos.");
+  return reg;
+}
+async function shopDeviceCommand(action,input) {
+  const command = window.ExpressFirebase.httpsCallable(initFirebase().functions,"orderCommand");
+  return command({action,input,requestId:newRequestId()});
+}
+async function disconnectShopPush() {
+  const deviceId = localStorage.getItem("shop-push-device");
+  if (!deviceId) return;
+  try {
+    const reg = await shopWorker();
+    await (await reg.pushManager.getSubscription())?.unsubscribe();
+  } finally {
+    await shopDeviceCommand("detachPushDevice",{deviceId,platform:"web"});
+    localStorage.removeItem("shop-push-device");
+  }
+}
 async function signOutDash() {
   // Sair volta para o login — nunca para a demonstração. Zerar a escolha
   // antes do signOut evita a porta de entrada abrir a demo no caminho.
+  if (dash?.operation) await setOperation(false);
+  clearInterval(soundTimer); soundTimer = null;
+  await disconnectShopPush().catch(()=>{});
   shopDemoChosen = false;
   const fb = initFirebase();
   try { if (fb) await fb.signOut(fb.auth); } catch { /* sessão já encerrada */ }
@@ -5204,7 +5344,10 @@ async function loadRealDashboard(user, force = false) {
   if (!force && dash.loadingUid === user.uid && dash.mode === "real") return;
   const keep = { section: dash.section, zones: dash.zones,
     authAvailable: dash.authAvailable, statsDays: dash.statsDays };
+  silencedOrders.clear();
+  shopKnownOrderIds = null;
   dash = emptyRealDashState();
+  updateSoundAlert();
   Object.assign(dash, keep);
   dash.loadingUid = user.uid;
   dash.user = { uid: user.uid, email: user.email || "" };
@@ -5257,7 +5400,7 @@ async function loadRealDashboard(user, force = false) {
       syncCustomerPreview();
     }
     const [ordersResult, statsResult] = await Promise.allSettled([
-      callShop("listOrders", { limit: dash.orderLimit || 50 }),
+      callShop("listOrders", { includeActive: true, limit: dash.orderLimit || 50 }),
       callShop("dashboard", { days: dash.statsDays }),
     ]);
     dash.orders = ordersResult.status === "fulfilled" ? (ordersResult.value?.orders || []) : [];
@@ -5265,8 +5408,11 @@ async function loadRealDashboard(user, force = false) {
     if (ordersResult.status !== "fulfilled" || statsResult.status !== "fulfilled") {
       dash.alert = "Pedidos ou relatórios estão indisponíveis agora; as configurações da loja foram carregadas.";
     }
-    dash.expandedOrders = new Set(dash.orders.slice(0, 1).map((o) => o.id));
-    shopKnownOrderIds = new Set(dash.orders.map((o) => String(o.id)));
+    dash.expandedOrders = new Set();
+    shopKnownOrderIds = null;
+    ordersUpdatedAt = ordersResult.status === "fulfilled" ? Date.now() : null;
+    dash.offline = !ordersUpdatedAt;
+    notifyNewOrders(dash.orders);
     startOrderPolling();
     renderDashboard();
     if (dash.isAdmin) await loadAdminStores();
@@ -5459,6 +5605,7 @@ function initDashboard() {
 
 /* ---------- Ligações ---------- */
 function setView(merchant) {
+  if (!merchant && dash?.operation) setOperation(false);
   document.body.classList.toggle("dash-open", merchant);
   $("#view-cliente").hidden = merchant;
   $("#view-lojista").hidden = !merchant;
@@ -5702,7 +5849,7 @@ function initFirebase() {
     ? fb.setPersistence(auth, fb.browserLocalPersistence).catch(() => {})
     : Promise.resolve();
   firebaseCtx = {
-    app, auth, authReady,
+    app, auth, authReady, functions,
     callShop: async (action, input) => (await callable({ action, input })).data,
     signInWithEmailAndPassword: fb.signInWithEmailAndPassword,
     sendPasswordResetEmail: fb.sendPasswordResetEmail,
