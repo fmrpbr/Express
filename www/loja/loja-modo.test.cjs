@@ -751,7 +751,7 @@ test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => 
   assert.match(js, /dash\?\.mode === "real" &&\s*!Modo\.slugFromUrl/);
   assert.match(js, /dashboard-store-btn"\)\?\.addEventListener\("click"/);
   assert.match(js, /setDashSection\("pedidos"\)/);
-  assert.match(js, /shopOrderPollTimer = setInterval\(tick, 15000\)/);
+  assert.match(js, /shopOrderPollTimer = setInterval\(tick, 45000\)/);
   assert.match(js, /visibilitychange/);
   assert.match(js, /Pedidos e status atualizam automaticamente a cada 15 segundos/);
   assert.match(js, /ordersUpdatedAt = Date\.now\(\)/);

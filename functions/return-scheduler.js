@@ -1,8 +1,10 @@
 'use strict';
 const {settleReturns}=require('./domain');
-function releaseDueReturns(db,now=Date.now()){
- // A first callback without local data must reach the server before deciding
- // that there are no priorities to release. This never replaces existing data.
+async function releaseDueReturns(db,now=Date.now()){
+ // Economia: lê só returnTimers; sem retorno vencido, nenhuma
+ // transação na raiz (que baixaria o banco inteiro).
+ const timers=(await db.ref('returnTimers').get()).val()||{};
+ if(!Object.values(timers).some(timer=>timer&&timer.until<=now))return null;
  return db.ref().transaction(state=>state===null?{}:settleReturns(state,now)||undefined,undefined,false);
 }
 module.exports={releaseDueReturns};

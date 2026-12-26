@@ -169,7 +169,7 @@ test("payloads: cotação sem preço e pedido com canal/origem do chat", () => {
 });
 
 test("avisos de status: polling sem duplicar e notificação com permissão", () => {
-  assert.equal(Chat.NOTICE_POLL_MS, 20000);
+  assert.equal(Chat.NOTICE_POLL_MS, 45000);
   const events = [
     { id: "pix_confirmed:1", type: "pix_confirmed", label: "Pix confirmado",
       message: "Pedido X: Pix confirmado pela loja." },
