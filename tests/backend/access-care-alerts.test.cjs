@@ -8,10 +8,10 @@ const fixture=()=>({profiles:{stores:{shop:{name:'LOJA',address:'RUA 1'}},courie
 const fields={serviceType:'delivery',serviceDate:'2026-11-16',city:'Aracruz',clientNeighborhood:'Centro',client:'CLIENTE',clientStreet:'RUA',clientNumber:'1',notes:'MANTER EM PÉ',fragile:true,importantNotes:true};
 function run(state,uid,action,input={},orderId=null,admin=false){const command={action,input,orderId,requestId:'op_'+(++count)};return applyCommand(state,{uid,token:{admin,email:'test@example.test'}},command,{now,newId:'order1',token:'a'.repeat(64),fingerprint:JSON.stringify(command)});}
 test('novo cadastro fica pendente; só admin aprova/reprova/bloqueia e registro antigo continua ativo',()=>{
- let state=run(fixture(),'newUser','createProfile',{role:'courier',name:'NOVO',phone:'27999999999',accessStatus:'approved'}).state;
+ let state=run(fixture(),'newUser','createProfile',{role:'courier',name:'NOVO',phone:'27999999999',accessStatus:'approved',cityId:'aracruz',legalAcceptance:{channel:'pwa',termsAccepted:true,privacyAcknowledged:true,...require('../../functions/legal-release.json')}}).state;
  assert.equal(state.profiles.couriers.newUser.accessStatus,'pending');
  assert.throws(()=>run(state,'newUser','registerDevice',{token:'x'.repeat(30),deviceId:'phone'}),/Acesso pendente/);
- assert.throws(()=>run(state,'shop','setAccountAccess',{uid:'newUser',role:'courier',status:'approved',expectedStatus:'pending'}),/administrativo/);
+ assert.throws(()=>run(state,'shop','setAccountAccess',{uid:'newUser',role:'courier',status:'approved',expectedStatus:'pending'}),/administração desta cidade/);
  state=run(state,'admin','setAccountAccess',{uid:'newUser',role:'courier',status:'approved',expectedStatus:'pending'},null,true).state;
  assert.equal(state.profiles.couriers.newUser.accessStatus,'approved');
  assert.ok(run(state,'newUser','registerDevice',{token:'x'.repeat(30),deviceId:'phone'}).result.ok);
@@ -34,7 +34,7 @@ test('reprovado e bloqueado não recebem novas ofertas nem são escolhidos em co
 test('cuidados exigem confirmação da revisão atual e preservam preço e privacidade',()=>{
  let state=run(fixture(),'shop','saveOrder',fields).state;
  assert.equal(state.availableOrders.order1.fragile,true);assert.equal(state.availableOrders.order1.notes,undefined);
- assert.throws(()=>run(state,'shop','previewOrderCare',{},'order1'),/disponibilidade/);
+ assert.throws(()=>run(state,'shop','previewOrderCare',{},'order1'),/Somente motoboys/);
  const care=run(state,'rider','previewOrderCare',{},'order1').result.care;
  assert.equal(care.notes,fields.notes);
  assert.throws(()=>run(state,'rider','accept',{},'order1'),/Leia e confirme/);
