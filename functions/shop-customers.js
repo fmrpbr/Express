@@ -337,21 +337,46 @@ function createCustomerBase(deps) {
         expressTokenExpiresAt: now + TOKEN_TTL_MS } : {}) };
   }
 
-  // Chamado pelo createOrder depois que o pedido foi gravado. Sem
-  // consentimento explícito, nada é criado nem alterado.
+  // Chamado pelo createOrder depois que o pedido foi gravado.
+  // Cliente unificado na plataforma (2026-12-26): o checkout não
+  // pergunta consentimentos. Sem customerConsent explícito, nada é
+  // criado, renovado ou revogado — só se reaproveita a escolha já
+  // feita no Meu perfil/conta Express, provada pelo token do aparelho
+  // (telefone sozinho nunca libera). Marketing não renova por pedido.
   async function recordOrderCustomer({ storeUid, slug, order, consentInput, channel, customerToken, expressToken, addressInput = {} }) {
-    const consent = parseConsent(consentInput);
-    if (!consent?.explicit) return null;
+    let consent = parseConsent(consentInput);
     const now = clock();
     const phone = order.customer.phone;
     const id = customerIdFor(storeUid, phone);
     const source = channel || order.channel || "link";
     const existing = await read(`shopCustomers/${storeUid}/${id}`);
+    if (!consent?.explicit) {
+      if (!existing || !owns(existing, customerToken, now) ||
+          consentOf(existing, "reuse").granted !== true) return null;
+      const [expressRecord, crossRecord] = await Promise.all([
+        read(`shopExpressCustomers/${phoneHash(phone)}`),
+        read(crossPath(phone)),
+      ]);
+      consent = {
+        explicit: true, derivedFromProfile: true,
+        reuse: true,
+        storeOffers: offersActive(existing, "storeOffers", now),
+        expressOffers: Boolean(expressRecord?.consent?.granted &&
+          !expressRecord.optOutAt &&
+          (!expressRecord.consent.expiresAt ||
+            expressRecord.consent.expiresAt > now)),
+        crossStore: crossActive(crossRecord, now) &&
+          owns(crossRecord, expressToken, now),
+        crossStoreRevoke: false,
+      };
+    }
     const localAccess = !existing || owns(existing, customerToken, now);
-    const express = localAccess ? await saveExpressConsent({
-      phone, name: order.customer.name, granted: consent.expressOffers,
-      source, slug, storeUid, recognized: Boolean(existing),
-    }) : { granted: false };
+    const express = consent.derivedFromProfile
+      ? { granted: consent.expressOffers }
+      : localAccess ? await saveExpressConsent({
+        phone, name: order.customer.name, granted: consent.expressOffers,
+        source, slug, storeUid, recognized: Boolean(existing),
+      }) : { granted: false };
     // Retirada não tem endereço de entrega: nada a guardar/sugerir.
     const orderAddress = order.fulfillment === "pickup" ||
         !order.customer.street
@@ -393,11 +418,13 @@ function createCustomerBase(deps) {
         next.lastSeenAt = now;
         next.updatedAt = now;
         next.lastOrigin = order.origin || "direto";
-        next.consents = {
-          reuse: consentRecord(consent.reuse, base.consents?.reuse, now, source),
-          storeOffers: consentRecord(consent.storeOffers,
-            base.consents?.storeOffers, now, source),
-        };
+        next.consents = consent.derivedFromProfile
+          ? { ...(base.consents || {}) }
+          : {
+            reuse: consentRecord(consent.reuse, base.consents?.reuse, now, source),
+            storeOffers: consentRecord(consent.storeOffers,
+              base.consents?.storeOffers, now, source),
+          };
         next.optOutAt = consent.storeOffers ? null : (base.optOutAt || null);
         if (consent.reuse) {
           next.addresses = orderAddress
@@ -463,7 +490,7 @@ function createCustomerBase(deps) {
           ].slice(-3);
         }
         next.audit = [...(base.audit || []), {
-          event: "consent-updated", at: now, source,
+          event: consent.derivedFromProfile ? "order-recorded" : "consent-updated", at: now, source,
           reuse: consent.reuse, storeOffers: consent.storeOffers,
           crossStore: consent.crossStore,
         }].slice(-MAX_AUDIT);
@@ -474,7 +501,7 @@ function createCustomerBase(deps) {
       [`shopCustomerPhones/${storeUid}/${phoneHash(phone)}`]: id,
       ...(consent.reuse ? { [countedPath]: now } : {}),
     });
-    await audit(storeUid, id, "consent-updated", {
+    await audit(storeUid, id, consent.derivedFromProfile ? "order-recorded" : "consent-updated", {
       source, reuse: consent.reuse, storeOffers: consent.storeOffers,
       expressOffers: consent.expressOffers, crossStore: consent.crossStore,
     });

@@ -208,7 +208,7 @@ test("avisos de status: polling sem duplicar e notificação com permissão", ()
   assert.match(ui, /Se fechar a página/);
 });
 
-test("chat: endereços nomeados, GPS sob demanda e consentimentos separados", () => {
+test("chat: endereços nomeados, GPS sob demanda e sem perguntar consentimentos", () => {
   const fs = require("node:fs");
   const path = require("node:path");
   const ui = fs.readFileSync(path.join(__dirname, "chat-loja-ui.js"), "utf8");
@@ -216,8 +216,10 @@ test("chat: endereços nomeados, GPS sob demanda e consentimentos separados", ()
   assert.equal((ui.match(/getCurrentPosition/g) || []).length, 1);
   assert.doesNotMatch(ui, /watchPosition/);
   assert.match(ui, /crossStoreSuggestion/);
-  assert.match(ui, /Usar meu último endereço em outras lojas da Express/);
+  assert.doesNotMatch(ui, /Usar meu último endereço em outras lojas da Express/);
   assert.match(ui, /askConsents/);
+  assert.doesNotMatch(ui, /Guardar meus dados \(opcional\)/);
+  assert.match(ui, /consent: null/);
   const input = Chat.buildCreateInput({
     slug: "loja", requestId: "r1", cart: [{ productId: "p1", qty: 1 }],
     customer: { name: "Maria", phone: "27999990001", street: "Rua A",

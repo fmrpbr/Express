@@ -560,7 +560,7 @@ async function renderPerfil() {
       <div class="menu-item static">
         <p class="menu-title"><span class="menu-ico">${svg(ICON.shield)}</span>
           <span class="menu-label">Privacidade e consentimentos</span></p>
-        <p class="muted">Você escolheu uma única vez no fechamento. Aqui você muda quando quiser, com efeito imediato. A loja vê os dados do pedido. O cadastro fica na Express.</p>
+        <p class="muted">Seu cadastro é da Express Delivery, não de cada loja. Escolha aqui uma única vez e mude quando quiser, com efeito imediato — o checkout não pergunta de novo. A loja vê os dados do pedido.</p>
         ${profiles.map((p) => { const c = consentOf(p); return `
           <h4>${esc(p.store?.name || p.slug)}</h4>
           ${switchRow(p.slug, "reuse", "Guardar meus dados nesta loja para pedir mais rápido", c.reuse, ICON.user)}
