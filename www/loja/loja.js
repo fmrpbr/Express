@@ -1579,6 +1579,7 @@ function demoDashState() {
     },
     pix: { configured: true, keyMasked: "***0000 (exemplo)",
       receiverName: "Sabor da Lú (exemplo)", city: "Aracruz" },
+    mercadoPago: { connected: false, enabled: false },
     categories, products: dashProducts,
     coupons: [
       { id: "demo-cup-1", code: "BEMVINDO10", type: "percent", value: 10,
@@ -1658,6 +1659,7 @@ function applyMyStore(data) {
     ? { configured: true, keyMasked: data.pix.keyMasked || "***",
         receiverName: data.pix.receiverName || "", city: data.pix.city || "" }
     : { configured: false, keyMasked: "", receiverName: "", city: "" };
+  dash.mercadoPago = data?.mercadoPago || { connected: false, enabled: false };
   dash.categories = Array.isArray(data?.categories) ? data.categories : [];
   dash.products = (Array.isArray(data?.products) ? data.products : [])
     .map((p) => ({ ...p, featured: p.featured === true,
@@ -2836,6 +2838,26 @@ function renderPix() {
     <h2 class="sec-title">Pagamentos</h2>
     <p class="sec-sub">O cliente paga direto para a loja: Pix agora, ou dinheiro/cartão na maquininha na entrega ou retirada. A Express não recebe nem segura o valor.</p>
     ${paymentConfigFormHtml()}
+
+    <div class="panel"><div class="panel-head"><h2>Pix automático · Mercado Pago</h2>
+      <span class="order-status ${dash.mercadoPago?.connected ? "ok" : "warn"}">${dash.mercadoPago?.connected ? (dash.mercadoPago.enabled ? "Conectado e ativo" : "Conectado e pausado") : "Não conectado"}</span></div>
+      <p class="fine">Com o Mercado Pago conectado, cada pedido gera um Pix dinâmico na sua conta e o pedido confirma <strong>sozinho</strong> quando o cliente paga — sem conferir comprovante. O dinheiro cai direto na sua conta Mercado Pago; a Express não recebe nem segura o valor. Se o Mercado Pago falhar, o Pix manual da chave cadastrada continua como reserva.</p>
+      ${dash.mercadoPago?.connected ? `
+        <p>Conta: <strong>${esc(dash.mercadoPago.nickname || dash.mercadoPago.emailMasked || "Mercado Pago")}</strong> · token ${esc(dash.mercadoPago.tokenMasked || "***")}</p>
+        <div class="btn-row">
+          <button class="btn-soft" type="button" data-action="mp-test">Gerar teste automático de R$ 0,01</button>
+          <button class="btn-ghost" type="button" data-action="mp-toggle">${dash.mercadoPago.enabled ? "Pausar Pix automático" : "Ativar Pix automático"}</button>
+          <button class="btn-ghost" type="button" data-action="mp-disconnect">Desconectar</button>
+        </div>
+        <p class="fine">Pague o teste com outra conta: a confirmação chega sozinha e fica registrada aqui.</p>`
+      : `
+        <form class="dash-form" data-form="mercado-pago">
+          <label>Access Token de produção do Mercado Pago
+            <input name="accessToken" required autocomplete="off" type="password" placeholder="APP_USR-...">
+            <small>No Mercado Pago: Suas integrações → sua aplicação → Credenciais de produção → Access Token. Cole aqui uma única vez; ele fica guardado só no servidor e nunca é exibido de volta. Não envie o token por WhatsApp ou chat.</small></label>
+          <div class="btn-row"><button class="btn-primary" type="submit">Conectar Mercado Pago</button></div>
+        </form>`}
+    </div>
     <div class="dash-cols">
       <div class="panel"><div class="panel-head"><h2>Chave cadastrada</h2>
         <span class="order-status ${pix.configured ? "ok" : "warn"}">${pix.configured ? "Configurado" : "Não configurado"}</span></div>
@@ -4502,6 +4524,34 @@ const dashActions = {
     } catch (error) { dashError(error, "Não foi possível gerar o teste Pix."); btn.disabled = false; }
   },
   "copy-pix-test": () => copyText($("#pix-test-code")?.value || "", "Pix de teste copiado."),
+  "mp-test": async (btn) => {
+    btn.disabled = true;
+    try {
+      const result = await callShop("mercadoPagoTest", {});
+      dash.pixTest = { amountCents: 1, receiverName: "Mercado Pago (automático)",
+        brCode: result?.brCode || "" };
+      renderSection("pix");
+      toast("Teste automático de R$ 0,01 gerado. Pague com outra conta e veja confirmar sozinho.");
+    } catch (error) { dashError(error, "Não foi possível gerar o teste no Mercado Pago."); btn.disabled = false; }
+  },
+  "mp-toggle": async (btn) => {
+    btn.disabled = true;
+    try {
+      dash.mercadoPago = await callShop("setMercadoPagoEnabled",
+        { enabled: !dash.mercadoPago?.enabled });
+      renderSection("pix");
+      toast(dash.mercadoPago.enabled ? "Pix automático ativado." : "Pix automático pausado. Vale o Pix manual.");
+    } catch (error) { dashError(error, "Não foi possível alterar o Pix automático."); btn.disabled = false; }
+  },
+  "mp-disconnect": async (btn) => {
+    if (!confirm("Desconectar o Mercado Pago? O Pix volta a ser manual, pela chave cadastrada.")) return;
+    btn.disabled = true;
+    try {
+      dash.mercadoPago = await callShop("disconnectMercadoPago", {});
+      renderSection("pix");
+      toast("Mercado Pago desconectado.");
+    } catch (error) { dashError(error, "Não foi possível desconectar."); btn.disabled = false; }
+  },
   "reload-zones": async (btn) => {
     btn.disabled = true;
     try {
@@ -4673,6 +4723,16 @@ const dashForms = {
       errors, label: "Prévia da planilha." };
     renderSection("catalogo");
     if (!rows.length) toast("Nenhum produto válido na planilha. Confira o formato.");
+  },
+  "mercado-pago": async (form) => {
+    const accessToken = String(new FormData(form).get("accessToken") || "").trim();
+    if (!accessToken) { toast("Cole o Access Token do Mercado Pago."); return; }
+    if (isDemoDash()) { demoToast("Na demonstração o Mercado Pago não é conectado de verdade."); return; }
+    try {
+      dash.mercadoPago = await callShop("connectMercadoPago", { accessToken });
+      renderSection("pix"); renderSection("visao");
+      toast("Mercado Pago conectado. Gere o teste de R$ 0,01 para conferir a confirmação automática.");
+    } catch (error) { dashError(error, "Não foi possível conectar o Mercado Pago."); }
   },
   pix: async (form) => {
     const data = new FormData(form);

@@ -118,6 +118,7 @@ const { createCustomerBase } = require("./shop-customers");
 const { createLoyalty } = require("./shop-loyalty");
 const Promotions = require("./shop-promotions");
 const { createShopReviews } = require("./shop-reviews");
+const { createMercadoPago } = require("./shop-mercadopago");
 
 const PAYMENT_WINDOW_MS = 30 * 60 * 1000;
 const REPORTED_EXTENSION_MS = 15 * 60 * 1000;
@@ -596,6 +597,20 @@ function priceItemOptions(product, requestedOptions) {
 
 function createShop(db, clock = Date.now, execute = null, openBucket = null, imageOptions = {}) {
   const images = createShopImages(openBucket, ShopError, imageOptions);
+  const mercadoPago = createMercadoPago(
+    { fetchImpl: imageOptions.mercadoPagoFetch || null });
+  const mpNotificationUrl = imageOptions.mpNotificationUrl ||
+    "https://southamerica-east1-express-entregas-2-testes.cloudfunctions.net/mercadoPagoWebhook";
+  // Pix disponível: chave manual cadastrada OU Mercado Pago conectado.
+  const pixAvailable = (pix, mp) =>
+    Boolean(pix?.key) || Boolean(mp?.accessToken && mp.enabled !== false);
+  const mpView = mp => mp?.accessToken ? {
+    connected: true, enabled: mp.enabled !== false,
+    nickname: mp.nickname || "", emailMasked: mp.emailMasked || "",
+    tokenMasked: `***${String(mp.accessToken).slice(-4)}`,
+    connectedAt: mp.connectedAt || null,
+    lastConfirmedAt: mp.lastConfirmedAt || null,
+  } : { connected: false, enabled: false };
   const read = async path => (await db.ref(path).once("value")).val();
 
   // Transação com erro de domínio capturado: retornar undefined aborta no
@@ -967,12 +982,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const { storeUid, storefront } = await storefrontBySlug(slug);
     const now = clock();
     const [catalog, pix, promotionsNode, { rates, config }, rating,
-      recentReviews] = await Promise.all([
+      recentReviews, mp] = await Promise.all([
       read(`catalogs/${storeUid}`), read(`storefrontPix/${storeUid}`),
       read(`shopPromotions/${storeUid}`),
       ratesFor(storefront.cityId || City.PILOT, now),
       reviews.publicSummary(storeUid),
       reviews.publicReviews(storeUid),
+      read(`shopMercadoPago/${storeUid}`),
     ]);
     // Cliente só vê promoção vigente agora (dia/hora/validade/usos).
     const promotions = Promotions.effectivePromotions(promotionsNode, now);
@@ -994,11 +1010,12 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       loyalty: loyalty.publicConfig(storefront),
       pickup: pickupOf(storefront),
       paymentConfig: paymentConfigOf(storefront),
-      paymentMethods: paymentMethodsView(storefront, Boolean(pix?.key)),
-      pixConfigured: Boolean(pix?.key),
+      paymentMethods: paymentMethodsView(storefront, pixAvailable(pix, mp)),
+      pixConfigured: pixAvailable(pix, mp),
+      pixAutomatic: Boolean(mp?.accessToken && mp.enabled !== false),
       scheduling: schedulingOf(storefront),
       acceptingOrders: open && !paused && areas.length > 0 &&
-        paymentMethodsView(storefront, Boolean(pix?.key)).length > 0,
+        paymentMethodsView(storefront, pixAvailable(pix, mp)).length > 0,
       // Média só com avaliações reais; sem avaliação, count 0 e
       // average null (a página mostra "sem avaliações ainda").
       rating, recentReviews,
@@ -2126,11 +2143,12 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       "Troco só vale para pagamento em dinheiro.", "invalid-argument");
     fail(!changeForCents || priced.totalCents === null || changeForCents >= priced.totalCents,
       "O valor do troco precisa ser maior ou igual ao total.", "invalid-argument");
-    const pix = await read(`storefrontPix/${storeUid}`);
+    const [pix, mp] = await Promise.all([
+      read(`storefrontPix/${storeUid}`), read(`shopMercadoPago/${storeUid}`)]);
     const open = openNow(storefront, now);
     const paused = storefront.paused === true || Number(storefront.pauseUntil) > now;
     const warnings = [];
-    if (paymentMethod === "pix" && !pix?.key) {
+    if (paymentMethod === "pix" && !pixAvailable(pix, mp)) {
       warnings.push("A loja ainda não configurou o Pix para receber pedidos.");
     }
     if (scheduledFor) {
@@ -2220,10 +2238,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           : fulfillment === "pickup" ? "store" : "courier",
         status: paymentMethod === "pix" ? "pending" : "pending_on_delivery",
       },
-      paymentMethods: paymentMethodsView(storefront, Boolean(pix?.key)),
+      paymentMethods: paymentMethodsView(storefront, pixAvailable(pix, mp)),
       totalCents: priced.totalCents, scheduledFor,
       minOrderCents, belowMinOrderCents,
-      openNow: open, paused, pixConfigured: Boolean(pix?.key),
+      openNow: open, paused, pixConfigured: pixAvailable(pix, mp),
       areas: priced.areas, canOrder, warnings,
       summaryMessage,
       confirmationMessage: canOrder
@@ -2343,9 +2361,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         "A loja pausou os pedidos no momento.", "failed-precondition");
       fail(openNow(storefront, now), "A loja está fechada neste horário.", "failed-precondition");
     }
-    const pix = await read(`storefrontPix/${storeUid}`);
+    const [pix, mp] = await Promise.all([
+      read(`storefrontPix/${storeUid}`), read(`shopMercadoPago/${storeUid}`)]);
+    const mpActive = Boolean(mp?.accessToken && mp.enabled !== false);
     if (paymentMethod === "pix") {
-      fail(pix?.key && pix.receiverName && pix.city,
+      fail(mpActive || (pix?.key && pix.receiverName && pix.city),
         "A loja ainda não configurou o Pix para receber pedidos.", "failed-precondition");
     }
 
@@ -2403,7 +2423,32 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
 
     const txid = `EXP${code}`;
     let brCode = null;
-    if (paymentMethod === "pix") {
+    let pixCharge = null;
+    if (paymentMethod === "pix" && mpActive) {
+      // Cobrança dinâmica no Mercado Pago do lojista: confirmação
+      // automática por webhook. Falhou? Cai para o Pix manual abaixo
+      // (se houver chave), sem perder a venda.
+      try {
+        pixCharge = await mercadoPago.createPixPayment(mp.accessToken, {
+          orderId, code, amountCents: totalCents,
+          storeName: storefront.name, customerName: customer.name,
+          customerPhone: customer.phone,
+          notificationUrl: mpNotificationUrl,
+          expiresAt: scheduledFor
+            ? Math.max(now + PAYMENT_WINDOW_MS,
+                scheduledFor - Math.max(15, storefront.prepMinutes ?? 30) * 60000)
+            : now + PAYMENT_WINDOW_MS,
+        });
+        brCode = pixCharge.brCode;
+      } catch (error) {
+        pixCharge = null;
+        if (!pix?.key) {
+          throw new ShopError("unavailable",
+            "Não foi possível gerar o Pix agora. Tente de novo em instantes.");
+        }
+      }
+    }
+    if (paymentMethod === "pix" && !brCode) {
       try {
         brCode = buildPixBrCode({
           key: pix.key, receiverName: pix.receiverName, city: pix.city,
@@ -2470,7 +2515,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       confirmedAt: onDeliveryPayment ? now : null,
       pixStatus: onDeliveryPayment ? "on_delivery" : "pending",
       pix: paymentMethod === "pix"
-        ? { brCode, receiverName: pix.receiverName, txid, amountCents: totalCents }
+        ? { brCode, receiverName: pixCharge ? storefront.name : pix.receiverName,
+            txid, amountCents: totalCents,
+            provider: pixCharge ? "mercadopago" : "manual",
+            ...(pixCharge ? { paymentId: pixCharge.paymentId,
+              ticketUrl: pixCharge.ticketUrl, mpStatus: pixCharge.status } : {}) }
         : null,
       requestId, fingerprint, deliveryOrderId: null,
       createdAt: now, updatedAt: now,
@@ -2562,6 +2611,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     }
     const indexes = {
       [`shopOrderCodes/${saved.code}`]: orderId,
+      ...(saved.pix?.paymentId
+        ? { [`shopMercadoPagoPayments/${saved.pix.paymentId}`]: orderId } : {}),
       [`shopPhoneOrders/${storeUid}/${sha256(customer.phone)}/${orderId}`]: now,
     };
     if (ip) indexes[`shopIpOrders/${sha256(ip)}/${orderId}`] = now;
@@ -2594,9 +2645,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   async function myStore(auth) {
     const { uid, profile } = await approvedStore(auth);
     const now = clock();
-    const [storefront, pix, catalog, coupons, promotionsNode] = await Promise.all([
+    const [storefront, pix, catalog, coupons, promotionsNode, mp] = await Promise.all([
       read(`storefronts/${uid}`), read(`storefrontPix/${uid}`), read(`catalogs/${uid}`),
       read(`shopCoupons/${uid}`), read(`shopPromotions/${uid}`),
+      read(`shopMercadoPago/${uid}`),
     ]);
     const effective = Promotions.effectivePromotions(promotionsNode, now);
     const { rates, config } = await ratesFor(
@@ -2621,8 +2673,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         loyalty: loyalty.publicConfig(storefront),
         pickup: pickupOf(storefront),
         paymentConfig: paymentConfigOf(storefront),
-        paymentMethods: paymentMethodsView(storefront, Boolean(pix?.key)),
+        paymentMethods: paymentMethodsView(storefront, pixAvailable(pix, mp)),
       } : null,
+      mercadoPago: mpView(mp),
       pix: pix?.key
         ? { configured: true, keyMasked: maskPixKey(pix.key),
             receiverName: pix.receiverName, city: pix.city, updatedAt: pix.updatedAt || null }
@@ -3486,6 +3539,127 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return { id, deleted: true };
   }
 
+
+  // --- Mercado Pago: conexão do lojista (token só no servidor) ---
+  async function connectMercadoPago(auth, input = {}) {
+    const { uid } = await approvedStore(auth);
+    const token = text(input.accessToken, 300, true);
+    fail(/^(APP_USR-|TEST-)[A-Za-z0-9_-]+$/.test(token),
+      "Access Token do Mercado Pago inválido. Copie o token de produção " +
+      "(APP_USR-...) da sua aplicação no painel de desenvolvedores.",
+      "invalid-argument");
+    let account;
+    try {
+      account = await mercadoPago.validateToken(token);
+    } catch {
+      throw new ShopError("failed-precondition",
+        "O Mercado Pago não aceitou esse token. Confira se copiou o " +
+        "Access Token de produção da conta da loja.");
+    }
+    const now = clock();
+    const record = { accessToken: token, enabled: true,
+      accountId: account.accountId, nickname: account.nickname,
+      emailMasked: account.emailMasked, siteId: account.siteId,
+      connectedAt: now, connectedBy: uid, updatedAt: now };
+    await db.ref(`shopMercadoPago/${uid}`).set(record);
+    return mpView(record);
+  }
+
+  async function setMercadoPagoEnabled(auth, input = {}) {
+    const { uid } = await approvedStore(auth);
+    fail(typeof input.enabled === "boolean", "Informe se ativa o Pix automático.",
+      "invalid-argument");
+    const mp = await read(`shopMercadoPago/${uid}`);
+    fail(mp?.accessToken, "Conecte o Mercado Pago antes.", "failed-precondition");
+    await db.ref(`shopMercadoPago/${uid}`).update(
+      { enabled: input.enabled, updatedAt: clock() });
+    return mpView({ ...mp, enabled: input.enabled });
+  }
+
+  async function disconnectMercadoPago(auth) {
+    const { uid } = await approvedStore(auth);
+    await db.ref(`shopMercadoPago/${uid}`).remove();
+    return { connected: false, enabled: false };
+  }
+
+  async function mercadoPagoTest(auth) {
+    const { uid } = await approvedStore(auth);
+    const mp = await read(`shopMercadoPago/${uid}`);
+    fail(mp?.accessToken, "Conecte o Mercado Pago antes de testar.",
+      "failed-precondition");
+    try {
+      const test = await mercadoPago.createTestPayment(mp.accessToken,
+        { storeUid: uid, notificationUrl: mpNotificationUrl });
+      await db.ref(`shopMercadoPagoPayments/${test.paymentId}`).set(
+        `teste:${uid}`);
+      return { ...test, provider: "mercadopago" };
+    } catch {
+      throw new ShopError("unavailable",
+        "Não foi possível gerar o teste no Mercado Pago. Confira a " +
+        "conexão e tente de novo.");
+    }
+  }
+
+  // Webhook do Mercado Pago: não confia no aviso — busca o pagamento
+  // na conta da loja e só confirma aprovado + valor + referência.
+  async function mercadoPagoWebhook(body = {}) {
+    const paymentId = String(body?.data?.id || body?.id || "");
+    const type = String(body?.type || body?.topic || "");
+    if (!/^\d+$/.test(paymentId) || (type && type !== "payment")) {
+      return { ignored: true };
+    }
+    const target = await read(`shopMercadoPagoPayments/${paymentId}`);
+    if (!target) return { ignored: true };
+    if (String(target).startsWith("teste:")) {
+      const uid = String(target).slice(6);
+      const mp = await read(`shopMercadoPago/${uid}`);
+      if (mp?.accessToken) {
+        const payment = await mercadoPago.getPayment(mp.accessToken, paymentId)
+          .catch(() => null);
+        if (payment?.status === "approved") {
+          await db.ref(`shopMercadoPago/${uid}`).update(
+            { lastTestConfirmedAt: clock(), updatedAt: clock() });
+          return { test: true, confirmed: true };
+        }
+      }
+      return { test: true, confirmed: false };
+    }
+    const order = await read(`shopOrders/${target}`);
+    if (!order) return { ignored: true };
+    const mp = await read(`shopMercadoPago/${order.storeUid}`);
+    if (!mp?.accessToken) return { ignored: true };
+    const payment = await mercadoPago.getPayment(mp.accessToken, paymentId);
+    if (payment.externalReference !== order.id ||
+        payment.amountCents !== order.totalCents) {
+      return { ignored: true, reason: "mismatch" };
+    }
+    if (payment.status !== "approved") {
+      await transact(`shopOrders/${order.id}`, current =>
+        current && AWAITING.includes(current.status) && current.pix
+          ? { ...current, pix: { ...current.pix, mpStatus: payment.status },
+              updatedAt: clock() }
+          : undefined);
+      return { confirmed: false, status: payment.status };
+    }
+    const now = clock();
+    const { value } = await transact(`shopOrders/${order.id}`, current => {
+      if (!current || !AWAITING.includes(current.status)) return undefined;
+      return { ...current, status: "confirmed", pixStatus: "confirmed",
+        confirmedAt: now, pixConfirmedAt: now,
+        pixConfirmedBy: "mercadopago", expiresAt: null, updatedAt: now,
+        payment: current.payment
+          ? { ...current.payment, status: "confirmed" } : current.payment,
+        pix: current.pix ? { ...current.pix, mpStatus: "approved",
+          mpApprovedAt: now } : current.pix };
+    });
+    if (value?.status === "confirmed") {
+      await db.ref(`shopMercadoPago/${order.storeUid}`).update(
+        { lastConfirmedAt: now, updatedAt: now }).catch(() => {});
+    }
+    return { confirmed: value?.status === "confirmed" ||
+      ["confirmed", "preparing", "ready", "dispatched"].includes(order.status) };
+  }
+
   async function pixTest(auth) {
     const { uid } = await approvedStore(auth);
     const pix = await read(`storefrontPix/${uid}`);
@@ -3883,6 +4057,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "savePromotion": return savePromotion(auth, input);
       case "deletePromotion": return deletePromotion(auth, input);
       case "pixTest": return pixTest(auth);
+      case "connectMercadoPago": return connectMercadoPago(auth, input);
+      case "setMercadoPagoEnabled": return setMercadoPagoEnabled(auth, input);
+      case "disconnectMercadoPago": return disconnectMercadoPago(auth);
+      case "mercadoPagoTest": return mercadoPagoTest(auth);
       case "importCatalog": return importCatalog(auth, input);
       case "dashboard": return dashboard(auth, input);
       case "customerMetrics":
@@ -3901,6 +4079,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   handler.syncLoyaltyDue = limit => loyalty.syncDue(limit);
   // Leitura pública das imagens (Function shopImage no index.js).
   handler.images = images;
+  handler.mercadoPagoWebhook = mercadoPagoWebhook;
   return handler;
 }
 
