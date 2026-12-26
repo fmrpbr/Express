@@ -530,6 +530,14 @@
       ".read": false,
       ".write": false
     },
+    "shopMercadoPago": {
+      ".read": false,
+      ".write": false
+    },
+    "shopMercadoPagoPayments": {
+      ".read": false,
+      ".write": false
+    },
     "shopSlugs": {
       ".read": false,
       ".write": false

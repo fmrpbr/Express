@@ -53,6 +53,8 @@ const shop = createShop(db, Date.now, execute, () => openPrivateMediaBucket(), {
   // (objeto privado no bucket, sem makePublic).
   baseUrl: process.env.EXPRESS_SHOP_IMAGE_BASE_URL ||
     `https://southamerica-east1-${projectId}.cloudfunctions.net/shopImage`,
+  mpNotificationUrl:
+    `https://southamerica-east1-${projectId}.cloudfunctions.net/mercadoPagoWebhook`,
 });
 exports.shop = onCall(async request => {
   try {
@@ -65,6 +67,22 @@ exports.shop = onCall(async request => {
     throw new HttpsError("internal", "Não foi possível concluir. Tente novamente.");
   }
 });
+// Webhook do Mercado Pago (Pix automático do lojista): confirma o
+// pedido só após buscar o pagamento na conta da loja (shop.js).
+exports.mercadoPagoWebhook = onRequest(
+  { maxInstances: 5, timeoutSeconds: 20 }, async (request, response) => {
+    response.set("Cache-Control", "no-store");
+    if (request.method !== "POST") {
+      response.set("Allow", "POST").status(405).end(); return;
+    }
+    try {
+      await shop.mercadoPagoWebhook(request.body || {});
+      response.status(200).end();
+    } catch (error) {
+      console.error("Falha no webhook Mercado Pago", error.code || error.name);
+      response.status(503).end();
+    }
+  });
 exports.expireShopOrders = onSchedule({ schedule: "every 5 minutes", maxInstances: 1 },
   async () => {
     const expired = await shop.expireDue();
