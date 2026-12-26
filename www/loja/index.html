@@ -11,7 +11,7 @@
 <link rel="icon" type="image/svg+xml" href="./express-delivery-logo.svg">
 <link rel="stylesheet" href="../login.css">
 <link rel="stylesheet" href="./loja.css?v=experience-3.0-alpha3">
-<link rel="stylesheet" href="./experience.css?v=5-central-menu">
+<link rel="stylesheet" href="./experience.css?v=5-central-menu-min">
 </head>
 <body>
 <div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração · Dados de exemplo. Nada será salvo.</div>
@@ -155,14 +155,14 @@
         <li><span class="fact-icon fact-pix" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.5 20.5 12 12 20.5 3.5 12Z"/><path d="M8.2 8.2 12 12l3.8-3.8M8.2 15.8 12 12l3.8 3.8"/></svg></span><span class="fact-text">Pagamento: <strong>direto para a loja</strong></span></li>
       </ul>
       <details class="store-info" id="store-info" hidden>
-        <summary>Horários e entrega</summary>
+        <summary>Horários, entrega e pagamento</summary>
         <div class="store-info-body" id="store-info-body"></div>
       </details>
     </div>
   </section>
 
   <section class="catalog-wrap" aria-labelledby="catalog-heading">
-    <h2 id="catalog-heading" class="catalog-heading">Cardápio</h2>
+    <div class="catalog-tools"><h2 id="catalog-heading" class="catalog-heading">Cardápio</h2></div>
     <label class="search-box">
       <span class="sr-only">Buscar no cardápio</span>
       <input id="search" type="search" placeholder="Buscar no cardápio…" autocomplete="off">
@@ -211,6 +211,11 @@
   <div id="step-cart">
     <p class="cart-store" id="cart-store-name"></p>
     <ul class="cart-items" id="cart-items"></ul>
+    <div id="cart-minimum" hidden>
+      <div role="status" id="minimum-label"></div>
+      <progress aria-label="Progresso para o pedido mínimo" id="minimum-bar"></progress>
+      <small id="minimum-hint"></small>
+    </div>
     <button class="link-btn cart-add-more" type="button" id="cart-add-more">+ Adicionar mais itens</button>
     <section class="flow-section" aria-label="Preferências">
       <h3>Preferências</h3>
@@ -298,6 +303,7 @@
         <div id="tot-payment-fee-row" hidden><dt id="tot-payment-fee-label">Taxa da forma de pagamento</dt><dd id="tot-payment-fee">—</dd></div>
         <div class="grand"><dt id="tot-grand-label">Total</dt><dd id="tot-grand">R$ 0,00</dd></div>
       </dl>
+      <button type="button" class="link-btn" id="checkout-minimum" hidden></button>
       <p class="fine" id="totals-note" hidden></p>
       <div class="sheet-foot">
         <button class="btn-primary" type="submit" id="checkout-submit">Fazer pedido</button>
@@ -517,12 +523,12 @@
      para a demonstração identificada (ver loja.js). -->
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
-<script src="./loja-modo.js?v=painel-retirada-1-retorno"></script>
+<script src="./loja-modo.js?v=painel-retirada-1-retorno-min"></script>
 <script src="./qr.js?v=20261225-checkout-essencial"></script>
 <script src="./avaliacao.js?v=20261225-checkout-essencial"></script>
 <script src="./central.js?v=1"></script>
-<script src="./loja.js?v=integrado-1-retorno-central-menu"></script>
+<script src="./loja.js?v=integrado-1-retorno-central-menu-min"></script>
 <script src="./chat-loja.js?v=20261225-checkout-essencial"></script>
-<script src="./chat-loja-ui.js?v=clientes-privados-1"></script>
+<script src="./chat-loja-ui.js?v=minimo-1"></script>
 </body>
 </html>

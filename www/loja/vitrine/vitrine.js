@@ -170,6 +170,7 @@ function cardInfo(st) {
     ${hours?.open && hours.close ? esc(hours.open + " – " + hours.close) : ""}
     ${times.length ? '<span class="times">' + times.join(" · ") + "</span>" : ""}
     ${delivery ? '<span class="fee">' + svg(ICON.truck) + esc(delivery) + "</span>" : ""}
+    ${st.minOrderCents > 0 ? '<span class="card-minimum">Mínimo ' + brl(st.minOrderCents) + "</span>" : ""}
     ${st.hasPromotion && st.promotionLabel ? '<span class="promo-badge">' + esc(st.promotionLabel) + "</span>" : ""}`;
 }
 

@@ -76,7 +76,8 @@
     "Com o chat aberto, aviso aqui quando o pedido mudar de status. " +
     "Para pedir pelo Muse do aplicativo, use o botão “Pedir pelo Muse” na página.</p>";
 
-  document.body.append(fab, panel);
+  (document.querySelector(".catalog-tools") || document.body).append(fab);
+  document.body.append(panel);
   const messagesEl = panel.querySelector("#chat-loja-messages");
   const chipsEl = panel.querySelector("#chat-loja-chips");
   const formEl = panel.querySelector("#chat-loja-form");

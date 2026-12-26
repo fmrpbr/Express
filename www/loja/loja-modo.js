@@ -497,6 +497,13 @@
     return false;
   }
 
+  // A mesma base do servidor: itens e adicionais antes de descontos, sem frete.
+  function minimumProgress(minimum, subtotal) {
+    const target = Number.isSafeInteger(minimum) && minimum > 0 ? minimum : 0;
+    const value = Math.max(0, subtotal || 0);
+    return { target, value: Math.min(value, target), missing: Math.max(0, target - value) };
+  }
+
   /* Prévia do cliente para o lojista logado, montada SÓ dos dados reais
    * da conta (payload do myStore ou estado do dashboard): nome, logo,
    * capa, descrição, produtos disponíveis de categorias ativas, áreas
@@ -1518,7 +1525,7 @@
     isTerminal, trackingUrlOf, deliveryStatusLabel, canSendTracking, customerNoticeLabel, hoursSummary, hoursGroupedRows,
     isHttpsUrl, parseMoneyToCents, centsToInput, storeLink, originFromUrl, originLink, slugifyName,
     museInstruction, originLabel, museAppTarget, MUSE_APP_TARGETS,
-    hoursToRows, rowsToHours, WEEK_ORDER, WEEK_LABELS, orderStatusMeta, ORDER_ACTION_LABELS, orderActionLabel,
+    minimumProgress, hoursToRows, rowsToHours, WEEK_ORDER, WEEK_LABELS, orderStatusMeta, ORDER_ACTION_LABELS, orderActionLabel,
     ORDER_FILTERS, orderMatchesFilter, parseCsvCatalog,
     couponLabel, buildCouponInput, promotionPreviewCents,
     PROMOTION_TYPE_LABELS, promotionSummary, buildPromotionInput,

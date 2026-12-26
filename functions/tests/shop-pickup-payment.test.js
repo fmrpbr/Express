@@ -335,3 +335,18 @@ test("recusa retorno inválido, percentual sem repasse e retorno no Pix", async 
     { debit: { enabled: true, returnPolicy: "percent", feePayer: "store", feePercent: 5 } },
   ]) await assert.rejects(shop(auth, { action: "saveStore", input: { paymentConfig } }), /retorno/);
 });
+
+test("mínimo considera só produtos, em entrega e retirada", async () => {
+  for (const fulfillment of ["delivery", "pickup"]) {
+    const {shop, data} = setup();
+    const input = base({paymentMethod:"cash", fulfillment});
+    data.storefronts.loja1.minOrderCents = 5001;
+    const quote = await shop(null, {action:"quoteCart", input});
+    assert.equal(quote.belowMinOrderCents, 1);
+    assert.equal(quote.canOrder, false);
+    await assert.rejects(shop(null, {action:"createOrder", input}), /abaixo do valor mínimo/);
+    data.storefronts.loja1.minOrderCents = 5000;
+    const exact = await shop(null, {action:"quoteCart", input});
+    assert.equal(exact.canOrder, true);
+  }
+});
