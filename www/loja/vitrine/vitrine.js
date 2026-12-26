@@ -226,6 +226,27 @@ function render() {
 }
 
 /* ---------- Pedidos e perfil do cliente ---------- */
+let centralProfile = null;
+function expressToken() {
+  try { return localStorage.getItem(EXPRESS_TOKEN_KEY) || ""; } catch { return ""; }
+}
+const CENTRAL = "@express";
+function addressEntry(slug) {
+  return slug === CENTRAL ? centralProfile : profilesLoaded?.find(x => x.slug === slug);
+}
+async function saveAddresses(entry, addresses) {
+  if (entry.slug === CENTRAL) {
+    return callShop("updateExpressProfile", { expressToken: entry.token, addresses });
+  }
+  return callShop("updateCustomerProfile", { slug: entry.slug, customerToken: entry.token, addresses });
+}
+async function stopSharing() {
+  await callShop("revokeCrossStore", { expressToken: expressToken() });
+  localStorage.removeItem(EXPRESS_TOKEN_KEY);
+  for (const { slug, choice } of localChoices()) saveLocalChoice(slug, { ...choice, crossStore: false });
+  centralProfile = null;
+}
+
 function deviceTokens() {
   const out = [];
   try {
@@ -384,9 +405,19 @@ async function renderPerfil() {
   const box = $("perfil-conteudo");
   box.innerHTML = '<p class="muted">Buscando seu perfil neste aparelho…</p>';
   const profiles = await loadProfiles();
+  centralProfile = null;
+  const token = expressToken();
+  if (token) {
+    try {
+      const profile = await callShop("expressProfile", { expressToken: token });
+      centralProfile = { slug: CENTRAL, token, profile, store: { name: "Express Delivery · entre lojas" } };
+    } catch {
+      box.innerHTML = '<p class="muted">Não foi possível carregar o cadastro Express. Confira a conexão e tente novamente.</p>';
+    }
+  }
   const choices = localChoices();
   const favs = favoriteSlugs();
-  if (!profiles.length && !choices.length && !favs.length) {
+  if (!token && !profiles.length && !choices.length && !favs.length) {
     box.innerHTML = `<div class="empty"><div class="icon">${svg(ICON.user)}</div>
       <strong>Nenhum perfil guardado neste aparelho</strong><br>
       Ao pedir em uma loja, você escolhe uma única vez o que quer guardar.
@@ -394,7 +425,8 @@ async function renderPerfil() {
       acompanhado pelo código + telefone na aba Pedidos.</div>`;
     return;
   }
-  const first = profiles[0]?.profile;
+  const first = centralProfile?.profile || profiles[0]?.profile;
+  const addressBooks = centralProfile ? [centralProfile, ...profiles] : profiles;
   const allOrders = profiles.flatMap((p) =>
     (p.profile.orders?.length ? p.profile.orders
       : (p.profile.lastOrder ? [p.profile.lastOrder] : []))
@@ -422,6 +454,7 @@ async function renderPerfil() {
       ${badge ? `<span class="badge">${badge}</span>` : ""}
       <span class="chev">${svg(ICON.chev)}</span></summary>`;
   box.innerHTML = `
+    ${token && !centralProfile ? '<p role="status">Cadastro Express indisponível. Confira sua sessão e tente novamente.</p>' : ""}
     ${first ? `<article class="profile-head">
       <span class="profile-avatar" aria-hidden="true">${esc(initials(first.name))}</span>
       <span class="profile-who"><strong>${esc(first.name)}</strong>
@@ -439,7 +472,7 @@ async function renderPerfil() {
           : "<p>Nenhum pedido guardado. Peça em uma loja e permita guardar para ver o histórico aqui.</p>"}</div>
       </details>
       <details class="menu-item">${menuRow(ICON.pin, "Endereços salvos", "")}
-        <div class="menu-body">${profiles.length ? profiles.map((p) => `
+        <div class="menu-body">${addressBooks.length ? addressBooks.map((p) => `
           <h4>${esc(p.store?.name || p.slug)}</h4>
           ${(p.profile.addresses || []).map((a, i) =>
             `<details class="addr-item"><summary><strong>${esc(a.label || "Outro")}${a.isPrimary ? " · principal" : ""}</strong><br>
@@ -489,7 +522,7 @@ async function renderPerfil() {
       <div class="menu-item static">
         <p class="menu-title"><span class="menu-ico">${svg(ICON.shield)}</span>
           <span class="menu-label">Privacidade e consentimentos</span></p>
-        <p class="muted">Você escolheu uma única vez no fechamento. Aqui você muda quando quiser, com efeito imediato. Cada loja vê só a própria base.</p>
+        <p class="muted">Você escolheu uma única vez no fechamento. Aqui você muda quando quiser, com efeito imediato. A loja vê os dados do pedido. O cadastro fica na Express.</p>
         ${profiles.map((p) => { const c = consentOf(p); return `
           <h4>${esc(p.store?.name || p.slug)}</h4>
           ${switchRow(p.slug, "reuse", "Guardar meus dados nesta loja para pedir mais rápido", c.reuse, ICON.user)}
@@ -497,15 +530,16 @@ async function renderPerfil() {
         ${profiles.length ? (() => { const c = consentOf(profiles[0]); return `
           <h4>Express Delivery</h4>
           ${switchRow(profiles[0].slug, "expressOffers", "Receber ofertas da Express Delivery no WhatsApp", c.expressOffers, ICON.truck)}
-          ${switchRow(profiles[0].slug, "crossStore", "Usar meu último endereço em outras lojas da Express", c.crossStore, ICON.pin)}`; })()
+          ${switchRow(profiles[0].slug, "crossStore", "Usar meu endereço Express entre lojas", Boolean(centralProfile), ICON.pin)}`; })()
           : choices.map(({ slug, choice }) => `
           <h4>${esc(slug)} (neste aparelho)</h4>
           ${switchRow(slug, "reuse", "Guardar meus dados nesta loja para pedir mais rápido", choice.reuse, ICON.user)}
           ${switchRow(slug, "storeOffers", "Receber ofertas desta loja no WhatsApp", choice.storeOffers, ICON.chat)}
           ${switchRow(slug, "expressOffers", "Receber ofertas da Express Delivery no WhatsApp", choice.expressOffers, ICON.truck)}
-          ${switchRow(slug, "crossStore", "Usar meu último endereço em outras lojas da Express", choice.crossStore, ICON.pin)}`).join("")}
+          `).join("")}
+        ${!profiles.length && centralProfile ? switchRow(CENTRAL, "crossStore", "Usar meu endereço Express entre lojas", true, ICON.pin) : ""}
         <p class="profile-msg" aria-live="polite"></p>
-        ${profiles.length ? `<div class="btn-row">
+        ${addressBooks.length ? `<div class="btn-row">
           <button type="button" class="btn-soft" data-export-all>Baixar meus dados</button>
         </div>` : ""}
       </div>
@@ -615,11 +649,12 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (e.target.closest("[data-export-all]")) {
-    const entry = (profilesLoaded || [])[0];
-    if (!entry) return;
     try {
-      const data = await callShop("exportCustomerData",
-        { slug: entry.slug, customerToken: entry.token });
+      const data = {
+        express: centralProfile?.profile || null,
+        stores: await Promise.all((profilesLoaded || []).map(entry =>
+          callShop("exportCustomerData", { slug: entry.slug, customerToken: entry.token }))),
+      };
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob(
         [JSON.stringify(data, null, 2)], { type: "application/json" }));
@@ -632,6 +667,7 @@ document.addEventListener("click", async (e) => {
   if (e.target.closest("[data-delete-account]")) {
     if (!window.confirm("Apagar minha conta? Dados guardados, consentimentos e endereços serão apagados e pedidos encerrados anonimizados.")) return;
     try {
+      if (expressToken()) await stopSharing();
       for (const entry of profilesLoaded || []) {
         await callShop("deleteCustomerProfile",
           { slug: entry.slug, customerToken: entry.token });
@@ -653,13 +689,12 @@ document.addEventListener("click", async (e) => {
   if (addrDelete) {
     const form = addrDelete.closest("[data-addr-form]");
     const slug = form.dataset.addrForm;
-    const entry = (profilesLoaded || []).find((x) => x.slug === slug);
+    const entry = addressEntry(slug);
     if (!entry || !window.confirm("Apagar este endereço guardado?")) return;
     const addresses = (entry.profile.addresses || [])
       .filter((_, i) => i !== Number(addrDelete.dataset.addrDelete));
     try {
-      await callShop("updateCustomerProfile",
-        { slug, customerToken: entry.token, addresses });
+      await saveAddresses(entry, addresses);
       profilesLoaded = null; renderPerfil();
     } catch (error) { window.alert(error.message || "Não foi possível apagar agora."); }
     return;
@@ -725,6 +760,28 @@ document.addEventListener("change", async (e) => {
   const name = input.dataset.consent;
   const entry = (profilesLoaded || []).find((x) => x.slug === slug);
   const msg = document.querySelector(".profile-msg");
+  if (name === "crossStore") {
+    input.disabled = true;
+    try {
+      if (input.checked) {
+        const result = await callShop("enableExpressProfile", {
+          slug, customerToken: entry.token, crossStore: true,
+        });
+        localStorage.setItem(EXPRESS_TOKEN_KEY, result.expressToken);
+      } else {
+        if (!window.confirm("Remover os endereços compartilhados da Express? Os históricos das lojas serão mantidos.")) {
+          input.checked = true; return;
+        }
+        await stopSharing();
+      }
+      profilesLoaded = null;
+      await renderPerfil();
+    } catch (error) {
+      input.checked = !input.checked;
+      if (msg) msg.textContent = error.message || "Não foi possível alterar o compartilhamento.";
+    } finally { input.disabled = false; }
+    return;
+  }
   if (!entry) {
     // Sem perfil no servidor: a escolha vive só neste aparelho.
     const current = localChoices().find((x) => x.slug === slug)?.choice || {};
@@ -732,7 +789,7 @@ document.addEventListener("change", async (e) => {
     if (msg) msg.textContent = "Escolha salva neste aparelho.";
     return;
   }
-  const consent = { ...consentOf(entry), [name]: input.checked };
+  const consent = { ...consentOf(entry), crossStore: Boolean(centralProfile), [name]: input.checked };
   if (name === "reuse" && !input.checked &&
       !window.confirm("Desligar apaga endereços, favoritos e histórico guardados nesta loja. Continuar?")) {
     input.checked = true; return;
@@ -763,14 +820,16 @@ document.addEventListener("submit", async (e) => {
   try {
     if (nameForm) {
       const nome = String(new FormData(nameForm).get("nome") || "").trim();
-      for (const entry of profilesLoaded || []) {
-        await callShop("updateCustomerProfile",
-          { slug: entry.slug, customerToken: entry.token, name: nome });
+      if (centralProfile) {
+        await callShop("updateExpressProfile", { expressToken: centralProfile.token, name: nome });
+      } else {
+        const entry = profilesLoaded[0];
+        await callShop("updateCustomerProfile", { slug: entry.slug, customerToken: entry.token, name: nome });
       }
     } else {
       const slug = addrForm.dataset.addrForm;
       const index = Number(addrForm.dataset.addrIndex);
-      const entry = (profilesLoaded || []).find((x) => x.slug === slug);
+      const entry = addressEntry(slug);
       if (!entry) return;
       const data = new FormData(addrForm);
       const addresses = [...(entry.profile.addresses || [])];
@@ -783,10 +842,10 @@ document.addEventListener("submit", async (e) => {
         neighborhood: String(data.get("neighborhood") || ""),
         isPrimary: data.get("isPrimary") === "on",
       };
+      if (address.isPrimary) addresses.forEach((a, i) => { addresses[i] = { ...a, isPrimary: false }; });
       if (index >= 0) addresses[index] = address;
       else addresses.push(address);
-      await callShop("updateCustomerProfile",
-        { slug, customerToken: entry.token, addresses });
+      await saveAddresses(entry, addresses);
     }
     profilesLoaded = null;
     renderPerfil();

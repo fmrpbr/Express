@@ -205,13 +205,11 @@ test("consentimentos separados: reaproveitar, ofertas da loja e Express", async 
     "Guardar meus dados nesta loja para pedir mais rápido.");
   assert.match(byToken.consentFullText, /uma única vez/);
 
-  const byOrder = await shop(null, { action: "customerProfile", input: {
-    slug: "loja-exemplo", orderCode: order.code, phone: customer.phone,
-  } });
-  assert.equal(byOrder.profile.phone, "27999990001");
-  await assert.rejects(shop(null, { action: "customerProfile", input: {
-    slug: "loja-exemplo", orderCode: order.code, phone: "27999990002",
-  } }), /Pedido não encontrado/);
+  for (const action of ["customerProfile", "exportCustomerData", "updateCustomerProfile", "deleteCustomerProfile"]) {
+    await assert.rejects(shop(null, { action, input: {
+      slug: "loja-exemplo", orderCode: order.code, phone: customer.phone,
+    } }), /sessão do cliente/);
+  }
 });
 
 test("ofertas sem reaproveitamento não guarda endereço nem histórico", async () => {
@@ -237,7 +235,7 @@ test("retry idempotente não conta o pedido duas vezes na base", async () => {
   assert.equal(profile.summary.orders, 1);
 });
 
-test("dashboard lista, exporta só consentidos e registra envio com frequência", async () => {
+test("painel recebe somente métricas da própria loja, sem pesquisa nem exportação", async () => {
   const { shop } = setup();
   await shop(null, { action: "createOrder", input: orderWithConsent() });
   await shop(null, { action: "createOrder", input: orderInput({
@@ -247,22 +245,12 @@ test("dashboard lista, exporta só consentidos e registra envio com frequência"
   }) });
   const auth = { uid: "loja1" };
   const list = await shop(auth, { action: "listCustomers", input: {} });
-  assert.equal(list.customers.length, 2);
-  assert.equal(list.totals.offers, 1);
-  const exported = await shop(auth, { action: "exportCustomers", input: {} });
-  assert.equal(exported.count, 1);
-  assert.match(exported.csv, /Maria Exemplo/);
-  assert.doesNotMatch(exported.csv, /João Sem Oferta/);
-  const eligible = list.customers.find(item => item.canReceiveOffers);
-  const recorded = await shop(auth, { action: "recordCustomerOutreach", input: {
-    campaign: "Promoção da semana", customerIds: [eligible.id],
-  } });
-  assert.equal(recorded.recorded, 1);
-  const again = await shop(auth, { action: "recordCustomerOutreach", input: {
-    campaign: "Outra promoção", customerIds: [eligible.id],
-  } });
-  assert.equal(again.recorded, 0);
-  assert.match(again.skipped[0].reason, /7 dias/);
+  assert.deepEqual(list, { totals: { all: 2, new30: 2, returning: 0, frequent: 0, recent30: 2, inactive60: 0 } });
+  assert.deepEqual(await shop(auth, { action: "customerMetrics",
+    input: { search: "Maria", segment: "offers", storeUid: "loja3" } }), list);
+  for (const action of ["exportCustomers", "recordCustomerOutreach"]) {
+    await assert.rejects(shop(auth, { action, input: {} }), /não tem acesso/);
+  }
   await assert.rejects(
     shop({ uid: "sem-perfil" }, { action: "listCustomers", input: {} }),
     /não encontrado/i);
@@ -300,14 +288,12 @@ test("consentimento de ofertas expira em 12 meses e perfil em 24", async () => {
     action: "createOrder", input: orderWithConsent(),
   });
   setNow(NOW + 366 * 86400000);
-  const list = await shop({ uid: "loja1" },
-    { action: "listCustomers", input: { segment: "offers" } });
-  assert.equal(list.customers.length, 0);
+  const input = { slug: "loja-exemplo", customerToken: order.customerProfile.customerToken };
+  await assert.rejects(shop(null, { action: "customerProfile", input }), /expirada/);
+  const list = await shop({ uid: "loja1" }, { action: "customerMetrics" });
+  assert.equal(list.totals.inactive60, 1);
   setNow(NOW + 731 * 86400000);
-  const profile = await shop(null, { action: "customerProfile", input: {
-    slug: "loja-exemplo", orderCode: order.code, phone: customer.phone,
-  } });
-  assert.equal(profile.profile, null);
+  assert.equal((await shop({ uid: "loja1" }, { action: "customerMetrics" })).totals.all, 0);
 });
 
 test("endereços nomeados com principal, editar e apagar", async () => {
@@ -319,7 +305,7 @@ test("endereços nomeados com principal, editar e apagar", async () => {
   const proof = { slug: "loja-exemplo",
     customerToken: first.customerProfile.customerToken };
   await shop(null, { action: "createOrder", input: orderInput({
-    requestId: "req-trabalho",
+    requestId: "req-trabalho", customerToken: proof.customerToken,
     customer: { ...customer, street: "Av. Central", number: "900" },
     addressLabel: "Trabalho", customerConsent: consent(),
   }) });
@@ -354,16 +340,12 @@ test("outra loja só sugere com consentimento entre lojas e prova segura", async
   const semCross = await shop(null, { action: "createOrder",
     input: orderWithConsent() });
   assert.equal(data.shopExpressReuse, undefined);
-  const generic = await shop(null, { action: "crossStoreSuggestion",
-    input: { slug: "loja-vizinha", orderCode: semCross.code,
-      phone: customer.phone } });
-  assert.equal(generic.available, false);
-  assert.equal(generic.name, undefined);
-  assert.deepEqual(generic.crossStore.addresses, []);
+  await assert.rejects(shop(null, { action: "crossStoreSuggestion",
+    input: { slug: "loja-vizinha", orderCode: semCross.code, phone: customer.phone } }), /Telefone sozinho/);
 
   // Com crossStore: token Express do aparelho e sugestão na outra loja.
   const comCross = await shop(null, { action: "createOrder", input: orderInput({
-    requestId: "req-cross", addressLabel: "Casa",
+    requestId: "req-cross", customerToken: semCross.customerProfile.customerToken, addressLabel: "Casa",
     addressMakePrimary: true,
     customerConsent: consent({ crossStore: true }),
   }) });
@@ -382,11 +364,11 @@ test("outra loja só sugere com consentimento entre lojas e prova segura", async
   // Lojista da outra loja não vê o cofre nem endereços de outra loja.
   const merchant = await shop({ uid: "loja3" },
     { action: "listCustomers", input: {} });
-  assert.equal(merchant.customers.length, 0);
+  assert.equal(merchant.totals.all, 0);
   assert.doesNotMatch(JSON.stringify(merchant), /Rua das Flores/);
   // Pedido na outra loja com o endereço sugerido atualiza o último usado.
   await shop(null, { action: "createOrder", input: {
-    slug: "loja-vizinha", requestId: "req-vizinha",
+    slug: "loja-vizinha", requestId: "req-vizinha", expressToken,
     items: [{ productId: "prod1", qty: 1 }],
     customer: { ...customer, street: "Rua do Trabalho", number: "50" },
     neighborhood: "Guanabara", addressLabel: "Trabalho",
@@ -419,4 +401,48 @@ test("coordenada de GPS nunca é guardada no pedido nem no perfil", async () => 
   }) });
   const dump = JSON.stringify(data);
   assert.doesNotMatch(dump, /19\.820123|40\.273456|latitude|longitude/);
+});
+
+test("pedido visitante não assume perfil existente nem altera endereços", async () => {
+  const { data, shop } = setup();
+  const create = input => shop(null, { action: "createOrder", input });
+  const first = await create(orderWithConsent({ customerConsent: consent({ crossStore: true }) }));
+  const before = structuredClone([data.shopCustomers, data.shopExpressReuse]);
+  const guest = await create(orderWithConsent({ requestId: "visitante",
+    customerConsent: consent({ crossStore: true }) }));
+  assert.ok(guest.code);
+  assert.equal(guest.customerProfile.customerToken, undefined);
+  assert.equal(guest.customerProfile.crossStore.expressToken, undefined);
+  assert.deepEqual([data.shopCustomers, data.shopExpressReuse], before);
+  const { customerToken, crossStore: { expressToken } } = first.customerProfile;
+  const input = { slug: "loja-exemplo", customerToken };
+  assert.deepEqual((await shop(null, { action: "customerProfile", input })).crossStore.addresses, []);
+  assert.equal((await shop(null, { action: "customerProfile", input: { ...input, expressToken } })).crossStore.addresses.length, 1);
+  await shop(null, { action: "deleteCustomerProfile", input });
+  assert.deepEqual(data.shopExpressReuse, before[1]);
+});
+
+test("perfil central é opcional e independe da fidelidade e do histórico local", async () => {
+  const { data, shop } = setup();
+  const call = (action, input) => shop(null, { action, input });
+  const first = await call("createOrder", orderWithConsent());
+  const local = { slug: "loja-exemplo", customerToken: first.customerProfile.customerToken };
+  await assert.rejects(call("enableExpressProfile", local), /Confirme/);
+  const { expressToken } = await call("enableExpressProfile", { ...local, crossStore: true });
+  const shared = await call("expressProfile", { expressToken });
+  assert.equal(shared.addresses.length, 1);
+  assert.equal(shared.addresses[0].street, customer.street);
+  assert.equal(shared.tokenHashes, undefined);
+  const before = structuredClone(data.shopCustomers);
+  const updated = await call("updateExpressProfile", { expressToken, name: "Maria",
+    addresses: [{ ...shared.addresses[0], street: "Rua Nova", isPrimary: true }] });
+  assert.equal(updated.name, "Maria");
+  assert.deepEqual(data.shopCustomers, before);
+  const other = await call("crossStoreSuggestion", { slug: "loja-vizinha", expressToken });
+  assert.equal(other.lastAddress.street, "Rua Nova");
+  assert.equal(other.orders, undefined);
+  await call("revokeCrossStore", { expressToken });
+  await assert.rejects(call("expressProfile", { expressToken }), /expirada/);
+  assert.deepEqual(data.shopCustomers, before);
+  assert.equal((await call("customerProfile", local)).profile.summary.orders, 1);
 });

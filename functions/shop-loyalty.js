@@ -276,6 +276,9 @@ function createLoyalty(deps) {
     if (!createdWhileActive(cfg, order.createdAt || 0)) return none;
     const customerId = customers.customerIdFor(order.storeUid,
       order.customer.phone);
+    // Novos pedidos só contam quando o perfil consentido registrou o vínculo.
+    if (order.customerLinkVersion && !await read(
+      `shopCustomerOrders/${order.storeUid}/${customerId}/${order.id}`)) return none;
     const profile = await read(
       `shopCustomers/${order.storeUid}/${customerId}`);
     const reuse = profile?.consents?.reuse;
