@@ -128,6 +128,7 @@ function createTeam({db,read,transact,clock,approvedStore,storefrontBySlug,slugF
     }
     fail(action === "teamDesk","Operação inválida.");
     const desk = {name:member.name,role:roles[member.role].label,store:storefront.name};
+    desk.canPrepare = access(member,"prepare");
     if (access(member,"stock")) {
       const catalog = await read("catalogs/"+storeUid);
       desk.stock = Object.entries(catalog?.inventory?.items || {}).filter(([id,s]) => s.enabled && catalog.products?.[id])
@@ -142,12 +143,15 @@ function createTeam({db,read,transact,clock,approvedStore,storefrontBySlug,slugF
         const steps = buttons(member,o);
         if (!steps.length && !(o.status === "ready" && access(member,"prepare"))) continue;
         desk.orders.push({id:o.id,code:o.code,status:o.status,createdAt:o.createdAt,scheduledFor:o.scheduledFor || null,
+          confirmedAt:o.confirmedAt || o.pixConfirmedAt || o.createdAt,
+          preparingAt:o.preparingAt || null,readyAt:o.readyAt || null,prepMinutes:o.prepMinutes ?? 30,
           pickup:o.fulfillment === "pickup",steps,
           ...(access(member,"cash") ? {total:o.totalCents,method:o.payment?.label || "Pix"} : {}),
           items:(o.items || []).map(i=>({name:i.name,qty:i.qty,note:i.note || "",
             options:(i.options || []).map(v=>v.name),components:(i.components || []).map(v=>v.qty+" × "+v.name)}))});
       }
     }
+    desk.serverAt = clock();
     return desk;
   };
 }
