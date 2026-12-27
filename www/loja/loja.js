@@ -3571,9 +3571,95 @@ function adminMatches(store, filter) {
   return filter === "all" || store.approvalStatus === filter;
 }
 
+function watchHtml() {
+  const watching = dash.opsWatch;
+  const log = dash.watchLog || [];
+  const unread = log.filter(e => !e.read).length;
+  if (!watching?.size && !log.length) return "";
+  return `<section class="watch-feed" aria-label="Central de avisos">
+    <h3>Avisos da sessão · ${unread} por ler</h3>
+    <p class="fine">${watching?.size || 0} de 5 lojas em acompanhamento. Atualização a cada 5 minutos com esta tela visível.</p>
+    ${[...(watching || [])].map(([id,item]) => `<button type="button" class="btn-ghost" data-action="ops-watch" data-id="${esc(id)}">Parar · ${esc(item.name)}</button>
+      <p class="fine">${item.failed ? "Consulta falhou. Último dado disponível" : "Última consulta"} · ${esc(fmtDateTime(item.ops.at))}</p>`).join("")}
+    ${unread ? '<button type="button" class="btn-soft" data-action="watch-read">Marcar como lidos</button>' : ""}
+    <div role="log">${log.map(e=>`<p class="${e.read ? "fine" : "watch-new"}">${esc(fmtDateTime(e.at))} · ${esc(e.name)} · ${esc(e.message)}</p>`).join("") || "Sem mudanças registradas."}</div>
+  </section>`;
+}
+
+function logWatch(item, messages) {
+  const log = dash.watchLog ||= [];
+  for (const message of messages) log.unshift({name:item.name, message, at:Date.now()});
+  log.length = Math.min(40,log.length);
+}
+
+function redrawOps() {
+  const panel = dashPanel("aprovacoes")?.querySelector(".ops-report");
+  if (!panel) return;
+  const open = new Set([...panel.querySelectorAll(".ops-store[open]")].map(el=>el.dataset.uid));
+  const wrapper = document.createElement("div");
+  wrapper.innerHTML = operationsHtml();
+  for (const el of wrapper.querySelectorAll(".ops-store")) el.open = open.has(el.dataset.uid);
+  if (wrapper.firstElementChild) panel.replaceWith(wrapper.firstElementChild);
+}
+
+function toggleWatch(btn) {
+  if (!dash.isAdmin || dash.mode !== "real") return;
+  const id = btn.dataset.id;
+  const watching = dash.opsWatch ||= new Map();
+  if (!watching.delete(id)) {
+    if (watching.size >= 5) return toast("Pare uma loja antes de acompanhar outra.");
+    const store = dash.adminStores.find(s=>s.storeUid === id);
+    const ops = dash.opsReports?.get(id)?.ops;
+    if (!store || !ops) return;
+    const item = {name:store.name || store.slug, ops, due:Math.min(Date.now(),ops.at) + 300000};
+    watching.set(id,item);
+    logWatch(item,OrderDesk.watchChanges(null,ops));
+    startOrderPolling();
+  }
+  redrawOps();
+}
+
+async function pollWatches() {
+  const session = dash;
+  const active = () => session === dash && session?.isAdmin && session.mode === "real" &&
+    session.section === "aprovacoes" && !session.adminLoading && !document.hidden && !$("#view-lojista").hidden;
+  if (!active() || !session.opsWatch?.size || session.watchBusy ||
+      dashPanel("aprovacoes").querySelector('[data-action="ops-run"]:disabled')) return;
+  session.watchBusy = true;
+  let changed = false;
+  try {
+    for (const [id,item] of session.opsWatch) {
+      if (!active() || session.opsWatch?.get(id) !== item) break;
+      if (Date.now() < item.due) continue;
+      item.due = Date.now() + 300000;
+      let data;
+      try {
+        data = await callShop("adminStoreSales",{storeUid:id,operations:true});
+      } catch { data = null; }
+      if (session !== dash || session.opsWatch?.get(id) !== item) continue;
+      changed = true;
+      if (!data?.ops) {
+        if (!item.failed) logWatch(item,["Consulta indisponível"]);
+        item.failed = true;
+        continue;
+      }
+      const messages = OrderDesk.watchChanges(item.ops,data.ops);
+      if (item.failed) messages.push("Consulta restabelecida");
+      logWatch(item,messages);
+      if (messages.length && active()) toast("Novidades na central de avisos.");
+      item.failed = false;
+      item.ops = data.ops;
+      session.opsReports.set(id,data);
+    }
+  } finally {
+    session.watchBusy = false;
+    if (changed && active() && !dashPanel("aprovacoes").querySelector('[data-action="ops-run"]:disabled')) redrawOps();
+  }
+}
+
 function operationsHtml() {
   const shops = (dash.adminStores || []).filter(s => s.approvalStatus === "approved");
-  if (!shops.length) return "";
+  if (!shops.length) return dash.watchLog?.length ? `<div class="panel ops-report">${watchHtml()}</div>` : "";
   const reports = dash.opsReports || new Map();
   const pending = shops.filter(s => !reports.has(s.storeUid));
   const rows = shops.filter(s => reports.has(s.storeUid)).map(store => {
@@ -3587,7 +3673,7 @@ function operationsHtml() {
     if (o.late >= 3) warnings.push("Atrasos recorrentes");
     const change = o.previousGross ? ((data.grossCents / o.previousGross - 1) * 100)
       .toLocaleString("pt-BR",{maximumFractionDigits:1,signDisplay:"exceptZero"}) + "%" : "sem base percentual";
-    return {warnings, html:`<details class="ops-store">
+    return {warnings, html:`<details class="ops-store" data-uid="${esc(store.storeUid)}">
       <summary>${esc(store.name || store.slug)}<small>${warnings.join(" · ") || "Sem alertas nos indicadores"}</small></summary>
       <p>Pedidos aceitos · ${data.accepted} de ${data.orders}<br>Entregas · ${data.delivery} &nbsp; Retiradas · ${data.pickup}</p>
       <p>Bruto aceito com taxas <b>${centsMoney(data.grossCents)}</b><br>
@@ -3595,6 +3681,7 @@ function operationsHtml() {
       <p>${o.measured ? "Preparos acima do prazo · " + o.late + " de " + o.measured + " medidos" : "Sem preparos com prazo mensurável"}</p>
       <p>Pix expirados sem aviso de pagamento · ${o.expired}</p>
       <small>Consulta em ${esc(fmtDateTime(o.at))}</small>
+      <button type="button" class="btn-soft" data-action="ops-watch" data-id="${esc(store.storeUid)}">${dash.opsWatch?.has(store.storeUid) ? "Parar acompanhamento" : "Acompanhar a cada 5 min"}</button>
     </details>`};
   }).sort((a,b) => b.warnings.length - a.warnings.length);
   return `<div class="panel ops-report">
@@ -3605,6 +3692,7 @@ function operationsHtml() {
       ${rows.length ? '<button type="button" class="btn-ghost" data-action="ops-reset">Reiniciar análise</button>' : ""}
     </div>
     <p role="status" class="fine"></p>
+    ${watchHtml()}
     ${rows.map(r=>r.html).join("")}
     <details><summary>Como interpretar</summary>
       <p class="fine">Consulta manual dos pedidos criados nos últimos 30 dias, comparados aos 30 anteriores. O bruto inclui taxas. Três ou mais preparos acima do tempo previsto indicam recorrência. Só entram preparos com prazo positivo, início e conclusão registrados.</p>
@@ -3872,7 +3960,7 @@ async function loadAdminStores(more = false) {
   if (!(dash.mode === "real" && dash.isAdmin) || !callShop) return false;
   const session = dash;
   const request = session.adminRequest = {};
-  if (!more) { dash.adminFinance = null; dash.opsReports = null; dash.opsFailed = null; }
+  if (!more) { dash.adminFinance = null; dash.opsFailed = null; }
   dash.adminLoading = true; dash.adminError = null;
   renderSection("aprovacoes");
   try {
@@ -3883,11 +3971,24 @@ async function loadAdminStores(more = false) {
     dash.adminSummary = result?.summary;
     const combined = [...(more ? session.adminStores : []), ...(result.stores || [])];
     dash.adminStores = [...new Map(combined.map(store => [store.storeUid, store])).values()];
+    const approved = new Map(dash.adminStores.filter(s => s.approvalStatus === "approved")
+      .map(s => [s.storeUid,s]));
+    for (const [id,item] of dash.opsWatch || []) {
+      if (!approved.has(id)) {
+        dash.opsWatch.delete(id);
+        logWatch(item, ["Acompanhamento encerrado · loja fora da lista aprovada carregada"]);
+      } else item.name = approved.get(id).name || approved.get(id).slug;
+    }
+    for (const [id] of dash.opsReports || []) {
+      if (!approved.has(id) || (!more && !dash.opsWatch?.has(id))) dash.opsReports.delete(id);
+    }
     return true;
   } catch (error) {
     if (session !== dash || request !== dash.adminRequest) return false;
     console.warn("listStoreApprovals:", error?.code || error);
     dash.adminStores = []; dash.adminNext = dash.adminSummary = null;
+    dash.opsReports = dash.opsWatch = null;
+    dash.watchLog = [];
     dash.adminError = /permission-denied/.test(error?.code || "")
       ? "Esta conta não tem permissão de administrador para gerenciar lojas."
       : (error?.message || "Não foi possível buscar as lojas agora.");
@@ -3945,12 +4046,15 @@ function notifyNewOrders(orders) {
     const state = orderState(o);
     const previous = shopKnownOrderIds?.get(o.id);
     const done = !!o.delivery?.done || o.status === "completed";
-    current.set(o.id,{...state,done});
+    const reminder = OrderDesk.reminder(state,previous,Date.now());
+    current.set(o.id,{...state,done,...reminder});
     if (!shopKnownOrderIds || !alertAllowed(o)) continue;
     let message = "";
     if (previous && done && !previous.done) message = Modo.isPickupOrder(o) ? "Retirada concluída" : "Entrega concluída";
     else if (!previous && !["history","repasse"].includes(state.group)) message = "Novo pedido";
     else if (state.priority && (state.key !== previous?.key || state.priority > previous?.priority)) message = state.message;
+    else if (reminder.repeat && !silencedOrders.has(state.key))
+      message = (reminder.escalated ? "Prioridade máxima · " : "Lembrete · ") + state.message;
     if (!message) continue;
     const text = "#" + o.code + " · " + message;
     messages.push(text);
@@ -4080,6 +4184,7 @@ function startOrderPolling() {
   if (shopOrderPollTimer) return;
   const tick = () => {
     if (document.hidden) return;
+    if (dash?.opsWatch?.size) pollWatches();
     if (dash?.mode === "demo" && dash.section === "pedidos") renderPedidos();
     if (dash?.mode === "real" && !dash.adminOnly &&
         !Modo.slugFromUrl(location.search, location.pathname)) {
@@ -4333,8 +4438,14 @@ async function reloadMyStore() {
 }
 
 const dashActions = {
+  "ops-watch": toggleWatch,
+  "watch-read": () => { for (const entry of dash.watchLog || []) entry.read = true; redrawOps(); },
   "ops-run": runOperations,
-  "ops-reset": () => { dash.opsReports = null; dash.opsFailed = null; renderSection("aprovacoes"); },
+  "ops-reset": () => {
+    if (dash.opsWatch?.size && !confirm("Encerrar o acompanhamento e limpar os avisos desta sessão?")) return;
+    dash.opsReports = null; dash.opsFailed = null; dash.opsWatch = null; dash.watchLog = [];
+    renderSection("aprovacoes");
+  },
   "admin-more": () => loadAdminStores(true),
   "admin-plans": () => setDashSection("assinaturas"),
   "admin-finance": async btn => {
