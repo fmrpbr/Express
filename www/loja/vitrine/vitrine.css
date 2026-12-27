@@ -278,6 +278,8 @@ main{max-width:1090px;padding-inline:3%}
 
 /* Conta do cliente: celular + senha (Fabio, 2026-12-26) */
 #account-access{margin-top:14px}
+/* Um formulario por vez: display:grid nao pode vencer o hidden (print Fabio 2026-12-26) */
+#account-access [hidden]{display:none!important}
 #account-access h3,#account-access h4{margin:0}
 .account-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--soft);border-radius:999px;padding:5px}
 .account-tabs button{border:0;border-radius:999px;background:transparent;padding:10px;font-weight:800;color:var(--muted)}

@@ -87,6 +87,14 @@ test("sacola/cadastro: aceite único, conta celular+senha sem Google", () => {
   assert.match(html, /Aceitar e criar conta/);
   assert.match(html, /account\.bundle\.js\?v=conta-celular-senha-1/);
   assert.match(js, /customerAccount/);
+  // Um formulario por vez no Meu perfil (print Fabio 2026-12-26):
+  // display:grid da conta nao pode vencer o atributo hidden.
+  assert.match(css, /#account-access \[hidden\]\{display:none!important\}/);
+  assert.match(html, /id="account-register-form" class="account-form" hidden/);
+  assert.match(html, /id="account-reset-form" class="account-form" hidden/);
+  assert.match(html, /id="account-sms" class="account-form" hidden/);
+  assert.match(html, /id="account-session" hidden/);
+  assert.match(js, /\$\("account-reset-form"\)\.hidden = tab !== "reset"/);
   assert.match(register, /id="register-password"/);
 });
 
