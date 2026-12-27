@@ -1,0 +1,132 @@
+"use strict";
+window.ShopFinance = function(panel,{active,call,esc,money,parse,toast}) {
+  const root = document.createElement("div");
+  panel.replaceChildren(root);
+  let data, busy = false, monthly = false;
+  const alive = () => root.isConnected && active();
+  const types = {income:"Outra receita",expense:"Despesa",deposit:"Suprimento",withdrawal:"Sangria"};
+  const metric = (label,value) => `<div class="fin-row"><span>${label}</span><b>${value == null ? "Incompleto" : money(value)}</b></div>`;
+  const amount = (name,label) => `<label>${label}<input name="${name}" inputmode="decimal" placeholder="0,00" required></label>`;
+  const reason = '<label>Motivo<input name="reason" required maxlength="120"></label>';
+  const submit = label => `<button type="submit" class="btn-primary">${label}</button><p role="alert"></p>`;
+  const brDate = date => date.split("-").reverse().join("/");
+  function rows(t) {
+    return [
+      ["Recebimentos de pedidos",t.gross],["Pix",t.methods.pix],["Dinheiro",t.methods.cash],
+      ["Débito",t.methods.debit],["Crédito",t.methods.credit],["Outros meios",t.methods.other],
+      ["Frete cobrado já incluído",t.freight],["Adicional de pagamento já incluído",t.passed],
+      ["Custo do motoboy",t.courier],["Taxas absorvidas pela loja",t.fees],
+      ["Outras receitas",t.income],["Despesas",t.expense],["Saldo antes dos produtos",t.net],
+      ["Custo conhecido dos produtos",t.cost],["Resultado estimado",t.profit],
+      ["A receber por data do pedido",t.pending],["Cancelados pagos a conferir",t.cancelledPaid],
+      ["Maquininha incluída nas taxas absorvidas",t.cardFees],
+    ];
+  }
+  function report() {
+    const t = monthly ? data.monthly : data.daily;
+    const fields = rows(t);
+    root.querySelector("#fin-report").innerHTML = `
+      <div class="fin-switch"><button type="button" aria-pressed="${!monthly}">Dia</button>
+      <button type="button" aria-pressed="${monthly}">Mês</button></div>
+      <div class="fin-summary"><span>Resultado estimado · ${monthly ? brDate(data.date).slice(3) : brDate(data.date)}</span>
+        <strong>${t.profit == null ? "Custo incompleto" : money(t.profit)}</strong>
+        <small>${t.orders} ${t.orders === 1 ? "pedido recebido" : "pedidos recebidos"}</small></div>
+      ${t.unknown ? `<p role="status">${t.unknown} pedido(s) sem custo completo. O lucro fica indisponível para evitar uma estimativa inflada.</p>` : ""}
+      ${metric(...fields[0])}
+      <details><summary>Pagamentos e adicionais</summary>${fields.slice(1,8).map(r=>metric(...r)).join("")}${metric(...fields[17])}</details>
+      ${fields.slice(8,15).map(r=>metric(...r)).join("")}
+      <details><summary>Valores fora do resultado</summary>${fields.slice(15,17).map(r=>metric(...r)).join("")}
+      <p>Confira manualmente os reembolsos de pedidos cancelados.</p></details>
+      <p>Recebimentos pela data de confirmação. Custos de produtos pelo cadastro no pedido, sem custos extras das opções. A corrida já inclui o retorno. Confira o extrato da maquininha e lance apenas despesas ainda não descontadas.</p>
+      <button type="button" class="btn-ghost" id="fin-csv">Exportar resumo CSV</button>`;
+    root.querySelectorAll(".fin-switch button").forEach((b,i) => b.onclick = () => {monthly = !!i; report();});
+    root.querySelector("#fin-csv").onclick = () => {
+      const period = monthly ? data.date.slice(0,7) : data.date;
+      const csv = ["Período;Indicador;Valor (R$)", ...fields.map(([label,v]) =>
+        [period,label,v == null ? "Incompleto" : (v/100).toFixed(2).replace(".",",")].join(";"))].join("\r\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(["\ufeff",csv],{type:"text/csv;charset=utf-8"}));
+      a.download = "financeiro-"+period+".csv";
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+    };
+  }
+  function render() {
+    const c = data.closed;
+    root.innerHTML = `<div class="panel-head"><h2 class="sec-title">Financeiro</h2><button class="btn-ghost" type="button" id="fin-reload">Atualizar</button></div>
+      <label>Data de referência<input id="fin-date" type="date" lang="pt-BR" min="2000-01-01" max="${data.today}" value="${data.date}"></label>
+      ${data.changed ? '<p class="fin-warning" role="alert">Os valores mudaram após o fechamento. Confira e reabra o dia para conciliar.</p>' : ""}
+      <div class="panel" id="fin-report"></div>
+      <h3>Caixa de ${brDate(data.date)}</h3>
+      <p>Caixa físico em dinheiro. O fechamento não interrompe vendas.</p>
+      ${c ? `<div class="panel"><h3>Fechado</h3>${metric("Abertura",c.opening)}${metric("Esperado",c.expected)}
+        ${metric("Contado",c.counted)}${metric("Diferença",c.difference)}
+        <details><summary>Reabrir caixa</summary><form data-fin="reopenRegister">${reason}${submit("Reabrir dia")}</form></details></div>` :
+      `<details class="panel"><summary>Registrar movimentação</summary>
+        <form data-fin="financeEntry">
+        <label>Tipo<select name="type">${Object.entries(types).map(([id,v])=>`<option value="${id}">${v}</option>`).join("")}</select></label>
+        <label>Descrição<input name="label" maxlength="100" required placeholder="Sem dados pessoais"></label>
+        ${amount("amount","Valor (R$)")}
+        <label>Origem<select name="cash"><option value="no">Fora do caixa físico</option><option value="yes">Dinheiro do caixa</option></select></label>
+        <p>Suprimento e sangria só alteram o dinheiro físico. Para pagar em espécie uma corrida já descontada, use sangria.</p>
+        ${submit("Registrar")}</form></details>
+      <details class="panel"><summary>Fechar caixa</summary>
+        <form data-fin="closeRegister">${metric("Movimento em dinheiro",data.daily.drawer)}
+        ${amount("opening","Saldo inicial (R$)")}${amount("counted","Dinheiro contado (R$)")}
+        <output></output>${submit("Confirmar fechamento")}</form></details>`}
+      <div class="panel"><h3>Movimentações do dia</h3>
+      ${data.entries.map(e=>`<article>${metric(esc(e.label),e.amount)}
+        <small>${types[e.type]} · ${e.cash ? "Dinheiro" : "Fora do caixa"}</small>
+        ${e.voidedAt ? `<p>Estornado · ${esc(e.reason)}</p>` : c ? "" :
+          `<details><summary>Estornar</summary><form data-fin="voidFinanceEntry" data-id="${esc(e.id)}">${reason}${submit("Confirmar estorno")}</form></details>`}</article>`).join("") || "<p>Sem lançamentos manuais.</p>"}</div>`;
+    report();
+    root.querySelector("#fin-reload").onclick = () => load(data.date);
+    root.querySelector("#fin-date").onchange = e => { if (e.target.value) load(e.target.value); };
+    const entry = root.querySelector("[data-fin=financeEntry]");
+    if (entry) entry.elements.type.onchange = () => {
+      const fixed = ["deposit","withdrawal"].includes(entry.elements.type.value);
+      entry.elements.cash.disabled = fixed;
+      if (fixed) entry.elements.cash.value = "yes";
+    };
+    const close = root.querySelector("[data-fin=closeRegister]");
+    if (close) close.oninput = () => {
+      const start = parse(close.elements.opening.value), count = parse(close.elements.counted.value);
+      const expected = start + data.daily.drawer;
+      close.querySelector("output").innerHTML = start == null ? "" : metric("Esperado",expected) +
+        (count == null ? "" : metric("Diferença",count-expected));
+    };
+  }
+  async function load(date) {
+    root.innerHTML = '<p role="status">Consultando o financeiro…</p>';
+    try {
+      data = await call("financeReport",date ? {date} : {});
+      if (alive()) render();
+    } catch {
+      if (!alive()) return;
+      root.innerHTML = '<p role="alert">Não foi possível consultar os valores.</p><button class="btn-ghost" type="button">Voltar a hoje</button>';
+      root.querySelector("button").onclick = () => load();
+    }
+  }
+  root.onsubmit = async e => {
+    e.preventDefault();
+    if (busy || !alive()) return;
+    const f = e.target, action = f.dataset.fin;
+    const v = Object.fromEntries(new FormData(f));
+    const input = {date:data.date,revision:data.revision,stamp:data.stamp};
+    if (v.reason) input.reason = v.reason;
+    if (f.dataset.id) input.id = f.dataset.id;
+    if (action === "financeEntry") Object.assign(input,{label:v.label,type:v.type,cash:f.elements.cash.value==="yes"});
+    for (const k of ["amount","opening","counted"]) if (k in v) {
+      input[k] = /^\d+([.,]\d{1,2})?$/.test(v[k].trim()) ? parse(v[k]) : null;
+      if (input[k] == null) { f.querySelector("[role=alert]").textContent = "Informe valores como 25,90."; return; }
+    }
+    busy = root.inert = true;
+    try {
+      await call(action,input);
+      if (alive()) { toast("Registro salvo."); await load(data.date); }
+    } catch (error) {
+      f.querySelector("[role=alert]").textContent = error.message || "Atualize e confira antes de tentar novamente.";
+    } finally { busy = root.inert = false; }
+  };
+  load();
+};

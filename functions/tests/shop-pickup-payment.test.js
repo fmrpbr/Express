@@ -475,3 +475,96 @@ test("estoque: combo com item avulso respeita o saldo na cotação e na reserva"
   await shop(auth,{action:"rejectOrder",input:{orderId:result.id}});
   assert.equal(balance(),3);
 });
+
+test("financeiro: só recebidos, custo histórico privado e confirmação de retirada",async () => {
+  const {shop,order,save} = await stocked(3);
+  const report = () => shop(auth,{action:"financeReport"});
+  const created = await order();
+  assert.equal(created.productCost,undefined);
+  const initial = await report();
+  assert.equal(initial.daily.pending,5000);
+  assert.equal(initial.daily.gross,0);
+  await save({revision:2,quantity:1,costCents:1800});
+  const input = {orderId:created.id};
+  await shop(auth,{action:"markReady",input});
+  await shop(auth,{action:"markPickedUp",input});
+  const {daily,monthly} = await report();
+  assert.equal(daily.cost,2350);
+  assert.equal(daily.drawer,5000);
+  assert.equal(daily.profit,2650);
+  assert.deepEqual(daily,monthly);
+  assert.equal(daily.pending,0);
+  assert.equal((await shop(null,{action:"orderStatus",input:{code:created.code,phone:customer.phone}})).productCost,undefined);
+});
+test("financeiro: caixa físico, estorno, diferença e reabertura auditável",async () => {
+  const {shop,data} = setup();
+  const call = (action,input={}) => shop(auth,{action,input});
+  const entry = {type:"expense",cash:true,label:"Limpeza",amount:500,revision:0};
+  await call("financeEntry",entry);
+  await assert.rejects(call("financeEntry",entry),/alterado/);
+  await call("financeEntry",{...entry,type:"income",cash:false,amount:1500,revision:1});
+  await call("financeEntry",{...entry,type:"deposit",amount:10000,revision:2});
+  await call("financeEntry",{...entry,type:"withdrawal",amount:1000,revision:3});
+  const report = await call("financeReport");
+  assert.equal(report.daily.drawer,8500);
+  assert.equal(report.daily.profit,1000);
+  await call("closeRegister",{revision:4,stamp:report.stamp,opening:100,counted:8550});
+  const closed = await call("financeReport");
+  assert.equal(closed.closed.difference,-50);
+  assert.equal(closed.changed,false);
+  await assert.rejects(call("financeEntry",{...entry,revision:5}),/fechado/);
+  await call("reopenRegister",{revision:5,reason:"Corrigir despesa"});
+  await call("voidFinanceEntry",{id:"e0",revision:6,reason:"Duplicidade"});
+  assert.equal((await call("financeReport")).daily.profit,1500);
+  assert.equal(data.shopFinance.loja1["2026-12"][report.date].history.r5.difference,-50);
+  await assert.rejects(call("voidFinanceEntry",{id:"e0",revision:7,reason:"De novo"}),/indisponível/);
+});
+test("financeiro: divergência de vendas durante e após fechamento",async () => {
+  const {shop,data} = setup();
+  const call = (action,input={}) => shop(auth,{action,input});
+  const original = await call("financeReport");
+  const close = {revision:0,stamp:original.stamp,opening:0,counted:0};
+  data.shopOrders = {a:{storeUid:"loja1",createdAt:NOW,pixStatus:"confirmed",confirmedAt:NOW,totalCents:3000,
+    deliveryFeeCents:500,courierFeeCents:800,paymentFeeCents:150,payment:{method:"pix",storeFeeCostCents:100}}};
+  await assert.rejects(call("closeRegister",close),/vendas mudaram/);
+  const update = await call("financeReport");
+  assert.equal(update.daily.net,2100);
+  assert.equal(update.daily.unknown,1);
+  assert.equal(update.daily.profit,null);
+  await call("closeRegister",{...close,stamp:update.stamp});
+  data.shopOrders.a.status="cancelled";
+  const after = await call("financeReport");
+  assert.equal(after.changed,true);
+  assert.equal(after.daily.cancelledPaid,3000);
+  assert.equal(after.closed.totals.gross,3000);
+});
+test("financeiro: validação de data, loja e valor",async () => {
+  const {shop} = setup();
+  for (const action of ["financeReport","financeEntry","closeRegister","reopenRegister","voidFinanceEntry"]) {
+    await assert.rejects(shop(null,{action}),/Entre/);
+    await assert.rejects(shop({uid:"outra"},{action}),/Perfil/);
+  }
+  await assert.rejects(shop(auth,{action:"financeReport",input:{date:"2026-02-30"}}),/Data/);
+  await assert.rejects(shop(auth,{action:"financeEntry",input:{type:"income",label:"Venda",cash:false,amount:-1,revision:0}}),/Valor/);
+});
+test("financeiro: virada de dia em Brasília, CMV de combo e custo zero conhecido",()=>{
+  const {summarize,captureCost} = require("../shop-finance");
+  const cost = captureCost([{qty:2,components:[{productId:"a",qty:3},{productId:"b",qty:1}]}],
+    {items:{a:{costCents:100},b:{costCents:0}}});
+  assert.deepEqual(cost,{known:600,missing:0});
+  const o = {createdAt:NOW,pixConfirmedAt:Date.parse("2026-12-21T02:59:00Z"),
+    pixStatus:"confirmed",totalCents:1000,productCost:cost};
+  assert.equal(summarize([o],{},"2026-12-20").profit,400);
+  assert.equal(summarize([o],{},"2026-12-21").gross,0);
+});
+test("financeiro: separa taxa absorvida da repassada sem duplicar custo de retorno",()=>{
+  const {summarize} = require("../shop-finance");
+  const order = {createdAt:NOW,status:"dispatched",totalCents:7000,deliveryFeeCents:700,
+    courierFeeCents:1200,paymentFeeCents:300,productCost:{known:2000,missing:0},
+    payment:{method:"credit",status:"confirmed",confirmedAt:NOW,storeFeeCostCents:100,returnPricing:{costCents:500}}};
+  const t = summarize([order],{},"2026-12");
+  assert.equal(t.profit,3700);
+  assert.equal(t.cardFees,100);
+  assert.equal(t.passed,300);
+  assert.equal(t.drawer,0);
+});
