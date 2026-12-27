@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /loja/vitrine/
+Allow: /cadastro/
+Allow: /termos/
+Allow: /privacidade/
+Disallow: /loja/
+Disallow: /rastreio/
+Disallow: /webhook/
+
+Sitemap: https://www.expressentregas.com.br/sitemap.xml
