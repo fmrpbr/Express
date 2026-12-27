@@ -53,6 +53,7 @@
 .hero-stat b{font-size:19px;line-height:1.05;font-weight:900;color:#242424;font-variant-numeric:tabular-nums}
 .hero-stat small{font-size:8px;line-height:1.1;font-weight:900;letter-spacing:.025em;color:#777;white-space:nowrap}
 .hero-stat.online b,.hero-stat.available b{color:#07965B}
+.hero-pilot-note{margin:0;font-size:12px;line-height:1.45;color:#555}
 .hero-stat.busy b{color:#D97706}
 .hero-stat.offline b{color:#858585}
 .hero-alerts{height:34px;min-width:0;display:flex;align-items:center;gap:9px;padding:0 10px;border-radius:10px;background:#242424;color:#fff;overflow:hidden}
@@ -936,20 +937,21 @@
           </div>
         </div>
         <div class="hero-top">
-          <div class="hero-clock"><small id="hero-date">DATA ATUAL</small><b id="hero-time">--:--</b></div>
-          <div class="hero-weather">
+          <div class="hero-clock" id="hero-clock" hidden><small id="hero-date"></small><b id="hero-time"></b></div>
+          <div class="hero-weather" id="hero-weather" hidden>
             <span class="hero-weather-icon" id="hero-weather-icon">⛅</span>
-            <div class="hero-weather-copy"><b id="hero-weather-temp">--°</b><small id="hero-weather-desc">CLIMA ARACRUZ</small></div>
+            <div class="hero-weather-copy"><b id="hero-weather-temp"></b><small id="hero-weather-desc">CLIMA ARACRUZ</small></div>
           </div>
-          <div class="hero-inline-availability" aria-label="Situação dos motoboys"><span>Disponíveis <b id="hero-inline-available">0</b></span><span>Ocupados <b id="hero-inline-occupied">0</b></span></div>
-          <div class="hero-total"><b id="hero-total">0</b><small>MOTOBOYS</small></div>
+          <div class="hero-inline-availability" id="hero-inline-availability" aria-label="Situação dos motoboys" hidden><span>Disponíveis <b id="hero-inline-available">0</b></span><span>Ocupados <b id="hero-inline-occupied">0</b></span></div>
+          <div class="hero-total" id="hero-total-box" hidden><b id="hero-total">0</b><small>MOTOBOYS</small></div>
         </div>
-        <div class="hero-stats" aria-label="Situação dos motoboys">
+        <div class="hero-stats" id="hero-stats" aria-label="Situação dos motoboys" hidden>
           <div class="hero-stat online"><b id="hero-online">0</b><small title="Sessão ativa no Express">ONLINE</small></div>
           <div class="hero-stat available"><b id="hero-available">0</b><small title="Motoboys que ativaram o recebimento de ofertas e estão sem corridas ou reservas">DISPONÍVEIS</small></div>
           <div class="hero-stat busy"><b id="hero-busy">0</b><small>OCUPADOS</small></div>
           <div class="hero-stat offline"><b id="hero-offline">0</b><small title="Sem sessão ativa. O motoboy ainda pode estar disponível para ofertas.">OFFLINE</small></div>
         </div>
+        <p class="hero-pilot-note" id="hero-pilot-note">Fase piloto em Aracruz: lojistas e motoboys participantes são aprovados pela equipe Express.</p>
         <div class="hero-alerts" aria-label="Avisos recentes">
           <span class="hero-alert-tag">ALERTAS</span>
           <div class="hero-alert-window" aria-live="polite"><div class="hero-alert-track" id="hero-alert-track"><span>SEM AVISOS NO MOMENTO</span></div></div>
@@ -2333,6 +2335,8 @@
     const timeNode = document.getElementById("hero-time");
     if (dateNode) dateNode.textContent = now.toLocaleDateString("pt-BR", { weekday:"short", day:"2-digit", month:"short" }).toLocaleUpperCase("pt-BR");
     if (timeNode) timeNode.textContent = now.toLocaleTimeString("pt-BR", { hour:"2-digit", minute:"2-digit" });
+    const clockBox = document.getElementById("hero-clock");
+    if (clockBox && timeNode?.textContent) clockBox.hidden = false;
     const nightNotice = document.getElementById("app-quiet-hours");
     nightNotice.hidden = !window.Capacitor?.isNativePlatform?.() || !currentUser || !accountAllowed() ||
       !NotificationPolicy.quietHours(now.getTime());
@@ -2544,12 +2548,21 @@
       const node = document.getElementById(id);
       if (node) node.textContent = String(value);
     });
+    const showCounters = online > 0;
+    for (const id of ["hero-stats","hero-inline-availability","hero-total-box"]) {
+      const box = document.getElementById(id);
+      if (box) box.hidden = !showCounters;
+    }
+    const pilotNote = document.getElementById("hero-pilot-note");
+    if (pilotNote) pilotNote.hidden = showCounters;
     const weather = data.weather || {};
+    const weatherBox = document.getElementById("hero-weather");
+    if (weatherBox) weatherBox.hidden = weather.unavailable || weather.temperature == null;
     const icon = document.getElementById("hero-weather-icon");
     const temp = document.getElementById("hero-weather-temp");
     const desc = document.getElementById("hero-weather-desc");
     if (icon) icon.textContent = weather.unavailable ? "⛅" : weatherLabel(weather.code || 0)[0];
-    if (temp) temp.textContent = weather.unavailable || weather.temperature == null ? "--°" : weather.temperature + "°";
+    if (temp) temp.textContent = weather.unavailable || weather.temperature == null ? "" : weather.temperature + "°";
     if (desc) desc.textContent = weather.unavailable ? "CLIMA INDISPONÍVEL" : (weatherLabel(weather.code || 0)[1] + " · MÁX " + weather.max + "° MÍN " + weather.min + "°");
     const track = document.getElementById("hero-alert-track");
     if (track) {

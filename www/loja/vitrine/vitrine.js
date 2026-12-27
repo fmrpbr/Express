@@ -71,7 +71,7 @@ let category = "";
 let profilesLoaded = null; // [{slug, token, store, profile, expressOffers, crossStore}]
 
 const logo = (st) => st.logoUrl
-  ? `<img class="logo" src="${esc(st.logoUrl)}" alt="" loading="lazy">`
+  ? `<img class="logo" src="${esc(st.logoUrl)}" alt="Logo de ${esc(st.name)}" loading="lazy">`
   : `<span class="avatar" aria-hidden="true">${esc((st.name || "?").slice(0, 2).toUpperCase())}</span>`;
 
 /* Retirada/pagamentos resumidos da loja (marketplace do servidor;
@@ -243,7 +243,11 @@ function render() {
           data-fav="${esc(st.slug)}" aria-pressed="${favoriteSlugs().includes(st.slug)}"
           aria-label="Favoritar ${esc(st.name)}">${svg(ICON.heart)}</button>
         <span class="chev">${svg(ICON.chev)}</span></div>`).join("")
-    : `<p class="muted">Nenhuma loja real aprovada encontrada${category ? ` em ${esc(category)}` : ""}. Novas lojas aparecem aqui após aprovação.</p>`;
+    : stores.length && filter === "abertas" && !q && !category
+      ? `<div class="state-box"><strong>Nenhuma loja aberta agora em Aracruz</strong><p>As lojas aprovadas aparecem aqui com o horário de funcionamento. Tem uma loja na cidade?</p><a class="btn state-cta" href="/cadastro/">Cadastrar minha loja</a></div>`
+      : stores.length
+        ? `<div class="state-box"><strong>Nenhuma loja encontrada${category ? ` em ${esc(category)}` : ""}</strong><p>Tente outra busca ou categoria.</p></div>`
+        : `<div class="state-box"><strong>Nenhuma loja aberta agora em Aracruz</strong><p>Novas lojas aparecem aqui após aprovação. Tem uma loja na cidade?</p><a class="btn state-cta" href="/cadastro/">Cadastrar minha loja</a></div>`;
   document.querySelectorAll("[data-filter]").forEach((b) =>
     b.setAttribute("aria-pressed", String(b.dataset.filter === filter && (filter || !category))));
   document.querySelectorAll("[data-cat]").forEach((b) =>
@@ -961,6 +965,7 @@ function showView(name) {
 }
 
 async function load() {
+  $("lista").innerHTML = '<p class="muted" role="status">Carregando lojas de Aracruz…</p>';
   try {
     const d = await callShop("marketplace", {});
     stores = d.stores || [];
@@ -992,12 +997,13 @@ async function load() {
          <span class="icon">${svg(iconFor(c))}</span>${esc(c)}</button>`).join("");
     render();
   } catch {
-    $("lista").innerHTML = '<p class="muted">Vitrine indisponível agora. Tente recarregar em instantes.</p>';
+    $("lista").innerHTML = `<div class="state-box" role="alert"><strong>Não foi possível carregar as lojas agora</strong><p>Confira sua conexão e tente novamente.</p><button type="button" class="btn state-cta" data-retry-vitrine>Tentar novamente</button></div>`;
     rail($("top"), []);
   }
 }
 
 document.addEventListener("click", async (e) => {
+  if (e.target.closest("[data-retry-vitrine]")) { load(); return; }
   const viewBtn = e.target.closest("[data-view]");
   if (viewBtn) { showView(viewBtn.dataset.view); return; }
 
@@ -1321,6 +1327,7 @@ async function finishAccountResult(result, message) {
   accountStatus(message || "Conta conectada neste aparelho.");
 }
 document.addEventListener("click", async (e) => {
+  if (e.target.closest("[data-retry-vitrine]")) { load(); return; }
   const tab = e.target.closest("[data-account-tab]");
   if (tab) { setAccountTab(tab.dataset.accountTab); accountStatus(""); return; }
   if (e.target.closest("#account-forgot")) {

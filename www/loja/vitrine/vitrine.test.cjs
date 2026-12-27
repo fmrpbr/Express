@@ -176,5 +176,30 @@ test("cadastro antigo reconhecido nao parece deslogado (Fabio 2026-12-26)", () =
   assert.match(js, /Aceitar e criar senha/);
   assert.match(js, /renderAccount\(centralProfile\?\.profile \|\| profiles\[0\]\?\.profile/);
   assert.match(js, /legacyProfile\.name/);
-  assert.match(html, /vitrine\.js\?v=conta-antiga-reconhecida-1/);
+  assert.match(html, /vitrine\.js\?v=auditoria-vitrine-1/);
+});
+
+test("auditoria 2026-12-26: titulo lojas, estados, rodape legal e SEO", () => {
+  assert.match(html, /<h1 class="discovery-title">Lojas de Aracruz<\/h1>/);
+  assert.match(html, /rel="canonical" href="https:\/\/www\.expressentregas\.com\.br\/loja\/vitrine\/"/);
+  assert.match(html, /property="og:title"/);
+  assert.match(html, /<noscript>/);
+  assert.match(html, /Dimension Solutions LTDA · CNPJ 67\.731\.179\/0001-28/);
+  assert.match(html, /href="\.\.\/\.\.\/termos\/"/);
+  assert.match(html, /href="\.\.\/\.\.\/privacidade\/"/);
+  assert.match(html, /wa\.me\/5527997042327/);
+  assert.match(html, /href="\.\.\/">Entrar como lojista/);
+  assert.match(html, /href="\/cadastro\/">Cadastrar minha loja/);
+  assert.match(js, /Nenhuma loja aberta agora em Aracruz/);
+  assert.match(js, /data-retry-vitrine/);
+  assert.match(js, /Carregando lojas de Aracruz/);
+  assert.match(css, /\.view\[hidden\]\{display:none!important\}/);
+  assert.match(css, /@media\(max-width:380px\)/);
+  const robots = fs.readFileSync(path.join(__dirname, "..", "..", "robots.txt"), "utf8");
+  assert.match(robots, /Allow: \/loja\/vitrine\//);
+  assert.match(robots, /Disallow: \/rastreio\//);
+  const sitemap = fs.readFileSync(path.join(__dirname, "..", "..", "sitemap.xml"), "utf8");
+  assert.match(sitemap, /loja\/vitrine\//);
+  assert.match(sitemap, /cadastro\//);
+  assert.doesNotMatch(sitemap, /rastreio|aba=perfil/);
 });

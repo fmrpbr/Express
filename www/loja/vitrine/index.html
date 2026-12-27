@@ -4,19 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#e74802">
-<title>Express Delivery — lojas de Aracruz</title>
+<title>Lojas de Aracruz — Express Delivery, da Express Entregas</title>
+<meta name="robots" content="index,follow">
+<link rel="canonical" href="https://www.expressentregas.com.br/loja/vitrine/">
+<meta property="og:type" content="website"><meta property="og:locale" content="pt_BR">
+<meta property="og:title" content="Lojas de Aracruz — Express Delivery">
+<meta property="og:description" content="Peça das lojas de Aracruz na Express Delivery, a vitrine da Express Entregas: Pix direto para a loja.">
+<meta property="og:url" content="https://www.expressentregas.com.br/loja/vitrine/">
+<meta property="og:image" content="https://www.expressentregas.com.br/cadastro/assets/express-icon.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="../manifest.webmanifest">
 <script defer src="../pwa.js"></script>
-<meta name="description" content="Peça das lojas de Aracruz na Express Delivery: Pix direto para a loja.">
+<meta name="description" content="Lojas de Aracruz na Express Delivery, a vitrine da Express Entregas: peça pelo link, Pix direto para a loja e entrega local.">
 <link rel="icon" href="../express-delivery-logo.svg">
-<link rel="stylesheet" href="vitrine.css?v=perfil-conta-limpa-1">
+<link rel="stylesheet" href="vitrine.css?v=auditoria-vitrine-1">
 <link rel="stylesheet" href="../experience.css?v=5-central-min">
 </head>
 <body>
 <header class="top">
   <div class="brand">
     <svg class="speed" viewBox="0 0 48 40" aria-hidden="true"><path d="M19 13C22 -1 35 -1 35 13M9 15h19M2 21h16M8 27h16M5 33h12" stroke-width="3"/><path fill="currentColor" d="M14 13h30l-3 22q-.5 3-4 3H11l1-4h20l2-17H14z"/></svg>
-    <div><strong>Express Delivery</strong><small>3.0 Experience</small></div>
+    <div><strong>Express Delivery</strong><small>vitrine da Express Entregas</small></div>
     <button data-view="pedidos" aria-label="Acompanhar pedidos"><svg viewBox="0 0 24 24"><path d="M4 18h16l-2-4V9a6 6 0 0 0-12 0v5zM10 21h4M12 2v1"/></svg></button>
     <button data-view="perfil" aria-label="Abrir perfil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-8 16-8 16 0q-8 3-16 0Z"/></svg></button>
   </div>
@@ -30,7 +38,7 @@
 <main>
   <section id="view-inicio" class="view">
     <div class="hero">
-      <h1 class="discovery-title">O que você deseja pedir hoje?</h1>
+      <h1 class="discovery-title">Lojas de Aracruz</h1><p class="hero-sub">O que você deseja pedir hoje? Peça pelo link, sem baixar aplicativo.</p>
       <div class="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="busca" type="search" placeholder="Buscar loja, produto ou categoria" aria-label="Buscar loja, produto ou categoria">
@@ -64,7 +72,8 @@
         <h2 id="titulo-lojas">Lojas em Aracruz</h2>
         <button id="todas">Ver todas <span>›</span></button>
       </div>
-      <div id="lista" class="list"><p class="muted">Carregando lojas reais aprovadas…</p></div>
+      <div id="lista" class="list" aria-live="polite"><p class="muted" role="status">Carregando lojas de Aracruz…</p></div>
+      <noscript><div class="state-box"><strong>Lojas de Aracruz na Express Delivery</strong><p>Para ver as lojas aprovadas e fazer seu pedido, ative o JavaScript neste navegador. Tem uma loja em Aracruz? <a href="/cadastro/">Cadastre sua loja</a>.</p></div></noscript>
     </section>
 
     <details class="more-info">
@@ -180,6 +189,13 @@
   </section>
 </main>
 
+<footer class="site-footer">
+  <p><strong>Express Delivery</strong> é a vitrine de lojas da <strong>Express Entregas</strong>, em fase de testes em Aracruz. Aparecem somente lojas reais aprovadas; a loja de demonstração fica separada e identificada.</p>
+  <p class="links"><a href="../">Entrar como lojista</a> · <a href="/cadastro/">Cadastrar minha loja</a> · <a href="../../termos/">Termos de uso</a> · <a href="../../privacidade/">Privacidade</a> · <a href="https://wa.me/5527997042327" target="_blank" rel="noopener">Contato no WhatsApp (27) 99704-2327</a></p>
+  <p>Dimension Solutions LTDA · CNPJ 67.731.179/0001-28 · Aracruz/ES</p>
+  <p>Sua conta guarda nome, celular e endereço para finalizar pedidos. Veja como tratamos esses dados na <a href="../../privacidade/">Política de Privacidade</a> e nos <a href="../../termos/">Termos de uso</a>.</p>
+</footer>
+
 <nav class="bottom" aria-label="Navegação da Express Delivery">
   <button type="button" data-view="inicio" aria-current="page">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 11 8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1Z"/></svg>
@@ -203,6 +219,6 @@
 <script src="../loja-modo.js?v=conta-celular-senha-1"></script>
 <script src="../avaliacao.js?v=20261225-navegacao-simples"></script>
 <script src="account.bundle.js?v=conta-celular-senha-1"></script>
-<script src="vitrine.js?v=conta-antiga-reconhecida-1"></script>
+<script src="vitrine.js?v=auditoria-vitrine-1"></script>
 </body>
 </html>
