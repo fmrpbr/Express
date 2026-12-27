@@ -188,7 +188,7 @@ test("auditoria 2026-12-26: titulo lojas, estados, rodape legal e SEO", () => {
   assert.match(html, /href="\.\.\/\.\.\/termos\/"/);
   assert.match(html, /href="\.\.\/\.\.\/privacidade\/"/);
   assert.match(html, /wa\.me\/5527997042327/);
-  assert.match(html, /href="\.\.\/">Entrar como lojista/);
+  assert.match(html, /href="\.\.\/\.\.\/central\/">Entrar como lojista/);
   assert.match(html, /href="\/cadastro\/">Cadastrar minha loja/);
   assert.match(js, /Nenhuma loja aberta agora em Aracruz/);
   assert.match(js, /data-retry-vitrine/);
