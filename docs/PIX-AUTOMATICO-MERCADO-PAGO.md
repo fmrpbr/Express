@@ -30,6 +30,15 @@ conectado/mascarado. Nunca enviar o token por WhatsApp ou chat.
   **aprovado**, com **valor e referência** batendo com o pedido.
 - Confirmado, o pedido sai de "aguardando Pix" sozinho, toca o
   alerta e libera preparo/motoboy como na confirmação manual.
+- O cliente vê o retorno na hora, sem atualizar a página e sem
+  tocar em "já paguei": com a tela do Pix/acompanhamento ou o chat
+  da loja abertos, a página verifica a cada 5 segundos só enquanto
+  aguarda o Pix (pausa com a aba oculta; ao voltar do app do banco,
+  verifica imediatamente) e mostra **"Pix confirmado ✓"** assim
+  que o webhook confirma. Nos demais status a verificação volta ao
+  ritmo espaçado (acompanhamento 30 s, chat 45 s). Não é push: com
+  a página fechada nenhum aviso chega; o cliente acompanha depois
+  com código do pedido + telefone.
 - Se o Mercado Pago falhar ao gerar a cobrança, o pedido cai para o
   **Pix manual** da chave cadastrada (reserva), sem perder a venda.
 - Sem pagamento, o pedido expira na janela normal.

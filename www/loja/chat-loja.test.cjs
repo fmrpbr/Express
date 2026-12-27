@@ -332,3 +332,47 @@ test("chat: combo no cardápio, preço promocional e payload comboId", () => {
   assert.equal(match.kind, "one");
   assert.equal(match.matches[0].id, "combo:combo1");
 });
+
+test("retorno Pix confirmado: verificação rápida só aguardando Pix", () => {
+  // 5 s aguardando Pix com a aba visível; espaçado nos demais casos
+  // (aba oculta inclusive) para custo só quando necessário.
+  assert.equal(Chat.NOTICE_PIX_POLL_MS, 5000);
+  assert.equal(Chat.noticePollDelay({ awaitingPix: true, hidden: false }), 5000);
+  assert.equal(Chat.noticePollDelay({ awaitingPix: true, hidden: true }), 45000);
+  assert.equal(Chat.noticePollDelay({ awaitingPix: false, hidden: false }), 45000);
+  assert.equal(Chat.noticePollDelay(), 45000);
+  assert.equal(Chat.awaitingPixStatus("awaiting_payment"), true);
+  assert.equal(Chat.awaitingPixStatus("awaiting_confirmation"), true);
+  assert.equal(Chat.awaitingPixStatus("confirmed"), false);
+  assert.equal(Chat.awaitingPixStatus("preparing"), false);
+  // Aviso claro na conversa, sem comprovante nem refresh manual.
+  assert.match(
+    Chat.noticeText({ type: "pix_confirmed", message: "x" }, "ABC12345"),
+    /^Pix confirmado ✓ Pedido ABC12345: pagamento recebido pela loja/);
+  assert.equal(
+    Chat.noticeText({ type: "preparing", message: "Em preparo." }, "ABC12345"),
+    "Em preparo.");
+  // Interface do chat: acelera aguardando Pix, verifica ao voltar da
+  // aba do banco e explica a confirmação automática do Mercado Pago.
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const ui = fs.readFileSync(path.join(__dirname, "chat-loja-ui.js"), "utf8");
+  assert.match(ui, /noticePollDelay/);
+  assert.match(ui, /visibilitychange/);
+  assert.match(ui, /provider === "mercadopago"/);
+  assert.match(ui, /confirmação é automática/);
+  assert.match(ui, /Se fechar a página, volte e toque em Acompanhar pedido/);
+  // Tela do Pix/acompanhamento (loja.js): verifica já na tela do Pix,
+  // troca sozinha para "Pix confirmado" e pausa com a aba oculta.
+  const loja = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
+  assert.match(loja, /function scheduleTrackPoll/);
+  assert.match(loja, /awaitingPixOrder\(trackOrderView\) && !document\.hidden \? 5000 : 30000/);
+  assert.match(loja, /Pix confirmado ✓/);
+  assert.match(loja, /realPixProvider === "mercadopago"/);
+  assert.match(loja, /não precisa avisar nem enviar comprovante/);
+  // Cache: página aponta para a versão nova dos três scripts.
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(html, /loja\.js\?v=pix-confirmado-cliente-1/);
+  assert.match(html, /chat-loja\.js\?v=pix-confirmado-cliente-1/);
+  assert.match(html, /chat-loja-ui\.js\?v=pix-confirmado-cliente-1/);
+});
