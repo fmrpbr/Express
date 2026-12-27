@@ -568,3 +568,10 @@ body:has(#merchant-links[open]) {overflow:hidden}
 .ops-report .ops-store small {display:block;color:#87400c;font-size:.83rem;margin-top:5px}
 .ops-report .ops-store p {font-size:.9rem;line-height:1.45;margin:8px 0}
 .ops-report .btn-row {flex-wrap:wrap}
+.watch-feed {margin:12px 0;padding:14px;background:#fff6ed;border-radius:16px;overflow-wrap:anywhere}
+.watch-feed [role=log] {max-height:15rem;overflow:auto;font-size:.85rem;line-height:1.45}
+.watch-feed .watch-new {border-left:3px solid #dc4900;padding-left:8px;font-weight:650}
+.watch-feed button,.ops-store button {max-width:100%;white-space:normal;height:auto;margin-top:8px}
+.push-check {border-top:1px solid #eadfd7;padding-top:14px}
+.push-check .btn-row {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.push-check .btn-row button {min-width:0;white-space:normal;height:auto;padding:10px 6px}
