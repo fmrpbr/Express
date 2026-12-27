@@ -1437,6 +1437,10 @@
   let openingSession = null;
   let activeSessionUid = null;
   let adminLoginRequested = false;
+  // Login digitado nesta tela (web): lojista/admin/gestor cai na Central;
+  // motoboy fica na área dele. Sessão restaurada por link direto não redireciona.
+  let explicitWebLogin = false;
+  const isNativeApp = () => Boolean(window.Capacitor?.isNativePlatform?.());
   let adminLoginMode=false,recoveryIntent='reset',recoveryBusy=false;
   let busy = false;
   let currentAuthMode = window.__expressAuthMode || "login";
@@ -1874,9 +1878,11 @@
     try {
       setAuthFeedback("Verificando acesso...", "info");
       adminLoginRequested = true;
+      explicitWebLogin = true;
       await signInWithEmailAndPassword(auth, email, password);
     } catch (err) {
       adminLoginRequested = false;
+      explicitWebLogin = false;
       setAuthFeedback(authError(err), "error");
       toast(authError(err), "warn");
     }finally{busy=false;button.disabled=false;button.textContent='Entrar como Administrador';}
@@ -1900,6 +1906,9 @@
     currentUser = null; actor = ""; role = "store"; storeOrderOrigin = "all"; data.orders = []; data.stores = []; data.couriers = [];
     Object.assign(reportPeriod, { scope: 'current', month: '', day: '' });
     operationsStartedAt = 0; operationPeriodReady = false; adminOrderScope = 'current';
+    // Na web, sair volta para a Central (login único); no app Android,
+    // permanece na tela de login do próprio app.
+    if (!isNativeApp()) { location.replace("/central/"); return; }
     showSessionSurface("login");
   };
 
@@ -2177,6 +2186,16 @@
       courierActiveCity = sessionCity;
       adminLoginRequested = false;
       setAuthFeedback("", "info");
+      // Login explícito na web: lojista/admin/gestor vai para a Central
+      // (Entregas + Delivery); motoboy permanece na área dele. Sessão
+      // restaurada (link direto /entregas/) não passa por aqui.
+      if (explicitWebLogin && !isNativeApp() && role !== "courier") {
+        explicitWebLogin = false;
+        activeSessionUid = user.uid;
+        location.replace("/central/");
+        return;
+      }
+      explicitWebLogin = false;
       view = role === "courier" ? "available" : "dashboard";
       startDataListeners(); render();
       activeSessionUid = user.uid;
@@ -2634,9 +2653,11 @@
       } else {
         submit.textContent = "Aguarde...";
         setAuthFeedback("Verificando dados...", "info");
+        explicitWebLogin = true;
         await signInWithEmailAndPassword(auth, email, password);
       }
     } catch (err) {
+      explicitWebLogin = false;
       console.warn("Falha no cadastro/login:", err.code, err.message);
       if (releaseProfileWait) releaseProfileWait();
       pendingProfileWrite = null;
