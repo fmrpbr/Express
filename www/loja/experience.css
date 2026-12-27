@@ -547,3 +547,7 @@ body:has(#merchant-links[open]) {overflow:hidden}
 @media(min-width:900px){
   [data-panel="aprovacoes"] .admin-kpis {grid-template-columns:repeat(4,minmax(0,1fr))}
 }
+.ops-report .ops-store {border-top:1px solid #eadfd7;padding:8px 0;overflow-wrap:anywhere}
+.ops-report .ops-store small {display:block;color:#87400c;font-size:.83rem;margin-top:5px}
+.ops-report .ops-store p {font-size:.9rem;line-height:1.45;margin:8px 0}
+.ops-report .btn-row {flex-wrap:wrap}

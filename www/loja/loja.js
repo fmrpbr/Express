@@ -3571,6 +3571,75 @@ function adminMatches(store, filter) {
   return filter === "all" || store.approvalStatus === filter;
 }
 
+function operationsHtml() {
+  const shops = (dash.adminStores || []).filter(s => s.approvalStatus === "approved");
+  if (!shops.length) return "";
+  const reports = dash.opsReports || new Map();
+  const pending = shops.filter(s => !reports.has(s.storeUid));
+  const rows = shops.filter(s => reports.has(s.storeUid)).map(store => {
+    const data = reports.get(store.storeUid);
+    const o = data.ops;
+    const warnings = [];
+    if (o.pendingPix) warnings.push(o.pendingPix + " Pix aguardando conferência");
+    if (o.overdue) warnings.push("Preparo atrasado · " + o.overdue);
+    if (o.waiting) warnings.push("Preparo não iniciado · " + o.waiting);
+    if (o.reportedExpired) warnings.push("Pix expirados após aviso · " + o.reportedExpired);
+    if (o.late >= 3) warnings.push("Atrasos recorrentes");
+    const change = o.previousGross ? ((data.grossCents / o.previousGross - 1) * 100)
+      .toLocaleString("pt-BR",{maximumFractionDigits:1,signDisplay:"exceptZero"}) + "%" : "sem base percentual";
+    return {warnings, html:`<details class="ops-store">
+      <summary>${esc(store.name || store.slug)}<small>${warnings.join(" · ") || "Sem alertas nos indicadores"}</small></summary>
+      <p>Pedidos aceitos · ${data.accepted} de ${data.orders}<br>Entregas · ${data.delivery} &nbsp; Retiradas · ${data.pickup}</p>
+      <p>Bruto aceito com taxas <b>${centsMoney(data.grossCents)}</b><br>
+        Período anterior ${centsMoney(o.previousGross)} · ${change}</p>
+      <p>${o.measured ? "Preparos acima do prazo · " + o.late + " de " + o.measured + " medidos" : "Sem preparos com prazo mensurável"}</p>
+      <p>Pix expirados sem aviso de pagamento · ${o.expired}</p>
+      <small>Consulta em ${esc(fmtDateTime(o.at))}</small>
+    </details>`};
+  }).sort((a,b) => b.warnings.length - a.warnings.length);
+  return `<div class="panel ops-report">
+    <div class="panel-head"><h3>Operação · 30 dias</h3></div>
+    <p class="fine">Lojas analisadas entre as aprovadas carregadas · ${rows.length} de ${shops.length}${rows.length ? " · " + rows.filter(r=>r.warnings.length).length + " com alertas" : ""}</p>
+    <div class="btn-row">
+      ${pending.length ? `<button type="button" class="btn-soft" data-action="ops-run">Analisar ${pending.length === 1 ? "1 loja" : Math.min(5,pending.length) + " lojas"}</button>` : ""}
+      ${rows.length ? '<button type="button" class="btn-ghost" data-action="ops-reset">Reiniciar análise</button>' : ""}
+    </div>
+    <p role="status" class="fine"></p>
+    ${rows.map(r=>r.html).join("")}
+    <details><summary>Como interpretar</summary>
+      <p class="fine">Consulta manual dos pedidos criados nos últimos 30 dias, comparados aos 30 anteriores. O bruto inclui taxas. Três ou mais preparos acima do tempo previsto indicam recorrência. Só entram preparos com prazo positivo, início e conclusão registrados.</p>
+      <p class="fine">Alertas após 5 minutos sem iniciar o preparo ou conferir um Pix informado. Agendados respeitam o início previsto. Pix expirado sem aviso pode indicar desistência. Sacolas sem pedido ficam fora da análise.</p>
+    </details></div>`;
+}
+
+async function runOperations(btn) {
+  if (!dash.isAdmin || dash.mode !== "real") return;
+  const session = dash;
+  const reports = session.opsReports ||= new Map();
+  const batch = session.adminStores.filter(s => s.approvalStatus === "approved" &&
+    !reports.has(s.storeUid)).sort((a,b) => Number(session.opsFailed?.has(a.storeUid) || false) -
+      Number(session.opsFailed?.has(b.storeUid) || false)).slice(0,5);
+  btn.disabled = true;
+  const panel = btn.closest(".ops-report");
+  const status = panel.querySelector('[role="status"]');
+  let failed = 0;
+  for (const store of batch) {
+    if (session !== dash || !btn.isConnected || dash.section !== "aprovacoes") break;
+    status.textContent = "Consultando " + store.name + "…";
+    try {
+      const data = await callShop("adminStoreSales", {storeUid:store.storeUid, operations:true});
+      if (!data.ops) throw Error("Indicadores indisponíveis");
+      if (session === dash && btn.isConnected) reports.set(store.storeUid,data);
+    } catch { failed++; (session.opsFailed ||= new Set()).add(store.storeUid); }
+  }
+  if (session !== dash || !btn.isConnected) return;
+  const wrapper = document.createElement("div");
+  wrapper.innerHTML = operationsHtml();
+  if (failed) wrapper.querySelector('[role="status"]').textContent =
+    failed + " consulta(s) indisponíveis. Tente novamente.";
+  panel.replaceWith(wrapper.firstElementChild);
+}
+
 function adminFinanceHtml() {
   const info = dash.adminFinance;
   return `<div class="panel admin-money">
@@ -3656,6 +3725,7 @@ function renderAprovacoes() {
     <details class="panel"><summary>Lojas aprovadas por cidade</summary>
       ${Object.entries(dash.adminSummary.cities).map(([city,n]) =>
         `<div class="relationship-row">${esc(city)}<b>${Number(n)}</b></div>`).join("")}</details>` : ""}
+    ${operationsHtml()}
     ${adminFinanceHtml()}
     <div class="panel"><div class="panel-head"><h2>Lojas próprias</h2>
       <button class="btn-ghost" type="button" data-action="admin-refresh">Atualizar</button></div>
@@ -3802,7 +3872,7 @@ async function loadAdminStores(more = false) {
   if (!(dash.mode === "real" && dash.isAdmin) || !callShop) return false;
   const session = dash;
   const request = session.adminRequest = {};
-  if (!more) dash.adminFinance = null;
+  if (!more) { dash.adminFinance = null; dash.opsReports = null; dash.opsFailed = null; }
   dash.adminLoading = true; dash.adminError = null;
   renderSection("aprovacoes");
   try {
@@ -4263,6 +4333,8 @@ async function reloadMyStore() {
 }
 
 const dashActions = {
+  "ops-run": runOperations,
+  "ops-reset": () => { dash.opsReports = null; dash.opsFailed = null; renderSection("aprovacoes"); },
   "admin-more": () => loadAdminStores(true),
   "admin-plans": () => setDashSection("assinaturas"),
   "admin-finance": async btn => {
