@@ -64,13 +64,34 @@ test("Meu perfil aprovado: menu, chaves, cupons, favoritas e apagar conta", () =
   assert.match(css, /\.switch:checked\{background:var\(--red\)\}/);
 });
 
+test("sacola/cadastro: aceite único, sem Google/SMS na vitrine", () => {
+  const lojaHtml = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const lojaJs = fs.readFileSync(path.join(__dirname, "..", "loja.js"), "utf8");
+  const cartStep = lojaHtml.split('id="step-cart"')[1].split('id="step-register"')[0];
+  assert.match(cartStep, /data-cart-fulfillment="delivery"/);
+  assert.match(cartStep, /data-cart-fulfillment="pickup"/);
+  assert.ok(cartStep.indexOf("data-cart-fulfillment") < cartStep.indexOf('id="cart-items"'));
+  const register = lojaHtml.split('id="step-register"')[1].split('id="step-checkout"')[0];
+  for (const id of ["register-name", "register-phone", "register-street",
+    "register-number", "register-neighborhood", "register-zone"])
+    assert.match(register, new RegExp(`id="${id}"`));
+  assert.match(register, /Ler os termos antes de aceitar/);
+  assert.match(register, /Aceitar e continuar/);
+  assert.equal((register.match(/type="submit"/g) || []).length, 1);
+  assert.doesNotMatch(register, /consentReuse|consentStoreOffers|consentExpressOffers|consentCrossStore/);
+  assert.match(lojaJs, /customerRegistered\(\)/);
+  assert.match(lojaJs, /pendingConsent = \{ reuse: true, storeOffers: true/);
+  assert.match(lojaJs, /consent: pendingConsent/);
+  assert.doesNotMatch(html, /Continuar com Google|Receber código|account\.bundle/);
+});
+
 test("cliente unificado: checkout sem bloco de consentimentos, escolha no perfil", () => {
   const lojaHtml = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   const lojaJs = fs.readFileSync(path.join(__dirname, "..", "loja.js"), "utf8");
   assert.doesNotMatch(lojaHtml, /Guardar meus dados \(opcional\)/);
   assert.doesNotMatch(lojaHtml, /name="consentReuse"/);
   assert.doesNotMatch(lojaHtml, /id="consent-box"/);
-  assert.match(lojaJs, /consent: null/);
+  assert.match(lojaJs, /consent: pendingConsent/);
   assert.match(js, /Seu cadastro é da Express Delivery, não de cada loja/);
   assert.match(js, /o checkout não pergunta de novo/);
   assert.match(lojaHtml, /vitrine\/\?aba=perfil/);
