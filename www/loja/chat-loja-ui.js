@@ -27,7 +27,7 @@
     customer: { name: "", phone: "", street: "", number: "",
       complement: "", reference: "" },
     neighborhood: "", zone: "", coupon: "", notes: "",
-    fulfillment: "delivery", paymentMethod: "pix", changeForCents: 0,
+    fulfillment: "delivery", paymentMethod: "pix", installments: 1, changeForCents: 0,
     lastPaymentMethod: null,
     addressId: null, addressLabel: "Casa", addressMakePrimary: false,
     consent: { reuse: false, storeOffers: false, expressOffers: false,
@@ -586,39 +586,47 @@
   function askPayment() {
     const methods = Chat.paymentMethodsOf(S.store);
     if (!methods.length) {
-      backToMenu("Esta loja ainda não ativou nenhuma forma de pagamento.");
+      backToMenu("Esta loja ainda não configurou forma de pagamento.");
       return;
     }
     if (!methods.some((m) => m.method === S.paymentMethod)) {
       S.paymentMethod = methods[0].method;
     }
     S.step = "payment";
-    const when = S.fulfillment === "pickup" ? "na retirada" : "na entrega";
-    ask("Como você quer pagar? A taxa, se houver, já aparece aqui e " +
-      "entra no resumo antes de confirmar.",
+    ask("Como você quer pagar? Dinheiro na entrega/retirada, ou " +
+      "Pix/cartão pelo Mercado Pago da loja. A taxa de processamento " +
+      "do Mercado Pago, se houver, aparece no resumo.",
       [...methods.map((m) => ({
-        label: `${m.label} — ${m.method === "pix" ? "pagar agora" : `pagar ${when}`} · ${Chat.paymentFeeText(m)}`,
+        label: `${m.label}${m.method === "cash" ? "" : " — pagar agora online"} · ${Chat.paymentFeeText(m)}`,
         primary: m.method === S.paymentMethod,
         onClick: () => {
           S.paymentMethod = m.method;
-          if (m.method === "cash") askChange(); else askConsents();
+          if (m.method === "credit") askInstallments(m);
+          else if (m.method === "cash") askChange();
+          else askConsents();
         },
       })), ...abortChips()],
-      "Pix, dinheiro, débito ou crédito…");
+      "Dinheiro, Pix automático ou cartão online…");
   }
   function askChange() {
     S.step = "change";
-    ask("Precisa de troco? Toque numa opção ou escreva o valor " +
-      "(ex.: troco para 50).",
+    ask("Precisa de troco? Se sim, para quanto? (ex.: 50) Se não, toque em Sem troco.",
       [{ label: "Sem troco", primary: true, onClick: () => {
-          S.changeForCents = 0; askConsents();
-        } },
-       ...[5000, 10000].map((cents) => ({
-         label: `Troco para ${Chat.money(cents)}`,
-         onClick: () => { S.changeForCents = cents; askConsents(); },
-       })),
-       ...abortChips()],
-      "Troco para quanto?…", "decimal");
+        S.changeForCents = 0; askConsents();
+      } }, ...abortChips()],
+      "Troco para quanto?…");
+  }
+  function askInstallments(method) {
+    const max = method?.maxInstallments || 1;
+    if (max <= 1) { S.installments = 1; askConsents(); return; }
+    S.step = "installments";
+    ask("Em quantas parcelas no cartão? A taxa muda conforme as parcelas e entra no resumo.",
+      [...Array.from({ length: max }, (_, i) => i + 1).map((n) => ({
+        label: `${n}x · ${Chat.paymentFeeText(method, n)}`,
+        primary: n === S.installments,
+        onClick: () => { S.installments = n; askConsents(); },
+      })), ...abortChips()],
+      "Quantas parcelas?…");
   }
   function askConsents() {
     // Cliente unificado na plataforma: consentimentos só no Meu perfil.
@@ -723,7 +731,7 @@
         zone: S.zone, couponCode: S.coupon, scheduledFor: S.scheduledFor,
         customerToken: S.customerToken || "",
         fulfillment: S.fulfillment, paymentMethod: S.paymentMethod,
-        changeForCents: S.changeForCents,
+        installments: S.installments, changeForCents: S.changeForCents,
       }));
       S.quote = quote;
       setBusy(false);
@@ -741,11 +749,15 @@
       const method = Chat.paymentMethodsOf(S.store)
         .find((m) => m.method === S.paymentMethod);
       const payLine = `Pagamento: ${method?.label || S.paymentMethod}` +
-        ` (${Chat.paymentFeeText(method || {})})` +
+        (S.paymentMethod === "credit" ? ` em ${S.installments}x` : "") +
+        ` (${Chat.paymentFeeText(method || {}, S.installments)})` +
+        (quote.paymentFeeCents
+          ? ` · taxa de processamento ${Chat.money(quote.paymentFeeCents)}` : "") +
         (S.paymentMethod === "cash" && S.changeForCents
           ? ` · troco para ${Chat.money(S.changeForCents)}` : "") +
-        (quote.paymentFeeCents
-          ? ` · taxa ${Chat.money(quote.paymentFeeCents)}` : "");
+        (S.paymentMethod === "credit"
+          ? "\nO cartão é preenchido depois, no formulário seguro do Mercado Pago. Nunca escreva número ou código do cartão aqui no chat."
+          : "");
       const whereLine = S.fulfillment === "pickup"
         ? `Retirada no local para: ${c.name}.` +
           (Chat.pickupOf(S.store).instructions
@@ -777,7 +789,7 @@
       customerToken: S.customerToken || "",
       scheduledFor: S.scheduledFor, notes: S.notes,
       fulfillment: S.fulfillment, paymentMethod: S.paymentMethod,
-      changeForCents: S.changeForCents,
+      installments: S.installments, changeForCents: S.changeForCents,
       addressId: S.addressId, addressLabel: S.addressLabel,
       addressMakePrimary: S.addressMakePrimary,
       consent: null,
@@ -817,7 +829,18 @@
         "pedido mudar de status. Se fechar a página, volte e toque " +
         "em Acompanhar pedido.");
       if (order.pix?.brCode && S.lastPaymentMethod === "pix") showPix(order);
-      else {
+      else if (S.lastPaymentMethod === "credit" && order.card?.publicKey) {
+        bot("Agora preencha o cartão no formulário seguro do Mercado Pago. " +
+          "Não escreva número ou código do cartão aqui no chat.");
+        const open = bridge().showCardPayment;
+        if (open) {
+          setOpen(false);
+          open(order, S.order);
+        } else {
+          bot("Abra o acompanhamento do pedido na página da loja para pagar com cartão.");
+        }
+        afterOrderChips(order, false);
+      } else {
         const instruction = Chat.customerPaymentInstruction(order);
         if (instruction) bot(instruction);
         if (order.fulfillment === "pickup" && order.pickupInstructions) {
@@ -837,13 +860,13 @@
   function showPix(order) {
     S.notice.awaitingPix = true;
     const automatico = order.pix.provider === "mercadopago";
-    bot(`Pague o Pix direto para a loja (${order.pix.receiverName}), ` +
+    bot(`Pague o Pix automático para a loja (${order.pix.receiverName}), ` +
       `valor exato de ${Chat.money(order.pix.amountCents ?? order.totalCents)}. ` +
       "Confira o recebedor no seu banco antes de confirmar." +
       (automatico
         ? "\nDepois de pagar, não precisa avisar nem enviar " +
           "comprovante: a confirmação é automática e eu aviso aqui " +
-          "\u201cPix confirmado\u201d em segundos, com este chat aberto. " +
+          "\u201cPagamento confirmado\u201d em segundos, com este chat aberto. " +
           "Se fechar a página, volte e toque em Acompanhar pedido."
         : ""));
     const card = document.createElement("div");
@@ -858,10 +881,10 @@
     copy.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(order.pix.brCode);
-        bot("Pix copiado ✓ Cole no app do seu banco, confira recebedor e valor, e depois me avise “já paguei”.");
+        bot("Pix copiado ✓ Cole no app do seu banco e confira recebedor e valor. A confirmação é automática.");
       } catch {
         input.select();
-        bot("Selecione e copie o código acima, cole no app do seu banco e depois me avise “já paguei”.");
+        bot("Selecione e copie o código acima e cole no app do seu banco. A confirmação é automática.");
       }
     });
     card.appendChild(copy);
@@ -872,7 +895,7 @@
   function afterOrderChips(order, awaitingPix) {
     const chips = [];
     if (awaitingPix) {
-      chips.push({ label: "Já paguei", primary: true, onClick: reportPaid });
+      chips.push({ label: "Já paguei · verificar", primary: true, onClick: reportPaid });
     }
     chips.push({ label: "Acompanhar pedido", onClick: () => refreshStatus() });
     if (order?.review?.canReview) {
@@ -950,7 +973,7 @@
 
   /* ---------- Avisos de status com o chat aberto ----------
    * Verificação periódica (orderUpdates com marco since) enquanto o
-   * painel está aberto: Pix confirmado, preparo, pronto, aceite,
+   * painel está aberto: Pagamento confirmado, preparo, pronto, aceite,
    * coleta, chegada registrada e entrega aparecem na conversa sem o
    * cliente perguntar. Para ao entregar/cancelar, ao fechar o chat
    * ou quando uma folha (checkout/montagem/login) cobre a página.
@@ -1092,7 +1115,7 @@
     try {
       const permission = await Notification.requestPermission();
       bot(permission === "granted"
-        ? "Avisos ativados ✓ Com esta página aberta (mesmo em outra aba), eu aviso quando o pedido mudar: Pix confirmado, preparo, motoboy, coleta, chegada e entrega. Com a página fechada não chega aviso por aqui."
+        ? "Avisos ativados ✓ Com esta página aberta (mesmo em outra aba), eu aviso quando o pedido mudar: pagamento confirmado, preparo, motoboy, coleta, chegada e entrega. Com a página fechada não chega aviso por aqui."
         : "Sem problema: com o chat aberto, eu aviso aqui na conversa quando o pedido mudar.");
     } catch {
       bot("Não consegui ativar as notificações agora. Com o chat aberto, eu aviso aqui na conversa.");
@@ -1166,7 +1189,7 @@
         ? Chat.noticeText({ type: "pix_confirmed" }, order.code)
         : order.pix?.provider === "mercadopago"
           ? "Registrado ✓ A confirmação é automática: assim que o " +
-            "pagamento cair, eu aviso aqui \u201cPix confirmado\u201d, sem " +
+            "pagamento cair, eu aviso aqui \u201cPagamento confirmado\u201d, sem " +
             "precisar atualizar. " + (order.statusMessage || "")
           : "Registrado ✓ A loja vai conferir o Pix na conta dela e confirmar. " +
             (order.statusMessage || ""));
@@ -1311,19 +1334,31 @@
           askPayment(); return;
         }
         S.paymentMethod = found;
-        if (found === "cash") askChange(); else askConsents();
+        if (found === "credit") {
+          askInstallments(Chat.paymentMethodsOf(S.store)
+            .find((m) => m.method === "credit"));
+        } else if (found === "cash") askChange();
+        else askConsents();
         return;
       }
       case "change": {
-        if (Chat.isSkip(text) || /sem troco/.test(Chat.normalize(text))) {
+        if (Chat.isSkip(text) || /sem troco|nao precisa|não precisa/.test(Chat.normalize(text))) {
           S.changeForCents = 0; askConsents(); return;
         }
         const cents = Chat.parseMoneyText(text);
-        if (!cents) {
-          bot("Me diga o valor do troco, ex.: 50, ou toque em Sem troco.");
-          askChange(); return;
+        if (cents) { S.changeForCents = cents; askConsents(); return; }
+        bot("Escreva o valor do troco (ex.: 50) ou toque em Sem troco.");
+        askChange(); return;
+      }
+      case "installments": {
+        const n = Number(text.replace(/\D/g, ""));
+        const method = Chat.paymentMethodsOf(S.store)
+          .find((m) => m.method === "credit");
+        if (n >= 1 && n <= (method?.maxInstallments || 1)) {
+          S.installments = n; askConsents(); return;
         }
-        S.changeForCents = cents; askConsents(); return;
+        bot("Toque numa opção de parcelas para continuar.");
+        askInstallments(method); return;
       }
       case "when":
         if (/\bagendar|depois\b/.test(Chat.normalize(text))) { askScheduleTime(); return; }

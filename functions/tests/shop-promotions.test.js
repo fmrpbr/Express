@@ -7,6 +7,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createShop } = require("../shop");
+const { fakeMercadoPagoFetch, confirmAutomaticPayment } = require("./shop-fixture.cjs");
 const Promotions = require("../shop-promotions");
 const Tariffs = require("../tariffs");
 
@@ -95,6 +96,7 @@ function setup() {
       areas: [Tariffs.SEDE], cityId: "aracruz", city: "Aracruz",
       approvalStatus: "approved", createdAt: NOW, updatedAt: NOW,
     } },
+    shopMercadoPago: { loja1: { accessToken: "APP_USR-bom-token-1234", publicKey: "APP_USR-publica-1234", enabled: true, nickname: "LOJAEXEMPLO" } },
     storefrontPix: { loja1: {
       key: "loja-exemplo@exemplo.invalid", receiverName: "Loja Exemplo LTDA",
       city: "Aracruz", updatedAt: NOW, updatedBy: "loja1",
@@ -116,8 +118,9 @@ function setup() {
     } },
   };
   let now = NOW;
-  const shop = createShop(fakeDb(data), () => now, null);
-  return { data, shop, setNow: value => { now = value; } };
+  const mp = fakeMercadoPagoFetch();
+  const shop = createShop(fakeDb(data), () => now, null, null, { mercadoPagoFetch: mp.fetchImpl });
+  return { data, shop, mp, confirmPaid: orderId => confirmAutomaticPayment(shop, mp, data, orderId), setNow: value => { now = value; } };
 }
 const save = (shop, input) =>
   shop(auth, { action: "savePromotion", input });
@@ -129,7 +132,7 @@ const order = (shop, input) => shop(null, { action: "createOrder", input: {
 } });
 
 test("lojista cria combo, leve X pague Y e desconto; validações do servidor", async () => {
-  const { shop } = setup();
+  const { shop, confirmPaid } = setup();
   const combo = await save(shop, {
     type: "combo", name: "Combo casal",
     items: [{ productId: "prod1", qty: 1 }, { productId: "prod3", qty: 2 }],
@@ -201,7 +204,7 @@ test("cliente vê preço promocional, original e combo só quando vigente", asyn
 });
 
 test("cotação e pedido de combo: economia separada, motoboy cheio", async () => {
-  const { data, shop } = setup();
+  const { data, shop, confirmPaid } = setup();
   data.storefronts.loja1.deliveryDiscount =
     { type: "free", value: 0, minOrderCents: 0, passExtraPercent: 0 };
   const combo = await save(shop, {
@@ -229,14 +232,14 @@ test("cotação e pedido de combo: economia separada, motoboy cheio", async () =
   assert.match(created.summaryMessage, /Combo casal/);
   const mine = await shop(auth, { action: "listOrders", input: {} });
   assert.equal(mine.orders[0].promotionDiscountCents, 500);
-  await shop(auth, { action: "confirmPix", input: { orderId: created.id } });
+  await confirmPaid(created.id);
   const stats = await shop(auth, { action: "dashboard", input: { days: 7 } });
   assert.equal(stats.period.promotionDiscountCents, 500);
   assert.equal(stats.period.promotionOrders, 1);
 });
 
 test("leve X pague Y na categoria: unidade grátis é a mais barata", async () => {
-  const { shop } = setup();
+  const { shop, confirmPaid } = setup();
   await save(shop, {
     type: "buy_x_pay_y", name: "Leve 3 pague 2 nos lanches",
     scope: "category", categoryId: "cat1", buyQty: 3, payQty: 2,

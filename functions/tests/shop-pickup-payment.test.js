@@ -3,6 +3,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createShop } = require("../shop");
+const { fakeMercadoPagoFetch, confirmAutomaticPayment } = require("./shop-fixture.cjs");
 const Tariffs = require("../tariffs");
 
 function fakeDb(data) {
@@ -80,12 +81,14 @@ function setup(execute = null) {
       pickupAddress: "Rua da Loja, 1 - Centro",
       pickup: { enabled: true, instructions: "Retire no balcão", minutes: 20 },
       paymentConfig: {
-        pix: { enabled: true, feePercentBps: 0, feeFixedCents: 0, feePayer: "customer" },
-        cash: { enabled: true, feePercentBps: 0, feeFixedCents: 0, feePayer: "customer" },
-        debit: { enabled: true, feePercentBps: 200, feeFixedCents: 0, feePayer: "customer" },
-        credit: { enabled: true, feePercentBps: 300, feeFixedCents: 100, feePayer: "store" },
+        pix: { enabled: true, feePercentBps: 99, feeFixedCents: 0,
+          feePayer: "customer", releaseDays: 0 },
+        credit: { enabled: true, feePercentBps: 499,
+          installmentFeePercentBps: 100, feeFixedCents: 0,
+          feePayer: "store", maxInstallments: 12, releaseDays: 0 },
       },
     } },
+    shopMercadoPago: { loja1: { accessToken: "APP_USR-bom-token-1234", publicKey: "APP_USR-publica-1234", enabled: true, nickname: "LOJAEXEMPLO" } },
     storefrontPix: { loja1: { key: "loja@exemplo.invalid",
       receiverName: "Loja Exemplo", city: "Aracruz", updatedAt: NOW } },
     shopSlugs: { "loja-exemplo": "loja1" },
@@ -95,7 +98,11 @@ function setup(execute = null) {
         priceCents: 2500, available: true, order: 1 } },
     } },
   };
-  return { data, shop: createShop(fakeDb(data), () => NOW, execute) };
+  const mp = fakeMercadoPagoFetch();
+  const shop = createShop(fakeDb(data), () => NOW, execute, null,
+    { mercadoPagoFetch: mp.fetchImpl });
+  return { data, shop, mp,
+    confirmPaid: orderId => confirmAutomaticPayment(shop, mp, data, orderId) };
 }
 const customer = { name: "Maria", phone: "27999990001",
   street: "Rua das Flores", number: "10" };
@@ -105,119 +112,145 @@ const base = (over = {}) => ({
   customer, neighborhood: "Guanabara", ...over,
 });
 
-test("retirada + dinheiro: sem taxa/endereço/motoboy, troco e retirado", async () => {
-  const { data, shop } = setup(async () => { throw new Error("não chama motoboy"); });
-  const store = await shop(null, { action: "getStorefront", input: { slug: "loja-exemplo" } });
+test("retirada + Pix automático: sem endereço/motoboy e retirado", async () => {
+  const { data, shop, confirmPaid } = setup(async () => {
+    throw new Error("não chama motoboy");
+  });
+  const store = await shop(null, { action: "getStorefront",
+    input: { slug: "loja-exemplo" } });
   assert.equal(store.pickup.enabled, true);
-  assert.deepEqual(store.paymentMethods.map(m => m.method),
-    ["pix", "cash", "debit", "credit"]);
+  assert.deepEqual(store.paymentMethods.map(m => m.method), ["pix", "credit"]);
   const order = await shop(null, { action: "createOrder", input: base({
-    fulfillment: "pickup", paymentMethod: "cash", changeForCents: 10000,
+    fulfillment: "pickup", paymentMethod: "pix",
     customer: { name: "Maria", phone: "27999990001" }, neighborhood: "",
   }) });
-  assert.equal(order.status, "confirmed");
+  assert.equal(order.status, "awaiting_payment");
   assert.equal(order.deliveryFeeCents, 0);
   assert.equal(order.courierFeeCents, 0);
-  assert.equal(order.totalCents, 5000);
-  assert.equal(order.pix, null);
-  assert.equal(order.payment.collectBy, "store");
-  assert.equal(order.payment.changeCents, 5000);
+  // Taxa Pix configurada 0,99% repassada com gross-up: 5000 -> 5050.
+  assert.equal(order.paymentFeeCents, 50);
+  assert.equal(order.totalCents, 5050);
+  assert.equal(order.payment.collectBy, "mercadopago");
+  assert.equal(order.payment.automatic, true);
   assert.match(order.summaryMessage, /Retirada no local/);
-  assert.match(order.summaryMessage, /Troco para R\$ 100,00/);
-  const ready = await shop(auth, { action: "markReady", input: { orderId: order.id } });
+  await confirmPaid(order.id);
+  const ready = await shop(auth, { action: "markReady",
+    input: { orderId: order.id } });
   assert.equal(ready.status, "ready");
   assert.equal(ready.statusLabel, "Pronto para retirada");
   assert.equal(data.shopOrders[order.id].deliveryOrderId, null);
-  const done = await shop(auth, { action: "markPickedUp", input: { orderId: order.id } });
+  const done = await shop(auth, { action: "markPickedUp",
+    input: { orderId: order.id } });
   assert.equal(done.status, "completed");
   assert.equal(done.payment.status, "confirmed");
-  const status = await shop(null, { action: "orderStatus",
-    input: { code: order.code, phone: "27999990001" } });
-  assert.equal(status.status, "completed");
-  assert.equal(status.updates.terminal, true);
 });
 
-test("cartão na entrega: taxa do cliente separada, motoboy cheio e coleta explícita", async () => {
+test("cartão online: taxa conforme parcelas/prazo, motoboy cheio", async () => {
   let dispatched = null;
-  const execute = async (a, payload) => { dispatched = payload; return { orderId: "corrida1" }; };
-  const { shop } = setup(execute);
-  // Produtos 5000 + entrega 1000 = 6000; débito 2% = 120 do cliente.
+  const execute = async (a, payload) => {
+    dispatched = payload; return { orderId: "corrida1" };
+  };
+  const { data, shop } = setup(execute);
+  data.storefronts.loja1.paymentConfig.credit.feePayer = "customer";
+  data.storefronts.loja1.paymentConfig.credit.releaseDays = 30;
   const quote = await shop(null, { action: "quoteCart", input: {
     slug: "loja-exemplo", items: [{ productId: "prod1", qty: 2 }],
-    neighborhood: "Guanabara", paymentMethod: "debit",
+    neighborhood: "Guanabara", paymentMethod: "credit", installments: 3,
   } });
-  assert.equal(quote.paymentFeeCents, 120);
-  assert.equal(quote.totalCents, 6120);
-  assert.equal(quote.courierFeeCents, 1000);
-  assert.match(quote.summaryMessage, /taxa de pagamento: R\$ 1,20/);
+  // Base 5700; 4,99% + 2x1% = 6,99%, gross-up = 429.
+  assert.equal(quote.deliveryFeeCents, 700);
+  assert.equal(quote.courierFeeCents, 700);
+  assert.equal(quote.paymentFeeCents, 429);
+  assert.equal(quote.totalCents, 6129);
+  assert.equal(quote.payment.releaseDays, 30);
+  assert.match(quote.summaryMessage, /Taxa de processamento/);
   const order = await shop(null, { action: "createOrder",
-    input: base({ paymentMethod: "debit" }) });
-  assert.equal(order.status, "confirmed");
-  assert.equal(order.payment.collectBy, "courier");
-  assert.equal(order.payment.collectAmountCents, 6120);
+    input: base({ paymentMethod: "credit", installments: 3 }) });
+  assert.equal(order.status, "awaiting_payment");
+  assert.equal(order.payment.collectBy, "mercadopago");
+  assert.equal(order.card.publicKey, "APP_USR-publica-1234");
+  const paid = await shop(null, { action: "payCard", input: {
+    code: order.code, phone: customer.phone, token: "token-teste",
+    paymentMethodId: "visa", installments: 3 } });
+  assert.equal(paid.status, "confirmed");
   await shop(auth, { action: "markReady", input: { orderId: order.id } });
-  assert.equal(dispatched.input.expectedFee, 10);
-  assert.match(dispatched.input.notes, /RECEBER DO CLIENTE: R\$ 61,20/);
-  assert.match(dispatched.input.notes, /Corrida separada: R\$ 10,00/);
-  const paid = await shop(auth,
-    { action: "confirmOnDeliveryPayment", input: { orderId: order.id } });
-  assert.equal(paid.payment.status, "confirmed");
+  assert.equal(dispatched.input.expectedFee, 7);
+  assert.doesNotMatch(dispatched.input.notes, /RECEBER DO CLIENTE|maquininha/i);
 });
 
 test("taxa absorvida pela loja não entra no total nem reduz motoboy", async () => {
   const { shop } = setup();
   const order = await shop(null, { action: "createOrder",
-    input: base({ paymentMethod: "credit" }) });
-  // Base 6000; crédito 3% + R$1 = 280 por conta da loja.
+    input: base({ paymentMethod: "credit", installments: 1 }) });
+  // Base 5700; 4,99% estimado = 284 por conta da loja.
   assert.equal(order.paymentFeeCents, 0);
-  assert.equal(order.payment.storeFeeCostCents, 280);
-  assert.equal(order.totalCents, 6000);
-  assert.equal(order.courierFeeCents, 1000);
+  assert.equal(order.payment.storeFeeCostCents, 284);
+  assert.equal(order.totalCents, 5700);
+  assert.equal(order.courierFeeCents, 700);
+  const paid = await shop(null, { action: "payCard", input: {
+    code: order.code, phone: customer.phone, token: "token-teste",
+    paymentMethodId: "visa", installments: 1 } });
+  assert.equal(paid.status, "confirmed");
   const dash = await shop(auth, { action: "dashboard", input: { days: 7 } });
   const credit = dash.period.paymentMethods.find(m => m.method === "credit");
-  assert.equal(credit.storeFeeCostCents, 280);
+  assert.equal(credit.storeFeeCostCents, 284);
   assert.equal(dash.period.deliveryOrders, 1);
   assert.equal(dash.period.pickupOrders, 0);
 });
 
-test("validações: método desligado, troco inválido, retirada desligada", async () => {
+test("validações: dinheiro desligado, débito removido, troco só dinheiro", async () => {
   const { data, shop } = setup();
-  data.storefronts.loja1.paymentConfig.cash.enabled = false;
   await assert.rejects(shop(null, { action: "createOrder",
     input: base({ paymentMethod: "cash" }) }), /não aceita Dinheiro/);
-  data.storefronts.loja1.paymentConfig.cash.enabled = true;
   await assert.rejects(shop(null, { action: "createOrder",
-    input: base({ paymentMethod: "cash", changeForCents: 100 }) }), /troco/);
+    input: base({ paymentMethod: "debit" }) }), /Dinheiro, Pix.*Mercado Pago|cartão.*Mercado Pago/);
   await assert.rejects(shop(null, { action: "createOrder",
-    input: base({ paymentMethod: "debit", changeForCents: 10000 }) }), /Troco só/);
+    input: base({ paymentMethod: "pix", changeForCents: 10000 }) }), /troco/i);
+  delete data.shopMercadoPago.loja1;
+  await assert.rejects(shop(null, { action: "createOrder",
+    input: base({ paymentMethod: "pix" }) }), /Mercado Pago/);
+  data.shopMercadoPago.loja1 = { accessToken: "APP_USR-bom-token-1234",
+    enabled: true, nickname: "LOJAEXEMPLO" };
+  const store = await shop(null, { action: "getStorefront",
+    input: { slug: "loja-exemplo" } });
+  assert.deepEqual(store.paymentMethods.map(m => m.method), ["pix"]);
+  await assert.rejects(shop(null, { action: "createOrder",
+    input: base({ paymentMethod: "credit" }) }), /Public Key|cartão/i);
+  data.shopMercadoPago.loja1.publicKey = "APP_USR-publica-1234";
   data.storefronts.loja1.pickup.enabled = false;
   await assert.rejects(shop(null, { action: "createOrder", input: base({
-    fulfillment: "pickup", paymentMethod: "cash", neighborhood: "",
+    fulfillment: "pickup", paymentMethod: "pix", neighborhood: "",
     customer: { name: "Maria", phone: "27999990001" },
   }) }), /não oferece retirada/);
 });
 
-test("saveStore configura retirada e taxas; Pix continua padrão", async () => {
+test("saveStore configura retirada e taxas automáticas", async () => {
   const { shop } = setup();
   const saved = await shop(auth, { action: "saveStore", input: {
     name: "Loja Exemplo", slug: "loja-exemplo",
     pickup: { enabled: true, instructions: "Porta lateral", minutes: 15 },
     paymentConfig: {
-      pix: { enabled: true },
-      cash: { enabled: true },
-      debit: { enabled: true, feePercent: 2.5, feePayer: "customer" },
-      credit: { enabled: false },
+      pix: { enabled: true, feePercent: 0.99, feePayer: "store" },
+      credit: { enabled: true, feePercent: 3.99,
+        installmentFeePercent: 1.5, feePayer: "customer",
+        maxInstallments: 6, releaseDays: 30 },
     },
   } });
   assert.equal(saved.storefront.pickup.instructions, "Porta lateral");
-  assert.equal(saved.storefront.paymentConfig.debit.feePercentBps, 250);
+  assert.equal(saved.storefront.paymentConfig.credit.feePercentBps, 399);
+  assert.equal(saved.storefront.paymentConfig.credit.installmentFeePercentBps, 150);
+  assert.equal(saved.storefront.paymentConfig.credit.maxInstallments, 6);
+  assert.equal(saved.storefront.paymentConfig.credit.releaseDays, 30);
   assert.deepEqual(saved.storefront.paymentMethods.map(m => m.method),
-    ["pix", "cash", "debit"]);
+    ["pix", "credit"]);
   await assert.rejects(shop(auth, { action: "saveStore", input: {
     name: "Loja Exemplo", slug: "loja-exemplo",
-    paymentConfig: { pix: { enabled: false }, cash: { enabled: false },
-      debit: { enabled: false }, credit: { enabled: false } },
-  } }), /pelo menos uma forma/);
+    paymentConfig: { pix: { enabled: false }, credit: { enabled: false } },
+  } }), /Ative Dinheiro, Pix automático ou cartão/);
+  await assert.rejects(shop(auth, { action: "saveStore", input: {
+    name: "Loja Exemplo", slug: "loja-exemplo",
+    paymentConfig: { credit: { enabled: true, releaseDays: 7 } },
+  } }), /prazo|liberação/i);
 });
 
 test("painel salva retirada sem reenviar horários em lista do Realtime Database", async () => {
@@ -231,9 +264,8 @@ test("painel salva retirada sem reenviar horários em lista do Realtime Database
   const { input: pickup } = Modo.buildPickupInput({
     enabled: true, instructions: "No balcão", minutes: "30",
   });
-  // Reprodução do envio antigo: o servidor só aceita um objeto ao editar horários.
-  await assert.rejects(shop(auth, { action: "saveStore", input: { hours, pickup } }),
-    /Horários inválidos/);
+  await assert.rejects(shop(auth, { action: "saveStore",
+    input: { hours, pickup } }), /Horários inválidos/);
   assert.equal(data.storefronts.loja1.pickup.enabled, false);
   for (const enabled of [true, false]) {
     const input = Modo.buildStorePayload({ pickup: { ...pickup, enabled } });
@@ -241,112 +273,109 @@ test("painel salva retirada sem reenviar horários em lista do Realtime Database
     const result = await shop(auth, { action: "saveStore", input });
     assert.deepEqual(result.storefront.pickup, input.pickup);
     const stored = data.storefronts.loja1;
-    for (const key of ["hours", "prepMinutes", "areas", "slug", "paymentConfig", "approvalStatus"]) {
+    for (const key of ["hours", "prepMinutes", "areas", "slug",
+      "approvalStatus"]) {
       assert.deepEqual(stored[key], before[key], key);
     }
-    const publicStore = await shop(null, { action: "getStorefront", input: { slug: before.slug } });
+    assert.deepEqual(stored.paymentConfig.pix, before.paymentConfig.pix);
+    assert.deepEqual(stored.paymentConfig.credit, before.paymentConfig.credit);
+    assert.equal(stored.paymentConfig.cash.enabled, false);
+    const publicStore = await shop(null, { action: "getStorefront",
+      input: { slug: before.slug } });
     assert.equal(publicStore.pickup.enabled, enabled);
   }
 });
 
-test("tarifa da maquininha é um mínimo, sem duplicar corrida ou alterar Pix", async () => {
+test("sem retorno de maquininha: Pix e cartão usam tarifa regular cheia", async () => {
   const { data, shop } = setup();
-  data.config.rates = { zones: { [Tariffs.SEDE]: 16 }, cardMinimum: 12 };
-  const quote = paymentMethod => shop(null, { action: "quoteCart", input: base({ paymentMethod }) });
-  for (const method of ["cash", "debit", "credit", "pix"]) {
-    assert.equal((await quote(method)).courierFeeCents, 1600);
+  data.config.rates = { zones: { [Tariffs.SEDE]: 16 }, cardMinimum: 19 };
+  const quote = paymentMethod => shop(null, { action: "quoteCart",
+    input: base({ paymentMethod }) });
+  for (const method of ["pix", "credit"]) {
+    const result = await quote(method);
+    assert.equal(result.deliveryFeeCents, 1600);
+    assert.equal(result.courierFeeCents, 1600);
+    assert.equal(result.returnPricing.policy, "none");
+    assert.equal(result.returnPricing.costCents, 0);
   }
-  // Texto coerente: sem Pix a entrega sobe pelo retorno, então a
-  // opção não pode dizer "sem taxa extra"; Pix continua sem taxa.
-  const methods = (await quote("cash")).paymentMethods;
-  assert.match(methods.find(m => m.method === "cash").feeText,
-    /entrega com retorno incluído/);
-  assert.equal(methods.find(m => m.method === "pix").feeText, "sem taxa extra");
-  data.config.rates.cardMinimum = 19;
-  assert.equal((await quote("pix")).courierFeeCents, 1600);
-  for (const method of ["cash", "debit", "credit"]) {
-    assert.equal((await quote(method)).courierFeeCents, 1900);
-  }
-});
-
-for (const [policy, freight, fee, absorbed] of [
-  ["delivery", 1000, 120, 0],
-  ["store", 700, 114, 300],
-  ["automatic", 700, 414, 0],
-  ["percent", 700, 114, 186],
-]) {
-  test("retorno " + policy + ": cotação, cobrança, corrida, relatório e retirada", async () => {
-    let trip;
-    const { shop, data } = setup(async (_, payload) => {
-      trip = payload.input;
-      return { orderId: "corrida1" };
-    });
-    const paymentConfig = data.storefronts.loja1.paymentConfig;
-    paymentConfig.debit.returnPolicy = policy;
-    await shop(auth, { action: "saveStore", input: { paymentConfig } });
-    const input = base({ paymentMethod: "debit" });
-    const quote = await shop(null, { action: "quoteCart", input });
-    assert.equal(quote.deliveryFeeCents, freight);
-    assert.equal(quote.paymentFeeCents, fee);
-    assert.equal(quote.totalCents, 5000 + freight + fee);
-    assert.equal(quote.returnPricing.absorbedCents, absorbed);
-    await assert.rejects(shop(null, { action: "createOrder",
-      input: { ...input, expectedTotalCents: 1 } }), /total mudou/);
-    const sale = await shop(null, { action: "createOrder",
-      input: { ...input, expectedTotalCents: quote.totalCents } });
-    assert.equal(sale.payment.collectAmountCents, quote.totalCents);
-    assert.equal(sale.payment.returnPricing.policy, policy);
-    await shop(auth, { action: "markReady", input: { orderId: sale.id } });
-    assert.equal(trip.expectedFee, 10);
-    assert.equal(trip.paymentMethod, "card");
-    const dash = await shop(auth, { action: "dashboard", input: { days: 7 } });
-    const [row] = dash.period.paymentMethods;
-    assert.equal(row.absorbedReturnCents, absorbed);
-    assert.equal(row.estimatedNetCents, quote.totalCents - 1000);
-    const pickup = await shop(null, { action: "quoteCart",
-      input: { ...input, fulfillment: "pickup", neighborhood: "" } });
-    assert.equal(pickup.totalCents, 5100);
-    assert.equal(pickup.returnPricing.costCents, 0);
-    data.storefronts.loja1.deliveryDiscount = { type: "free", value: 0, minOrderCents: 0 };
-    const free = await shop(null, { action: "quoteCart", input });
-    assert.equal(free.deliveryFeeCents, 0);
-    assert.equal(free.courierFeeCents, 1000);
-    assert.equal(free.paymentFeeCents, policy === "automatic" ? 400 : 100);
-  });
-}
-
-test("retorno automático separado da taxa da loja e sem diferença acima do piso", async () => {
-  const { shop, data } = setup();
-  data.storefronts.loja1.paymentConfig.credit.returnPolicy = "automatic";
-  const input = base({ paymentMethod: "credit" });
-  const quote = await shop(null, { action: "quoteCart", input });
-  assert.equal(quote.storeFeeCostCents, 271);
-  assert.equal(quote.paymentFeeCents, 300);
-  assert.equal(quote.totalCents, 6000);
-  data.config.rates = { zones: { [Tariffs.SEDE]: 15 }, cardMinimum: 10 };
-  assert.equal((await shop(null, { action: "quoteCart", input })).paymentFeeCents, 0);
-});
-
-test("recusa retorno inválido, percentual sem repasse e retorno no Pix", async () => {
-  const { shop } = setup();
-  for (const paymentConfig of [
-    { pix: { enabled: true, returnPolicy: "store" } },
-    { cash: { enabled: true, returnPolicy: "extra" } },
-    { debit: { enabled: true, returnPolicy: "percent", feePayer: "store", feePercent: 5 } },
-  ]) await assert.rejects(shop(auth, { action: "saveStore", input: { paymentConfig } }), /retorno/);
+  const methods = (await quote("pix")).paymentMethods;
+  assert.doesNotMatch(JSON.stringify(methods), /maquininha|retorno/i);
 });
 
 test("mínimo considera só produtos, em entrega e retirada", async () => {
   for (const fulfillment of ["delivery", "pickup"]) {
-    const {shop, data} = setup();
-    const input = base({paymentMethod:"cash", fulfillment});
+    const { shop, data } = setup();
+    const input = base({ paymentMethod: "pix", fulfillment,
+      ...(fulfillment === "pickup" ? { neighborhood: "",
+        customer: { name: "Maria", phone: "27999990001" } } : {}) });
     data.storefronts.loja1.minOrderCents = 5001;
-    const quote = await shop(null, {action:"quoteCart", input});
+    const quote = await shop(null, { action: "quoteCart", input });
     assert.equal(quote.belowMinOrderCents, 1);
     assert.equal(quote.canOrder, false);
-    await assert.rejects(shop(null, {action:"createOrder", input}), /abaixo do valor mínimo/);
+    await assert.rejects(shop(null, { action: "createOrder", input }),
+      /abaixo do valor mínimo/);
     data.storefronts.loja1.minOrderCents = 5000;
-    const exact = await shop(null, {action:"quoteCart", input});
+    const exact = await shop(null, { action: "quoteCart", input });
     assert.equal(exact.canOrder, true);
   }
+});
+
+test("dinheiro sem Mercado Pago: entrega confirmada, troco e retorno", async () => {
+  let dispatched = null;
+  const { data, shop } = setup(async (a, payload) => {
+    dispatched = payload; return { orderId: "corrida-dinheiro" };
+  });
+  delete data.shopMercadoPago.loja1;
+  data.config.rates = { zones: { [Tariffs.SEDE]: 16 }, cardMinimum: 19 };
+  data.storefronts.loja1.paymentConfig = {
+    cash: { enabled: true, feePercentBps: 999, feeFixedCents: 500,
+      returnPolicy: "automatic" },
+    pix: { enabled: false }, credit: { enabled: false },
+  };
+  const store = await shop(null, { action: "getStorefront",
+    input: { slug: "loja-exemplo" } });
+  assert.deepEqual(store.paymentMethods.map(m => m.method), ["cash"]);
+  assert.equal(store.acceptingOrders, true);
+  const order = await shop(null, { action: "createOrder", input: base({
+    paymentMethod: "cash", changeForCents: 10000 }) });
+  assert.equal(order.status, "confirmed");
+  assert.equal(order.payment.processingFeeCents, 0);
+  assert.equal(order.paymentFeeCents, 300); // retorno automático, não taxa
+  assert.equal(order.deliveryFeeCents, 1600);
+  assert.equal(order.courierFeeCents, 1900);
+  assert.equal(order.payment.returnPricing.policy, "automatic");
+  assert.equal(order.payment.returnPricing.automaticCents, 300);
+  assert.equal(order.totalCents, 6900);
+  assert.equal(order.payment.changeForCents, 10000);
+  assert.equal(order.payment.changeCents, 3100);
+  assert.equal(order.payment.collectBy, "courier");
+  await shop(auth, { action: "markReady", input: { orderId: order.id } });
+  assert.equal(dispatched.input.expectedFee, 19);
+  assert.match(dispatched.input.notes, /RECEBER DO CLIENTE.*dinheiro/i);
+  assert.doesNotMatch(dispatched.input.notes, /maquininha/i);
+  const received = await shop(auth, { action: "confirmOnDeliveryPayment",
+    input: { orderId: order.id } });
+  assert.equal(received.payment.status, "confirmed");
+});
+
+test("dinheiro retirada: sem retorno, paga na loja e troco validado", async () => {
+  const { data, shop } = setup();
+  delete data.shopMercadoPago.loja1;
+  data.storefronts.loja1.paymentConfig = {
+    cash: { enabled: true, returnPolicy: "store" },
+    pix: { enabled: false }, credit: { enabled: false },
+  };
+  await assert.rejects(shop(null, { action: "createOrder", input: base({
+    fulfillment: "pickup", paymentMethod: "cash", neighborhood: "",
+    customer: { name: "Maria", phone: "27999990001" },
+    changeForCents: 4000 }) }), /troco/i);
+  const order = await shop(null, { action: "createOrder", input: base({
+    fulfillment: "pickup", paymentMethod: "cash", neighborhood: "",
+    customer: { name: "Maria", phone: "27999990001" },
+    changeForCents: 6000 }) });
+  assert.equal(order.status, "confirmed");
+  assert.equal(order.totalCents, 5000);
+  assert.equal(order.courierFeeCents, 0);
+  assert.equal(order.payment.collectBy, "store");
+  assert.equal(order.payment.changeCents, 1000);
 });

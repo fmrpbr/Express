@@ -1,6 +1,7 @@
 "use strict";
 
-// Pix automático via Mercado Pago (PSP do lojista).
+// Pagamentos automáticos via Mercado Pago (PSP do lojista): Pix e
+// cartão de crédito online.
 //
 // O dinheiro cai direto na conta Mercado Pago do lojista: a Express
 // nunca recebe nem segura o valor. O lojista conecta a própria conta
@@ -14,8 +15,11 @@
 // avisa por webhook; a confirmação NÃO confia no corpo do aviso:
 // busca o pagamento na API com o token da loja e só confirma se
 // estiver aprovado, com valor e referência batendo com o pedido.
-// Se o Mercado Pago falhar ao gerar a cobrança, o pedido cai para o
-// Pix manual da chave cadastrada (reserva), sem perder a venda.
+// Não há Pix manual nem maquininha no checkout. Dinheiro é forma
+// separada, sem taxa de processamento; Pix/cartão exigem Mercado
+// Pago conectado/ativo (cartão também exige Public Key).
+// Cartão é tokenizado pelo Card Payment Brick com a Public Key da
+// aplicação do lojista; número/CVV nunca chegam ao nosso servidor.
 
 const MP_API = "https://api.mercadopago.com";
 
@@ -95,6 +99,7 @@ function createMercadoPago({ fetchImpl = null } = {}) {
       throw new Error("Mercado Pago não devolveu o código Pix.");
     }
     return {
+      id: String(payment.id),
       paymentId: String(payment.id),
       status: payment.status || "pending",
       brCode: tx.qr_code,
@@ -105,13 +110,90 @@ function createMercadoPago({ fetchImpl = null } = {}) {
   async function getPayment(token, paymentId) {
     const payment = await api(token,
       `/v1/payments/${encodeURIComponent(paymentId)}`);
+    const feeDetails = Array.isArray(payment?.fee_details)
+      ? payment.fee_details : [];
+    const actualFeeCents = feeDetails.reduce((sum, fee) =>
+      sum + Math.round(Number(fee?.amount || 0) * 100), 0);
     return {
+      id: String(payment?.id || paymentId),
       paymentId: String(payment?.id || paymentId),
       status: payment?.status || "",
       statusDetail: payment?.status_detail || "",
       amountCents: Math.round(Number(payment?.transaction_amount || 0) * 100),
       externalReference: payment?.external_reference || "",
       dateApproved: payment?.date_approved || null,
+      paymentMethodId: payment?.payment_method_id || "",
+      paymentTypeId: payment?.payment_type_id || "",
+      installments: Number(payment?.installments) || null,
+      actualFeeCents: feeDetails.length ? actualFeeCents : null,
+      feeCents: feeDetails.length ? actualFeeCents : null,
+      netReceivedCents: payment?.transaction_details?.net_received_amount == null
+        ? null
+        : Math.round(Number(payment.transaction_details.net_received_amount) * 100),
+    };
+  }
+
+  // Cartão de crédito online: recebe só o token de uso único gerado
+  // pelo Brick. Idempotente por tentativa (hash do token no chamador):
+  // retry de rede com o mesmo token não cobra duas vezes.
+  async function createCardPayment(token, {
+    orderId, code, amountCents, storeName, customerName,
+    cardToken, paymentMethodId, issuerId, installments,
+    payerEmail, payerIdentification, notificationUrl, attemptKey,
+  }) {
+    const body = {
+      transaction_amount: amountCents / 100,
+      token: cardToken,
+      description: `Pedido ${code} - ${storeName}`.slice(0, 255),
+      installments,
+      payment_method_id: paymentMethodId,
+      ...(issuerId ? { issuer_id: issuerId } : {}),
+      external_reference: orderId,
+      notification_url: notificationUrl,
+      payer: {
+        email: payerEmail ||
+          `pedido+${String(code).toLowerCase()}@expressentregas.com.br`,
+        first_name: String(customerName || "Cliente").slice(0, 60),
+        ...(payerIdentification?.type && payerIdentification?.number
+          ? { identification: {
+              type: String(payerIdentification.type).slice(0, 10),
+              number: String(payerIdentification.number).replace(/\D/g, "")
+                .slice(0, 20),
+            } } : {}),
+      },
+      metadata: { express_order_id: orderId, express_code: code },
+    };
+    const payment = await api(token, "/v1/payments", {
+      method: "POST",
+      headers: { "X-Idempotency-Key": attemptKey },
+      body: JSON.stringify(body),
+    });
+    if (!payment?.id) {
+      throw new Error("Mercado Pago não devolveu o pagamento do cartão.");
+    }
+    const feeDetails = Array.isArray(payment?.fee_details)
+      ? payment.fee_details : [];
+    return {
+      id: String(payment.id),
+      paymentId: String(payment.id),
+      status: payment.status || "",
+      statusDetail: payment.status_detail || "",
+      amountCents: Math.round(Number(payment.transaction_amount || 0) * 100),
+      externalReference: payment.external_reference || "",
+      paymentMethodId: payment.payment_method_id || paymentMethodId,
+      paymentTypeId: payment.payment_type_id || "",
+      installments: Number(payment.installments) || installments,
+      actualFeeCents: feeDetails.length
+        ? feeDetails.reduce((sum, fee) =>
+            sum + Math.round(Number(fee?.amount || 0) * 100), 0)
+        : null,
+      feeCents: feeDetails.length
+        ? feeDetails.reduce((sum, fee) =>
+            sum + Math.round(Number(fee?.amount || 0) * 100), 0)
+        : null,
+      netReceivedCents: payment?.transaction_details?.net_received_amount == null
+        ? null
+        : Math.round(Number(payment.transaction_details.net_received_amount) * 100),
     };
   }
 
@@ -140,7 +222,7 @@ function createMercadoPago({ fetchImpl = null } = {}) {
       amountCents: 1 };
   }
 
-  return { validateToken, createPixPayment, getPayment, createTestPayment };
+  return { validateToken, createPixPayment, createCardPayment, getPayment, createTestPayment };
 }
 
 module.exports = { createMercadoPago };

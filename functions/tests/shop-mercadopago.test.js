@@ -55,7 +55,8 @@ function fakeDb(data) {
 }
 
 // Mercado Pago falso: registra chamadas, nunca rede de verdade.
-function fakeMp({ failCreate = false } = {}) {
+function fakeMp({ failCreate = false, cardStatus = "approved",
+    cardStatusDetail = "accredited" } = {}) {
   const payments = new Map();
   let seq = 1000;
   const fetchImpl = async (url, options = {}) => {
@@ -71,10 +72,22 @@ function fakeMp({ failCreate = false } = {}) {
       if (failCreate) return reply(500, { message: "mp fora do ar" });
       const body = JSON.parse(options.body);
       const id = String(++seq);
-      payments.set(id, { id, status: "pending",
+      const isCard = body.payment_method_id !== "pix";
+      const payment = { id,
+        status: isCard ? cardStatus : "pending",
+        status_detail: isCard ? cardStatusDetail : "pending_waiting_payment",
         transaction_amount: body.transaction_amount,
-        external_reference: body.external_reference });
-      return reply(201, { id, status: "pending",
+        external_reference: body.external_reference,
+        payment_method_id: body.payment_method_id,
+        payment_type_id: isCard ? "credit_card" : "bank_transfer",
+        installments: body.installments || 1,
+        fee_details: [{ type: "mercadopago_fee", amount: 1.23 }],
+        transaction_details: { net_received_amount:
+          Math.round((body.transaction_amount - 1.23) * 100) / 100 },
+        date_approved: isCard && cardStatus === "approved"
+          ? new Date(NOW).toISOString() : null };
+      payments.set(id, payment);
+      return reply(201, { ...payment,
         point_of_interaction: { transaction_data: {
           qr_code: `000201MP-${id}`, ticket_url: `https://mp.exemplo/${id}` } } });
     }
@@ -145,16 +158,66 @@ test("webhook com valor divergente não confirma", async () => {
   assert.equal(Object.values(data.shopOrders)[0].status, "awaiting_payment");
 });
 
-test("Mercado Pago fora do ar cai para o Pix manual da chave", async () => {
+test("Mercado Pago fora do ar falha claro, sem Pix manual", async () => {
   const data = seed(); const mp = fakeMp({ failCreate: true });
   const shop = createShop(fakeDb(data), () => NOW, null, null,
     { mercadoPagoFetch: mp.fetchImpl });
   await shop(auth, { action: "connectMercadoPago",
-    input: { accessToken: "APP_USR-bom-token-1234" } });
-  const order = await shop(null, { action: "createOrder", input: orderInput() });
-  assert.equal(order.pix.provider, "manual");
-  assert.ok(order.pix.brCode.length > 20);
-  assert.equal(order.status, "awaiting_payment");
+    input: { accessToken: "APP_USR-bom-token-1234",
+      publicKey: "APP_USR-publica-1234" } });
+  await assert.rejects(shop(null, { action: "createOrder", input: orderInput() }),
+    /Pix automático/);
+  assert.equal(Object.keys(data.shopOrders || {}).length, 0);
+});
+
+test("cartão online aprovado confirma com token, sem dados do cartão", async () => {
+  const data = seed(); const mp = fakeMp();
+  const shop = createShop(fakeDb(data), () => NOW, null, null,
+    { mercadoPagoFetch: mp.fetchImpl });
+  const view = await shop(auth, { action: "connectMercadoPago",
+    input: { accessToken: "APP_USR-bom-token-1234",
+      publicKey: "APP_USR-publica-1234" } });
+  assert.equal(view.cardReady, true);
+  data.storefronts.loja1.paymentConfig = {
+    pix: { enabled: true, feePercentBps: 99, feeFixedCents: 0,
+      feePayer: "store", releaseDays: 0 },
+    credit: { enabled: true, feePercentBps: 499,
+      installmentFeePercentBps: 100, feeFixedCents: 0,
+      feePayer: "customer", maxInstallments: 12, releaseDays: 0 },
+  };
+  assert.equal(view.publicKey, "APP_USR-publica-1234");
+  const order = await shop(null, { action: "createOrder",
+    input: orderInput({ paymentMethod: "credit", installments: 3 }) });
+  assert.equal(order.payment.method, "credit");
+  assert.equal(order.payment.installments, 3);
+  assert.equal(order.card.publicKey, "APP_USR-publica-1234");
+  const paid = await shop(null, { action: "payCard", input: {
+    code: order.code, phone: order.customer?.phone || "27999990001",
+    token: "token-uso-unico", paymentMethodId: "visa", installments: 3,
+    payerEmail: "cliente@exemplo.invalid" } });
+  assert.equal(paid.status, "confirmed");
+  assert.equal(paid.paymentOutcome.approved, true);
+  const saved = Object.values(data.shopOrders)[0];
+  assert.equal(saved.payment.mercadoPago.feeCents, 123);
+  assert.ok(!JSON.stringify(saved).includes("token-uso-unico"));
+});
+
+test("cartão recusado mantém pedido e permite nova tentativa", async () => {
+  const data = seed(); const mp = fakeMp({ cardStatus: "rejected",
+    cardStatusDetail: "cc_rejected_insufficient_amount" });
+  const shop = createShop(fakeDb(data), () => NOW, null, null,
+    { mercadoPagoFetch: mp.fetchImpl });
+  await shop(auth, { action: "connectMercadoPago",
+    input: { accessToken: "APP_USR-bom-token-1234",
+      publicKey: "APP_USR-publica-1234" } });
+  const order = await shop(null, { action: "createOrder",
+    input: orderInput({ paymentMethod: "credit", installments: 1 }) });
+  const paid = await shop(null, { action: "payCard", input: {
+    code: order.code, phone: "27999990001", token: "token-recusado",
+    paymentMethodId: "visa", installments: 1 } });
+  assert.equal(paid.status, "awaiting_payment");
+  assert.equal(paid.paymentOutcome.rejected, true);
+  assert.match(paid.paymentOutcome.message, /limite|saldo|recus/i);
 });
 
 test("teste de R$ 0,01 gera cobrança e registra confirmação", async () => {

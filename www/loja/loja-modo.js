@@ -76,18 +76,13 @@
   }
 
 
-  /* ---------- Retirada no local + pagamento na entrega/retirada ----------
-   * Contrato do backend: pickup {enabled,instructions,minutes},
-   * paymentConfig {pix|cash|debit|credit:{enabled,feePercentBps,
-   * feeFixedCents,feePayer:"customer"|"store"}} e paymentMethods
-   * (só habilitados, com label/feeText). Sem esses campos (backend
-   * antigo), o padrão seguro é o comportamento de hoje: só Pix,
-   * só entrega. Taxa exibida aqui é prévia; quem fecha é o servidor. */
-  const PAYMENT_METHOD_IDS = ["pix", "cash", "debit", "credit"];
+  /* ---------- Retirada + formas finais de pagamento ----------
+   * Dinheiro, Pix pela API do Mercado Pago e cartão online pelo
+   * Mercado Pago. Débito/maquininha/Pix manual só em pedido antigo. */
+  const PAYMENT_METHOD_IDS = ["cash", "pix", "credit"];
   const PAYMENT_LABELS = {
-    pix: "Pix", cash: "Dinheiro",
-    debit: "Cartão de débito na maquininha",
-    credit: "Cartão de crédito na maquininha",
+    pix: "Pix automático", credit: "Cartão de crédito online",
+    cash: "Dinheiro", debit: "Cartão de débito na maquininha",
   };
   const paymentLabel = (method) => PAYMENT_LABELS[method] || String(method || "");
   function normalizePickup(cfg) {
@@ -102,39 +97,60 @@
     for (const method of PAYMENT_METHOD_IDS) {
       const raw = cfg?.[method];
       out[method] = {
-        enabled: raw ? raw.enabled === true : method === "pix",
-        feePercentBps: Math.min(10000,
+        enabled: raw ? raw.enabled === true : method !== "cash",
+        feePercentBps: Math.min(3000,
           Math.max(0, Math.round(Number(raw?.feePercentBps) || 0))),
         feeFixedCents: Math.min(100000,
           Math.max(0, Math.round(Number(raw?.feeFixedCents) || 0))),
-        ...(raw?.returnPolicy && raw.returnPolicy !== "delivery"
-          ? { returnPolicy: raw.returnPolicy } : {}),
-        feePayer: raw?.feePayer === "store" ? "store" : "customer",
+        feePayer: raw?.feePayer === "customer" ? "customer" : "store",
+        releaseDays: method === "credit"
+          ? ([0, 14, 30].includes(Number(raw?.releaseDays))
+              ? Number(raw.releaseDays) : 30)
+          : 0,
+        ...(method === "credit" ? {
+          maxInstallments: Math.min(12, Math.max(1,
+            Math.round(Number(raw?.maxInstallments) || 1))),
+          installmentFeePercentBps: Math.min(3000,
+            Math.max(0, Math.round(Number(raw?.installmentFeePercentBps) || 0))),
+        } : {}),
+        ...(method === "cash" ? {
+          feePercentBps: 0, feeFixedCents: 0,
+          returnPolicy: ["delivery", "store", "automatic"]
+            .includes(raw?.returnPolicy) ? raw.returnPolicy
+            : raw?.returnPolicy === "percent" ? "automatic" : "delivery",
+        } : {}),
       };
     }
     return out;
   }
   const percentText = (bps) =>
     `${(Number(bps) / 100).toFixed(2).replace(".", ",").replace(/,?0+$/, "")}%`;
-  /* Texto da taxa ANTES de fechar: quem paga e quanto. feeText do
-   * servidor manda quando vem; aqui é a reserva equivalente. */
-  function paymentFeeText(method, moneyFn) {
-    const bps = Number(method?.feePercentBps) || 0;
+  const processingRateBps = (method, installments = 1) =>
+    (Number(method?.feePercentBps) || 0) +
+    (Number(method?.installmentFeePercentBps) || 0) *
+      Math.max(0, (Number(installments) || 1) - 1);
+  function paymentFeeText(method, moneyFn, installments = 1) {
+    if (method?.method === "cash") {
+      return "sem taxa de processamento · pagar em dinheiro na entrega ou retirada";
+    }
+    const bps = processingRateBps(method, installments);
     const fixed = Number(method?.feeFixedCents) || 0;
+    const release = method?.method === "credit"
+      ? Number(method.releaseDays) === 0 ? "liberação na hora"
+        : `liberação em ${Number(method.releaseDays) || 30} dias`
+      : "liberação na hora";
+    const inst = method?.method === "credit"
+      ? installments > 1 ? ` · ${installments}x` : " · à vista" : "";
     if (!bps && !fixed) {
-      return method?.method && method.method !== "pix" &&
-        (!method.returnPolicy || method.returnPolicy === "delivery")
-        ? "entrega com retorno incluído" : "sem taxa";
+      return `sem taxa de processamento configurada · ${release}${inst}`;
     }
     const parts = [];
     if (bps) parts.push(percentText(bps));
     if (fixed) parts.push(moneyFn ? moneyFn(fixed / 100) : `R$ ${(fixed / 100).toFixed(2).replace(".", ",")}`);
     return method?.feePayer === "store"
-      ? `taxa de ${parts.join(" + ")} por conta da loja`
-      : `+ ${parts.join(" + ")} de taxa`;
+      ? `taxa de processamento de ${parts.join(" + ")} absorvida pela loja · ${release}${inst}`
+      : `+ ${parts.join(" + ")} de taxa de processamento · ${release}${inst}`;
   }
-  /* Métodos habilitados da loja (paymentMethods do servidor manda;
-   * sem ele, deriva do paymentConfig). */
   function enabledPaymentMethods(store) {
     if (Array.isArray(store?.paymentMethods)) {
       return store.paymentMethods
@@ -142,37 +158,46 @@
         .map((m) => ({
           method: m.method,
           label: m.label || paymentLabel(m.method),
-          enabled: true,
+          enabled: true, automatic: m.method !== "cash",
+          provider: m.method === "cash" ? null : "mercadopago",
+          onDelivery: m.method === "cash",
+          returnPolicy: m.method === "cash"
+            ? (["delivery", "store", "automatic"].includes(m.returnPolicy)
+                ? m.returnPolicy : "delivery") : undefined,
           feePercentBps: Math.max(0, Math.round(Number(m.feePercentBps) || 0)),
+          installmentFeePercentBps: Math.max(0,
+            Math.round(Number(m.installmentFeePercentBps) || 0)),
           feeFixedCents: Math.max(0, Math.round(Number(m.feeFixedCents) || 0)),
-          ...(m?.returnPolicy && m.returnPolicy !== "delivery"
-          ? { returnPolicy: m.returnPolicy } : {}),
-          feePayer: m.feePayer === "store" ? "store" : "customer",
+          feePayer: m.feePayer === "customer" ? "customer" : "store",
+          releaseDays: m.method === "credit"
+            ? ([0, 14, 30].includes(Number(m.releaseDays))
+                ? Number(m.releaseDays) : 30) : 0,
+          maxInstallments: m.method === "credit"
+            ? Math.min(12, Math.max(1, Math.round(Number(m.maxInstallments) || 1)))
+            : 1,
           feeText: String(m.feeText || ""),
         }))
         .sort((a, b) => PAYMENT_METHOD_IDS.indexOf(a.method) -
           PAYMENT_METHOD_IDS.indexOf(b.method));
     }
-    const config = normalizePaymentConfig(store?.paymentConfig);
-    return PAYMENT_METHOD_IDS.filter((method) => config[method].enabled)
-      .map((method) => ({ method, label: paymentLabel(method), feeText: "",
-        ...config[method] }));
+    return [];
   }
-  /* Prévia da taxa cobrada do cliente sobre a base (produtos após
-   * cupom + entrega). Taxa por conta da loja não entra no total. */
-  function paymentFeePreviewCents(method, baseCents) {
-    if (!method || method.feePayer === "store") return 0;
+  /* Prévia igual ao servidor: repasse usa gross-up do percentual. */
+  function paymentFeePreviewCents(method, baseCents, installments = 1) {
+    if (!method || method.method === "cash" ||
+        method.feePayer === "store") return 0;
     const base = Math.max(0, Math.round(Number(baseCents) || 0));
-    return Math.round(base * (Number(method.feePercentBps) || 0) / 10000) +
-      Math.max(0, Math.round(Number(method.feeFixedCents) || 0));
+    const rateBps = processingRateBps(method, installments);
+    const fixed = Math.max(0, Math.round(Number(method.feeFixedCents) || 0));
+    if (!rateBps) return fixed;
+    return Math.max(0,
+      Math.ceil((base + fixed) * 10000 / (10000 - rateBps)) - base);
   }
-  /* Resumo curto p/ hero/vitrine: "Pix · Dinheiro · Cartão na maquininha". */
   function paymentSummaryText(store) {
-    const methods = enabledPaymentMethods(store);
     const parts = [];
-    for (const m of methods) {
-      const short = m.method === "pix" ? "Pix"
-        : m.method === "cash" ? "Dinheiro" : "Cartão na maquininha";
+    for (const m of enabledPaymentMethods(store)) {
+      const short = m.method === "cash" ? "Dinheiro"
+        : m.method === "pix" ? "Pix automático" : "Cartão online";
       if (!parts.includes(short)) parts.push(short);
     }
     return parts.join(" · ");
@@ -180,21 +205,29 @@
   const isPickupOrder = (order) => order?.fulfillment === "pickup";
   const fulfillmentLabel = (order) =>
     isPickupOrder(order) ? "Retirada no local" : "Entrega";
-  /* Pagamento do pedido normalizado; pedido antigo sem payment é Pix. */
   function orderPayment(order) {
     const raw = order?.payment || {};
-    const method = PAYMENT_METHOD_IDS.includes(raw.method) ? raw.method : "pix";
+    const method = ["pix", "credit", "cash", "debit"].includes(raw.method)
+      ? raw.method : "pix";
     return {
       method,
-      label: raw.label || paymentLabel(method),
+      label: raw.label || (method === "credit" &&
+          raw.provider !== "mercadopago"
+        ? "Cartão de crédito na maquininha" : paymentLabel(method)),
+      provider: raw.provider || "",
+      automatic: raw.automatic === true || raw.provider === "mercadopago",
+      installments: Math.max(1, Math.round(Number(raw.installments) || 1)),
       feeCents: Math.max(0, Math.round(Number(raw.feeCents ??
         order?.paymentFeeCents) || 0)),
       storeFeeCostCents: Math.max(0,
         Math.round(Number(raw.storeFeeCostCents) || 0)),
-      feePayer: raw.feePayer === "store" ? "store" : "customer",
+      actualFeeCents: raw.mercadoPago?.feeCents ?? null,
+      netReceivedCents: raw.mercadoPago?.netReceivedCents ?? null,
+      feePayer: raw.feePayer === "customer" ? "customer" : "store",
+      feeText: String(raw.feeText || ""),
       changeForCents: Math.max(0, Math.round(Number(raw.changeForCents) || 0)),
       changeCents: Math.max(0, Math.round(Number(raw.changeCents) || 0)),
-      collectBy: ["pix", "courier", "store"].includes(raw.collectBy)
+      collectBy: ["pix", "courier", "store", "mercadopago"].includes(raw.collectBy)
         ? raw.collectBy : (method === "pix" ? "pix"
           : isPickupOrder(order) ? "store" : "courier"),
       status: String(raw.status || (method === "pix" ? "" : "pending")),
@@ -203,10 +236,9 @@
   const paymentIsPaid = (order) =>
     ["paid", "confirmed", "received", "completed", "settled"]
       .includes(String(order?.payment?.status || "").toLowerCase());
-  /* Instrução clara para o cliente que paga na entrega/retirada. */
   function customerPaymentInstruction(order, moneyFn) {
     const pay = orderPayment(order);
-    if (pay.method === "pix") return "";
+    if (pay.automatic || pay.method === "pix") return "";
     const when = isPickupOrder(order) ? "na retirada" : "na entrega";
     const what = pay.method === "cash" ? "em dinheiro"
       : pay.method === "debit" ? "no cartão de débito na maquininha"
@@ -220,39 +252,66 @@
     }
     return text;
   }
-  /* Formulário do dashboard -> paymentConfig do saveStore.
-   * percent: "2,99" -> 299 bps; fixed: reais -> centavos. */
   function buildPaymentConfigInput(rows) {
     const config = {};
     let enabledCount = 0;
+    const parsePercent = (value, label) => {
+      const raw = String(value ?? "").trim().replace("%", "").replace(",", ".");
+      const percent = raw === "" ? 0 : Number(raw);
+      if (!Number.isFinite(percent) || percent < 0 || percent > 30) {
+        return { error: `${label} entre 0% e 30%.` };
+      }
+      return { bps: Math.round(percent * 100) };
+    };
     for (const method of PAYMENT_METHOD_IDS) {
       const row = rows?.[method] || {};
-      const percentRaw = String(row.percent ?? "").trim().replace("%", "")
-        .replace(",", ".");
-      const percent = percentRaw === "" ? 0 : Number(percentRaw);
-      if (!Number.isFinite(percent) || percent < 0 || percent > 30) {
-        return { error: `Taxa percentual de ${paymentLabel(method)} entre 0% e 30%.` };
+      if (method === "cash") {
+        const returnPolicy = ["delivery", "store", "automatic"]
+          .includes(row.returnPolicy) ? row.returnPolicy : "delivery";
+        config[method] = { enabled: row.enabled === true,
+          feePercentBps: 0, feeFixedCents: 0, feePayer: "store",
+          releaseDays: 0, returnPolicy };
+        if (config[method].enabled) enabledCount += 1;
+        continue;
       }
-      if (row.returnPolicy === "percent" && (row.feePayer !== "customer" || percent < 0.01)) {
-        return { error: paymentLabel(method) + ": informe o percentual e escolha Cliente como pagador." };
-      }
+      const base = parsePercent(row.percent,
+        `Taxa percentual de ${paymentLabel(method)}`);
+      if (base.error) return base;
+      const extra = method === "credit"
+        ? parsePercent(row.installmentPercent,
+            "Taxa adicional por parcela do cartão")
+        : { bps: 0 };
+      if (extra.error) return extra;
       const fixedRaw = String(row.fixed ?? "").trim();
       const feeFixedCents = fixedRaw ? parseMoneyToCents(fixedRaw) : 0;
       if (feeFixedCents === null || feeFixedCents < 0) {
         return { error: `Taxa fixa de ${paymentLabel(method)} inválida (ex.: 0,50).` };
       }
+      const releaseDays = method === "credit"
+        ? Number(row.releaseDays ?? 30) : 0;
+      if (method === "credit" && ![0, 14, 30].includes(releaseDays)) {
+        return { error: "Prazo do cartão: na hora, 14 ou 30 dias." };
+      }
+      const maxInstallments = method === "credit"
+        ? Number(row.maxInstallments ?? 1) : 1;
+      if (method === "credit" &&
+          (!Number.isInteger(maxInstallments) ||
+            maxInstallments < 1 || maxInstallments > 12)) {
+        return { error: "Máximo de parcelas entre 1 e 12." };
+      }
       config[method] = {
         enabled: row.enabled === true,
-        feePercentBps: Math.round(percent * 100),
+        feePercentBps: base.bps,
         feeFixedCents,
-        ...(row?.returnPolicy && row.returnPolicy !== "delivery"
-          ? { returnPolicy: row.returnPolicy } : {}),
-        feePayer: row.feePayer === "store" ? "store" : "customer",
+        feePayer: row.feePayer === "customer" ? "customer" : "store",
+        releaseDays,
+        ...(method === "credit" ? {
+          maxInstallments, installmentFeePercentBps: extra.bps } : {}),
       };
       if (config[method].enabled) enabledCount += 1;
     }
     if (!enabledCount) {
-      return { error: "Deixe pelo menos uma forma de pagamento ativada." };
+      return { error: "Ative Dinheiro, Pix automático ou cartão de crédito online." };
     }
     return { input: config };
   }
@@ -404,9 +463,9 @@
       { id: "pix", section: "pix",
         done: pixConfigured === true || paymentConfigured === true,
         title: "Formas de pagamento",
-        hint: pixConfigured ? "Chave Pix configurada"
-          : paymentConfigured ? "Pagamento na entrega/retirada ativado"
-          : "Informe a chave Pix ou ative dinheiro/cartão na maquininha" },
+        hint: pixConfigured || paymentConfigured
+          ? "Dinheiro e/ou Mercado Pago configurado"
+          : "Ative Dinheiro ou conecte o Mercado Pago" },
       { id: "horarios", section: "horarios",
         done: Boolean(hours && Object.keys(hours).length),
         title: "Horários de funcionamento",
@@ -431,8 +490,7 @@
     const missing = setupMissing({
       productCount: Array.isArray(store.products) ? store.products.length : 0,
       pixConfigured: store.pixConfigured === true,
-      paymentConfigured: enabledPaymentMethods(store)
-        .some((m) => m.method !== "pix"),
+      paymentConfigured: enabledPaymentMethods(store).length > 0,
       pickupEnabled: normalizePickup(store.pickup).enabled,
       hours: store.hours || null,
       areas: store.areas || [],
@@ -458,7 +516,7 @@
     if (store.paused) return "Loja pausada";
     if (!store.openNow) return "Loja fechada";
     const methods = enabledPaymentMethods(store);
-    if (!store.pixConfigured && !methods.some((m) => m.method !== "pix")) {
+    if (!methods.length && !store.pixConfigured) {
       return "Pagamento não configurado";
     }
     if ((!Array.isArray(store.areas) || store.areas.length === 0) &&
@@ -524,7 +582,8 @@
     const areas = wanted.length
       ? zones.filter((z) => wanted.includes(z.zone))
       : zones;
-    const pixConfigured = data.pix?.configured === true;
+    const pixConfigured = data.mercadoPago?.connected === true &&
+      data.mercadoPago?.enabled !== false;
     const paused = sf.paused === true || Number(sf.pauseUntil) > now;
     const openNow = openNowAt(sf.hours || null, now);
     const pickup = normalizePickup(sf.pickup || data.pickup);
@@ -535,7 +594,7 @@
         paymentConfig });
     const missing = setupMissing({
       productCount: products.length, pixConfigured,
-      paymentConfigured: paymentMethods.some((m) => m.method !== "pix"),
+      paymentConfigured: paymentMethods.length > 0,
       pickupEnabled: pickup.enabled,
       hours: sf.hours || null, areas,
     });
@@ -708,8 +767,11 @@
       fulfillment: form.fulfillment === "pickup" ? "pickup" : "delivery",
       paymentMethod: PAYMENT_METHOD_IDS.includes(form.paymentMethod)
         ? form.paymentMethod : "pix",
+      ...(form.paymentMethod === "credit"
+        ? { installments: Math.min(12, Math.max(1,
+            Math.round(Number(form.installments) || 1))) } : {}),
       ...(form.paymentMethod === "cash" &&
-          Number(form.changeForCents) > 0
+          Math.round(Number(form.changeForCents) || 0) > 0
         ? { changeForCents: Math.round(Number(form.changeForCents)) } : {}),
       customer: {
         name: form.nome.trim(),
@@ -751,7 +813,7 @@
   }
 
   /* Cotação do servidor (quoteCart): mesmos campos de fechamento,
-   * sem cliente — itens, entrega/retirada, pagamento, troco, cupom. */
+   * sem cliente — itens, entrega/retirada, pagamento, parcelas/troco, cupom. */
   function buildQuoteCartInput({ slug, cart, form }) {
     const full = buildCreateOrderInput({ slug, requestId: "", cart,
       form: { nome: "", telefone: "", rua: "", numero: "", ...form } });
@@ -1099,7 +1161,7 @@
     const status = order?.status || "";
     const pickup = isPickupOrder(order);
     const pay = orderPayment(order);
-    const onDelivery = pay.method !== "pix";
+    const onDelivery = !pay.automatic && pay.method !== "pix";
     const unpaid = onDelivery && !paymentIsPaid(order);
     // Confirmar recebimento: retirada pronta/retirada, ou entrega já
     // despachada/entregue (motoboy coletou e repassa à loja).
@@ -1117,13 +1179,17 @@
     }
     switch (status) {
       case "awaiting_payment":
-        return { label: "Aguardando Pix", tone: "warn", actions: ["confirmPix", "rejectOrder"] };
+        return { label: pay.automatic ? "Aguardando pagamento" : "Aguardando Pix",
+          tone: "warn",
+          actions: pay.automatic ? ["rejectOrder"] : ["confirmPix", "rejectOrder"] };
       case "awaiting_confirmation":
-        return { label: "Cliente informou pagamento", tone: "warn", actions: ["confirmPix", "rejectOrder"] };
+        return { label: pay.automatic ? "Pagamento em análise" : "Cliente informou pagamento",
+          tone: "warn",
+          actions: pay.automatic ? ["rejectOrder"] : ["confirmPix", "rejectOrder"] };
       case "confirmed":
         return { label: onDelivery
             ? `Confirmado · pagar ${pickup ? "na retirada" : "na entrega"}`
-            : "Pix confirmado",
+            : "Pagamento confirmado",
           tone: "ok", actions: ["markPreparing", "markReady", "rejectOrder"] };
       case "preparing":
         return { label: "Em preparo", tone: "info", actions: ["markReady", "rejectOrder"] };
@@ -1137,7 +1203,7 @@
       case "rejected":
         return { label: "Recusado", tone: "bad", actions: [] };
       case "expired":
-        return { label: "Expirado sem Pix", tone: "bad", actions: [] };
+        return { label: "Expirado sem pagamento", tone: "bad", actions: [] };
       case "cancelled":
         return { label: "Cancelado", tone: "bad", actions: [] };
       default:
@@ -1145,7 +1211,7 @@
     }
   }
   const ORDER_ACTION_LABELS = {
-    confirmPix: "Confirmar Pix recebido",
+    confirmPix: "Confirmar Pix antigo recebido",
     rejectOrder: "Recusar pedido",
     markPreparing: "Começar preparo",
     markReady: "Pronto · chamar motoboy",
@@ -1169,7 +1235,7 @@
   /* Filtro da lista de pedidos: grupos de status do servidor. */
   const ORDER_FILTERS = [
     { id: "todos", label: "Todos", statuses: null },
-    { id: "aguardando", label: "Aguardando Pix", statuses: ["awaiting_payment", "awaiting_confirmation"] },
+    { id: "aguardando", label: "Aguardando pagamento", statuses: ["awaiting_payment", "awaiting_confirmation"] },
     { id: "confirmados", label: "Confirmados", statuses: ["confirmed"] },
     { id: "prontos", label: "Prontos", statuses: ["ready"] },
     { id: "preparo", label: "Em preparo", statuses: ["preparing"] },
@@ -1580,7 +1646,7 @@
     customerDeliveryFeeCents, buildDeliveryDiscountInput,
     cleanErrorMessage, adminReviewErrorMessage,
     PAYMENT_METHOD_IDS, PAYMENT_LABELS, paymentLabel, normalizePickup,
-    normalizePaymentConfig, paymentFeeText, enabledPaymentMethods,
+    normalizePaymentConfig, paymentFeeText, processingRateBps, enabledPaymentMethods,
     paymentFeePreviewCents, paymentSummaryText, isPickupOrder,
     fulfillmentLabel, orderPayment, paymentIsPaid,
     customerPaymentInstruction, buildPaymentConfigInput, buildPickupInput, buildStorePayload,

@@ -71,12 +71,12 @@ function fakeDb(data) {
   };
 }
 
-const { NOW, seed, customer, orderInput } = require("./shop-fixture.cjs");
+const { NOW, seed, customer, orderInput, fakeMercadoPagoFetch } = require("./shop-fixture.cjs");
 
 function setup(execute = null) {
   const data = seed();
   let now = NOW;
-  const shop = createShop(fakeDb(data), () => now, execute);
+  const shop = createShop(fakeDb(data), () => now, execute, null, { mercadoPagoFetch: fakeMercadoPagoFetch().fetchImpl });
   return { data, shop, setNow: value => { now = value; } };
 }
 

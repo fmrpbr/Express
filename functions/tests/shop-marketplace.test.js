@@ -2,6 +2,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createShop } = require("../shop");
+const { fakeMercadoPagoFetch } = require("./shop-fixture.cjs");
 // Banco falso mínimo de leitura.
 const fakeDb = data => ({ ref: path => ({ once: async () => ({
   val: () => structuredClone(path.split("/").filter(Boolean)

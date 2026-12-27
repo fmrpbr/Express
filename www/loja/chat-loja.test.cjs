@@ -106,13 +106,14 @@ test("loja incompleta/pausada/fechada explica e não finge pedido", () => {
   assert.equal(incomplete.canOrderNow, false);
   assert.equal(incomplete.canSchedule, false);
   assert.deepEqual(incomplete.missing, [
-    "produtos no cardápio", "forma de pagamento",
+    "produtos no cardápio", "forma de pagamento (Dinheiro ou Mercado Pago)",
     "horários de funcionamento", "áreas de entrega ou retirada",
   ]);
   assert.match(Chat.storeBlockMessage(incomplete), /ainda não recebe pedidos/);
 
   const base = {
     name: "Loja", products, pixConfigured: true,
+    paymentMethods: [{ method: "pix", enabled: true }],
     hours: { 3: { open: "08:00", close: "22:00" } },
     areas: [{ zone: "Sede", deliveryFeeCents: 700 }],
     scheduling: { enabled: true, leadMinutes: 60, maxDays: 7 },
@@ -240,50 +241,52 @@ test("chat: endereços nomeados, GPS sob demanda e sem perguntar consentimentos"
   assert.equal(semConsent.customerConsent, undefined);
 });
 
-test("chat: retirada/pagamento/troco nos payloads e na conversa", () => {
+test("chat: retirada e pagamento automático nos payloads", () => {
   const store = {
     pickup: { enabled: true, instructions: "Balcão", minutes: 20 },
     paymentMethods: [
-      { method: "pix", label: "Pix", enabled: true, feePercentBps: 0, feeFixedCents: 0, feePayer: "customer" },
-      { method: "cash", label: "Dinheiro", enabled: true, feePercentBps: 0, feeFixedCents: 0, feePayer: "customer" },
-      { method: "credit", label: "Cartão de crédito na maquininha", enabled: true, feePercentBps: 299, feeFixedCents: 0, feePayer: "customer" },
+      { method: "pix", label: "Pix automático", enabled: true,
+        feePercentBps: 99, feeFixedCents: 0, feePayer: "customer",
+        releaseDays: 0 },
+      { method: "credit", label: "Cartão de crédito online", enabled: true,
+        feePercentBps: 499, installmentFeePercentBps: 100,
+        feeFixedCents: 0, feePayer: "customer", maxInstallments: 12,
+        releaseDays: 0 },
     ],
   };
   assert.equal(Chat.parseFulfillment("quero retirar na loja", store), "pickup");
   assert.equal(Chat.parseFulfillment("entrega em casa", store), "delivery");
   assert.equal(Chat.parsePaymentMethod("pago no cartão de crédito", store), "credit");
-  assert.equal(Chat.parsePaymentMethod("dinheiro", store), "cash");
-  assert.equal(Chat.parsePaymentMethod("débito", store), null); // não habilitado
-  assert.equal(Chat.parseMoneyText("troco para R$ 50,00"), 5000);
-  assert.equal(Chat.paymentFeeText(Chat.paymentMethodsOf(store)[2]), "+ 2,99% de taxa");
+  assert.equal(Chat.parsePaymentMethod("dinheiro", store), null);
+  assert.equal(Chat.parsePaymentMethod("débito", store), null);
+  assert.match(Chat.paymentFeeText(Chat.paymentMethodsOf(store)[1], 3),
+    /6,99%.*taxa de processamento/);
   const quote = Chat.buildQuoteInput({ slug: "loja-x",
     cart: [{ productId: "p1", qty: 1 }], neighborhood: "Centro",
-    zone: "Sede", fulfillment: "pickup", paymentMethod: "cash",
-    changeForCents: 5000 });
+    zone: "Sede", fulfillment: "pickup", paymentMethod: "credit",
+    installments: 3, changeForCents: 5000 });
   assert.equal(quote.fulfillment, "pickup");
   assert.equal(quote.neighborhood, undefined);
   assert.equal(quote.selectedZone, undefined);
-  assert.equal(quote.changeForCents, 5000);
+  assert.equal(quote.installments, 3);
+  assert.equal(quote.changeForCents, undefined);
   const input = Chat.buildCreateInput({ slug: "loja-x", requestId: "r1",
     cart: [{ productId: "p1", qty: 1 }],
-    customer: { name: "Maria", phone: "27999990000", street: "Rua A", number: "10" },
+    customer: { name: "Maria", phone: "27999990000", street: "Rua A",
+      number: "10" },
     neighborhood: "Centro", zone: "Sede", fulfillment: "pickup",
-    paymentMethod: "cash", changeForCents: 5000 });
+    paymentMethod: "credit", installments: 3, changeForCents: 5000 });
   assert.equal(input.customer.street, "");
   assert.equal(input.neighborhood, undefined);
-  assert.equal(Chat.customerPaymentInstruction({ fulfillment: "pickup",
-    totalCents: 2290, payment: { method: "cash", changeForCents: 5000,
-      changeCents: 2710 } }),
-    "Pague R$ 22,90 em dinheiro na retirada. Troco para R$ 50,00 (troco de R$ 27,10).");
-  // Loja só retirada/dinheiro (sem Pix/áreas) não fica "incompleta".
+  assert.equal(input.installments, 3);
+  assert.equal(input.changeForCents, undefined);
   const state = Chat.storeChatState({ name: "Loja", products: [{}],
     pixConfigured: false, hours: { 1: { open: "10:00", close: "22:00" } },
     areas: [], pickup: { enabled: true },
-    paymentMethods: [{ method: "cash", enabled: true }],
+    paymentMethods: [{ method: "pix", enabled: true }],
     openNow: true, paused: false });
   assert.equal(state.complete, true);
 });
-
 
 test("chat: código FID- vira fidelidade e token entra na cotação/pedido", () => {
   assert.deepEqual(Chat.splitCouponLoyalty("fid-abc123-def4"),
@@ -366,13 +369,39 @@ test("retorno Pix confirmado: verificação rápida só aguardando Pix", () => {
   // troca sozinha para "Pix confirmado" e pausa com a aba oculta.
   const loja = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
   assert.match(loja, /function scheduleTrackPoll/);
-  assert.match(loja, /awaitingPixOrder\(trackOrderView\) && !document\.hidden \? 5000 : 30000/);
-  assert.match(loja, /Pix confirmado ✓/);
-  assert.match(loja, /realPixProvider === "mercadopago"/);
+  assert.match(loja, /awaitingPaymentOrder\(trackOrderView\) && !document\.hidden \? 5000 : 30000/);
+  assert.match(loja, /Pagamento confirmado ✓/);
+  assert.match(loja, /payment\?\.provider === "mercadopago"/);
   assert.match(loja, /não precisa avisar nem enviar comprovante/);
   // Cache: página aponta para a versão nova dos três scripts.
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-  assert.match(html, /loja\.js\?v=menu-mais-1/);
-  assert.match(html, /chat-loja\.js\?v=pix-confirmado-cliente-1/);
-  assert.match(html, /chat-loja-ui\.js\?v=pix-confirmado-cliente-1/);
+  assert.match(html, /loja\.js\?v=dinheiro-mp-cartao-1/);
+  assert.match(html, /chat-loja\.js\?v=dinheiro-mp-cartao-1/);
+  assert.match(html, /chat-loja-ui\.js\?v=dinheiro-mp-cartao-1/);
+});
+
+test("chat dinheiro: reconhece, troco no payload e sem taxa", () => {
+  const store = { paymentMethods: [
+    { method: "cash", enabled: true, label: "Dinheiro" },
+    { method: "pix", enabled: true, label: "Pix automático" },
+  ] };
+  assert.equal(Chat.parsePaymentMethod("quero pagar em dinheiro", store), "cash");
+  assert.match(Chat.paymentFeeText(store.paymentMethods[0]),
+    /sem taxa de processamento/);
+  const quote = Chat.buildQuoteInput({ slug: "loja-x",
+    cart: [{ productId: "p1", qty: 1 }], neighborhood: "Centro",
+    zone: "Sede", paymentMethod: "cash", changeForCents: 5000 });
+  assert.equal(quote.paymentMethod, "cash");
+  assert.equal(quote.changeForCents, 5000);
+  const create = Chat.buildCreateInput({ slug: "loja-x", requestId: "r1",
+    cart: [{ productId: "p1", qty: 1 }],
+    customer: { name: "Maria", phone: "27999990001",
+      street: "Rua A", number: "1" },
+    neighborhood: "Centro", zone: "Sede", paymentMethod: "cash",
+    changeForCents: 5000 });
+  assert.equal(create.changeForCents, 5000);
+  assert.match(Chat.customerPaymentInstruction({
+    totalCents: 4200, fulfillment: "delivery",
+    payment: { method: "cash", changeForCents: 5000, changeCents: 800 },
+  }), /em dinheiro na entrega\. Troco para/);
 });

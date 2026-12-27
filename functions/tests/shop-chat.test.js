@@ -8,6 +8,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createShop } = require("../shop");
+const { fakeMercadoPagoFetch, confirmAutomaticPayment } = require("./shop-fixture.cjs");
 const Tariffs = require("../tariffs");
 
 function fakeDb(data) {
@@ -86,6 +87,7 @@ function seed() {
       areas: [Tariffs.SEDE], cityId: "aracruz", city: "Aracruz",
       approvalStatus: "approved", createdAt: NOW, updatedAt: NOW,
     } },
+    shopMercadoPago: { loja1: { accessToken: "APP_USR-bom-token-1234", publicKey: "APP_USR-publica-1234", enabled: true, nickname: "LOJAEXEMPLO" } },
     storefrontPix: { loja1: {
       key: "loja-exemplo@exemplo.invalid", receiverName: "Loja Exemplo LTDA",
       city: "Aracruz", updatedAt: NOW, updatedBy: "loja1",
@@ -127,8 +129,9 @@ const chatOrder = (overrides = {}) => ({
 
 function setup() {
   const data = seed();
-  const shop = createShop(fakeDb(data), () => NOW, null);
-  return { data, shop };
+  const mp = fakeMercadoPagoFetch();
+  const shop = createShop(fakeDb(data), () => NOW, null, null, { mercadoPagoFetch: mp.fetchImpl });
+  return { data, shop, mp, confirmPaid: orderId => confirmAutomaticPayment(shop, mp, data, orderId) };
 }
 
 
@@ -203,7 +206,7 @@ test("acompanhar, já paguei, remarcar e cancelar pelo chat", async () => {
     input: { code: order.code, phone: "27988880000" } }), /não encontrado/);
   const reported = await shop(null, { action: "reportPaid",
     input: { code: order.code, phone: customer.phone } });
-  assert.equal(reported.status, "awaiting_confirmation");
+  assert.equal(reported.status, "awaiting_payment");
   const moved = await shop(null, { action: "rescheduleOrder",
     input: { code: order.code, phone: customer.phone,
       scheduledFor: NOW + 5 * 3600000 } });
@@ -215,13 +218,12 @@ test("acompanhar, já paguei, remarcar e cancelar pelo chat", async () => {
 });
 
 test("relatório separa a origem Chat da loja", async () => {
-  const { shop } = setup();
+  const { shop, confirmPaid } = setup();
   await shop(null, { action: "trackVisit", input: {
     slug: "loja-exemplo", origin: "loja-chat", visitorId: "visitante-1",
   } });
   const order = await shop(null, { action: "createOrder", input: chatOrder() });
-  await shop({ uid: "loja1" }, { action: "confirmPix",
-    input: { orderId: order.id } });
+await confirmPaid(order.id);
   const stats = await shop({ uid: "loja1" },
     { action: "dashboard", input: { days: 7 } });
   const chat = stats.origins.find(o => o.origin === "loja-chat");
@@ -235,9 +237,9 @@ test("relatório separa a origem Chat da loja", async () => {
 
 test("loja incompleta não cria pedido pelo chat", async () => {
   const { data, shop } = setup();
-  delete data.storefrontPix.loja1;
+  delete data.shopMercadoPago.loja1;
   await assert.rejects(
     shop(null, { action: "createOrder", input: chatOrder() }),
-    /ainda não configurou o Pix/);
+    /Mercado Pago|pagamento automático/);
   assert.equal(data.shopOrders, undefined);
 });
