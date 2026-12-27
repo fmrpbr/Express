@@ -260,7 +260,7 @@
 
   <div id="step-register" hidden>
     <button class="link-btn checkout-back" type="button" id="register-back">‹ Voltar para a sacola</button>
-    <p class="fine">Cadastro rápido para finalizar: sem senha, sem código SMS e sem conta Google. Você faz uma vez; depois é só finalizar.</p>
+    <p class="fine">Cadastro rápido para finalizar, sem código SMS e sem conta Google. Você faz uma vez; depois é só finalizar. Já tem conta? <a href="./vitrine/?aba=perfil">Entrar com celular e senha</a>.</p>
     <form id="register-form" class="form">
       <label>Seu nome<input id="register-name" required autocomplete="name" placeholder="Nome e sobrenome"></label>
       <label>Celular (WhatsApp)<input id="register-phone" required inputmode="tel" autocomplete="tel" pattern="[0-9()\- ]{10,16}" title="Informe o celular com DDD" placeholder="(27) 99999-0000"></label>
@@ -280,11 +280,13 @@
         <p class="fine">Bairro fora da lista? Escreva o nome e escolha a região mais próxima; a loja confirma antes de despachar. A taxa vem do servidor.</p>
         <p class="fine" id="register-address-summary" role="status"></p>
       </div>
+      <label>Criar senha para entrar em outro aparelho (opcional)<input id="register-password" type="password" minlength="8" autocomplete="new-password" placeholder="Pelo menos 8 caracteres — ou deixe em branco"></label>
+      <p class="fine">Com senha, sua conta fica vinculada ao celular. SMS só é pedido ao entrar em aparelho não reconhecido ou recuperar a senha.</p>
       <details class="checkout-options register-terms">
         <summary>Ler os termos antes de aceitar</summary>
         <p>Ao tocar em <strong>Aceitar e continuar</strong>, você aceita tudo junto:</p>
         <ul>
-          <li>guardar seu nome, celular e endereço para finalizar este e os próximos pedidos sem digitar de novo;</li>
+          <li>guardar seu nome, celular, endereço e, se você criar, sua senha protegida para finalizar este e os próximos pedidos sem digitar de novo;</li>
           <li>receber ofertas desta loja e da Express Delivery no seu WhatsApp;</li>
           <li>usar seu cadastro e endereço nas outras lojas da Express Delivery, sem cadastrar de novo em cada uma;</li>
           <li>os <a href="../termos/" target="_blank" rel="noopener">Termos de Utilização</a> e a <a href="../privacidade/" target="_blank" rel="noopener">Política de Privacidade</a>.</li>
@@ -575,7 +577,7 @@
 <script src="./avaliacao.js?v=20261225-checkout-essencial"></script>
 <script src="./central.js?v=1"></script>
 <script src="./assinaturas.js?v=2"></script>
-<script src="./loja.js?v=endereco-cep-gps-1"></script>
+<script src="./loja.js?v=conta-celular-senha-1"></script>
 <script src="./chat-loja.js?v=pix-confirmado-cliente-1"></script>
 <script src="./chat-loja-ui.js?v=pix-confirmado-cliente-1"></script>
 </body>

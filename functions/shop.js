@@ -658,7 +658,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   let loyalty = null;
   const customers = createCustomerBase({
     db, clock, read, transact, approvedStore, storefrontBySlug,
-    text, fail, sha256,
+    text, fail, sha256, normalizePhone,
     loyaltyView: args => loyalty.profileView(args),
     purgeLoyalty: (storeUid, customerId) =>
       loyalty.purgeCustomer(storeUid, customerId),
@@ -2341,7 +2341,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       const customerProfile = await customers.recordOrderCustomer({
         storeUid, slug, order, consentInput: customerConsent, channel,
         customerToken: input.customerToken, expressToken: input.expressToken,
-        addressInput,
+        accountToken: input.accountToken,
+        accountDeviceId: input.accountDeviceId, addressInput,
       });
       return {
         ...(await publicOrderView(order)),
@@ -2621,7 +2622,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const customerProfile = await customers.recordOrderCustomer({
       storeUid, slug, order: finalOrder, consentInput: customerConsent, channel,
       customerToken: input.customerToken, expressToken: input.expressToken,
-      addressInput,
+      accountToken: input.accountToken,
+      accountDeviceId: input.accountDeviceId, addressInput,
     });
     return {
       ...(await publicOrderView(finalOrder)),
@@ -4027,6 +4029,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "deliveryCampaign": return customers.campaign(auth, input);
       case "appOffers": return customers.appOffers(input);
       case "deliveryAccount": return customers.deliveryAccount(auth, input);
+      case "customerAccount": return customers.customerAccount(auth, input);
       case "enableExpressProfile": return customers.enableExpressProfile(input);
       case "expressProfile": return customers.expressProfile(input);
       case "updateExpressProfile": return customers.expressProfile(input, true);

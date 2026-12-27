@@ -947,6 +947,21 @@ function renderTimeline() {
  * do aparelho). GPS só quando o cliente toca no botão. */
 const customerTokenKey = (slug) => `express-delivery-cliente-${slug}`;
 const EXPRESS_TOKEN_KEY = "express-delivery-cliente-express";
+const ACCOUNT_TOKEN_KEY = "express-delivery-conta-cliente";
+const DEVICE_ID_KEY = "express-delivery-aparelho-id";
+let accountCustomer = null;
+function accountDeviceId() {
+  try {
+    let id = localStorage.getItem(DEVICE_ID_KEY);
+    if (!id) {
+      id = window.crypto?.randomUUID
+        ? window.crypto.randomUUID()
+        : `device-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;
+      localStorage.setItem(DEVICE_ID_KEY, id);
+    }
+    return id;
+  } catch { return "aparelho-sem-storage-1"; }
+}
 let crossSuggestion = null; // {name, phone, addresses} com consentimento
 let crossWasGranted = false;
 let selectedAddressId = null;
@@ -1163,6 +1178,31 @@ async function loadSavedCustomer(slug) {
   selectedAddressId = null; editingAddressId = null;
   renderSavedCustomer();
   if (!slug || !callShop) return;
+  accountCustomer = null;
+  const accountToken = storedToken(ACCOUNT_TOKEN_KEY);
+  if (accountToken) {
+    try {
+      const result = await callShop("customerAccount", {
+        operation: "session", accountToken,
+        deviceId: accountDeviceId(),
+        expressToken: storedToken(EXPRESS_TOKEN_KEY),
+      });
+      accountCustomer = result.account;
+      if (result.expressToken) {
+        try { localStorage.setItem(EXPRESS_TOKEN_KEY, result.expressToken); }
+        catch { /* ok */ }
+      }
+      for (const store of result.stores || []) {
+        try {
+          localStorage.setItem(customerTokenKey(store.slug),
+            store.customerToken);
+        } catch { /* ok */ }
+      }
+    } catch {
+      try { localStorage.removeItem(ACCOUNT_TOKEN_KEY); } catch { /* ok */ }
+      accountCustomer = null;
+    }
+  }
   const token = storedToken(customerTokenKey(slug));
   const expressToken = storedToken(EXPRESS_TOKEN_KEY);
   const form = $("#delivery-form");
@@ -1174,10 +1214,26 @@ async function loadSavedCustomer(slug) {
     const input = form?.elements?.[name];
     if (input) input.checked = value === true;
   };
+  if (accountCustomer) {
+    set("nome", accountCustomer.name);
+    set("telefone", accountCustomer.phone);
+    contactSaved = Boolean(accountCustomer.name && accountCustomer.phone);
+    fillAddressForm(accountCustomer.addresses?.find((a) => a.isPrimary) ||
+      accountCustomer.addresses?.[0]);
+    check("consentReuse", accountCustomer.consent?.reuse);
+    check("consentStoreOffers", accountCustomer.consent?.storeOffers);
+    check("consentExpressOffers", accountCustomer.consent?.expressOffers);
+    check("consentCrossStore", accountCustomer.consent?.crossStore);
+    saveConsentChoice(slug, accountCustomer.consent || {});
+    renderSavedCustomer(); renderCart();
+  }
   if (token) {
     try {
       const result = await callShop("customerProfile",
-        { slug, customerToken: token, expressToken: storedToken(EXPRESS_TOKEN_KEY) });
+        { slug, customerToken: token,
+          expressToken: storedToken(EXPRESS_TOKEN_KEY),
+          accountToken: storedToken(ACCOUNT_TOKEN_KEY),
+          accountDeviceId: accountDeviceId() });
       if (!result?.profile) {
         try { localStorage.removeItem(customerTokenKey(slug)); } catch { /* ok */ }
       } else {
@@ -5922,7 +5978,7 @@ document.querySelectorAll("[data-cart-fulfillment]").forEach((btn) =>
     lastQuote = null; syncCheckoutOptions(); renderCart();
   }));
 $("#register-back")?.addEventListener("click", () => openSheet("cart"));
-$("#register-form")?.addEventListener("submit", (e) => {
+$("#register-form")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const name = $("#register-name").value.trim();
   const phone = $("#register-phone").value.trim();
@@ -5947,6 +6003,11 @@ $("#register-form")?.addEventListener("submit", (e) => {
     if ($("#bairro")) $("#bairro").value = zone;
     selectedAddressId = null;
   }
+  const password = $("#register-password")?.value || "";
+  if (password && password.length < 8) {
+    toast("A senha precisa ter pelo menos 8 caracteres, ou deixe em branco.");
+    return;
+  }
   set("nome", name); set("telefone", phone);
   // Aceite único engloba tudo: guardar dados, ofertas da loja,
   // ofertas Express e uso entre lojas. Vai explícito no pedido
@@ -5959,7 +6020,49 @@ $("#register-form")?.addEventListener("submit", (e) => {
   if (slug) saveConsentChoice(slug, pendingConsent);
   else consentChosen = true;
   lastQuote = null;
-  toast("Cadastro feito. Confira a sacola e finalize.");
+  if (password && callShop) {
+    const button = $("#register-accept");
+    if (button) button.disabled = true;
+    try {
+      const address = checkoutFulfillment === "delivery" ? {
+        label: "Casa",
+        street: $("#register-street").value.trim(),
+        number: $("#register-number").value.trim(),
+        neighborhood: $("#register-neighborhood").value.trim(),
+        zone: $("#register-zone").value,
+        isPrimary: true,
+      } : null;
+      const stores = slug && storedToken(customerTokenKey(slug))
+        ? [{ slug, customerToken: storedToken(customerTokenKey(slug)) }] : [];
+      const result = await callShop("customerAccount", {
+        operation: "register", name, phone, password,
+        deviceId: accountDeviceId(), consentAccepted: true,
+        expressToken: storedToken(EXPRESS_TOKEN_KEY), stores,
+        ...(address ? { addresses: [address] } : {}),
+      });
+      if (result.requiresSms) {
+        toast("Cadastro rápido feito. Para vincular a senha a este celular, confirme o SMS no Meu perfil; seu pedido não foi bloqueado.");
+      } else if (result.account) {
+        accountCustomer = result.account;
+        try {
+          localStorage.setItem(ACCOUNT_TOKEN_KEY, result.accountToken);
+          if (result.expressToken) {
+            localStorage.setItem(EXPRESS_TOKEN_KEY, result.expressToken);
+          }
+          for (const store of result.stores || []) {
+            localStorage.setItem(customerTokenKey(store.slug),
+              store.customerToken);
+          }
+        } catch { /* ok */ }
+        toast("Conta criada com celular e senha. Confira a sacola e finalize.");
+      }
+    } catch (error) {
+      toast(error?.message ||
+        "Cadastro rápido feito. Não foi possível criar a senha agora; finalize normalmente e tente no Meu perfil.");
+    } finally { if (button) button.disabled = false; }
+  } else {
+    toast("Cadastro feito. Confira a sacola e finalize.");
+  }
   openSheet("cart");
 });
 $("#cart-bar").addEventListener("click", () => openSheet("cart"));
@@ -6445,7 +6548,9 @@ async function createRealOrder(formEl) {
   }
   lastRequest = Modo.requestIdFor(sansId, lastRequest, newRequestId);
   const input = { ...sansId, requestId: lastRequest.requestId,
-    expressToken: storedToken(EXPRESS_TOKEN_KEY) };
+    expressToken: storedToken(EXPRESS_TOKEN_KEY),
+    accountToken: storedToken(ACCOUNT_TOKEN_KEY),
+    accountDeviceId: accountDeviceId() };
   const submit = $("#checkout-submit");
   submit.dataset.sending = "1";
   submit.disabled = true; submit.textContent = "Criando pedido…";

@@ -257,9 +257,25 @@ function expressToken() {
 }
 const CENTRAL = "@express";
 function addressEntry(slug) {
+  if (slug === "@conta" && accountProfile) {
+    return { slug, token: accountToken(),
+      profile: accountProfile, store: { name: "Conta Express Delivery" } };
+  }
   return slug === CENTRAL ? centralProfile : profilesLoaded?.find(x => x.slug === slug);
 }
 async function saveAddresses(entry, addresses) {
+  if (entry.slug === "@conta") {
+    const result = await callAccount("update", {
+      accountToken: accountToken(), deviceId: accountDeviceId(),
+      expressToken: expressToken(), addresses,
+    });
+    accountProfile = result.account;
+    if (result.expressToken) {
+      try { localStorage.setItem(EXPRESS_TOKEN_KEY, result.expressToken); }
+      catch { /* ok */ }
+    }
+    return result;
+  }
   if (entry.slug === CENTRAL) {
     return callShop("updateExpressProfile", { expressToken: entry.token, addresses });
   }
@@ -270,6 +286,7 @@ async function stopSharing() {
   localStorage.removeItem(EXPRESS_TOKEN_KEY);
   for (const { slug, choice } of localChoices()) saveLocalChoice(slug, { ...choice, crossStore: false });
   centralProfile = null;
+  accountProfile = null;
 }
 
 function deviceTokens() {
@@ -283,6 +300,293 @@ function deviceTokens() {
     }
   } catch { /* aparelho sem armazenamento */ }
   return out;
+}
+
+
+/* Conta do cliente da plataforma (Fabio, 2026-12-26): celular +
+ * senha fora do pedido, aparelho reconhecido por identificador
+ * aleatório deste navegador. SMS do Firebase só em aparelho não
+ * reconhecido, recuperação de senha e reivindicação de cadastro
+ * rápido já existente. Sem conta Google. */
+const ACCOUNT_TOKEN_KEY = "express-delivery-conta-cliente";
+const DEVICE_ID_KEY = "express-delivery-aparelho-id";
+let accountProfile = null;
+let accountSmsContext = null;
+function accountDeviceId() {
+  try {
+    let id = localStorage.getItem(DEVICE_ID_KEY);
+    if (!id) {
+      id = window.crypto?.randomUUID
+        ? window.crypto.randomUUID()
+        : `device-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;
+      localStorage.setItem(DEVICE_ID_KEY, id);
+    }
+    return id;
+  } catch { return "aparelho-sem-storage-1"; }
+}
+function accountToken() {
+  try { return localStorage.getItem(ACCOUNT_TOKEN_KEY) || ""; }
+  catch { return ""; }
+}
+const accountPhone = (value) => String(value || "").replace(/\D/g, "")
+  .replace(/^55(?=\d{10,11}$)/, "");
+function accountStatus(message = "") {
+  const el = $("account-status");
+  if (el) el.textContent = message;
+}
+async function callAccount(operation, input = {}) {
+  return callShop("customerAccount", { operation, ...input });
+}
+function accountStoreProofs() {
+  return deviceTokens().map(({ slug, token }) =>
+    ({ slug, customerToken: token }));
+}
+function saveAccountResult(result) {
+  if (!result?.account) return result;
+  accountProfile = result.account;
+  try {
+    if (result.accountToken) {
+      localStorage.setItem(ACCOUNT_TOKEN_KEY, result.accountToken);
+    }
+    if (result.expressToken) {
+      localStorage.setItem(EXPRESS_TOKEN_KEY, result.expressToken);
+    }
+    for (const store of result.stores || []) {
+      localStorage.setItem(TOKEN_PREFIX + store.slug, store.customerToken);
+    }
+    const favorites = [...new Set([...(result.account.favorites || []),
+      ...favoriteSlugs()])].slice(0, 30);
+    localStorage.setItem(FAV_KEY, JSON.stringify(favorites));
+  } catch { /* sessão continua nesta página */ }
+  profilesLoaded = null;
+  centralProfile = null;
+  return result;
+}
+async function loadAccountProfile() {
+  const token = accountToken();
+  if (!token) { accountProfile = null; return null; }
+  if (accountProfile) return accountProfile;
+  try {
+    const result = await callAccount("session", {
+      accountToken: token, deviceId: accountDeviceId(),
+      expressToken: expressToken(),
+    });
+    if (result.expressToken) {
+      try { localStorage.setItem(EXPRESS_TOKEN_KEY, result.expressToken); }
+      catch { /* ok */ }
+    }
+    accountProfile = result.account;
+    return accountProfile;
+  } catch {
+    try { localStorage.removeItem(ACCOUNT_TOKEN_KEY); } catch { /* ok */ }
+    accountProfile = null;
+    return null;
+  }
+}
+function setAccountTab(tab) {
+  document.querySelectorAll("[data-account-tab]").forEach((button) => {
+    if (button.closest(".account-tabs")) {
+      button.setAttribute("aria-selected", String(button.dataset.accountTab === tab));
+    }
+  });
+  $("account-login-form").hidden = tab !== "login";
+  $("account-register-form").hidden = tab !== "register";
+  $("account-reset-form").hidden = tab !== "reset";
+  if (tab !== "sms") $("account-sms").hidden = true;
+}
+function showAccountSms(context, message) {
+  accountSmsContext = context;
+  $("account-login-form").hidden = true;
+  $("account-register-form").hidden = true;
+  $("account-reset-form").hidden = true;
+  $("account-sms").hidden = false;
+  $("account-sms-text").textContent = message ||
+    "Enviaremos um código ao celular cadastrado.";
+  $("account-sms-code").value = "";
+  accountStatus("");
+}
+async function renderAccount() {
+  const authBox = $("account-auth");
+  const sessionBox = $("account-session");
+  if (!authBox || !sessionBox) return null;
+  const profile = await loadAccountProfile();
+  if (!profile) {
+    authBox.hidden = false;
+    sessionBox.hidden = true;
+    sessionBox.innerHTML = "";
+    $("account-intro").textContent =
+      "Entre com celular e senha ou crie sua conta fora do pedido. " +
+      "Ela vale para todas as lojas e guarda nome e endereço para " +
+      "finalizar mais rápido.";
+    return null;
+  }
+  authBox.hidden = true;
+  sessionBox.hidden = false;
+  $("account-intro").textContent =
+    "Conta vinculada ao seu celular e reconhecida neste aparelho.";
+  const consent = profile.consent || {};
+  const primary = (profile.addresses || []).find((a) => a.isPrimary) ||
+    profile.addresses?.[0];
+  const switchAccount = (name, label) => `<label class="switch-row">
+    <span class="switch-label">${esc(label)}</span>
+    <input type="checkbox" class="switch" data-account-consent="${name}"
+      ${consent[name] ? "checked" : ""} aria-label="${esc(label)}"></label>`;
+  sessionBox.innerHTML = `
+    <div class="account-session-head">
+      <span class="profile-avatar" aria-hidden="true">${esc(initials(profile.name))}</span>
+      <span class="profile-who"><strong>${esc(profile.name)}</strong>
+      <small>${esc(maskPhone(profile.phone))} · conta Express Delivery</small>
+      ${primary ? `<small>${esc(primary.street)}, ${esc(primary.number)} · ${esc(primary.neighborhood)}</small>` : ""}</span>
+    </div>
+    <div>
+      ${switchAccount("reuse", "Guardar meus dados para pedir mais rápido")}
+      ${switchAccount("storeOffers", "Receber ofertas das lojas no WhatsApp")}
+      ${switchAccount("expressOffers", "Receber ofertas da Express Delivery no WhatsApp")}
+      ${switchAccount("crossStore", "Usar meu endereço Express entre lojas")}
+    </div>
+    <details class="more-info">
+      <summary>Trocar minha senha</summary>
+      <form id="account-password-form" class="account-form">
+        <label>Senha atual<input name="currentPassword" required type="password" autocomplete="current-password"></label>
+        <label>Nova senha<input name="password" required type="password" minlength="8" autocomplete="new-password"></label>
+        <label>Repita a nova senha<input name="passwordConfirm" required type="password" minlength="8" autocomplete="new-password"></label>
+        <button class="btn" type="submit">Trocar senha</button>
+      </form>
+    </details>
+    <button class="btn-soft" type="button" id="account-logout">Sair da conta neste aparelho</button>`;
+  return profile;
+}
+function fillAccountZones(areas) {
+  const select = $("account-zone");
+  if (!select || !Array.isArray(areas)) return;
+  const current = select.value;
+  select.innerHTML = '<option value="">Escolha a região</option>' +
+    areas.map((area) => `<option value="${esc(area.zone)}">${esc(area.zone)}</option>`).join("");
+  if ([...select.options].some((option) => option.value === current)) {
+    select.value = current;
+  }
+  const list = $("bairros-conta");
+  if (list && window.LojaModo?.ARACRUZ_NEIGHBORHOODS) {
+    list.innerHTML = window.LojaModo.ARACRUZ_NEIGHBORHOODS
+      .map((name) => `<option value="${esc(name)}">`).join("");
+  }
+}
+function accountAddressFromForm(form) {
+  const data = new FormData(form);
+  const address = {
+    label: "Casa",
+    street: String(data.get("street") || "").trim(),
+    number: String(data.get("number") || "").trim(),
+    complement: String(data.get("complement") || "").trim(),
+    reference: String(data.get("reference") || "").trim(),
+    neighborhood: String(data.get("neighborhood") || "").trim(),
+    zone: String(data.get("zone") || "").trim(),
+    isPrimary: true,
+  };
+  const any = [address.street, address.number, address.neighborhood]
+    .some(Boolean);
+  if (!any) return null;
+  if (!address.street || !address.number || !address.neighborhood ||
+      !address.zone) {
+    throw new Error("Confira o endereço: rua, número, bairro e região.");
+  }
+  return address;
+}
+function applyAccountAddressSuggestion(suggestion) {
+  const form = $("account-register-form");
+  if (!form || !suggestion) return "";
+  const set = (name, value) => {
+    if (value && form.elements[name]) form.elements[name].value = value;
+  };
+  set("street", suggestion.street);
+  set("number", suggestion.number);
+  set("neighborhood", suggestion.neighborhood);
+  const zones = [...($("account-zone")?.options || [])]
+    .map((option) => option.value).filter(Boolean);
+  const zone = window.LojaModo?.zoneForNeighborhood(
+    suggestion.neighborhood, zones);
+  if (zone) $("account-zone").value = zone;
+  renderAccountAddressSummary();
+  return zone || "";
+}
+function renderAccountAddressSummary() {
+  const form = $("account-register-form");
+  const summary = $("account-address-summary");
+  if (!form || !summary) return;
+  const street = form.elements.street.value.trim();
+  const number = form.elements.number.value.trim();
+  const neighborhood = form.elements.neighborhood.value.trim();
+  summary.textContent = street
+    ? `Entregar em: ${street}${number ? `, ${number}` : ""}` +
+      `${neighborhood ? ` · ${neighborhood}` : ""} — está certo?`
+    : "";
+}
+async function lookupAccountCep() {
+  const input = $("account-cep");
+  const status = $("account-address-status");
+  const cep = input.value.replace(/\D/g, "").slice(0, 8);
+  input.value = cep.length > 5 ? `${cep.slice(0, 5)}-${cep.slice(5)}` : cep;
+  if (cep.length !== 8) return;
+  status.textContent = "Buscando seu CEP…";
+  try {
+    const response = await fetch(`https://viacep.com.br/ws/${cep}/json/`,
+      { headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error("cep");
+    const suggestion = window.LojaModo?.cepSuggestionFromViaCep(
+      await response.json());
+    if (!suggestion) throw new Error("cep");
+    const zone = applyAccountAddressSuggestion(suggestion);
+    status.textContent = `${suggestion.display}. Confira e complete o número. ` +
+      (suggestion.city && !/aracruz/i.test(suggestion.city)
+        ? "Este CEP não é de Aracruz — confira antes de continuar. " : "") +
+      (zone ? "Região selecionada; a taxa vem do servidor."
+        : /cupido/i.test(suggestion.neighborhood || "")
+          ? "No Cupido, escolha até ou após o viaduto."
+          : "Escolha a região correspondente ao bairro.");
+    $("account-register-form").elements.number.focus();
+  } catch {
+    status.textContent = "Não encontrei esse CEP. Use sua localização ou " +
+      "escolha o bairro na lista — funciona igual.";
+  }
+}
+async function useAccountLocation() {
+  const status = $("account-address-status");
+  if (!navigator.geolocation) {
+    status.textContent = "Localização indisponível. Preencha o endereço manualmente.";
+    return;
+  }
+  status.textContent = "Pedindo sua localização… você pode negar e preencher manualmente.";
+  let position;
+  try {
+    position = await new Promise((resolve, reject) =>
+      navigator.geolocation.getCurrentPosition(resolve, reject,
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }));
+  } catch (error) {
+    status.textContent = error?.code === 1
+      ? "Você negou a localização — sem problema. Preencha manualmente."
+      : "Não consegui obter sua localização. Preencha manualmente.";
+    return;
+  }
+  try {
+    const { latitude, longitude } = position.coords;
+    const response = await fetch(
+      "https://nominatim.openstreetmap.org/reverse?format=jsonv2" +
+      `&lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}` +
+      "&zoom=18&addressdetails=1", { headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error("reverse");
+    const suggestion = window.LojaModo?.gpsSuggestionFromNominatim(
+      await response.json());
+    if (!suggestion) throw new Error("suggestion");
+    const zone = applyAccountAddressSuggestion(suggestion);
+    status.textContent =
+      `Sugestão pela sua localização: ${suggestion.display || "bairro identificado"} ` +
+      "(© OpenStreetMap). Confira rua, número, bairro e região — " +
+      (zone ? "região selecionada. " : "escolha a região. ") +
+      "A coordenada não foi guardada.";
+  } catch {
+    status.textContent = "Obtive a localização, mas não consegui transformar " +
+      "em rua/bairro. Preencha manualmente — a coordenada não foi guardada.";
+  }
 }
 
 async function loadProfiles() {
@@ -429,6 +733,7 @@ function addressForm(slug, a, index) {
 async function renderPerfil() {
   const box = $("perfil-conteudo");
   box.innerHTML = '<p class="muted">Buscando seu perfil neste aparelho…</p>';
+  await renderAccount();
   const profiles = await loadProfiles();
   centralProfile = null;
   const token = expressToken();
@@ -438,22 +743,27 @@ async function renderPerfil() {
       centralProfile = { slug: CENTRAL, token, profile, store: { name: "Express Delivery · entre lojas" } };
     } catch { /* Exibe aviso e mantém a sessão para nova tentativa. */ }
   }
-  $("recover-stores").innerHTML = centralProfile ? profiles.filter(p =>
+  const recoverStores = $("recover-stores");
+  if (recoverStores) recoverStores.innerHTML = centralProfile ? profiles.filter(p =>
     p.profile.phone === centralProfile.profile.phone && p.profile.consents?.reuse?.granted)
     .map(p => `<label class="switch-row"><input type="checkbox" data-recover-store="${esc(p.slug)}">
       <span>Incluir ${esc(p.store.name)}</span></label>`).join("") : "";
   const choices = localChoices();
   const favs = favoriteSlugs();
-  if (!token && !profiles.length && !choices.length && !favs.length) {
+  if (!accountProfile && !token && !profiles.length && !choices.length && !favs.length) {
     box.innerHTML = `<div class="empty"><div class="icon">${svg(ICON.user)}</div>
       <strong>Nenhum perfil guardado neste aparelho</strong><br>
-      Ao pedir em uma loja, você escolhe uma única vez o que quer guardar.
+      Crie sua conta acima com celular e senha, ou ao pedir em uma loja
+      você escolhe uma única vez o que quer guardar.
       Sem essa permissão, nada fica guardado e o pedido funciona igual,
       acompanhado pelo código + telefone na aba Pedidos.</div>`;
     return;
   }
-  const first = centralProfile?.profile || profiles[0]?.profile;
-  const addressBooks = centralProfile ? [centralProfile, ...profiles] : profiles;
+  const first = accountProfile || centralProfile?.profile || profiles[0]?.profile;
+  const accountBook = accountProfile && !centralProfile
+    ? [addressEntry("@conta")] : [];
+  const addressBooks = centralProfile
+    ? [centralProfile, ...profiles] : [...accountBook, ...profiles];
   const allOrders = profiles.flatMap((p) =>
     (p.profile.orders?.length ? p.profile.orders
       : (p.profile.lastOrder ? [p.profile.lastOrder] : []))
@@ -554,7 +864,7 @@ async function renderPerfil() {
             <button type="button" class="fav-btn on" data-fav="${esc(st.slug)}"
               aria-pressed="true" aria-label="Remover ${esc(st.name)} das favoritas">${svg(ICON.heart)}</button></div>`).join("")
           : "<p>Toque no coração de uma loja para guardá-la aqui, neste aparelho.</p>"}
-        ${centralProfile ? '<button data-sync-favorites class="btn-soft">Salvar favoritas no perfil Express</button>' : '<p class="muted">Favoritas ficam guardadas só neste aparelho.</p>'}</div>
+        ${accountProfile || centralProfile ? '<button data-sync-favorites class="btn-soft">Salvar favoritas na conta Express</button>' : '<p class="muted">Favoritas ficam guardadas só neste aparelho.</p>'}</div>
       </details>
     </div>
     <div class="menu-card">
@@ -626,6 +936,7 @@ async function load() {
       const z = await callShop("deliveryZones", {});
       $("bairro").innerHTML = "<option>" + esc(city) + "</option>" +
         (z.areas || []).map((a) => `<option>${esc(a.zone)}</option>`).join("");
+      fillAccountZones(z.areas || []);
     } catch { /* localização continua Aracruz */ }
     rail($("top"), stores.slice(0, 10));
     let last = [];
@@ -681,12 +992,21 @@ document.addEventListener("click", async (e) => {
     if (!$("view-perfil").hidden) renderPerfil();
     return;
   }
-  if (e.target.closest("[data-sync-favorites]") && centralProfile) {
+  if (e.target.closest("[data-sync-favorites]") &&
+      (accountProfile || centralProfile)) {
     const favorites = [...new Set([...favoriteSlugs(), ...(centralProfile.profile.favorites || [])])];
     if (favorites.length > 30) { alert("O perfil aceita até 30 favoritas."); return; }
     if (!confirm("Combinar as favoritas deste aparelho com as do perfil Express?")) return;
     try {
-      await callShop("updateExpressProfile", { expressToken: centralProfile.token, favorites });
+      if (accountProfile) {
+        const result = await callAccount("update", {
+          accountToken: accountToken(), deviceId: accountDeviceId(),
+          expressToken: expressToken(), favorites,
+        });
+        accountProfile = result.account;
+      } else {
+        await callShop("updateExpressProfile", { expressToken: centralProfile.token, favorites });
+      }
       localStorage.setItem(FAV_KEY, JSON.stringify(favorites));
       await renderPerfil();
       render();
@@ -707,6 +1027,7 @@ document.addEventListener("click", async (e) => {
         throw new Error("Não foi possível obter todos os perfis. Confira sua sessão e tente novamente.");
       }
       const data = {
+        account: accountProfile || null,
         express: centralProfile?.profile || null,
         stores: await Promise.all((profilesLoaded || []).map(entry =>
           callShop("exportCustomerData", { slug: entry.slug, customerToken: entry.token }))),
@@ -722,17 +1043,35 @@ document.addEventListener("click", async (e) => {
   }
   if (e.target.closest("[data-delete-account]")) {
     if (!window.confirm("Apagar minha conta? Dados guardados, consentimentos e endereços serão apagados e pedidos encerrados anonimizados.")) return;
+    const accountPassword = accountProfile
+      ? window.prompt("Digite a senha da conta para apagar definitivamente:") : "";
+    if (accountProfile && !accountPassword) return;
     try {
       if (deviceTokens().length !== (profilesLoaded || []).length) {
         throw new Error("Há perfis indisponíveis. Confira sua sessão antes de apagar a conta.");
       }
-      if (expressToken()) await stopSharing();
+      const hadAccount = Boolean(accountProfile);
+      if (hadAccount) {
+        // Senha conferida primeiro: se estiver errada, nada é apagado.
+        await callAccount("delete", {
+          accountToken: accountToken(), deviceId: accountDeviceId(),
+          password: accountPassword,
+        });
+        accountProfile = null;
+      }
       for (const entry of profilesLoaded || []) {
-        await callShop("deleteCustomerProfile",
-          { slug: entry.slug, customerToken: entry.token });
+        try {
+          await callShop("deleteCustomerProfile",
+            { slug: entry.slug, customerToken: entry.token });
+        } catch (error) {
+          // Perfis vinculados já foram apagados com a conta.
+          if (!hadAccount) throw error;
+        }
         try { localStorage.removeItem(TOKEN_PREFIX + entry.slug); } catch { /* ok */ }
       }
+      if (!hadAccount && expressToken()) await stopSharing();
       try {
+        localStorage.removeItem(ACCOUNT_TOKEN_KEY);
         localStorage.removeItem(EXPRESS_TOKEN_KEY);
         localStorage.removeItem(FAV_KEY);
         for (const { slug } of localChoices()) {
@@ -891,7 +1230,16 @@ document.addEventListener("submit", async (e) => {
   try {
     if (nameForm) {
       const nome = String(new FormData(nameForm).get("nome") || "").trim();
-      if (centralProfile) {
+      if (accountProfile) {
+        const result = await callAccount("update", {
+          accountToken: accountToken(), deviceId: accountDeviceId(),
+          expressToken: expressToken(), name: nome,
+        });
+        accountProfile = result.account;
+        if (centralProfile) {
+          await callShop("updateExpressProfile", { expressToken: centralProfile.token, name: nome });
+        }
+      } else if (centralProfile) {
         await callShop("updateExpressProfile", { expressToken: centralProfile.token, name: nome });
       } else {
         const entry = profilesLoaded[0];
@@ -922,6 +1270,184 @@ document.addEventListener("submit", async (e) => {
     renderPerfil();
   } catch (error) {
     window.alert(error.message || "Não foi possível salvar agora.");
+  }
+});
+
+
+/* Eventos da conta celular + senha. */
+async function finishAccountResult(result, message) {
+  saveAccountResult(result);
+  accountSmsContext = null;
+  accountStatus(message || "Conta conectada neste aparelho.");
+  await renderPerfil();
+  accountStatus(message || "Conta conectada neste aparelho.");
+}
+document.addEventListener("click", async (e) => {
+  const tab = e.target.closest("[data-account-tab]");
+  if (tab) { setAccountTab(tab.dataset.accountTab); accountStatus(""); return; }
+  if (e.target.closest("#account-forgot")) {
+    setAccountTab("reset"); accountStatus(""); return;
+  }
+  if (e.target.closest("#account-gps")) { useAccountLocation(); return; }
+  if (e.target.closest("#account-logout")) {
+    try {
+      await callAccount("logout", {
+        accountToken: accountToken(), deviceId: accountDeviceId(),
+      });
+    } catch { /* sessão local é removida de qualquer forma */ }
+    try { localStorage.removeItem(ACCOUNT_TOKEN_KEY); } catch { /* ok */ }
+    accountProfile = null;
+    accountStatus("Você saiu da conta neste aparelho.");
+    await renderPerfil();
+    accountStatus("Você saiu da conta neste aparelho.");
+    return;
+  }
+  if (e.target.closest("#account-sms-send")) {
+    if (!accountSmsContext) return;
+    const button = e.target.closest("#account-sms-send");
+    button.disabled = true;
+    accountStatus("Enviando código SMS…");
+    try {
+      if (!window.ExpressCustomerSms) throw new Error("SMS indisponível agora.");
+      await window.ExpressCustomerSms.sendCode(accountSmsContext.phone);
+      accountStatus("Código enviado. Confira o SMS do celular cadastrado.");
+      $("account-sms-code").focus();
+    } catch (error) {
+      accountStatus(error.message || "Não foi possível enviar o SMS.");
+    } finally { button.disabled = false; }
+    return;
+  }
+  if (e.target.closest("#account-sms-confirm")) {
+    if (!accountSmsContext) return;
+    const button = e.target.closest("#account-sms-confirm");
+    button.disabled = true;
+    accountStatus("Confirmando código…");
+    try {
+      if (!window.ExpressCustomerSms) throw new Error("SMS indisponível agora.");
+      const result = await window.ExpressCustomerSms.confirmCode(
+        $("account-sms-code").value, accountSmsContext.input);
+      await finishAccountResult(result,
+        "Celular confirmado. Conta conectada neste aparelho.");
+    } catch (error) {
+      accountStatus(error.message || "Código não confirmado. Confira e tente de novo.");
+    } finally { button.disabled = false; }
+  }
+});
+document.addEventListener("change", async (e) => {
+  const toggle = e.target.closest("[data-account-consent]");
+  if (!toggle || !accountProfile) return;
+  const name = toggle.dataset.accountConsent;
+  toggle.disabled = true;
+  try {
+    const result = await callAccount("update", {
+      accountToken: accountToken(), deviceId: accountDeviceId(),
+      expressToken: expressToken(),
+      consent: { [name]: toggle.checked },
+    });
+    accountProfile = result.account;
+    if (name === "crossStore" && !toggle.checked) {
+      try { localStorage.removeItem(EXPRESS_TOKEN_KEY); } catch { /* ok */ }
+      centralProfile = null;
+    }
+    if (result.expressToken) {
+      try { localStorage.setItem(EXPRESS_TOKEN_KEY, result.expressToken); }
+      catch { /* ok */ }
+    }
+    profilesLoaded = null;
+    await renderPerfil();
+    accountStatus("Preferência atualizada.");
+  } catch (error) {
+    toggle.checked = !toggle.checked;
+    accountStatus(error.message || "Não foi possível atualizar agora.");
+  } finally { toggle.disabled = false; }
+});
+document.addEventListener("submit", async (e) => {
+  const form = e.target;
+  if (!["account-login-form", "account-register-form",
+    "account-reset-form", "account-password-form"].includes(form.id)) return;
+  e.preventDefault();
+  const data = new FormData(form);
+  const button = form.querySelector('[type="submit"]');
+  if (button) button.disabled = true;
+  accountStatus("");
+  try {
+    if (form.id === "account-password-form") {
+      const password = String(data.get("password") || "");
+      if (password !== String(data.get("passwordConfirm") || "")) {
+        throw new Error("As senhas não conferem.");
+      }
+      const result = await callAccount("changePassword", {
+        accountToken: accountToken(), deviceId: accountDeviceId(),
+        currentPassword: String(data.get("currentPassword") || ""),
+        password,
+      });
+      await finishAccountResult(result,
+        "Senha trocada. Outros aparelhos foram desconectados.");
+      return;
+    }
+    const phone = accountPhone(data.get("phone"));
+    const password = String(data.get("password") || "");
+    if (form.id === "account-login-form") {
+      const input = { operation: "confirmSmsLogin", phone,
+        deviceId: accountDeviceId(), stores: accountStoreProofs() };
+      const result = await callAccount("login", {
+        phone, password, deviceId: accountDeviceId(),
+        expressToken: expressToken(), stores: accountStoreProofs(),
+      });
+      if (result.requiresSms) {
+        input.challenge = result.challenge;
+        showAccountSms({ phone, input },
+          "Aparelho não reconhecido. Para proteger sua conta, " +
+          "confirme o código SMS enviado ao celular cadastrado.");
+        return;
+      }
+      await finishAccountResult(result, "Bem-vindo de volta.");
+      return;
+    }
+    if (password !== String(data.get("passwordConfirm") || "")) {
+      throw new Error("As senhas não conferem.");
+    }
+    if (form.id === "account-register-form") {
+      const address = accountAddressFromForm(form);
+      const input = { operation: "register",
+        name: String(data.get("name") || "").trim(), phone, password,
+        deviceId: accountDeviceId(), consentAccepted: true,
+        expressToken: expressToken(), stores: accountStoreProofs(),
+        favorites: favoriteSlugs(),
+        ...(address ? { addresses: [address] } : {}) };
+      const result = await callAccount("register", input);
+      if (result.requiresSms) {
+        showAccountSms({ phone, input },
+          "Já existe um cadastro rápido neste celular. Para vincular " +
+          "à sua conta com segurança, confirme o código SMS.");
+        return;
+      }
+      await finishAccountResult(result, "Conta criada. Bem-vindo à Express Delivery.");
+      return;
+    }
+    const input = { operation: "resetPassword", phone, password,
+      deviceId: accountDeviceId(), stores: accountStoreProofs() };
+    showAccountSms({ phone, input },
+      "Enviaremos um código ao celular cadastrado para trocar a senha.");
+    if (!window.ExpressCustomerSms) throw new Error("SMS indisponível agora.");
+    accountStatus("Enviando código SMS…");
+    await window.ExpressCustomerSms.sendCode(phone);
+    accountStatus("Código enviado. Confira o SMS do celular cadastrado.");
+    $("account-sms-code").focus();
+  } catch (error) {
+    accountStatus(error.message || "Não foi possível concluir agora.");
+  } finally { if (button) button.disabled = false; }
+});
+$("account-cep")?.addEventListener("input", lookupAccountCep);
+$("account-register-form")?.addEventListener("input", (e) => {
+  if (["street", "number", "neighborhood"].includes(e.target.name)) {
+    renderAccountAddressSummary();
+  }
+  if (e.target.name === "neighborhood") {
+    const zones = [...($("account-zone")?.options || [])]
+      .map((option) => option.value).filter(Boolean);
+    const zone = window.LojaModo?.zoneForNeighborhood(e.target.value, zones);
+    if (zone) $("account-zone").value = zone;
   }
 });
 
