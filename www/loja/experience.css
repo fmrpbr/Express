@@ -495,3 +495,20 @@ body:has(#merchant-links[open]) {overflow:hidden}
 .stock-fields label,.stock-panel input {min-width:0}
 .stock-margin {padding:14px;background:#fff1e7;border-radius:14px}
 .stock-margin strong {display:block;margin-top:8px}
+
+.fin-panel {overflow-wrap:anywhere;color:#30231c}
+.fin-panel .panel {margin:14px 0}
+.fin-panel p,.fin-panel small {font-size:.88rem;line-height:1.5;color:#6a5547;margin:9px 0}
+.fin-panel label {display:grid;gap:6px;font-size:.92rem;font-weight:600;margin:12px 0}
+.fin-panel :is(input,select) {min-width:0;width:100%;padding:11px;font-size:16px;border:1px solid #dfd7d1;border-radius:12px;background:white;color:inherit}
+.fin-switch {display:flex;padding:4px;background:#fff0e6;border-radius:15px;margin-bottom:14px}
+.fin-switch button {flex:1;min-height:42px;background:none;border:none;font:inherit;color:#933500;cursor:pointer;border-radius:12px}
+.fin-switch button[aria-pressed=true] {background:#b53d00;color:white;font-weight:700}
+.fin-summary {background:#fff5ed;display:grid;gap:6px;padding:16px;border-radius:14px;margin-bottom:8px}
+.fin-summary strong {color:#9a3300;font-size:1.4rem}
+.fin-summary small {margin:0}
+.fin-row {display:flex;gap:10px;justify-content:space-between;align-items:baseline;flex-wrap:wrap;border-bottom:1px solid #f0e6df;padding:10px 0;font-size:.91rem}
+.fin-row b {margin-left:auto}
+.fin-panel summary {color:#9e3600;padding:11px 0;cursor:pointer;font-weight:700}
+.fin-panel [role=alert] {color:#9d211b}
+.fin-panel .fin-warning {padding:12px;background:#fff0e6;border-radius:12px}

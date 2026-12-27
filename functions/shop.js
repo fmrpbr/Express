@@ -641,6 +641,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   // Fidelidade é criada depois do brl (abaixo); os hooks do perfil
   // referenciam a variável, preenchida antes de qualquer chamada.
   let loyalty = null;
+  const {captureCost, createFinance} = require("./shop-finance");
+  const finance = createFinance({db,read,transact,approvedStore,clock,fail,intIn,text,key});
   const stock = require("./shop-stock").createStock({read, transact, approvedStore, clock, fail, key, intIn});
   const customers = createCustomerBase({
     db, clock, read, transact, approvedStore, storefrontBySlug,
@@ -2044,7 +2046,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     if (totalCents !== null) {
       fail(totalCents <= MAX_TOTAL_CENTS, "Valor do pedido acima do limite.", "invalid-argument");
     }
-    return { tracksStock, items, itemsTotalCents, promotionDiscountCents,
+    return { productCost:captureCost(pricedLines,catalog?.inventory), tracksStock, items, itemsTotalCents, promotionDiscountCents,
       promotionsApplied, coupon, discountCents,
       couponProductDiscountCents, couponDeliveryDiscountCents,
       loyalty: loyaltyPriced?.applied || loyaltyPriced?.pendingDelivery
@@ -2442,6 +2444,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       status: onDeliveryPayment ? "pending_on_delivery" : "pending",
     };
     const order = {
+      productCost:priced.productCost,
       customerLinkVersion: 1,
       id: orderId, code, storeUid, slug, storeName: storefront.name,
       cityId: storefront.cityId || City.PILOT,
@@ -3903,6 +3906,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "setPaused": return setPaused(auth, input);
       case "saveCategory": return saveCategory(auth, input);
       case "deleteCategory": return deleteCategory(auth, input);
+      case "financeReport":
+      case "financeEntry":
+      case "voidFinanceEntry":
+      case "closeRegister":
+      case "reopenRegister": return finance(auth,action,input);
       case "listStock": return stock.list(auth);
       case "saveStock": return stock.save(auth,input);
       case "saveProduct": return saveProduct(auth, input);
