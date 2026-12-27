@@ -348,13 +348,13 @@
    * produtos, entrega grátis ou brinde), custo da loja, sem acumular
    * com cupom e sem reduzir o valor do motoboy. Só conta com o
    * consentimento de guardar dados nesta loja. */
-  const LOYALTY_TYPES = ["percent", "fixed", "free_delivery", "gift"];
+  const LOYALTY_TYPES = ["percent", "fixed", "free_delivery", "gift", "cashback"];
   function normalizeLoyalty(cfg) {
     const benefitType = LOYALTY_TYPES.includes(cfg?.benefitType)
       ? cfg.benefitType : "percent";
     return {
       enabled: cfg?.enabled === true,
-      ordersRequired: Math.min(50, Math.max(2,
+      ordersRequired: Math.min(50, Math.max(benefitType === "cashback" ? 1 : 2,
         Math.round(Number(cfg?.ordersRequired) || 5))),
       benefitType,
       value: Math.max(0, Math.round(Number(cfg?.value) || 0)),
@@ -370,6 +370,7 @@
   function loyaltyBenefitLabel(cfg, moneyFn) {
     const c = normalizeLoyalty(cfg);
     if (c.benefitLabel) return c.benefitLabel;
+    if (c.benefitType === "cashback") return `${c.value}% de crédito sobre os produtos após descontos do pedido que completa a meta`;
     return c.benefitType === "percent"
       ? `${c.value}% de desconto nos produtos`
       : c.benefitType === "fixed"
@@ -381,7 +382,8 @@
     const c = normalizeLoyalty(cfg);
     if (!c.enabled) return "";
     if (c.description) return c.description;
-    return `A cada ${c.ordersRequired} pedidos concluídos nesta loja, ` +
+    return (c.ordersRequired === 1 ? "A cada pedido concluído nesta loja, " :
+      `A cada ${c.ordersRequired} pedidos concluídos nesta loja, `) +
       `você ganha ${loyaltyBenefitLabel(c, moneyFn)}` +
       (c.minOrderCents
         ? ` (a partir de ${moneyFn(c.minOrderCents / 100)} em produtos)` : "") +
@@ -393,8 +395,8 @@
     const benefitType = LOYALTY_TYPES.includes(form?.benefitType)
       ? form.benefitType : "percent";
     const ordersRequired = Math.round(Number(form?.ordersRequired) || 0);
-    if (ordersRequired < 2 || ordersRequired > 50) {
-      return { error: "Pedidos para ganhar o benefício: entre 2 e 50." };
+    if (ordersRequired < (benefitType === "cashback" ? 1 : 2) || ordersRequired > 50) {
+      return { error: `Pedidos para ganhar o benefício: entre ${benefitType === "cashback" ? 1 : 2} e 50.` };
     }
     const benefitValidityDays = Math.round(
       Number(form?.benefitValidityDays) || 0);
@@ -406,7 +408,7 @@
       return { error: "Pedido mínimo do benefício inválido." };
     }
     let value = 0;
-    if (benefitType === "percent") {
+    if (benefitType === "percent" || benefitType === "cashback") {
       value = Math.round(Number(String(form?.value || "").replace(",", ".")) || 0);
       if (value < 1 || value > 90) {
         return { error: "Desconto de fidelidade entre 1% e 90%." };
@@ -645,6 +647,39 @@
 
   /* Catálogo do servidor -> formato que a página já renderiza.
    * Preço exibido é prévia; quem precifica o pedido é o servidor. */
+  // A sacola salva só identificadores e quantidades. O catálogo atual
+  // determina quais combinações continuam disponíveis e a que preço.
+  function cartSnapshot(lines, now) {
+    return {expires:now + 86400000,lines:lines.map(line=>({
+      productId:String(line.productId),qty:line.qty,
+      options:(line.options || []).map(({groupId,optionId})=>({groupId,optionId})),
+    }))};
+  }
+  function recoverCart(snapshot,products,now) {
+    if (!Number.isFinite(snapshot?.expires) || snapshot.expires <= now ||
+        !Array.isArray(snapshot.lines)) return [];
+    const result = [];
+    for (const line of snapshot.lines.slice(0,100)) {
+      const product = products.find(p=>String(p.id)===line?.productId && p.available !== false);
+      if (!product || !Number.isInteger(line.qty) || line.qty<1 || line.qty>99 ||
+          !Array.isArray(line.options)) continue;
+      const groups = product.optionGroups || [];
+      const options = [];
+      for (const selected of line.options) {
+        const group = groups.find(g=>g.id===selected?.groupId);
+        const option = group?.options.find(o=>o.id===selected.optionId && o.available !== false);
+        if (option && !options.some(o=>o.groupId===group.id && o.optionId===option.id))
+          options.push({groupId:group.id,optionId:option.id});
+      }
+      if (options.length !== line.options.length || groups.some(g=>{
+        const n = options.filter(o=>o.groupId===g.id).length;
+        return n < g.min || n > g.max;
+      })) continue;
+      result.push({productId:line.productId,qty:line.qty,options,note:""});
+    }
+    return result;
+  }
+
   function mapCatalog(store) {
     const catName = new Map((store?.categories || []).map((c) => [String(c.id), c.name]));
     const mapped = (store?.products || []).map((p) => ({
@@ -1629,7 +1664,7 @@
     missingSetup, setupChecklist, setupMissing, customerSetupNotice,
     approvalStatusLabel, acceptingLabel, openNowAt, ownerPreviewStore,
     customerPreviewKind,
-    mapCatalog, buildCreateOrderInput, buildQuoteCartInput, requestIdFor, statusStep,
+    cartSnapshot, recoverCart, mapCatalog, buildCreateOrderInput, buildQuoteCartInput, requestIdFor, statusStep,
     gpsSuggestionFromNominatim, matchZoneForNeighborhood,
     ARACRUZ_NEIGHBORHOODS, SEDE_NEIGHBORHOODS, zoneForNeighborhood,
     cepSuggestionFromViaCep,

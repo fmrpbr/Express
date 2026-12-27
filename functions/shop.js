@@ -2640,6 +2640,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       promotionsApplied: priced.promotionsApplied,
       discountCents: priced.discountCents,
       couponCode: priced.coupon?.code || null,
+      firstOrderOnly: priced.coupon?.firstOrderOnly === true,
       zone: priced.zone, neighborhood: neighborhood || null,
       deliveryFeeCents: priced.deliveryFeeCents,
       courierFeeCents: priced.courierFeeCents,
@@ -2930,13 +2931,15 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     };
     const order = {
       productCost:priced.productCost,
+      ...(storefront.loyalty?.enabled && storefront.loyalty.benefitType === "cashback"
+        ? {cashbackRate:storefront.loyalty.value} : {}),
       customerLinkVersion: 1,
       id: orderId, code, storeUid, slug, storeName: storefront.name,
       cityId: storefront.cityId || City.PILOT,
       items, itemsTotalCents, promotionDiscountCents, promotionsApplied,
       discountCents,
       coupon: coupon ? { id: coupon.id, code: coupon.code, discountCents,
-        scope: coupon.scope || "products" } : null,
+        scope: coupon.scope || "products", firstOrderOnly: coupon.firstOrderOnly === true } : null,
       couponProductDiscountCents, couponDeliveryDiscountCents,
       // Fidelidade: fotografia do benefício + desconto bancado pela
       // loja, separado do cupom. customerId liga ao ledger (sem dado
@@ -2989,8 +2992,26 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       const token = crypto.randomBytes(16).toString("hex");
       if (await stock.reserve(order, token)) order.stockToken = token;
     }
-    let created, claimed = false;
+    const phonePath = `shopPhoneOrders/${storeUid}/${sha256(customer.phone)}`;
+    let created, claimed = false, firstReserved = false;
+    const undoFirst = async () => {
+      if (firstReserved) await transact(phonePath, history => {
+        if (history?.[orderId] !== now) return undefined;
+        delete history[orderId];
+        return Object.keys(history).length ? history : null;
+      });
+    };
     try {
+      // O índice de pedidos é por loja e telefone normalizado. Só uma
+      // tentativa pode reservar o primeiro pedido, inclusive entre cupons.
+      if (coupon?.firstOrderOnly) {
+        const reserve = await transact(phonePath, history => {
+          if (Object.keys(history || {}).length) return undefined;
+          return {[orderId]:now};
+        });
+        firstReserved = reserve.committed && reserve.value?.[orderId] === now;
+        fail(firstReserved,"Cupom indisponível para este pedido. Remova o cupom para continuar.");
+      }
       // Benefício de uso único: consome ligado a este pedido antes de
       // gravar (corrida entre dois pedidos: um ganha, o outro recebe
       // erro claro sem criar pedido). Retry do mesmo pedido é
@@ -3011,6 +3032,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       // Se a resposta da transação se perdeu, não devolver uma venda gravada.
       const stored = await read(`shopOrders/${orderId}`);
       if (!stored) {
+        await undoFirst();
         if (order.stockToken) await stock.finish(storeUid, orderId, order.stockToken, true);
         if (claimed) await loyalty.releaseBenefit(order).catch(() => {});
       }
@@ -3036,6 +3058,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     };
     const rejectForLimit = async message => {
       await rollbackPromotions();
+      await undoFirst();
       if (order.loyalty) await loyalty.releaseBenefit(order).catch(() => {});
       await transact(`shopOrders/${orderId}`, current =>
         current && ["awaiting_payment", "confirmed"].includes(current.status)
@@ -3065,7 +3088,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     }
     if (coupon && created.committed) {
       const claim = await transact(`shopCoupons/${storeUid}/${coupon.id}`, current => {
-        if (!current) return undefined;
+        if (!current || !!current.firstOrderOnly !== !!coupon.firstOrderOnly) return undefined;
         if (current.maxUses && (current.usedCount || 0) >= current.maxUses) return undefined;
         return { ...current, usedCount: (current.usedCount || 0) + 1, updatedAt: now };
       });
@@ -3969,6 +3992,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       "Escopo do cupom inválido (produtos ou entrega).", "invalid-argument");
     const coupon = {
       code, type, value, scope,
+      firstOrderOnly: input.firstOrderOnly === undefined ? existing?.firstOrderOnly === true : input.firstOrderOnly === true,
       minOrderCents: input.minOrderCents !== undefined
         ? intIn(input.minOrderCents, 0, MAX_TOTAL_CENTS, "Pedido mínimo do cupom")
         : (existing?.minOrderCents || 0),
@@ -4415,6 +4439,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       hours[Number(hourFormat.format(order.createdAt))]++;
     }
     return {
+      marketing: {
+        visits: origins.reduce((sum,o)=>sum+o.visits,0),
+        linkedOrders: origins.filter(o=>o.visits && o.origin !== "muse").reduce((sum,o)=>sum+o.orders,0),
+        couponOrders: paidPeriod.filter(({order})=>order.coupon).length,
+        welcomeOrders: paidPeriod.filter(({order})=>order.coupon?.firstOrderOnly).length,
+        couponDiscount: paidPeriod.reduce((sum,{order})=>sum+(order.coupon?.discountCents || 0),0),
+      },
       comparison: { previousCents: revenue(previous), previousOrders: previous.length, trend,
         peakHour: period.length ? hours.indexOf(Math.max(...hours)) : null,
         cancelled: period.filter(({order}) => ["cancelled", "rejected"].includes(order.status)).length },

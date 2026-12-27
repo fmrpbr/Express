@@ -53,7 +53,7 @@
 const crypto = require("node:crypto");
 
 const DAY_MS = 86400000;
-const LOYALTY_TYPES = ["percent", "fixed", "free_delivery", "gift"];
+const LOYALTY_TYPES = ["percent", "fixed", "free_delivery", "gift", "cashback"];
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
 const defaultLoyalty = () => ({
@@ -78,16 +78,17 @@ function createLoyalty(deps) {
     fail(value && typeof value === "object" && !Array.isArray(value),
       "Configuração de fidelidade inválida.", "invalid-argument");
     const enabled = value.enabled === true;
+    const cashback = (value.benefitType ?? existing?.benefitType) === "cashback";
     const ordersRequired = value.ordersRequired !== undefined
-      ? intIn(value.ordersRequired, 2, 50,
-          "Pedidos para ganhar o benefício (2 a 50)")
+      ? intIn(value.ordersRequired, cashback ? 1 : 2, 50,
+          `Pedidos para ganhar o benefício (${cashback ? 1 : 2} a 50)`)
       : (existing?.ordersRequired ?? 5);
     const benefitType = text(value.benefitType ?? existing?.benefitType ??
       "percent", 30, true).toLowerCase();
     fail(LOYALTY_TYPES.includes(benefitType),
       "Tipo de benefício de fidelidade inválido.", "invalid-argument");
     let amount = 0;
-    if (benefitType === "percent") {
+    if (benefitType === "percent" || benefitType === "cashback") {
       amount = intIn(value.value ?? existing?.value ?? 10, 1, 90,
         "Percentual do benefício de fidelidade");
     } else if (benefitType === "fixed") {
@@ -144,6 +145,7 @@ function createLoyalty(deps) {
   function benefitLabel(cfg) {
     if (!cfg) return "";
     const type = cfg.benefitType || cfg.type;
+    if (type === "cashback") return `${cfg.value}% de crédito sobre os produtos após descontos do pedido que completa a meta`;
     return type === "percent"
       ? `${cfg.value}% de desconto nos produtos`
       : type === "fixed"
@@ -155,7 +157,8 @@ function createLoyalty(deps) {
 
   function description(cfg) {
     if (!cfg?.enabled) return "";
-    return `A cada ${cfg.ordersRequired} pedidos concluídos nesta loja, ` +
+    return (cfg.ordersRequired === 1 ? "A cada pedido concluído nesta loja, " :
+      `A cada ${cfg.ordersRequired} pedidos concluídos nesta loja, `) +
       `você ganha ${benefitLabel(cfg)}` +
       (cfg.minOrderCents
         ? ` (para usar em pedidos a partir de ${brl(cfg.minOrderCents)} em produtos)`
@@ -291,8 +294,20 @@ function createLoyalty(deps) {
     const now = clock();
     // Candidatos fora da transação (a função de atualização pode ser
     // repetida pelo SDK; o benefício gerado precisa ser estável).
-    const candidates = Array.from({ length: 5 },
-      () => newBenefitCandidate(cfg, now));
+    const cashback = cfg.benefitType === "cashback";
+    let reward = cfg;
+    if (cashback) {
+      // Só o pedido que completa a meta gera crédito. Nada sobre frete,
+      // taxas ou descontos. Um crédito fixo usa o resgate existente.
+      if (!Number.isInteger(order.cashbackRate) || order.cashbackRate < 1 || order.cashbackRate > 90) return none;
+      const base = order.itemsTotalCents - (order.promotionDiscountCents || 0)
+        - (order.couponProductDiscountCents || 0) - (order.loyaltyProductDiscountCents || 0);
+      const value = Math.floor(base * order.cashbackRate / 100);
+      if (!Number.isSafeInteger(value) || value <= 0) return none;
+      reward = {...cfg, benefitType:"fixed",value};
+    }
+    const candidates = Array.from({ length: cashback ? 1 : 5 },
+      () => newBenefitCandidate(reward, now));
     let generated = [];
     let countedNow = false;
     const { value: ledger } = await transact(

@@ -341,6 +341,7 @@ function scheduleQuote() {
   if (lastQuote?.key === key || quotePendingKey === key) return;
   clearTimeout(quoteTimer);
   quoteTimer = setTimeout(async () => {
+    if (mode !== "real" || !cart.length || quoteKey() !== key) return;
     quotePendingKey = key;
     try {
       const formEl = document.querySelector("#delivery-form");
@@ -558,7 +559,59 @@ function syncCheckoutOptions() {
   if (submit && !submit.disabled) submit.textContent = "Fazer pedido";
 }
 
+// O cliente escolhe guardar esta sacola. Não salva observações ou dados de contato.
+let bagKey = "", lastBag = "";
+function discardBag() {
+  $("#remember-items").checked = false;
+  $("#resume-bag").hidden = true;
+  lastBag = "";
+  try { if (bagKey) localStorage.removeItem(bagKey); } catch { /* armazenamento restrito */ }
+}
+function updateBag() {
+  if (!bagKey || mode !== "real") return;
+  if (cart.length) $("#resume-bag").hidden = true;
+  if (!$("#remember-items").checked) return;
+  if (!cart.length) return discardBag();
+  try {
+    const snapshot = Modo.cartSnapshot(cart,Date.now());
+    const contents = JSON.stringify(snapshot.lines);
+    if (contents === lastBag) return;
+    localStorage.setItem(bagKey,JSON.stringify(snapshot));
+    lastBag = contents;
+  } catch {
+    discardBag();
+    toast("Não foi possível guardar a sacola neste aparelho.");
+  }
+}
+function readBag() {
+  try {
+    const snapshot = JSON.parse(localStorage.getItem(bagKey));
+    const lines = Modo.recoverCart(snapshot,products,Date.now());
+    if (lines.length) return {lines,removed:snapshot.lines.length-lines.length};
+  } catch { /* sem dados utilizáveis */ }
+  discardBag();
+  return null;
+}
+function offerBag(slug) {
+  bagKey = slug ? "express.delivery.bag.v1."+slug : "";
+  lastBag = "";
+  $("#remember-items").checked = false;
+  $("#resume-bag").hidden = !bagKey || !readBag();
+}
+$("#remember-items").onchange = e => e.target.checked ? updateBag() : discardBag();
+$("#discard-items").onclick = discardBag;
+$("#resume-items").onclick = () => {
+  if (mode !== "real" || cart.length) return;
+  const saved = readBag();
+  if (!saved) return toast("A sacola expirou ou os itens ficaram indisponíveis.");
+  cart = saved.lines.map(line=>({...line,lineId:nextLineId++}));
+  $("#remember-items").checked = true;
+  renderCatalog();
+  openSheet("cart");
+  if (saved.removed) toast("Itens indisponíveis foram retirados. Confira a sacola.");
+};
 function renderCartBar() {
+  updateBag();
   const { count, subtotalCents, promotionDiscountCents } = cartTotals();
   const subtotal = (subtotalCents - (promotionDiscountCents || 0)) / 100;
   const bar = $("#cart-bar");
@@ -620,6 +673,7 @@ function renderMinimum(totals) {
 }
 
 function renderCart() {
+  $("#save-bag").hidden = mode !== "real" || !bagKey || !cart.length;
   const storeLine = $("#cart-store-name");
   if (storeLine) storeLine.textContent = $("#store-name")?.textContent || "";
   syncCartFlowFields(); renderDeliverTo();
@@ -705,9 +759,11 @@ function renderCart() {
       (savedCustomer?.loyalty?.benefits?.length && loyaltyUseChecked());
     const loyaltyReason = mode === "real" && t.quoted &&
       t.loyaltyNotAppliedReason;
-    note.hidden = !(loyaltyReason ||
+    const welcome = t.quoted && lastQuote?.quote?.firstOrderOnly;
+    note.hidden = !(welcome || loyaltyReason ||
       (mode === "real" && (coupon || loyaltyPending || checkoutPaymentMethod === "credit") && !t.quoted));
     note.textContent = note.hidden ? ""
+      : welcome ? "Cupom exclusivo do primeiro pedido por telefone nesta loja. Elegibilidade confirmada ao finalizar."
       : loyaltyReason ? `Fidelidade: ${t.loyaltyNotAppliedReason}`
       : "Cupom, benefício de fidelidade e taxa final são confirmados pelo servidor ao cotar/fechar; o total acima é prévia.";
   }
@@ -1534,7 +1590,7 @@ const DASH_SECTIONS = [
   ["entrega", "Entrega e retirada"], ["cupons", "Cupons"],
   ["promocoes", "Promoções"], ["fidelidade", "Fidelidade"],
   ["relatorios", "Relatórios"],
-  ["divulgacao", "Divulgação"],
+  ["divulgacao", "Marketing e divulgação"],
   ["config", "Configurações"], ["assinaturas", "Planos e assinaturas"], ["aprovacoes", "Lojas e aprovações"],
 ];
 /* Aprovações só aparece para administrador (claim admin) logado; conta
@@ -3181,6 +3237,7 @@ function couponCardHtml(coupon) {
   return `<article class="coupon-card">
     <header><span class="coupon-code">${esc(coupon.code)}</span>
       <span class="order-status ${coupon.active ? "ok" : "bad"}">${coupon.active ? "Ativo" : "Inativo"}</span></header>
+    ${coupon.firstOrderOnly ? '<b>Primeiro pedido por telefone nesta loja</b>' : ""}
     <p><strong>${esc(Modo.couponLabel(coupon, money))}</strong>
       ${coupon.minOrderCents ? ` · pedido mínimo de ${centsMoney(coupon.minOrderCents)}` : " · sem pedido mínimo"}</p>
     <p>${validity ? `Validade: ${validity} · ` : "Sem data de validade · "}
@@ -3218,6 +3275,8 @@ function couponFormHtml() {
         <label>Começa em<input name="startsAt" type="datetime-local" value="${esc(d.startsAtInput)}"></label>
         <label>Termina em<input name="endsAt" type="datetime-local" value="${esc(d.endsAtInput)}"></label>
         <label>Limite de usos<input name="maxUses" type="number" min="1" value="${esc(d.maxUsesInput)}" placeholder="Vazio = ilimitado"></label>
+        <label class="toggle-row"><span>Somente primeiro pedido<small>Por telefone nesta loja. Pedidos anteriores contam mesmo se cancelados ou expirados.</small></span>
+          <input type="checkbox" name="firstOrderOnly" ${d.firstOrderOnly ? "checked" : ""}><span class="toggle"></span></label>
         <label class="toggle-row"><span><strong>Ativo</strong><small>Desligue para pausar o cupom.</small></span>
           <input type="checkbox" name="active" ${d.active ? "checked" : ""}><span class="toggle" aria-hidden="true"></span></label>
       </div>
@@ -3240,7 +3299,7 @@ function renderCupons() {
 function renderFidelidade() {
   const cfg = Modo.normalizeLoyalty(dash.store.loyalty);
   const usage = dash.loyaltyUsage || {};
-  const valueInput = cfg.benefitType === "percent" ? String(cfg.value || "")
+  const valueInput = ["percent","cashback"].includes(cfg.benefitType) ? String(cfg.value || "")
     : cfg.benefitType === "fixed" ? Modo.centsToInput(cfg.value) : "";
   dashPanel("fidelidade").innerHTML = `
     <h2 class="sec-title">Fidelidade</h2>
@@ -3258,15 +3317,17 @@ function renderFidelidade() {
         <div class="form-grid">
           <label class="toggle-row"><span><strong>Fidelidade ativa</strong><small>Pausar para de contar pedidos criados durante a pausa; benefício já gerado continua válido até vencer.</small></span>
             <input type="checkbox" name="loyaltyEnabled" ${cfg.enabled ? "checked" : ""}><span class="toggle" aria-hidden="true"></span></label>
-          <label>A cada quantos pedidos concluídos<input name="loyaltyOrdersRequired" type="number" min="2" max="50" required value="${esc(cfg.ordersRequired)}">
+          <label>A cada quantos pedidos concluídos<input name="loyaltyOrdersRequired" type="number" min="1" max="50" required value="${esc(cfg.ordersRequired)}">
             <small>Ex.: 5 = no 5º pedido concluído o cliente ganha o benefício.</small></label>
           <label>Benefício<select name="loyaltyBenefitType">
+            <option value="cashback" ${cfg.benefitType === "cashback" ? "selected" : ""}>Cashback em crédito na loja (%)</option>
             <option value="percent" ${cfg.benefitType === "percent" ? "selected" : ""}>Desconto percentual nos produtos (%)</option>
             <option value="fixed" ${cfg.benefitType === "fixed" ? "selected" : ""}>Desconto fixo nos produtos (R$)</option>
             <option value="free_delivery" ${cfg.benefitType === "free_delivery" ? "selected" : ""}>Entrega grátis (loja paga a corrida)</option>
             <option value="gift" ${cfg.benefitType === "gift" ? "selected" : ""}>Item/brinde descrito</option>
           </select></label>
-          <label>Valor do desconto<input name="loyaltyValue" inputmode="decimal" value="${esc(valueInput)}" placeholder="10">
+          <p class="fine">Cashback de 1% a 90% sobre os produtos após descontos do pedido que completa a meta. Use meta 1 para cada pedido. Crédito de uso único na próxima compra, sem saque ou saldo restante. Outros benefícios exigem ao menos 2 pedidos.</p>
+          <label>Valor do benefício<input name="loyaltyValue" inputmode="decimal" value="${esc(valueInput)}" placeholder="10">
             <small>Percentual: só o número (10 = 10%). Fixo: valor em reais. Entrega grátis/brinde: deixe vazio.</small></label>
           <label>Item/brinde (se for brinde)<input name="loyaltyGift" maxlength="120" value="${esc(cfg.giftDescription)}" placeholder="Ex.: 1 pudim"></label>
           <label>Validade do benefício (dias)<input name="loyaltyValidityDays" type="number" min="1" max="365" required value="${esc(cfg.benefitValidityDays)}">
@@ -3476,7 +3537,7 @@ const campaignSegments = {
 };
 function campaignHtml() {
   const current = dash.campaign;
-  const coupons = dash.coupons.filter(c => c.active !== false);
+  const coupons = dash.coupons.filter(c => c.active !== false && !c.firstOrderOnly);
   return `<div class="panel"><div class="panel-head"><h2>Marketing · Express Club</h2></div>
     <p class="fine">Destaque um cupom por até sete dias para clientes que autorizaram ofertas no aplicativo. O público usa o histórico de pedidos guardados. O cupom continua público. Sem disparos externos.</p>
     ${current?.end > Date.now() ? `<p><strong>${esc(current.code)}</strong> · ${esc(campaignSegments[current.segment])} · até ${fmtDate(current.end)}</p>
@@ -3490,6 +3551,24 @@ function campaignHtml() {
       : '<button class="btn-soft" data-action="section" data-section="cupons">Criar cupom</button>'}
     </div>`;
 }
+function marketingHtml() {
+  const m = dash.stats?.marketing;
+  const conversion = m?.visits ? (m.linkedOrders*100/m.visits).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%" : "—";
+  return `<div class="btn-row">
+    <button class="btn-soft" data-action="section" data-section="cupons">Boas-vindas</button>
+    <button class="btn-soft" data-action="section" data-section="fidelidade">Cashback</button>
+    <button class="btn-soft" data-action="section" data-section="promocoes">Promoções por horário</button>
+    </div>
+    ${m ? `<section class="panel"><h3>Desempenho · ${dash.stats.period?.days || dash.statsDays} dias</h3>
+      <div class="dash-grid">
+        <div class="stat-card"><span>Visitas</span><strong>${m.visits}</strong></div>
+        <div class="stat-card"><span>Pedidos por visita</span><strong>${conversion}</strong></div>
+        <div class="stat-card"><span>Com cupom</span><strong>${m.couponOrders}</strong></div>
+        <div class="stat-card"><span>Boas-vindas</span><strong>${m.welcomeOrders}</strong></div>
+      </div>
+      <p class="fine">${centsMoney(m.couponDiscount)} em cupons nos pedidos confirmados. A conversão usa pedidos de canais com visitas registradas e pode incluir compras repetidas.</p>
+    </section>` : ""}`;
+}
 function renderDivulgacao() {
   const slug = dash.store.slug;
   const selected = dash.promoOrigin || "instagram";
@@ -3497,6 +3576,7 @@ function renderDivulgacao() {
   const qr = link && window.LojaQr ? window.LojaQr.svg(link, 240) : "";
   dashPanel("divulgacao").innerHTML = `
     <h2 class="sec-title">Marketing e divulgação</h2>
+    ${marketingHtml()}
     ${campaignHtml()}
     <p class="sec-sub">QR Code e links com origem: você mede visitas, pedidos e valor de cada canal nos Relatórios.</p>
     ${slug ? `<div class="dash-cols">
@@ -4358,7 +4438,7 @@ function openCouponDraft(coupon) {
     valueInput: coupon.type === "fixed" ? Modo.centsToInput(coupon.value) : String(coupon.value),
     minOrderInput: Modo.centsToInput(coupon.minOrderCents),
     startsAtInput: toLocalInput(coupon.startsAt), endsAtInput: toLocalInput(coupon.endsAt),
-    maxUsesInput: coupon.maxUses ?? "", active: coupon.active !== false,
+    firstOrderOnly:coupon.firstOrderOnly, maxUsesInput: coupon.maxUses ?? "", active: coupon.active !== false,
   } : { id: null, code: "", type: "percent", valueInput: "", minOrderInput: "",
     startsAtInput: "", endsAtInput: "", maxUsesInput: "", active: true };
   renderSection("cupons");
@@ -5079,6 +5159,7 @@ const dashForms = {
       active: data.get("active") === "on",
     });
     if (error) { toast(error); return; }
+    input.firstOrderOnly = data.has("firstOrderOnly");
     if (isDemoDash()) {
       const id = input.id || `demo-cup-${Date.now().toString(36)}`;
       const saved = { ...input, id };
@@ -5364,8 +5445,8 @@ function storeInfoHtml({ areas = [], hours = null, note = "", store = null } = {
     }
     const loyaltyCfg = Modo.normalizeLoyalty(store.loyalty);
     if (loyaltyCfg.enabled) sections.push(
-      `Fidelidade: <strong>a cada ${loyaltyCfg.ordersRequired} pedidos ` +
-      `concluídos, ${esc(Modo.loyaltyBenefitLabel(loyaltyCfg, money))}</strong>`);
+      `Fidelidade: <strong>a cada ${loyaltyCfg.ordersRequired === 1
+        ? "pedido concluído" : loyaltyCfg.ordersRequired + " pedidos concluídos"}, ${esc(Modo.loyaltyBenefitLabel(loyaltyCfg, money))}</strong>`);
   }
   const hourRows = Modo.hoursGroupedRows(hours);
   if (hourRows.length) {
@@ -6390,6 +6471,7 @@ function applyRealStore(store) {
   storeOpen = store.acceptingOrders === true;
   products = Modo.mapCatalog(store);
   cart = [];
+  offerBag(store.slug);
   activeCat = "Tudo";
   document.title = `${store.name} — peça pelo link da loja`;
   $("#demo-banner").hidden = true; // banner some só no modo loja real
@@ -6638,6 +6720,7 @@ async function createRealOrder(formEl) {
       toast(order?.message || "O pedido não pôde ser criado agora. Nada foi cobrado.");
       return;
     }
+    discardBag();
     realOrder = { code: order.code, phone: input.customer.phone };
     if (order.customerProfile?.customerToken && slug) {
       try {

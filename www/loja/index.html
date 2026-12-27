@@ -11,7 +11,7 @@
 <link rel="icon" type="image/svg+xml" href="./express-delivery-logo.svg">
 <link rel="stylesheet" href="../login.css">
 <link rel="stylesheet" href="./loja.css?v=experience-3.0-alpha3">
-<link rel="stylesheet" href="./experience.css?v=10-equipe">
+<link rel="stylesheet" href="./experience.css?v=11-marketing">
 </head>
 <body>
 <div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração · Dados de exemplo. Nada será salvo.</div>
@@ -166,6 +166,11 @@
   </section>
 
   <section class="catalog-wrap" aria-labelledby="catalog-heading">
+    <aside id="resume-bag" hidden>
+      <b>Sua sacola salva</b><p>Confira os preços atuais e informe novamente as observações.</p>
+      <button type="button" class="btn-soft" id="resume-items">Revisar sacola</button>
+      <button type="button" class="btn-ghost" id="discard-items">Descartar</button>
+    </aside>
     <div class="catalog-tools"><h2 id="catalog-heading" class="catalog-heading">Cardápio</h2></div>
     <label class="search-box">
       <span class="sr-only">Buscar no cardápio</span>
@@ -220,6 +225,9 @@
     <p class="fine fulfillment-switch-note" id="cart-fulfillment-note"></p>
     <p class="cart-store" id="cart-store-name"></p>
     <ul class="cart-items" id="cart-items"></ul>
+    <label id="save-bag" hidden><input id="remember-items" type="checkbox">
+      <span>Guardar sacola neste aparelho por 24 horas<small>Somente itens e opções. Evite em aparelhos compartilhados.</small></span>
+    </label>
     <div id="cart-minimum" hidden>
       <div role="status" id="minimum-label"></div>
       <progress aria-label="Progresso para o pedido mínimo" id="minimum-bar"></progress>
@@ -573,7 +581,7 @@
      para a demonstração identificada (ver loja.js). -->
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
-<script src="./loja-modo.js?v=dinheiro-mp-cartao-1"></script>
+<script src="./loja-modo.js?v=marketing-1"></script>
 <script src="./qr.js?v=20261225-checkout-essencial"></script>
 <script src="./avaliacao.js?v=20261225-checkout-essencial"></script>
 <script src="./central.js?v=1"></script>
@@ -581,8 +589,8 @@
 <script src="./financeiro.js?v=1"></script>
 <script src="./estoque.js?v=1"></script>
 <script src="./assinaturas.js?v=2"></script>
-<script src="./loja.js?v=equipe-1"></script>
-<script src="./chat-loja.js?v=estoque-1"></script>
+<script src="./loja.js?v=marketing-1"></script>
+<script src="./chat-loja.js?v=marketing-1"></script>
 <script src="./chat-loja-ui.js?v=dinheiro-mp-cartao-1"></script>
 </body>
 </html>
