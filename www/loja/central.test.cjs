@@ -38,3 +38,27 @@ test("tempos personalizados, preparo, espera por aceite e chegada à loja", () =
   assert.equal(state("dispatched",10,{delivery}).priority,0);
   assert.notEqual(state("awaiting_payment",1).key,state("awaiting_confirmation",1).key);
 });
+
+test("urgência lembra aos 5 min, escala aos 10 e recomeça por etapa", () => {
+  const {reminder} = require("./central");
+  const urgent = state("confirmed",8);
+  const first = {...urgent,...reminder(urgent,null,now)};
+  assert.equal(first.repeat,false);
+  assert.equal(reminder(urgent,first,now+299999).repeat,false);
+  const second = {...urgent,...reminder(urgent,first,now+300000)};
+  assert.equal(second.repeat,true);
+  assert.equal(second.escalated,false);
+  assert.equal(reminder(urgent,second,now+301000).repeat,false);
+  assert.equal(reminder(urgent,second,now+600000).escalated,true);
+  assert.equal(reminder(state("ready",8),second,now+600000).repeat,false);
+  assert.deepEqual(reminder(state("completed",8),second,now+600000),{});
+  assert.deepEqual(reminder(state("awaiting_payment",8),null,now),{});
+});
+
+test("central registra mudanças de quantidade, inclusive resolução, sem repetir o mesmo quadro",()=>{
+  const {watchChanges} = require("./central");
+  const stats = {overdue:1,waiting:2,pendingPix:0};
+  assert.equal(watchChanges(null,stats).length,2);
+  assert.deepEqual(watchChanges(stats,{...stats,late:5}),[]);
+  assert.deepEqual(watchChanges(stats,{...stats,waiting:0}),["Preparo não iniciado · sem pendências"]);
+});
