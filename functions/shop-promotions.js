@@ -226,6 +226,8 @@ function comboAvailable(promo, catalog) {
   return (promo?.items || []).every(item => {
     const product = catalog?.products?.[item.productId];
     if (!product || product.available === false) return false;
+    const stock = catalog?.inventory?.items?.[item.productId];
+    if (stock?.enabled && stock.quantity < item.qty) return false;
     const category = catalog?.categories?.[product.categoryId];
     return !category || category.active !== false;
   });
