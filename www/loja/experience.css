@@ -408,7 +408,9 @@ body:has(#merchant-links[open]) {overflow:hidden}
 #merchant-links nav :is(a,button):is(:hover,:focus-visible) {background:#ffe7d5}
 #merchant-links svg {width:20px;height:20px;flex:none;color:#c94300}
 #merchant-links .outbound {margin-left:auto;color:#9d370b;width:16px;height:16px}
-#more-links {width:100%;margin-bottom:12px}
+#merchant-links nav button.active {background:#ffe7d5;color:#9d370b}
+#merchant-links .count {margin-left:auto;background:var(--red,#c94300);color:#fff;border-radius:999px;min-width:22px;height:22px;display:inline-grid;place-items:center;font-size:.75rem;padding:0 6px}
+#merchant-links .menu-link-text,#merchant-links .menu-account {margin:0 10px 4px;color:#6b5546;font-size:.9rem;overflow-wrap:anywhere}
 @media(max-width:420px){
   #view-lojista .dash-brand-row {gap:9px}
   #view-lojista .dash-brand-text {flex:1 1 150px;min-width:0}
