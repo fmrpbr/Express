@@ -669,6 +669,10 @@
         <button type="button" class="login-link auth-tab active" id="tab-login" data-auth-tab="login" hidden>Entrar</button>
         <button type="button" class="login-link auth-tab" id="tab-register" data-auth-tab="register">Criar conta</button>
       </div>
+      <div class="login-account">
+        <span>Entregas e Delivery juntos?</span>
+        <a class="login-link" href="https://www.expressentregas.com.br/central/">Central do lojista</a>
+      </div>
     </div>
     <section id="password-recovery-panel" hidden>
       <h2 id="recovery-title">Recuperar senha</h2>
@@ -3647,7 +3651,7 @@
       (view === id ? ' class="active" aria-current="page"' : '') + '>' + storeIcon(id) + '<span class="store-nav-label">' + label + '</span></button>';
     const request = pageHasRequest ? '' : '<button type="button" data-open-sheet data-sheet-mode="delivery" aria-label="Pedir motoboy">' +
       storeIcon("delivery") + '<span class="store-nav-label">Pedir motoboy</span></button>';
-    const deliveryLinks = [["delivery-panel","shop","Express Delivery"], ["delivery-market","favorites","Vitrine de lojas"]]
+    const deliveryLinks = [["delivery-panel","shop","Express Delivery"], ["delivery-central","profile","Central do lojista"], ["delivery-market","favorites","Vitrine de lojas"]]
       .map(([action,icon,label]) => '<button type="button" data-action="'+action+'" aria-label="'+label+'" title="'+label+'">'+
         storeIcon(icon)+'<span class="store-nav-label">'+label+'</span></button>').join("");
     const help = '<button type="button" data-action="open-help">'+storeIcon('support')+'<span class="store-nav-label">Central de Ajuda</span></button>';
@@ -6691,11 +6695,12 @@
       if (action === 'courier-identification') return openCourierIdentification();
       if(currentUser&&!accountAllowed())throw Error('Aguarde a liberação do administrador.');
       if(action==='support-settings') return openSupportSettings(id);
-      if (role === "store" && (action === "delivery-panel" || action === "delivery-market")) {
-        const path = action === "delivery-panel" ? "/loja/" : "/loja/vitrine/";
+      if (role === "store" && ["delivery-panel","delivery-central","delivery-market"].includes(action)) {
+        const path = action === "delivery-panel" ? "/loja/" : action === "delivery-central" ? "/central/" : "/loja/vitrine/";
         const href = new URL(path, window.Capacitor?.isNativePlatform?.()
           ? "https://www.expressentregas.com.br" : location.href).href;
-        window.open(href, "_blank", "noopener,noreferrer");
+        if(window.Capacitor?.isNativePlatform?.()) window.open(href, "_blank", "noopener,noreferrer");
+        else location.assign(href);
         return;
       }
       if(action==='open-help'&&role==='store'){

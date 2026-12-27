@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e74802">
+<meta name="robots" content="noindex, nofollow">
+<title>Central do lojista — Express Entregas e Express Delivery</title>
+<meta name="description" content="Uma conta só para o lojista: Express Entregas para pedir motoboy e Express Delivery para os pedidos da sua loja.">
+<link rel="icon" type="image/svg+xml" href="../loja/express-delivery-logo.svg">
+<style>
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#fff4e9;color:#152335}
+  [hidden]{display:none!important}
+  .wrap{max-width:640px;margin:0 auto;padding:24px 16px calc(32px + env(safe-area-inset-bottom))}
+  .brand{display:flex;align-items:center;gap:12px;margin:8px 0 4px}
+  .brand img{width:48px;height:48px;border-radius:12px}
+  .brand h1{margin:0;font-size:26px;letter-spacing:-.03em}
+  .brand h1 span{color:#e74802}
+  .sub{color:#465568;margin:6px 0 20px;line-height:1.5}
+  .card{background:#fffdfb;border:1px solid #e9ddd3;border-radius:20px;padding:22px;box-shadow:0 12px 40px #63381214}
+  .field{display:grid;gap:6px;margin-bottom:14px}
+  label{font-weight:700;font-size:14px}
+  input{width:100%;padding:13px 14px;border:1px solid #d8c9bb;border-radius:12px;font-size:16px;background:#fdf9f5;color:#152335}
+  input:focus{outline:3px solid #e7480255;border-color:#e74802}
+  .btn{display:block;width:100%;border:0;border-radius:14px;padding:15px;font-size:16px;font-weight:800;cursor:pointer;text-align:center;text-decoration:none}
+  .btn.primary{background:#e74802;color:#fff}
+  .btn.primary:disabled{opacity:.6}
+  .btn.soft{background:#fff6ed;color:#9f3609;border:1px solid #e9ddd3;margin-top:10px}
+  .link{background:none;border:0;color:#9f3609;font-weight:700;cursor:pointer;padding:6px 0;font-size:14px}
+  .row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+  .feedback{margin-top:12px;padding:12px;border-radius:12px;font-size:14px;line-height:1.5}
+  .feedback.error{background:#fef3f2;border:1px solid #fecdca;color:#b42318}
+  .feedback.ok{background:#ecfdf3;border:1px solid #a6f4c5;color:#067647}
+  .areas{display:grid;gap:14px;margin-top:6px}
+  .area{display:block;background:#fffdfb;border:1px solid #e9ddd3;border-radius:20px;padding:22px;text-decoration:none;color:#152335;box-shadow:0 12px 40px #63381214}
+  .area:focus-visible,.btn:focus-visible,.link:focus-visible{outline:3px solid #e7480255;outline-offset:2px}
+  .area h2{margin:0 0 6px;font-size:21px;letter-spacing:-.02em}
+  .area p{margin:0 0 10px;color:#465568;line-height:1.5}
+  .area .status{display:inline-block;background:#fff6ed;border:1px solid #e9ddd3;color:#9f3609;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:800}
+  .area .cta{display:block;margin-top:14px;background:#e74802;color:#fff;border-radius:14px;padding:14px;text-align:center;font-weight:800}
+  .who{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+  .who strong{overflow-wrap:anywhere}
+  footer{margin-top:26px;color:#465568;font-size:13px;line-height:1.6}
+  footer a{color:#9f3609;font-weight:700}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="brand">
+    <img src="../loja/express-delivery-logo.svg" alt="" width="48" height="48">
+    <h1>Central do <span>lojista</span></h1>
+  </div>
+  <p class="sub">Uma conta só para os dois serviços: <strong>Express Entregas</strong> para pedir motoboy e <strong>Express Delivery</strong> para os pedidos da sua loja. Entre uma vez e escolha a área.</p>
+
+  <p id="central-loading" role="status">Verificando sua conta…</p>
+
+  <section class="card" id="central-login" hidden aria-label="Entrar na conta Express">
+    <form id="central-login-form" novalidate>
+      <div class="field">
+        <label for="central-email">E-mail</label>
+        <input type="email" id="central-email" required autocomplete="username" placeholder="seuemail@exemplo.com">
+      </div>
+      <div class="field">
+        <div class="row">
+          <label for="central-password">Senha</label>
+          <button type="button" class="link" id="central-open-recovery">Esqueceu sua senha?</button>
+        </div>
+        <input type="password" id="central-password" required autocomplete="current-password" placeholder="Digite sua senha">
+      </div>
+      <button type="submit" class="btn primary" id="central-login-submit">Entrar</button>
+    </form>
+    <div class="feedback" id="central-login-feedback" role="status" aria-live="polite" hidden></div>
+
+    <section id="central-recovery" hidden aria-label="Recuperar senha">
+      <form id="central-recovery-form" novalidate>
+        <div class="field">
+          <label for="central-recovery-email">E-mail da conta</label>
+          <input type="email" id="central-recovery-email" required autocomplete="email" placeholder="seuemail@exemplo.com">
+        </div>
+        <button type="submit" class="btn primary" id="central-recovery-submit">Enviar link de recuperação</button>
+      </form>
+      <div class="feedback" id="central-recovery-feedback" role="status" aria-live="polite" hidden></div>
+      <button type="button" class="btn soft" id="central-recovery-back">Voltar para entrar</button>
+    </section>
+
+    <p class="sub" style="margin:16px 0 0">Ainda não tem conta? <a href="../cadastro/">Cadastrar minha loja</a> · É cliente? <a href="../loja/vitrine/">Ver as lojas</a></p>
+  </section>
+
+  <section id="central-areas" hidden aria-label="Suas áreas">
+    <div class="who">
+      <strong id="central-who"></strong>
+      <button type="button" class="link" id="central-signout">Sair desta conta</button>
+    </div>
+    <div class="areas" id="central-cards"></div>
+    <div class="feedback" id="central-areas-feedback" role="status" aria-live="polite" hidden></div>
+  </section>
+
+  <footer>
+    <p><strong>Express Entregas</strong> e <strong>Express Delivery</strong> · Aracruz, ES<br>
+    Dimension Solutions LTDA · CNPJ 67.731.179/0001-28</p>
+    <p><a href="../termos/">Termos de uso</a> · <a href="../privacidade/">Privacidade</a> · <a href="https://wa.me/5527997042327" target="_blank" rel="noopener">Contato no WhatsApp (27) 99704-2327</a></p>
+  </footer>
+</main>
+<script src="../firebase-config.js"></script>
+<script src="../vendor/firebase.bundle.js"></script>
+<script src="./central-logica.js?v=1"></script>
+<script src="./central.js?v=1"></script>
+</body>
+</html>

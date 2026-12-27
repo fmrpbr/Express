@@ -1,0 +1,46 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { areasFor, authErrorMessage } = require("./central-logica.js");
+
+test("lojista aprovado com loja Delivery vê as duas áreas ativas", () => {
+  const r = areasFor({ store: { accessStatus: "approved" },
+    storefront: { approvalStatus: "approved" } });
+  assert.equal(r.kind, "store");
+  assert.deepEqual(r.cards.map((c) => [c.id, c.status, c.href]),
+    [["entregas", "Ativo", "../"], ["delivery", "Ativo", "../loja/"]]);
+});
+
+test("lojista só no Entregas vê Delivery como ativar, não como erro", () => {
+  const r = areasFor({ store: {}, storefront: null });
+  assert.equal(r.cards[1].status, "Ainda não ativado nesta conta");
+  assert.equal(r.cards[1].cta, "Ativar minha loja");
+});
+
+test("lojista pendente não promete Delivery ativo", () => {
+  const r = areasFor({ store: { accessStatus: "pending" }, storefront: null });
+  assert.match(r.cards[0].status, /Aguardando aprovação/);
+  assert.match(r.cards[1].status, /após a aprovação/);
+});
+
+test("motoboy cai direto na área dele; admin vê as duas áreas", () => {
+  assert.equal(areasFor({ courier: {} }).redirect, "../");
+  assert.deepEqual(areasFor({ admin: true }).cards.map((c) => c.id),
+    ["entregas", "delivery"]);
+  assert.equal(areasFor({}).kind, "none");
+});
+
+test("erro de login não vaza existência da conta", () => {
+  assert.equal(authErrorMessage({ code: "auth/user-not-found" }),
+    authErrorMessage({ code: "auth/wrong-password" }));
+});
+
+test("página central: login único, sem seletor de perfil, noindex", () => {
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(html, /Central do/);
+  assert.match(html, /name="robots" content="noindex, nofollow"/);
+  assert.doesNotMatch(html, /data-login-role|btn-login-store|btn-login-courier/);
+  assert.match(html, /Dimension Solutions LTDA · CNPJ 67\.731\.179\/0001-28/);
+});

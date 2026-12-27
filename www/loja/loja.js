@@ -1925,14 +1925,15 @@ function merchantLinks() {
   const visible = new Map(visibleDashSections());
   const buttons = ids => ids.filter(id => visible.has(id)).map(id =>
     `<button type="button" data-action="merchant-section" data-section="${id}">${dashIcon(id)}${esc(visible.get(id))}</button>`).join("");
-  const link = (href,label,icon) =>
-    `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${dashIcon(icon)}${esc(label)}<svg class="outbound" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a>`;
+  const link = (href,label,icon,sameTab = false) =>
+    `<a href="${esc(href)}"${sameTab ? "" : ' target="_blank" rel="noopener noreferrer"'}>${dashIcon(icon)}${esc(label)}${sameTab ? "" : '<svg class="outbound" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg>'}</a>`;
   const site = "https://www.expressentregas.com.br";
   const publicLink = dash.mode === "real" && dash.store.approvalStatus === "approved" && dashStoreLink();
   dialog.querySelector("nav").innerHTML = `
     <h3>Páginas úteis</h3>
+    ${link(site + "/central/","Central do lojista","config",true)}
+    ${link(site + "/","Express Entregas","entrega",true)}
     ${link(site + "/loja/vitrine/","Vitrine de lojas","loja")}
-    ${link(site + "/","Express Entregas","entrega")}
     ${link(site + "/download/","Baixar aplicativo","divulgacao")}
     ${link("https://wa.me/5527997042327","Suporte por WhatsApp","clientes")}
     ${link(site + "/termos/","Termos de utilização","config")}
