@@ -165,3 +165,16 @@ test("checkout limpo: sem blocos circulados, alteração só no perfil", () => {
   for (const re of [/Entregar em/, /Retirar no local/, /Forma de pagamento/,
     /Total do pedido/, /Fazer pedido/]) assert.match(checkout, re);
 });
+
+test("cadastro antigo reconhecido nao parece deslogado (Fabio 2026-12-26)", () => {
+  // Quem ja tem cadastro do modelo antigo neste aparelho ve o perfil
+  // reconhecido e so cria a senha vinculada; Entrar/Criar conta so
+  // sem cadastro/sessao. A sessao original valida no servidor via
+  // expressToken + provas das lojas, nunca so o telefone.
+  assert.match(js, /cadastro reconhecido neste aparelho/);
+  assert.match(js, /account-legacy-password-form/);
+  assert.match(js, /Aceitar e criar senha/);
+  assert.match(js, /renderAccount\(centralProfile\?\.profile \|\| profiles\[0\]\?\.profile/);
+  assert.match(js, /legacyProfile\.name/);
+  assert.match(html, /vitrine\.js\?v=conta-antiga-reconhecida-1/);
+});
