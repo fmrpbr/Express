@@ -1178,7 +1178,7 @@ function createCustomerBase(deps) {
       "Selecione o público e o cupom.", "invalid-argument");
     const all = await read(`shopCoupons/${uid}`) || {};
     const coupon = Object.values(all).find(c => c.code === input.code);
-    fail(coupon && coupon.active !== false && (!coupon.startsAt || coupon.startsAt <= now) &&
+    fail(coupon && !coupon.firstOrderOnly && coupon.active !== false && (!coupon.startsAt || coupon.startsAt <= now) &&
       (!coupon.endsAt || coupon.endsAt > now) && (!coupon.maxUses || (coupon.usedCount || 0) < coupon.maxUses),
       "Escolha um cupom vigente.", "failed-precondition");
     const entry = { segment: input.segment, code: coupon.code, start: now,
@@ -1208,7 +1208,7 @@ function createCustomerBase(deps) {
     // de outros clientes).
     const couponsRaw = profile ? await read(`shopCoupons/${storeUid}`) : null;
     const coupons = Object.values(couponsRaw || {})
-      .filter(coupon => coupon.active !== false &&
+      .filter(coupon => !coupon.firstOrderOnly && coupon.active !== false &&
         (!coupon.startsAt || now >= coupon.startsAt) &&
         (!coupon.endsAt || now <= coupon.endsAt) &&
         (!coupon.maxUses || (coupon.usedCount || 0) < coupon.maxUses))

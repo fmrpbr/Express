@@ -570,7 +570,7 @@ test("rastreio visível: link oficial, rótulos da corrida e botão do lojista",
   assert.match(ui, /showTracking\(order\)/);
   assert.match(ui, /Acompanhar entrega no rastreio/);
   // Cache velho não segura a página sem rastreio.
-  assert.match(html, /loja\.js\?v=estoque-1/);
+  assert.match(html, /loja\.js\?v=marketing-1/);
 });
 
 test("dashboard mostra consulta e último aviso visto pelo cliente", () => {
@@ -618,7 +618,7 @@ test("dashboard logado tem atalho Entregas Express — Pedir motoboy (nova aba)"
   assert.match(css, /\.dash-head-btn\{/);
   // Cache velho não segura a página sem o atalho.
   assert.match(html, /loja\.css\?v=experience-3\.0-alpha3/);
-  assert.match(html, /loja\.js\?v=estoque-1/);
+  assert.match(html, /loja\.js\?v=marketing-1/);
 });
 
 
@@ -736,7 +736,7 @@ test("página não pisca exemplo: HTML neutro e sincronização ligada", () => {
   assert.doesNotMatch(js, /back-to-demo/);
   // Prévia do lojista não cria pedido.
   assert.match(js, /mode === "preview"[\s\S]*?nenhum pedido é criado aqui/);
-  assert.match(html, /loja-modo\.js\?v=dinheiro-mp-cartao-1/);
+  assert.match(html, /loja-modo\.js\?v=marketing-1/);
 });
 
 test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => {
@@ -753,7 +753,7 @@ test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => 
   assert.match(js, /visibilitychange/);
   assert.match(js, /Pedidos e status atualizam automaticamente a cada 15 segundos/);
   assert.match(js, /ordersUpdatedAt = Date\.now\(\)/);
-  assert.match(html, /loja\.js\?v=estoque-1/);
+  assert.match(html, /loja\.js\?v=marketing-1/);
 });
 
 test("identidade Express Delivery com sacola; entregas seguem Express Entregas", () => {
@@ -904,7 +904,7 @@ test("dashboard app: Pedidos primeiro, barra inferior e Mais com link/conta/conf
   assert.equal(Modo.orderMatchesFilter({ status: "ready" }, "prontos"), true);
   assert.equal(Modo.orderMatchesFilter({ status: "ready" }, "preparo"), false);
   assert.match(html, /loja\.css\?v=experience-3\.0-alpha3/);
-  assert.match(html, /loja\.js\?v=estoque-1/);
+  assert.match(html, /loja\.js\?v=marketing-1/);
 });
 
 test("desconto/preço de entrega da loja: prévia do cliente, motoboy cheio", () => {
@@ -1205,7 +1205,7 @@ test("sacola enxuta: revisão separada do formulário", () => {
   assert.match(js, /cart-detail/);
   assert.match(css, /\.sheet-foot\{position:sticky/);
   assert.match(html, /loja\.css\?v=experience-3\.0-alpha3/);
-  assert.match(html, /loja\.js\?v=estoque-1/);
+  assert.match(html, /loja\.js\?v=marketing-1/);
 });
 
 test("fluxo carrinho/checkout/endereços organizado por etapas", () => {
@@ -1238,7 +1238,7 @@ test("fluxo carrinho/checkout/endereços organizado por etapas", () => {
   assert.match(js, /Fazer pedido/);
   assert.match(js, /Adicionar item/);
   assert.match(html, /loja\.css\?v=experience-3\.0-alpha3/);
-  assert.match(html, /loja\.js\?v=estoque-1/);
+  assert.match(html, /loja\.js\?v=marketing-1/);
 });
 
 test("checkout só essencial: cupom uma vez no carrinho, sem agendar", () => {
@@ -1272,7 +1272,7 @@ test("checkout só essencial: cupom uma vez no carrinho, sem agendar", () => {
   assert.doesNotMatch(js, /checkout-coupon|#schedule-box/);
   assert.match(css, /\.payment-row input\[type="radio"\]\{width:20px/);
   assert.match(html, /loja\.css\?v=experience-3\.0-alpha3/);
-  assert.match(html, /loja\.js\?v=estoque-1/);
+  assert.match(html, /loja\.js\?v=marketing-1/);
 });
 
 test("painel mantém alterações isoladas e aceita horários indexados por dia", () => {
@@ -1319,4 +1319,17 @@ test("progresso do mínimo usa centavos e limita a barra ao valor da loja", () =
   assert.deepEqual(Modo.minimumProgress(1500, 1499), {target:1500, value:1499, missing:1});
   for (const subtotal of [1500, 2000])
     assert.deepEqual(Modo.minimumProgress(1500, subtotal), {target:1500, value:1500, missing:0});
+});
+
+test("sacola local limita dados, validade e opções",()=>{
+  const option = {groupId:"g",optionId:"op"};
+  const line = {productId:"a",qty:2,options:[option],note:"não armazenar",phone:"nao",price:4};
+  const saved = Modo.cartSnapshot([line],100);
+  assert.deepEqual(saved.lines,[{productId:"a",qty:2,options:[option]}]);
+  const catalog = [{id:"a",optionGroups:[{id:"g",min:1,max:1,options:[{id:"op"}]}]}];
+  assert.equal(Modo.recoverCart(saved,catalog,101).length,1);
+  assert.equal(Modo.recoverCart(saved,catalog,100+86400000).length,0);
+  catalog[0].optionGroups[0].options[0].available=false;
+  assert.equal(Modo.recoverCart(saved,catalog,101).length,0);
+  assert.equal(Modo.recoverCart(saved,[],101).length,0);
 });
