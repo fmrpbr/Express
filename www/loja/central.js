@@ -57,7 +57,28 @@
     if (filter === "alerts") return state.priority > 0;
     return state.group === filter;
   }
-  const api = { inspect, matches, labels, defaults };
+  // Repetir somente enquanto a mesma etapa continua urgente.
+  function reminder(state, previous, now) {
+    if (state.priority !== 3 || state.key.endsWith(":awaiting_payment")) return {};
+    const same = previous?.key === state.key && previous.priority === 3;
+    const since = same ? previous.urgentSince ?? now : now;
+    const due = same ? previous.nextReminder ?? now + 5 * minute : now + 5 * minute;
+    return {urgentSince: since, nextReminder: now >= due ? now + 5 * minute : due,
+      repeat: now >= due, escalated: now - since >= 10 * minute};
+  }
+
+  function watchChanges(previous, current) {
+    const alerts = [];
+    for (const [key,label] of Object.entries({pendingPix:"Pix aguardando conferência",
+      waiting:"Preparo não iniciado", overdue:"Preparo atrasado"})) {
+      const count = current[key] || 0;
+      if (count !== (previous?.[key] || 0)) {
+        alerts.push(count ? label + " · " + count : label + " · sem pendências");
+      }
+    }
+    return alerts;
+  }
+  const api = { reminder, watchChanges, inspect, matches, labels, defaults };
   if (typeof module !== "undefined") module.exports = api;
   else root.OrderDesk = api;
 })(globalThis);
