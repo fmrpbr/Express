@@ -3412,19 +3412,48 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   async function adminStoreSales(auth, input = {}) {
     requireAdmin(auth);
     const uid = key(input.storeUid, "Loja");
-    const since = clock() - 30 * 86400000;
+    const now = clock();
+    const period = 30 * 86400000;
+    const since = now - period;
     const snapshot = await db.ref("shopOrders").orderByChild("storeUid").equalTo(uid).once("value");
     const totals = { orders: 0, accepted: 0, pickup: 0, delivery: 0, grossCents: 0 };
+    const ops = { at: now, previousGross: 0, measured: 0, late: 0, overdue: 0,
+      waiting: 0, expired: 0, reportedExpired: 0, pendingPix: 0 };
     for (const order of Object.values(snapshot.val() || {})) {
-      if (order.storeUid !== uid || !(order.createdAt >= since)) continue;
+      if (order.storeUid !== uid || !Number.isFinite(order.createdAt) ||
+          order.createdAt < since - period || order.createdAt > now) continue;
+      const accepted = ["confirmed", "preparing", "ready", "dispatched", "completed"].includes(order.status);
+      if (order.createdAt < since) {
+        if (accepted) ops.previousGross += order.totalCents || 0;
+        continue;
+      }
       totals.orders++;
-      if (!["confirmed", "preparing", "ready", "dispatched", "completed"].includes(order.status)) continue;
+      if (order.status === "expired" && order.pixStatus === "expired") {
+        if (order.pixReportedAt) ops.reportedExpired++;
+        else ops.expired++;
+      }
+      if (order.status === "awaiting_confirmation" && order.pixReportedAt &&
+          now - order.pixReportedAt >= 300000) ops.pendingPix++;
+      if (!accepted) continue;
+      const minutes = order.prepMinutes;
+      if (order.status === "confirmed") {
+        const lead = order.scheduledFor ? order.scheduledFor - (minutes ?? 30) * 60000 : 0;
+        if (now - Math.max(lead, order.confirmedAt || order.createdAt) >= 300000) ops.waiting++;
+      }
+      const start = order.preparingAt;
+      if (minutes > 0 && start >= order.createdAt && start <= now) {
+        const deadline = start + minutes * 60000;
+        if (order.readyAt >= start && order.readyAt <= now) {
+          ops.measured++;
+          if (order.readyAt > deadline) ops.late++;
+        } else if (order.status === "preparing" && now > deadline) ops.overdue++;
+      }
       totals.accepted++;
       totals.grossCents += order.totalCents || 0;
       if (order.fulfillment === "pickup") totals.pickup++;
       else totals.delivery++;
     }
-    return totals;
+    return input.operations === true ? { ...totals, ops } : totals;
   }
 
   async function approveStore(auth, input = {}) {
