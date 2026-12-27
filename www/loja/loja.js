@@ -1525,11 +1525,12 @@ function visibleDashSections() {
   return DASH_SECTIONS.filter(([id]) => id !== "aprovacoes" && (id !== "assinaturas" || dash?.mode === "real"));
 }
 /* Barra inferior do app (imagem aprovada por Fabio em 2026-12-24):
- * Pedidos primeiro; o resto das seções mora em "Mais", junto do link
- * da loja, da conta e das configurações. Nenhuma função some. */
+ * Pedidos primeiro; o conteúdo do antigo botão "Mais" mora dentro do
+ * menu do lojista (botão Menu / hambúrguer), junto das páginas úteis
+ * e do suporte, no mesmo estilo. Nenhuma função some. */
 const DASH_BOTTOM = [
   ["pedidos", "Pedidos"], ["catalogo", "Cardápio"], ["clientes", "Clientes"],
-  ["relatorios", "Relatórios"], ["mais", "Mais"],
+  ["relatorios", "Relatórios"], ["menu", "Menu"],
 ];
 const DASH_MORE = ["visao", "loja", "horarios", "pix", "entrega", "cupons",
   "promocoes", "fidelidade", "divulgacao", "config", "assinaturas", "aprovacoes"];
@@ -1549,6 +1550,7 @@ const DASH_ICONS = {
   clientes: '<circle cx="9" cy="8" r="3.4"/><path d="M3 20c.8-3.4 3.1-5 6-5s5.2 1.6 6 5"/><path d="M16 5.2a3.4 3.4 0 0 1 0 5.9M17.6 15.4c1.8.7 3 2.2 3.4 4.6"/>',
   relatorios: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
   mais: '<circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/>',
+  menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
   assinaturas: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h5"/>',
   aprovacoes: '<path d="M4 5h16M4 12h16M4 19h10"/>',
   promocoes: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9-9-9z"/><circle cx="7.5" cy="7.5" r="1.6"/>',
@@ -1923,26 +1925,38 @@ function renderDashboardStoreButton() {
 function merchantLinks() {
   const dialog = $("#merchant-links");
   const visible = new Map(visibleDashSections());
-  const buttons = ids => ids.filter(id => visible.has(id)).map(id =>
-    `<button type="button" data-action="merchant-section" data-section="${id}">${dashIcon(id)}${esc(visible.get(id))}</button>`).join("");
+  const buttons = ids => ids.filter(id => visible.has(id)).map(id => {
+    const count = id === "aprovacoes" ? pendingApprovalsCount()
+      : id === "pedidos" ? awaitingCount() : 0;
+    const active = dash.section === id;
+    return `<button type="button" class="${active ? "active" : ""}" data-action="merchant-section" data-section="${id}"${active ? ' aria-current="page"' : ""}>${dashIcon(id)}${esc(visible.get(id))}${count ? `<span class="count">${count}</span>` : ""}</button>`;
+  }).join("");
   const link = (href,label,icon,sameTab = false) =>
     `<a href="${esc(href)}"${sameTab ? "" : ' target="_blank" rel="noopener noreferrer"'}>${dashIcon(icon)}${esc(label)}${sameTab ? "" : '<svg class="outbound" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg>'}</a>`;
   const site = "https://www.expressentregas.com.br";
-  const publicLink = dash.mode === "real" && dash.store.approvalStatus === "approved" && dashStoreLink();
+  const storeLink = !dash.adminOnly && dashStoreLink();
+  const account = dash.mode === "real" ? `
+    <h3>Conta</h3>
+    <p class="menu-account">${esc(dash.user?.email || "")}</p>
+    <button type="button" data-action="sign-out">${dashIcon("clientes")}Sair</button>` : "";
   dialog.querySelector("nav").innerHTML = `
-    <h3>Páginas úteis</h3>
+    <h3>Minha loja</h3>
+    ${buttons(["visao","pedidos","catalogo","clientes","relatorios"])}
+    <h3>Configurar loja</h3>
+    ${buttons(["loja","horarios","pix","entrega","cupons","promocoes","fidelidade","divulgacao","config","assinaturas","aprovacoes"])}
+    ${dash.adminOnly ? "" : `<h3>${dash.mode === "demo" ? "Link da sua loja (exemplo)" : "Link da sua loja"}</h3>
+    <p class="menu-link-text">${esc(storeLink ? storeLink.replace(/^https?:\/\//, "") : "Defina o endereço da loja em Menu › Loja")}</p>
+    <button type="button" data-action="copy-link">${dashIcon("divulgacao")}Copiar link</button>
+    <button type="button" data-action="share-link">${dashIcon("divulgacao")}Compartilhar</button>`}
+    ${account}
+    <h3>Páginas úteis e suporte</h3>
     ${link(site + "/central/","Central do lojista","config",true)}
     ${link(site + "/","Express Entregas","entrega",true)}
     ${link(site + "/loja/vitrine/","Vitrine de lojas","loja")}
     ${link(site + "/download/","Baixar aplicativo","divulgacao")}
     ${link("https://wa.me/5527997042327","Suporte por WhatsApp","clientes")}
     ${link(site + "/termos/","Termos de utilização","config")}
-    ${link(site + "/privacidade/","Política de privacidade","config")}
-    <h3>Minha loja</h3>
-    ${buttons(["visao","pedidos","catalogo","clientes","relatorios"])}
-    ${publicLink ? link(publicLink,"Link público da loja","loja") : ""}
-    <h3>Configurar loja</h3>
-    ${buttons(["loja","horarios","pix","entrega","config","assinaturas"])}`;
+    ${link(site + "/privacidade/","Política de privacidade","config")}`;
   dialog.showModal();
   dialog.scrollTop = 0;
 }
@@ -1954,9 +1968,8 @@ $("#merchant-links").addEventListener("click", event => {
 function renderDashHeader() {
   const demo = isDemoDash();
   const blocked = ["loading", "denied", "error"].includes(dash.mode);
-  const hideLinks = blocked || !!dash.adminOnly;
+  const hideLinks = blocked;
   $(".merchant-menu-open").hidden = hideLinks;
-  $("#more-links").hidden = hideLinks;
   if (hideLinks) $("#merchant-links").close();
   $("#dash-eyebrow").textContent = demo
     ? "Demonstração · dados de exemplo"
@@ -1984,25 +1997,11 @@ function renderDashHeader() {
           ? "Entre com uma conta de lojista aprovado ou de administrador da Express."
           : "";
   subtitle.hidden = !subtitle.textContent;
-  $("#dash-link-card").hidden = Boolean(dash.adminOnly || blocked);
-  const link = dashStoreLink();
-  $("#dash-link-label").textContent = demo ? "Link da sua loja (exemplo)" : "Link da sua loja";
-  $("#dash-link-text").textContent = link
-    ? link.replace(/^https?:\/\//, "") : "Defina o endereço da loja em Mais › Loja";
 }
 
 function renderDashAuth() {
   const box = $("#dash-auth");
-  const account = $("#dash-account");
-  if (dash.mode === "real") {
-    box.innerHTML = "";
-    if (account) account.innerHTML = `<div class="auth-card">
-      <div><strong>Conta conectada</strong>
-      <p>${esc(dash.user?.email || "")} · alterações salvam de verdade no servidor.</p></div>
-      <button class="btn-ghost" type="button" data-action="sign-out">Sair</button></div>`;
-    return;
-  }
-  if (account) account.innerHTML = "";
+  if (dash.mode === "real") { box.innerHTML = ""; return; }
   if (dash.mode === "loading") {
     box.innerHTML = `<div class="auth-card"><div><strong>Carregando sua loja…</strong>
       <p>Buscando loja, pedidos e vendas no servidor.</p></div></div>`;
@@ -2111,21 +2110,6 @@ function renderDashAlert() {
   box.innerHTML = notes.join("");
 }
 
-function renderMoreMenu() {
-  const menu = $("#more-menu");
-  if (!menu) return;
-  const visible = visibleDashSections();
-  menu.innerHTML = DASH_MORE
-    .filter((id) => visible.some(([v]) => v === id))
-    .map((id) => {
-      const label = (DASH_SECTIONS.find(([v]) => v === id) || [])[1] || id;
-      const count = id === "aprovacoes" ? pendingApprovalsCount() : 0;
-      return `<button type="button" class="more-item ${dash.section === id ? "active" : ""}"
-        data-action="section" data-section="${id}">
-        <span class="option-name">${dashIcon(id)}${label}</span>${count ? `<span class="count">${count}</span>` : ""}
-        <span class="more-chevron" aria-hidden="true">›</span></button>`;
-    }).join("");
-}
 function renderDashNav() {
   const nav = $("#dash-nav");
   const blocked = ["loading", "denied", "error"].includes(dash.mode);
@@ -2133,19 +2117,20 @@ function renderDashNav() {
   document.querySelector(".dash-wrap").hidden = blocked;
   const visible = visibleDashSections().map(([id]) => id);
   const items = dash.adminOnly
-    ? [["aprovacoes", "Lojas"], ["mais", "Mais"]]
-    : DASH_BOTTOM.filter(([id]) => id === "mais" || visible.includes(id));
+    ? [["aprovacoes", "Lojas"], ["menu", "Menu"]]
+    : DASH_BOTTOM.filter(([id]) => id === "menu" || visible.includes(id));
   const inMore = DASH_MORE.includes(dash.section);
   nav.innerHTML = items.map(([id, label]) => {
-    const active = dash.section === id || (id === "mais" && inMore);
+    const active = dash.section === id || (id === "menu" && inMore);
     const count = id === "pedidos" ? awaitingCount()
       : id === "aprovacoes" ? pendingApprovalsCount() : 0;
-    return `<button type="button" class="dash-tab ${active ? "active" : ""}"
-      data-action="section" data-section="${id}" aria-pressed="${active}">
+    const action = id === "menu"
+      ? 'data-action="merchant-links" aria-haspopup="dialog" aria-controls="merchant-links"'
+      : `data-action="section" data-section="${id}" aria-pressed="${active}"`;
+    return `<button type="button" class="dash-tab ${active ? "active" : ""}" ${action}>
       ${dashIcon(id)}<span>${label}</span>${count ? `<span class="count">${count}</span>` : ""}
     </button>`;
   }).join("");
-  renderMoreMenu();
 }
 
 function topProductsHtml(topProducts) {
@@ -3243,7 +3228,7 @@ function renderFidelidade() {
 }
 
 
-/* ---------- Combos e promoções programadas (Mais → Promoções) ---------- */
+/* ---------- Combos e promoções programadas (Menu → Promoções) ---------- */
 const WEEKDAY_SHORT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 function promotionTargetLabel(promo) {
   if (promo.type === "combo") return "itens do cardápio";
@@ -3805,7 +3790,7 @@ function renderDashboard() {
   syncCustomerPreview();
   syncModeChrome();
   const visible = visibleDashSections().map(([id]) => id);
-  if (dash.section !== "mais" && !visible.includes(dash.section)) {
+  if (!visible.includes(dash.section)) {
     dash.section = dash.adminOnly ? "aprovacoes" : "pedidos";
   }
   renderDashHeader(); renderDashAuth(); renderDashAlert(); renderDashExpressLink(); renderDashNav(); renderDashboardStoreButton();
@@ -3813,14 +3798,12 @@ function renderDashboard() {
     dashPanel(name).hidden = name !== dash.section || !visible.includes(name);
     if (visible.includes(name)) renderSection(name);
   });
-  dashPanel("mais").hidden = dash.section !== "mais";
 }
 function setDashSection(name) {
   if (dash.operation && name !== "pedidos") setOperation(false);
   dash.section = name;
   renderDashNav();
   DASH_SECTIONS.forEach(([section]) => { dashPanel(section).hidden = section !== name; });
-  dashPanel("mais").hidden = name !== "mais";
   renderSection(name);
   window.scrollTo({ top: 0 });
 }
@@ -4315,7 +4298,7 @@ const dashActions = {
     copyText(link, isDemoDash() ? "Link de exemplo copiado." : "Link da loja copiado.");
   },
   "share-link": () => shareStoreLink(),
-  "sign-out": async () => { await signOutDash(); },
+  "sign-out": async () => { $("#merchant-links").close(); await signOutDash(); },
   "open-login": () => showShopLogin(),
   "enable-notifications": async (btn) => {
     if (!("Notification" in window && "PushManager" in window && "serviceWorker" in navigator)) {
