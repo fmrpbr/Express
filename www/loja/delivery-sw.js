@@ -26,10 +26,11 @@ self.addEventListener('fetch', event => {
 self.addEventListener("push", event => {
   let payload;
   try { payload = event.data.json(); } catch { return; }
-  const delivery = payload.type === "announcement" && /^delivery_/.test(payload.noticeId || "");
+  const testEvent = payload.type === "test" ? payload.eventId : null;
+  const delivery = !!testEvent || payload.type === "announcement" && /^delivery_/.test(payload.noticeId || "");
   event.waitUntil(self.registration.showNotification(payload.title || "Express", {
     body: payload.body || "Abra o painel para conferir.",
-    tag: payload.tag, data: { delivery },
+    tag: payload.tag, data: { delivery, testEvent },
   }));
 });
 self.addEventListener("notificationclick", event => {

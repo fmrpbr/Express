@@ -3753,8 +3753,17 @@ function renderConfig() {
           <p class="fine">O navegador só libera som depois de um toque seu: toque em ativar uma vez ao abrir o painel. Com o painel fechado, o alerta sonoro não toca.</p>
           <p class="fine">Com o painel fechado, avisos de pedidos, Pix, chegada e conclusão dependem de um aparelho cadastrado e da permissão do sistema. Lembretes de prazo funcionam no painel aberto.</p>
           <div class="btn-row"><button class="btn-primary" type="submit">Salvar notificações</button>
-          ${dash.mode === "real" ? `<button class="btn-ghost" type="button" data-action="enable-notifications">Ativar avisos da conta neste aparelho</button>
-          <button class="btn-ghost" type="button" data-action="disable-notifications">Desativar neste painel</button>` : ""}</div>
+          </div>
+          ${dash.mode === "real" ? `<div class="push-check">
+            <h3>Avisos neste aparelho</h3>
+            <p role="status" class="fine">Confira o cadastro ou teste o recebimento neste navegador.</p>
+            <div class="btn-row">
+              <button class="btn-soft" type="button" data-action="enable-notifications">Ativar</button>
+              <button class="btn-ghost" type="button" data-action="check-notifications">Verificar</button>
+              <button class="btn-ghost" type="button" data-action="test-notifications">Enviar teste</button>
+              <button class="btn-ghost" type="button" data-action="disable-notifications">Desativar</button>
+            </div>
+          </div>` : ""}
         </form></div>
       <div class="panel"><div class="panel-head"><h2>Pedido agendado</h2></div>
         <form class="dash-form" data-form="scheduling">
@@ -4609,13 +4618,19 @@ const dashActions = {
   "share-link": () => shareStoreLink(),
   "sign-out": async () => { $("#merchant-links").close(); await signOutDash(); },
   "open-login": () => showShopLogin(),
+  "check-notifications": btn => checkShopPush(btn),
+  "test-notifications": btn => checkShopPush(btn,true),
   "enable-notifications": async (btn) => {
     if (!("Notification" in window && "PushManager" in window && "serviceWorker" in navigator)) {
       toast("Abra em um navegador compatível ou instale o aplicativo na tela inicial."); return;
     }
-    btn.disabled = true;
+    const session = dash;
+    const box = btn.closest(".push-check");
+    const output = box.querySelector('[role="status"]');
+    for (const button of box.querySelectorAll("button")) button.disabled = true;
     try {
-      if (await Notification.requestPermission() !== "granted") { toast("Permita notificações neste aparelho."); return; }
+      if (await Notification.requestPermission() !== "granted") { output.textContent = "Permita notificações nas configurações do navegador e do aparelho."; return; }
+      if (session !== dash || !btn.isConnected) return;
       const fb = initFirebase();
       const config = await window.ExpressFirebase.httpsCallable(fb.functions,"notificationTools")({action:"config"});
       const raw = config.data.vapidPublicKey.replace(/-/g,"+").replace(/_/g,"/");
@@ -4623,13 +4638,30 @@ const dashActions = {
       const reg = await shopWorker();
       const sub = await reg.pushManager.getSubscription() ||
         await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+      if (session !== dash || !btn.isConnected) return;
       const deviceId = localStorage.getItem("shop-push-device") || newRequestId();
       localStorage.setItem("shop-push-device",deviceId);
       await shopDeviceCommand("registerWebDevice",{deviceId,endpoint:sub.endpoint,keys:sub.toJSON().keys,enable:true});
-      toast("Avisos da conta ativados neste aparelho.");
-    } finally { btn.disabled = false; }
+      await checkShopPush(btn);
+    } catch {
+      output.textContent = "Falha ao ativar. Confira a permissão, a conexão e o cadastro do aparelho.";
+    } finally {
+      for (const button of box.querySelectorAll("button")) button.disabled = false;
+    }
   },
-  "disable-notifications": async () => { await disconnectShopPush(); toast("Avisos deste painel desativados."); },
+  "disable-notifications": async btn => {
+    const box = btn.closest(".push-check");
+    const output = box.querySelector('[role="status"]');
+    for (const button of box.querySelectorAll("button")) button.disabled = true;
+    try {
+      await disconnectShopPush();
+      output.textContent = "Avisos deste painel desativados neste navegador.";
+    } catch {
+      output.textContent = "Desativação não confirmada. Verifique o cadastro ou bloqueie os avisos no navegador.";
+    } finally {
+      for (const button of box.querySelectorAll("button")) button.disabled = false;
+    }
+  },
   "retry-real": () => { if (dash.user) loadRealDashboard(dash.user, true); },
   "admin-refresh": async (btn) => {
     btn.disabled = true;
@@ -5864,6 +5896,65 @@ function resetDashToDemo() {
   renderDashboard();
   // Taxas da demonstração só quando ela foi escolhida explicitamente.
   if (shopDemoChosen && !dash.zones.length) loadDemoZones();
+}
+
+async function checkShopPush(btn, test = false) {
+  const session = dash;
+  const box = btn.closest(".push-check");
+  const output = box.querySelector('[role="status"]');
+  const active = () => session === dash && box.isConnected && dash.section === "config";
+  const show = text => { if (active()) output.textContent = text; };
+  const tools = input => window.ExpressFirebase.httpsCallable(initFirebase().functions,
+    "notificationTools")(input).then(r => r.data);
+  if (!active() || dash.mode !== "real" || box.dataset.busy) return;
+  box.dataset.busy = "1";
+  for (const button of box.querySelectorAll("button")) button.disabled = true;
+  try {
+    if (!("Notification" in window && "PushManager" in window && "serviceWorker" in navigator))
+      return show("Use um navegador compatível. No iPhone, instale na tela inicial e abra pelo ícone.");
+    if (Notification.permission === "denied")
+      return show("Permissão bloqueada. Libere notificações nas configurações do navegador e do aparelho.");
+    if (Notification.permission !== "granted") return show("Toque em Ativar para permitir avisos neste aparelho.");
+    show("Conferindo o cadastro deste navegador…");
+    const reg = await shopWorker();
+    const sub = await reg.pushManager.getSubscription();
+    const deviceId = localStorage.getItem("shop-push-device");
+    if (!sub || !deviceId || (sub.expirationTime && sub.expirationTime <= Date.now()))
+      return show("Sem cadastro ativo. Toque em Ativar para registrar este aparelho.");
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sub.endpoint));
+    const id = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
+    if (!active()) return;
+    const status = await callShop("shopPushStatus",{deviceId,subscriptionId:id});
+    if (!status.registered) return show("Cadastro não localizado nesta conta. Toque em Ativar novamente.");
+    if (!status.enabled) return show("Avisos desativados nas preferências gerais da conta.");
+    const note = status.newOrders ? "" : " Novo pedido está desativado nas preferências salvas.";
+    if (!test || !active()) return show("Navegador cadastrado e permissão concedida." + note);
+    show("Enviando teste somente para este navegador…");
+    const result = await tools({action:"test",category:"update",target:{platform:"web",id}});
+    if (!result.eventId) return show("Teste solicitado sem confirmação. Confira o aparelho.");
+    let sent = false;
+    for (let i = 0; i < 6; i++) {
+      await new Promise(resolve => setTimeout(resolve,1500));
+      if (!active()) return;
+      const visible = await reg.getNotifications?.().catch(()=>[]);
+      if (visible?.some(n => n.data?.testEvent === result.eventId))
+        return show("O navegador confirmou a exibição do teste. Confira o som no aparelho." + note);
+      if (sent) continue;
+      const report = await tools({action:"status",eventId:result.eventId});
+      const device = report.devices.find(d=>d.platform === "web");
+      if (["invalid","failed","cancelled"].includes(device?.status))
+        return show("O envio falhou ou foi cancelado. Reative os avisos e confira a permissão.");
+      sent = device?.status === "sent";
+    }
+    show((sent ? "Serviço de envio aceitou o teste. Exibição não confirmada." :
+      "Ainda sem confirmação do envio. Confira a conexão e tente novamente em um minuto.") + note);
+  } catch (error) {
+    show(error?.code?.endsWith("resource-exhausted") ? "Aguarde um minuto entre testes." :
+      "Não foi possível verificar o envio. Confira a conexão e reabra o painel.");
+  } finally {
+    delete box.dataset.busy;
+    for (const button of box.querySelectorAll("button")) button.disabled = false;
+  }
 }
 
 async function shopWorker() {

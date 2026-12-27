@@ -1080,3 +1080,18 @@ test("A fila de lojas pagina datas iguais sem duplicar e conserva o resumo globa
   assert.equal(new Set([...first.stores,...last.stores].map(s=>s.storeUid)).size,103);
   await assert.rejects(page("removida"), /fila mudou/);
 });
+
+test("shopPushStatus confere somente o cadastro da própria loja e retorna indicadores", async () => {
+  const {data,shop}=setup();
+  const subscriptionId="a".repeat(64);
+  data.pushSubscriptions={loja1:{[subscriptionId]:{deviceId:"device",endpoint:"privado"}}};
+  data.pushPreferences={loja1:{enabled:false}};
+  data.storefronts.loja1.settings={notifyNewOrder:false};
+  const request={action:"shopPushStatus",input:{subscriptionId,deviceId:"device",uid:"loja1"}};
+  await assert.rejects(shop(null,request),/Entre/);
+  assert.deepEqual(await shop({uid:"loja1"},request),{registered:true,enabled:false,newOrders:false});
+  data.profiles.stores.loja2={accessStatus:"approved"};
+  assert.equal((await shop({uid:"loja2"},request)).registered,false);
+  request.input.deviceId="other";
+  assert.equal((await shop({uid:"loja1"},request)).registered,false);
+});
