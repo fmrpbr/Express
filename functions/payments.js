@@ -20,21 +20,74 @@
     const day = completedDay(order);
     return order.status === "done" && paymentState(order) !== "confirmed" && !!day && day < dayKey(now);
   }
+  // Estados da conta do motoboy: "open" (em aberto, lojista ainda não
+  // pagou/informou), "reported" (pago e informado, aguardando confirmação
+  // do motoboy) e "confirmed" (pago e confirmado pelo motoboy).
   function summary(orders, now = Date.now()) {
     const done = orders.filter(o => o.status === "done");
-    const result = { count: done.length, total: 0, received: 0, pending: 0, reported: 0, reportedCount: 0, overdue: 0, overdueCount: 0 };
+    const result = { count: done.length, total: 0, received: 0, pending: 0, open: 0, openCount: 0, reported: 0, reportedCount: 0, confirmed: 0, confirmedCount: 0, overdue: 0, overdueCount: 0 };
     for (const order of done) {
       const cents = Math.round(Number(order.fee || 0) * 100);
       result.total += cents;
-      if (paymentState(order) === "confirmed") result.received += cents;
+      const state = paymentState(order);
+      if (state === "confirmed") { result.received += cents; result.confirmed += cents; result.confirmedCount++; }
       else {
         result.pending += cents;
-        if (paymentState(order) === "reported") { result.reported += cents; result.reportedCount++; }
+        if (state === "reported") { result.reported += cents; result.reportedCount++; }
+        else { result.open += cents; result.openCount++; }
         if (isOverdue(order, now)) { result.overdue += cents; result.overdueCount++; }
       }
     }
-    for (const field of ["total", "received", "pending", "reported", "overdue"]) result[field] /= 100;
+    for (const field of ["total", "received", "pending", "open", "reported", "confirmed", "overdue"]) result[field] /= 100;
     return result;
+  }
+  // Conta acumulada por dia + loja + motoboy, separando os estados.
+  function accounts(orders, now = Date.now()) {
+    const groups = new Map();
+    for (const order of orders) {
+      if (order.status !== "done") continue;
+      const day = completedDay(order);
+      const id = `${day}:${order.storeId || ""}:${order.courierId || ""}`;
+      if (!groups.has(id)) groups.set(id, { id, day, storeId: order.storeId || "", storeName: order.storeName || "", courierId: order.courierId || "", courierName: order.courierName || "", orders: [] });
+      groups.get(id).orders.push(order);
+    }
+    return [...groups.values()].map(group => ({ ...group, totals: summary(group.orders, now) }))
+      .sort((a, b) => b.day.localeCompare(a.day) || a.courierName.localeCompare(b.courierName));
+  }
+  // Minutos até o encerramento da loja (horários do Delivery, fuso local).
+  // Sem horário configurado retorna null: nenhum lembrete é inventado.
+  function minutesToClose(hours, now = Date.now()) {
+    if (!hours || !Object.keys(hours).length) return null;
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(now));
+    const get = name => parts.find(p => p.type === name).value;
+    const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(get("weekday"));
+    const minutes = Number(get("hour")) * 60 + Number(get("minute"));
+    const toMinutes = value => { const [h, m] = String(value).split(":").map(Number); return h * 60 + m; };
+    const today = hours[String(weekday)] || hours[weekday];
+    if (today?.open && today?.close) {
+      const open = toMinutes(today.open), close = toMinutes(today.close);
+      if (close > open) return close - minutes;
+      if (minutes >= open) return close + 1440 - minutes; // vira a madrugada
+    }
+    const yesterday = hours[String((weekday + 6) % 7)] || hours[(weekday + 6) % 7];
+    if (yesterday?.open && yesterday?.close) {
+      const open = toMinutes(yesterday.open), close = toMinutes(yesterday.close);
+      if (close <= open && minutes < close + 360) return close - minutes;
+    }
+    return null;
+  }
+  // Nível do lembrete de pagamento do dia: 60 (1h antes), 30/15/0
+  // (insistente) e pos1, pos2... (de hora em hora após o fechamento,
+  // até 6h depois). Null fora dessas janelas.
+  function reminderLevel(hours, now = Date.now()) {
+    const left = minutesToClose(hours, now);
+    if (left === null || left > 60) return null;
+    if (left > 30) return "60";
+    if (left > 15) return "30";
+    if (left > 0) return "15";
+    if (left === 0) return "0";
+    const hoursAfter = Math.ceil(-left / 60);
+    return hoursAfter <= 6 ? "pos" + hoursAfter : null;
   }
   function normalizePix(input) {
     if (!input || typeof input !== "object") throw new Error("Informe os dados do Pix.");
@@ -62,5 +115,5 @@
     } else throw new Error("Selecione o tipo da chave Pix.");
     return { type, key, holder };
   }
-  return { paymentState, dayKey, completedDay, isOverdue, summary, normalizePix };
+  return { paymentState, dayKey, completedDay, isOverdue, summary, accounts, minutesToClose, reminderLevel, normalizePix };
 });

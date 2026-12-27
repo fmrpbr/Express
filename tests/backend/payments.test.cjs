@@ -1,7 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { applyCommand } = require('../../functions/domain');
-const { normalizePix, summary, dayKey, isOverdue } = require('../../functions/payments');
+const { normalizePix, summary, accounts, minutesToClose, reminderLevel, dayKey, isOverdue } = require('../../functions/payments');
+const { queuePaymentReminders } = require('../../functions/courier-payments');
 const now = Date.parse('2026-11-16T15:00:00Z');
 let seq = 0;
 const fixture = () => ({ profiles: { stores: { shop: { name: 'LOJA', address: 'RUA' }, otherShop: { name: 'OUTRA LOJA' } }, couriers: { rider: { name: 'MOTO' }, otherRider: { name: 'OUTRO MOTO' } } }, courierPresence: { rider: { availableForWork: true } }, orders: { completed: { status: 'done', storeId: 'shop', storeName: 'LOJA', courierId: 'rider', courierName: 'MOTO', fee: 7, paid: false, completed: now, revision: 1 } } });
@@ -98,7 +99,7 @@ test('virada do dia usa Aracruz e totais não somam informado como recebido', ()
   assert.equal(dayKey(completed), '2026-11-15');
   assert.equal(isOverdue(orders[1], completed), false);
   assert.equal(isOverdue(orders[1], after), true);
-  assert.deepEqual(summary(orders, after), { count: 3, total: 7.3, received: 0.1, pending: 7.2, reported: 0.2, reportedCount: 1, overdue: 7.2, overdueCount: 2 });
+  assert.deepEqual(summary(orders, after), { count: 3, total: 7.3, received: 0.1, pending: 7.2, open: 7, openCount: 1, reported: 0.2, reportedCount: 1, confirmed: 0.1, confirmedCount: 1, overdue: 7.2, overdueCount: 2 });
 });
 
 test('pagamento para conferir gera alerta no resultado do aceite sem ocupar vaga ou bloquear', () => {
@@ -108,4 +109,69 @@ test('pagamento para conferir gera alerta no resultado do aceite sem ocupar vaga
   assert.equal(accepted.result.paymentReviewCount, 1);
   assert.equal(accepted.state.orders.newOrder.status, 'run');
   assert.equal(accepted.state.courierPresence.rider.occupiedSlots, 1);
+});
+
+test('conta acumulada separa em aberto, informado aguardando e confirmado por motoboy/dia', () => {
+  const orders = [
+    { status: 'done', fee: 7, completed: now, storeId: 'shop', courierId: 'rider', courierName: 'MOTO' },
+    { status: 'done', fee: 10, completed: now, storeId: 'shop', courierId: 'rider', courierName: 'MOTO', paymentStatus: 'reported' },
+    { status: 'done', fee: 15, completed: now, storeId: 'shop', courierId: 'rider', courierName: 'MOTO', paid: true },
+    { status: 'run', fee: 99, completed: now, storeId: 'shop', courierId: 'rider' }
+  ];
+  const [account] = accounts(orders, now);
+  assert.equal(account.totals.open, 7);
+  assert.equal(account.totals.reported, 10);
+  assert.equal(account.totals.confirmed, 15);
+});
+
+test('lojista informa lote Pix/dinheiro, motoboy confirma lote, repetição não duplica', () => {
+  let state = fixture();
+  state.orders.second = { ...state.orders.completed, fee: 10 };
+  state.orders.third = { ...state.orders.completed, fee: 15, courierId: 'otherRider' };
+  assert.throws(() => run(state, 'shop', 'reportCourierPayments', { orderIds: ['completed', 'third'], method: 'pix' }, null), /um motoboy por vez/);
+  assert.throws(() => run(state, 'rider', 'reportCourierPayments', { orderIds: ['completed'] }, null), /Somente o lojista/);
+  const reported = run(state, 'shop', 'reportCourierPayments', { orderIds: ['completed', 'second'], method: 'cash' }, null);
+  state = reported.state;
+  assert.equal(reported.result.changed, 2);
+  assert.equal(reported.result.amount, 17);
+  assert.equal(state.orders.completed.paymentReportedMethod, 'cash');
+  assert.equal(state.storeOrders.shop.second.paymentStatus, 'reported');
+  const pushes = Object.values(state.pushUpdates).filter(p => p.action === 'report-courier-payments');
+  assert.equal(pushes.length, 1);
+  assert.deepEqual(pushes[0].recipients, ['rider']);
+  assert.equal(pushes[0].amount, 17);
+  const again = run(state, 'shop', 'reportCourierPayments', { orderIds: ['completed', 'second'], method: 'pix' }, null);
+  assert.equal(again.result.changed, 0);
+  state = again.state;
+  const confirmed = run(state, 'rider', 'confirmCourierPayments', { orderIds: ['completed', 'second'] }, null);
+  state = confirmed.state;
+  assert.equal(confirmed.result.changed, 2);
+  assert.equal(state.orders.second.paid, true);
+  assert.equal(Object.values(state.pushUpdates).filter(p => p.action === 'confirm-courier-payments').length, 1);
+  assert.equal(run(state, 'rider', 'confirmCourierPayments', { orderIds: ['completed'] }, null).result.changed, 0);
+});
+
+test('lembrete 1h antes e insistente 30min, uma vez por nível, só com valor em aberto', () => {
+  // 2026-12-27 é domingo; loja fecha 22:00 (America/Sao_Paulo = UTC-3).
+  const hours = { 0: { open: '10:30', close: '22:00' } };
+  const at = time => Date.parse('2026-12-27T' + time + ':00-03:00');
+  assert.equal(minutesToClose(hours, at('21:00')), 60);
+  assert.equal(reminderLevel(hours, at('20:59')), null);
+  assert.equal(reminderLevel(hours, at('21:00')), '60');
+  assert.equal(reminderLevel(hours, at('21:30')), '30');
+  assert.equal(reminderLevel(hours, at('21:45')), '15');
+  assert.equal(reminderLevel(hours, at('22:30')), 'pos1');
+  assert.equal(reminderLevel(null, at('21:30')), null);
+  const state = { orders: { a: { status: 'done', storeId: 'shop', courierId: 'rider', fee: 7, completed: at('20:00') },
+    b: { status: 'done', storeId: 'shop', courierId: 'rider', fee: 10, completed: at('20:00'), paymentStatus: 'reported' } },
+    storefronts: { shop: { hours } } };
+  assert.equal(queuePaymentReminders(state, at('21:00')), 1);
+  assert.equal(queuePaymentReminders(state, at('21:05')), 0);
+  const reminder = Object.values(state.pushUpdates)[0];
+  assert.equal(reminder.action, 'courier-payment-reminder');
+  assert.equal(reminder.amount, 7);
+  assert.deepEqual(reminder.recipients, ['shop']);
+  assert.equal(queuePaymentReminders(state, at('21:30')), 1);
+  state.orders.a.paymentStatus = 'reported';
+  assert.equal(queuePaymentReminders(state, at('21:45')), 0);
 });

@@ -1122,7 +1122,7 @@
     connectFunctionsEmulator(functions, "127.0.0.1", 5001);
   }
   let storeTrackingBrands = {}, storePrimaryLogo = null;
-  let cityDirectory = {}, cityManagers = {}, managerCity = '', courierActiveCity = '', storeFavorites = {}, cityTariffProposals = {}, localCityRates = {}, storeUnits = {}, cityUnits = {};
+  let cityDirectory = {}, cityManagers = {}, managerCity = '', courierActiveCity = '', storeFavorites = {}, shopHours = null, cityTariffProposals = {}, localCityRates = {}, storeUnits = {}, cityUnits = {};
   let ownCourierRating = null;
   let storeCourierRatings = new Map();
   let loadingCourierRating = false;
@@ -2301,6 +2301,7 @@
         }));
       }
       unsubscribers.push(onValue(ref(db,'storeFavorites/'+actor),snap=>{storeFavorites=snap.val()||{};render();}));
+      unsubscribers.push(onValue(ref(db,'storefronts/'+actor+'/hours'),snap=>{shopHours=snap.val()||null;render();},()=>{}));
       const city=activeCity();
       unsubscribers.push(onValue(ref(db,'cityPricing/'+city),snap=>{localCityRates[city]=snap.val()||{};render();}));
       unsubscribers.push(onValue(ref(db,"profiles/stores/"+actor), snap => { let v=snap.val(); data.stores = v ? [{id:actor,...v}] : []; render(); }));
@@ -4011,8 +4012,14 @@
       }).join('') +
       '</div>' + storeOrderQueue(queueOrders) + '</section>' + dashboardDeliveryOverview(current) +
       '<div class="store-overview-details"><section class="store-overview-section store-finances" aria-labelledby="store-finances-title"><h2 id="store-finances-title">Pagamentos</h2>' +
-      (pendingCount ? '<button type="button" class="store-pending" data-nav="reports"><strong class="store-pending-amount">' + cash(review.pending) + '</strong><span>' + pendingCount +
-        (pendingCount === 1 ? ' pedido a acertar' : ' pedidos a acertar') + '</span>' + storeIcon("next") + '</button>' : '<p>Nenhum pagamento pendente.</p>') +
+      (pendingCount ? '<button type="button" class="store-pending" data-nav="reports"><strong class="store-pending-amount">' + cash(review.open) + '</strong><span>em aberto · ' + cash(review.reported) + ' informado aguardando confirmação · ' + cash(review.confirmed) + ' confirmado</span>' + storeIcon("next") + '</button>' : '<p>Nenhum pagamento pendente.</p>') +
+      (review.openCount ? (() => { const left = payments.minutesToClose(shopHours, serverNow());
+        const urgent = left !== null && left <= 30;
+        const soon = left !== null && left <= 60 && left > 30;
+        return '<p role="alert" style="margin-top:8px;padding:10px 12px;border-radius:12px;' + (urgent ? 'background:#FEE2E2;color:#7F1D1D;font-weight:700' : soon ? 'background:#FEF3C7;color:#78350F' : 'background:#F2F3F5') + '">' +
+          (urgent ? '⚠ Pague o motoboy agora: faltam ' + Math.max(0, left) + ' min para fechar e há ' + cash(review.open) + ' em aberto. Informe o pagamento para o motoboy confirmar.'
+           : soon ? 'Falta cerca de 1h para fechar: pague os ' + cash(review.open) + ' em aberto ao motoboy e informe o pagamento.'
+           : 'Pague todas as corridas de hoje ao motoboy (Pix ou dinheiro) e informe o pagamento para ele confirmar.') + '</p>'; })() : '') +
       '</section><section class="store-overview-section store-activity" aria-labelledby="store-activity-title"><header><h2 id="store-activity-title">Atividade recente</h2><button type="button" class="store-text-button" data-nav="done">Ver concluídos</button></header><div class="list">' +
       (recent.length ? recent.map(storeRecentCard).join("") : empty("Sem atividade recente", "Os últimos pedidos aparecerão aqui.")) + '</div></section></div></div>';
   }
@@ -4752,25 +4759,33 @@
 
   function reportPaymentLists(done){
     const payments = window.ExpressPayments;
-    const groups = new Map();
-    for(const order of done.filter(o => payments.paymentState(o) !== "confirmed").reverse()){
-      const day = payments.completedDay(order) || "";
-      const counterpart = role === "courier" ? order.storeId : role === "store" ? order.courierId : (order.storeId + ":" + order.courierId);
-      const groupId = day + ":" + counterpart;
-      if(!groups.has(groupId)) groups.set(groupId, { day, name: role === "courier" ? order.storeName : role === "store" ? order.courierName : order.storeName + " / " + order.courierName, orders: [] });
-      groups.get(groupId).orders.push(order);
-    }
-    return '<section class="panel report-payment-list" id="store-report-pending" tabindex="-1"><div class="panel-head"><h2>Pendências por dia e ' + (role === "courier" ? 'lojista' : 'motoboy') + '</h2></div>' +
-      (groups.size ? [...groups.values()].map(group => '<div class="report-payment-group"><h3>' + esc(group.name || "Cadastro anterior") + ' · ' + esc(formatServiceDate(group.day)) + ' · ' + cash(payments.summary(group.orders).pending) + '</h3><div class="list">' + group.orders.map(financialCard).join('') + '</div></div>').join('') : empty("Tudo conferido", "Nenhum pagamento pendente no período.")) + '</section>' +
-      '<section class="panel report-payment-list" id="store-report-confirmed"><div class="panel-head"><h2>Histórico de pagamentos confirmados</h2></div><div class="list">' + (done.filter(o => payments.paymentState(o) === "confirmed").map(financialCard).join('') || empty("Sem recebimentos confirmados", "Nenhum pagamento confirmado no período.")) + '</div></section>';
+    const groups = payments.accounts(done, serverNow()).filter(group => group.totals.openCount || group.totals.reportedCount);
+    const groupHtml = group => {
+      const name = role === "courier" ? group.storeName : role === "store" ? group.courierName : group.storeName + " / " + group.courierName;
+      const openOrders = group.orders.filter(o => payments.paymentState(o) === "pending");
+      const reportedOrders = group.orders.filter(o => payments.paymentState(o) === "reported");
+      const ids = list => list.map(o => o.id).join(",");
+      let actions = "";
+      if (role === "store" && openOrders.length) actions =
+        '<div class="buttons" style="margin:8px 0"><button type="button" class="btn primary tiny" data-action="report-courier-payments" data-method="pix" data-ids="' + esc(ids(openOrders)) + '" data-amount="' + group.totals.open + '" data-name="' + esc(name) + '">Paguei via Pix · informar ' + cash(group.totals.open) + '</button>' +
+        '<button type="button" class="btn secondary tiny" data-action="report-courier-payments" data-method="cash" data-ids="' + esc(ids(openOrders)) + '" data-amount="' + group.totals.open + '" data-name="' + esc(name) + '">Paguei em dinheiro · informar</button></div>';
+      if (role === "courier" && reportedOrders.length) actions =
+        '<div class="buttons" style="margin:8px 0"><button type="button" class="btn primary tiny" data-action="confirm-courier-payments" data-ids="' + esc(ids(reportedOrders)) + '" data-amount="' + group.totals.reported + '" data-name="' + esc(name) + '">Confirmar recebimento de ' + cash(group.totals.reported) + '</button></div>';
+      const buckets = '<p>Em aberto: <b>' + cash(group.totals.open) + '</b> · Informado aguardando confirmação: <b>' + cash(group.totals.reported) + '</b> · Pago e confirmado: <b>' + cash(group.totals.confirmed) + '</b></p>';
+      return '<div class="report-payment-group"><h3>' + esc(name || "Cadastro anterior") + ' · ' + esc(formatServiceDate(group.day)) + '</h3>' + buckets + actions +
+        '<div class="list">' + group.orders.filter(o => payments.paymentState(o) !== "confirmed").map(financialCard).join('') + '</div></div>';
+    };
+    return '<section class="panel report-payment-list" id="store-report-pending" tabindex="-1"><div class="panel-head"><h2>Conta do motoboy por dia</h2></div>' +
+      (groups.length ? groups.map(groupHtml).join('') : empty("Tudo conferido", "Nenhum pagamento em aberto ou aguardando confirmação no período.")) + '</section>' +
+      '<section class="panel report-payment-list" id="store-report-confirmed"><div class="panel-head"><h2>Pagos e confirmados pelo motoboy</h2></div><div class="list">' + (done.filter(o => payments.paymentState(o) === "confirmed").map(financialCard).join('') || empty("Sem recebimentos confirmados", "Nenhum pagamento confirmado no período.")) + '</div></section>';
   }
 
   function reportSummary(totals){
     return '<div class="grid stats store-report-stats">' +
       stat("Total de entregas", totals.count, "Finalizadas", "▣") + stat("Valor das entregas", cash(totals.total), "Concluídas", "R$") +
-      stat("Pagamento confirmado", cash(totals.received), "No período", "✓") +
-      '<div class="stat store-report-due"><div class="stat-top">A acertar</div><div class="stat-value">' + cash(totals.pending) + '</div><div class="stat-sub">Inclui pagamentos a confirmar</div></div>' +
-      stat("Para confirmar", cash(totals.reported), totals.reportedCount + (totals.reportedCount === 1 ? " pagamento informado" : " pagamentos informados"), "◷") +
+      '<div class="stat store-report-due"><div class="stat-top">Em aberto</div><div class="stat-value">' + cash(totals.open) + '</div><div class="stat-sub">' + totals.openCount + (totals.openCount === 1 ? " corrida a pagar" : " corridas a pagar") + ' · pagar no mesmo dia</div></div>' +
+      stat("Informado · aguardando confirmação", cash(totals.reported), totals.reportedCount + (totals.reportedCount === 1 ? " pagamento informado" : " pagamentos informados"), "◷") +
+      stat("Pago e confirmado", cash(totals.confirmed), totals.confirmedCount + (totals.confirmedCount === 1 ? " confirmado pelo motoboy" : " confirmados pelo motoboy"), "✓") +
       stat("Dias anteriores", cash(totals.overdue), totals.overdueCount + (totals.overdueCount === 1 ? " pendência anterior" : " pendências anteriores"), "!") + '</div>';
   }
 
@@ -4795,7 +4810,9 @@
       const runningCount = courierRunningOrders().length;
       return '<details class="courier-overview-summary" data-recent-id="courier-overview-summary"><summary><strong>Minhas corridas</strong><span>' +
         (runningCount ? runningCount + ' em execução' : day.count + (day.count === 1 ? ' concluída hoje' : ' concluídas hoje')) +
-        '</span></summary><div class="grid stats">' + summaryCards + '</div><button type="button" class="store-text-button" data-nav="reports">Ver relatórios</button></details>';
+        '</span></summary><div class="grid stats">' + summaryCards + '</div>' +
+        (payments.summary(done, now).reportedCount ? '<p role="alert" style="margin:8px 0;padding:10px 12px;border-radius:12px;background:#FEF3C7;color:#78350F">Pagamento informado aguardando sua confirmação: <b>' + cash(payments.summary(done, now).reported) + '</b>. Confira sua conta e confirme no Relatório.</p>' : '') +
+        '<button type="button" class="store-text-button" data-nav="reports">Ver relatórios</button></details>';
     }
     return '<section class="dashboard-deliveries panel" aria-labelledby="dashboard-deliveries-title"><div class="panel-head">' +
       '<h2 id="dashboard-deliveries-title">' + (role === 'courier' ? 'Minhas corridas' : 'Entregas da loja') +
@@ -4877,7 +4894,7 @@
     const state = p.paymentState(order);
     const pix = order.paymentPix;
     const old = p.isOverdue(order);
-    const status = state === "confirmed" ? (order.paymentReceivedMethod === "cash" ? 'Recebido em dinheiro' : 'Recebimento confirmado') : state === "reported" ? 'Pagamento informado · aguardando conferência' : 'Pagamento pendente';
+    const status = state === "confirmed" ? (order.paymentReceivedMethod === "cash" ? 'Recebido em dinheiro' : 'Pago e confirmado pelo motoboy') : state === "reported" ? 'Pago e informado' + (order.paymentReportedMethod === "cash" ? ' em dinheiro' : order.paymentReportedMethod === "pix" ? ' via Pix' : '') + ' · aguardando confirmação do motoboy' : 'Pagamento pendente';
     const times = (order.paymentReportedAt ? '<small style="display:block">Informado pela loja em '+date(order.paymentReportedAt)+'</small>' : '') + (order.paymentConfirmedAt ? '<small style="display:block">Confirmado em '+date(order.paymentConfirmedAt)+'</small>' : '');
     const courier = role === "courier";
     const cashButton = courier && order.courierId === actor && state === "pending"
@@ -7068,6 +7085,22 @@
       }
       if(action==='signal-rain'){if(!await confirmInApp('Sinalizar chuva na sede','Está chovendo na sede? Este aviso será enviado ao administrador e não ativa a taxa.'))return;await command('signalRain',null);toast('Chuva sinalizada ao admin. Isso não ativa a taxa automaticamente.');return;}
       if(action==='cancel-rates'){if(confirm('Cancelar esta alteração futura? Todos serão avisados.'))await command('cancelRates',null,{planId:id});return;}
+      if(action === "report-courier-payments" || action === "confirm-courier-payments") {
+        const ids = (trigger?.dataset.ids || "").split(",").filter(Boolean);
+        const amount = Number(trigger?.dataset.amount || 0);
+        const name = trigger?.dataset.name || "";
+        if(!ids.length) throw new Error("Nenhuma corrida selecionada.");
+        const reporting = action === "report-courier-payments";
+        const method = trigger?.dataset.method === "cash" ? "dinheiro" : "Pix";
+        const message = reporting
+          ? "Você já pagou " + cash(amount) + " via " + method + " para " + name + " (" + ids.length + (ids.length === 1 ? " corrida" : " corridas") + ")? O motoboy será avisado agora para confirmar o recebimento."
+          : "Você conferiu e recebeu " + cash(amount) + " de " + name + " (" + ids.length + (ids.length === 1 ? " corrida" : " corridas") + ")?";
+        if(!await confirmInApp(reporting ? "Informar pagamento" : "Confirmar recebimento", message)) return;
+        const result = await command(reporting ? "reportCourierPayments" : "confirmCourierPayments", null,
+          { orderIds: ids, ...(reporting && { method: trigger?.dataset.method === "cash" ? "cash" : "pix" }) });
+        toast(reporting ? "Pagamento informado. O motoboy foi avisado para confirmar." : "Recebimento confirmado e sincronizado.");
+        render(); return;
+      }
       if(!order) throw new Error("Pedido não encontrado.");
       if(action === "finish" && order.externalOrder?.codeRequired === true && order.externalOrder.codeConfirmed !== true) {
         throw Error("Confirme o PIN com a plataforma antes de concluir a entrega.");
