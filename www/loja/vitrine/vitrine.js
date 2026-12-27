@@ -311,6 +311,7 @@ function deviceTokens() {
 const ACCOUNT_TOKEN_KEY = "express-delivery-conta-cliente";
 const DEVICE_ID_KEY = "express-delivery-aparelho-id";
 let accountProfile = null;
+let legacyProfile = null;
 let accountSmsContext = null;
 function accountDeviceId() {
   try {
@@ -384,6 +385,7 @@ async function loadAccountProfile() {
   }
 }
 function setAccountTab(tab) {
+  document.querySelector(".account-tabs").hidden = false;
   document.querySelectorAll("[data-account-tab]").forEach((button) => {
     if (button.closest(".account-tabs")) {
       button.setAttribute("aria-selected", String(button.dataset.accountTab === tab));
@@ -396,6 +398,9 @@ function setAccountTab(tab) {
 }
 function showAccountSms(context, message) {
   accountSmsContext = context;
+  $("account-auth").hidden = false;
+  document.querySelector(".account-tabs").hidden = true;
+  $("account-session").hidden = true;
   $("account-login-form").hidden = true;
   $("account-register-form").hidden = true;
   $("account-reset-form").hidden = true;
@@ -405,13 +410,43 @@ function showAccountSms(context, message) {
   $("account-sms-code").value = "";
   accountStatus("");
 }
-async function renderAccount() {
+async function renderAccount(legacy = null) {
   const authBox = $("account-auth");
   const sessionBox = $("account-session");
   if (!authBox || !sessionBox) return null;
   const profile = await loadAccountProfile();
   if (!profile) {
+    // Cadastro antigo (modelo anterior) reconhecido neste aparelho:
+    // a sessao original valida quem e, entao nao parece deslogado
+    // nem pede Entrar/Criar conta. So oferece criar a senha vinculada
+    // ao celular ja cadastrado (Fabio, 2026-12-26).
+    if (legacy?.name && legacy?.phone) {
+      legacyProfile = legacy;
+      authBox.hidden = true;
+      sessionBox.hidden = false;
+      $("account-intro").textContent =
+        "Você já está reconhecido neste aparelho pelo seu cadastro. " +
+        "Crie uma senha para entrar com celular e senha em qualquer aparelho.";
+      sessionBox.innerHTML = `
+    <div class="account-session-head">
+      <span class="profile-avatar" aria-hidden="true">${esc(initials(legacy.name))}</span>
+      <span class="profile-who"><strong>${esc(legacy.name)}</strong>
+      <small>${esc(maskPhone(legacy.phone))} · cadastro reconhecido neste aparelho</small></span>
+    </div>
+    <form id="account-legacy-password-form" class="account-form">
+      <label>Crie uma senha<input name="password" required type="password" minlength="8" autocomplete="new-password" placeholder="Pelo menos 8 caracteres"></label>
+      <label>Repita a senha<input name="passwordConfirm" required type="password" minlength="8" autocomplete="new-password" placeholder="Repita a senha"></label>
+      <details class="more-info account-terms">
+        <summary>Ler os termos antes de aceitar</summary>
+        <p>Ao tocar em <strong>Aceitar e criar senha</strong>, sua senha fica vinculada ao celular já cadastrado e vale para todas as lojas, com os mesmos consentimentos do Meu perfil. Você pode alterar consentimentos, trocar a senha ou apagar a conta aqui.</p>
+      </details>
+      <button class="btn" type="submit">Aceitar e criar senha</button>
+    </form>`;
+      return null;
+    }
+    legacyProfile = null;
     authBox.hidden = false;
+    document.querySelector(".account-tabs").hidden = false;
     sessionBox.hidden = true;
     sessionBox.innerHTML = "";
     $("account-intro").textContent =
@@ -420,6 +455,7 @@ async function renderAccount() {
       "finalizar mais rápido.";
     return null;
   }
+  legacyProfile = null;
   authBox.hidden = true;
   sessionBox.hidden = false;
   $("account-intro").textContent =
@@ -733,7 +769,6 @@ function addressForm(slug, a, index) {
 async function renderPerfil() {
   const box = $("perfil-conteudo");
   box.innerHTML = '<p class="muted">Buscando seu perfil neste aparelho…</p>';
-  await renderAccount();
   const profiles = await loadProfiles();
   centralProfile = null;
   const token = expressToken();
@@ -743,6 +778,9 @@ async function renderPerfil() {
       centralProfile = { slug: CENTRAL, token, profile, store: { name: "Express Delivery · entre lojas" } };
     } catch { /* Exibe aviso e mantém a sessão para nova tentativa. */ }
   }
+  // Conta nova ou cadastro antigo reconhecido: a tela da conta decide
+  // depois de saber quem este aparelho ja reconhece.
+  await renderAccount(centralProfile?.profile || profiles[0]?.profile || null);
   const recoverStores = $("recover-stores");
   if (recoverStores) recoverStores.innerHTML = centralProfile ? profiles.filter(p =>
     p.profile.phone === centralProfile.profile.phone && p.profile.consents?.reuse?.granted)
@@ -1364,7 +1402,8 @@ document.addEventListener("change", async (e) => {
 document.addEventListener("submit", async (e) => {
   const form = e.target;
   if (!["account-login-form", "account-register-form",
-    "account-reset-form", "account-password-form"].includes(form.id)) return;
+    "account-reset-form", "account-password-form",
+    "account-legacy-password-form"].includes(form.id)) return;
   e.preventDefault();
   const data = new FormData(form);
   const button = form.querySelector('[type="submit"]');
@@ -1385,7 +1424,9 @@ document.addEventListener("submit", async (e) => {
         "Senha trocada. Outros aparelhos foram desconectados.");
       return;
     }
-    const phone = accountPhone(data.get("phone"));
+    const phone = form.id === "account-legacy-password-form"
+      ? accountPhone(legacyProfile?.phone)
+      : accountPhone(data.get("phone"));
     const password = String(data.get("password") || "");
     if (form.id === "account-login-form") {
       const input = { operation: "confirmSmsLogin", phone,
@@ -1407,10 +1448,13 @@ document.addEventListener("submit", async (e) => {
     if (password !== String(data.get("passwordConfirm") || "")) {
       throw new Error("As senhas não conferem.");
     }
-    if (form.id === "account-register-form") {
-      const address = accountAddressFromForm(form);
+    if (form.id === "account-register-form" ||
+        form.id === "account-legacy-password-form") {
+      const legacy = form.id === "account-legacy-password-form";
+      const address = legacy ? null : accountAddressFromForm(form);
       const input = { operation: "register",
-        name: String(data.get("name") || "").trim(), phone, password,
+        name: legacy ? legacyProfile.name
+          : String(data.get("name") || "").trim(), phone, password,
         deviceId: accountDeviceId(), consentAccepted: true,
         expressToken: expressToken(), stores: accountStoreProofs(),
         favorites: favoriteSlugs(),
@@ -1422,7 +1466,9 @@ document.addEventListener("submit", async (e) => {
           "à sua conta com segurança, confirme o código SMS.");
         return;
       }
-      await finishAccountResult(result, "Conta criada. Bem-vindo à Express Delivery.");
+      await finishAccountResult(result, legacy
+        ? "Senha criada e vinculada ao seu celular."
+        : "Conta criada. Bem-vindo à Express Delivery.");
       return;
     }
     const input = { operation: "resetPassword", phone, password,
