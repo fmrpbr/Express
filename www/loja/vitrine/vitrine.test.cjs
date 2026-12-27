@@ -64,7 +64,7 @@ test("Meu perfil aprovado: menu, chaves, cupons, favoritas e apagar conta", () =
   assert.match(css, /\.switch:checked\{background:var\(--red\)\}/);
 });
 
-test("sacola/cadastro: aceite único, sem Google/SMS na vitrine", () => {
+test("sacola/cadastro: aceite único, conta celular+senha sem Google", () => {
   const lojaHtml = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   const lojaJs = fs.readFileSync(path.join(__dirname, "..", "loja.js"), "utf8");
   const cartStep = lojaHtml.split('id="step-cart"')[1].split('id="step-register"')[0];
@@ -82,7 +82,12 @@ test("sacola/cadastro: aceite único, sem Google/SMS na vitrine", () => {
   assert.match(lojaJs, /customerRegistered\(\)/);
   assert.match(lojaJs, /pendingConsent = \{ reuse: true, storeOffers: true/);
   assert.match(lojaJs, /consent: pendingConsent/);
-  assert.doesNotMatch(html, /Continuar com Google|Receber código|account\.bundle/);
+  assert.doesNotMatch(html, /Continuar com Google/);
+  assert.match(html, /Conta Express Delivery/);
+  assert.match(html, /Aceitar e criar conta/);
+  assert.match(html, /account\.bundle\.js\?v=conta-celular-senha-1/);
+  assert.match(js, /customerAccount/);
+  assert.match(register, /id="register-password"/);
 });
 
 test("cliente unificado: checkout sem bloco de consentimentos, escolha no perfil", () => {

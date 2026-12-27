@@ -275,3 +275,28 @@ main{max-width:1090px;padding-inline:3%}
 @media(min-width:720px) and (max-width:960px){.tag{display:none}}
 @media(min-width:960px){.top{background-size:100% 100%,auto 100%;background-position:center,right bottom;padding-block:40px 82px}main{padding-inline:15px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+
+/* Conta do cliente: celular + senha (Fabio, 2026-12-26) */
+#account-access{margin-top:14px}
+#account-access h3,#account-access h4{margin:0}
+.account-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--soft);border-radius:999px;padding:5px}
+.account-tabs button{border:0;border-radius:999px;background:transparent;padding:10px;font-weight:800;color:var(--muted)}
+.account-tabs button[aria-selected="true"]{background:#fff;color:var(--red);box-shadow:var(--lift)}
+.account-form{display:grid;gap:11px}
+.account-form label{display:grid;gap:6px;font-weight:650}
+.account-form input,.account-form select{width:100%;padding:12px;border:1px solid #d9dee6;border-radius:12px;font:inherit;font-size:16px;background:#fff;color:var(--ink)}
+.account-form .btn,.account-form .btn-soft{width:100%}
+.account-address{border:1px solid var(--line);border-radius:16px;padding:14px;display:grid;gap:11px;margin:0;min-width:0}
+.account-address legend{font-weight:800;padding:0 6px}
+.account-row{display:flex;gap:8px;align-items:end}
+.account-row .grow{flex:1;min-width:0}
+.account-row .small{width:96px;flex:none}
+.account-row .btn-soft{width:auto;white-space:normal}
+.account-terms{margin:0}
+#account-status{margin:0;font-weight:700;color:var(--red)}
+#account-status:empty{display:none}
+.account-session-head{display:flex;align-items:center;gap:12px}
+.account-session-head .profile-who{flex:1}
+#account-session{display:grid;gap:12px}
+#account-session .switch-row{border-top:1px solid #f7eeee}
+@media(max-width:430px){.account-row{align-items:stretch;flex-direction:column}.account-row .small{width:100%}}

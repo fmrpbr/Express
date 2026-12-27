@@ -16,10 +16,13 @@
 // - Sem consentimento de publicidade, nenhum contato entra em segmento
 //   ou exportação. A Express não vende nem compartilha a base.
 //
-// Prova de identidade do cliente (sem conta/senha): token aleatório do
-// aparelho (guardado no servidor só como hash, 180 dias) emitido após um
-// pedido consentido. Dados de um pedido não dão acesso ao perfil.
-// Telefone sozinho nunca libera perfil (evita enumerar clientes).
+// Prova de identidade do cliente: conta da plataforma por celular +
+// senha (hash forte no servidor, aparelho reconhecido) e, para o
+// cadastro rápido sem senha, token aleatório do aparelho (guardado no
+// servidor só como hash, 180 dias) emitido após um pedido consentido.
+// Recuperação de senha e login em aparelho não reconhecido exigem SMS
+// do Firebase Auth no celular cadastrado. Dados de um pedido não dão
+// acesso ao perfil. Telefone sozinho nunca libera perfil.
 //
 // Retenção implementada: consentimento de ofertas expira em 12 meses;
 // perfil sem atividade por 24 meses é apagado na faxina preguiçosa;
@@ -59,7 +62,7 @@ const MAX_AUDIT = 50;
 
 function createCustomerBase(deps) {
   const { db, clock, read, transact, approvedStore, storefrontBySlug,
-    text, fail, sha256,
+    text, fail, sha256, normalizePhone,
     // Fidelidade (shop-loyalty.js): visão no Meu perfil e faxina ao
     // revogar/excluir. Hooks opcionais para não acoplar os módulos.
     loyaltyView, purgeLoyalty } = deps;
@@ -227,11 +230,12 @@ function createCustomerBase(deps) {
   const sameOrigin = (record, storeUid, slug) => record?.ownerStoreUid
     ? record.ownerStoreUid === storeUid : record?.firstSourceSlug === slug;
 
-  async function saveExpressConsent({ phone, name, granted, source, slug, storeUid, recognized }) {
+  async function saveExpressConsent({ phone, name, granted, source, slug, storeUid, recognized, accountProof = false }) {
     const now = clock();
     const id = phoneHash(phone);
     const path = `shopExpressCustomers/${id}`;
-    const authorized = current => recognized && sameOrigin(current, storeUid, slug);
+    const authorized = current => accountProof ||
+      (recognized && sameOrigin(current, storeUid, slug));
     if (!granted) {
       const existing = await read(path);
       if (existing) {
@@ -289,13 +293,14 @@ function createCustomerBase(deps) {
   // granted=false sem revoke NÃO apaga consentimento dado em outro
   // aparelho: só não cria nem atualiza neste pedido.
   async function saveCrossConsent({ phone, name, granted, revoke, source,
-      slug, address, makePrimary, channel, expressToken: proof }) {
+      slug, address, makePrimary, channel, expressToken: proof,
+      accountProof = false }) {
     const now = clock();
     const path = crossPath(phone);
     if (revoke) {
       const before = await read(path);
       const { committed } = await transact(path, current =>
-        owns(current, proof, now) ? null : undefined);
+        owns(current, proof, now) || accountProof ? null : undefined);
       if (committed && before?.account) await transact(`shopDeliveryAccounts/${before.account}`,
         current => current?.binding === before.binding ? null : undefined);
       return { granted: false, revoked: committed };
@@ -303,9 +308,13 @@ function createCustomerBase(deps) {
     if (!granted) return { granted: false };
     let expressToken = null;
     const { value, committed } = await transact(path, current => {
-      if (current && !owns(current, proof, now)) return undefined;
-      const base = current || { id: phoneHash(phone), createdAt: now,
-        addresses: [], tokenHashes: [] };
+      if (current && !owns(current, proof, now) && !accountProof) return undefined;
+      const resurrect = current && !crossActive(current, now) &&
+        !owns(current, proof, now);
+      const base = !current || resurrect
+        ? { id: phoneHash(phone), createdAt: current?.createdAt || now,
+          addresses: [], tokenHashes: [], favoriteStores: [] }
+        : current;
       const addresses = address
         ? mergeAddress(base.addresses, address, { makePrimary, now })
         : normalizeAddresses(base.addresses, now);
@@ -320,7 +329,7 @@ function createCustomerBase(deps) {
             base.lastAddressId || null)
           : (base.lastAddressId || null),
         updatedAt: now, lastSeenAt: now };
-      if (channel === "link" || channel === "loja-chat") {
+      if (["link", "loja-chat", "account"].includes(channel)) {
         expressToken = phoneHash(phone) + "." + crypto.randomBytes(32).toString("hex");
         next.tokenHashes = [
           ...(base.tokenHashes || []).filter(item => item.expiresAt > now),
@@ -337,19 +346,572 @@ function createCustomerBase(deps) {
         expressTokenExpiresAt: now + TOKEN_TTL_MS } : {}) };
   }
 
+  // --- Conta do cliente da plataforma: celular + senha --------------
+  // A conta é da Express Delivery e vale para todas as lojas. O
+  // celular cadastrado é a identidade; a senha fica só como hash forte
+  // (scrypt com sal) no servidor. Aparelho reconhecido é um
+  // identificador aleatório guardado no navegador (hash no servidor):
+  // entrar nele pede só celular + senha. Aparelho novo e recuperação
+  // de senha exigem SMS do Firebase Auth no celular cadastrado.
+  // Cadastro rápido antigo (sem senha) não é tomado só pelo número:
+  // reivindicar um cofre entre lojas já existente pede a sessão do
+  // aparelho de origem ou o SMS. Sem cofre anterior, o cadastro novo
+  // não usa SMS, como Fabio decidiu; quem for dono do número pode
+  // recuperar depois pelo SMS e trocar a senha.
+  const ACCOUNT_SESSION_TTL_MS = TOKEN_TTL_MS;
+  const ACCOUNT_CHALLENGE_TTL_MS = 10 * 60 * 1000;
+  const ACCOUNT_LOCK_MS = 15 * 60 * 1000;
+  const ACCOUNT_MAX_FAILED = 5;
+  const accountPath = phone => `shopCustomerAccounts/${phoneHash(phone)}`;
+  const accountConsent = (overrides = {}) => ({
+    reuse: true, storeOffers: true, expressOffers: true, crossStore: true,
+    ...overrides,
+  });
+  function validPassword(value) {
+    fail(typeof value === "string" && value.length >= 8 &&
+      value.length <= 72, "Crie uma senha com pelo menos 8 caracteres.",
+      "invalid-argument");
+    return value;
+  }
+  function passwordRecord(password) {
+    const salt = crypto.randomBytes(16).toString("hex");
+    const hash = crypto.scryptSync(password, salt, 64,
+      { N: 16384, r: 8, p: 1 }).toString("hex");
+    return { algo: "scrypt", salt, hash };
+  }
+  function verifyPassword(password, record) {
+    if (typeof password !== "string" || !record?.salt || !record?.hash) {
+      crypto.scryptSync(String(password || ""), "express-dummy-salt", 64,
+        { N: 16384, r: 8, p: 1 });
+      return false;
+    }
+    const candidate = crypto.scryptSync(password, record.salt, 64,
+      { N: 16384, r: 8, p: 1 });
+    const expected = Buffer.from(record.hash, "hex");
+    return candidate.length === expected.length &&
+      crypto.timingSafeEqual(candidate, expected);
+  }
+  function deviceHashOf(deviceId) {
+    fail(typeof deviceId === "string" &&
+      /^[A-Za-z0-9_-]{16,128}$/.test(deviceId),
+      "Aparelho inválido. Recarregue a página e tente de novo.",
+      "invalid-argument");
+    return sha256(`express-device:${deviceId}`);
+  }
+  const accountOwnsSession = (account, token, deviceHash, now) =>
+    typeof token === "string" && token.length <= 220 &&
+    Boolean(account?.sessionHashes?.some(entry =>
+      entry.expiresAt > now && entry.hash === sha256(token) &&
+      (!deviceHash || entry.deviceHash === deviceHash)));
+  function publicAccount(account) {
+    if (!account) return null;
+    return {
+      name: account.name, phone: account.phone,
+      addresses: normalizeAddresses(account.addresses),
+      favorites: account.favoriteStores || [],
+      consent: accountConsent(account.consent),
+      consentVersion: CONSENT_VERSION,
+      createdAt: account.createdAt, updatedAt: account.updatedAt,
+    };
+  }
+  async function accountByToken(token, deviceId) {
+    const now = clock();
+    fail(typeof token === "string" && token.length <= 220,
+      "Entre na sua conta.", "unauthenticated");
+    const [key, secret] = token.split(".");
+    fail(secret && /^[a-f0-9]{64}$/.test(key),
+      "Entre na sua conta.", "unauthenticated");
+    const deviceHash = deviceId ? deviceHashOf(deviceId) : null;
+    const account = await read(`shopCustomerAccounts/${key}`);
+    fail(account && accountOwnsSession(account, token, deviceHash, now),
+      "Sessão expirada. Entre novamente.", "unauthenticated");
+    return { account, now, deviceHash };
+  }
+  function verifiedPhone(auth, phone, now) {
+    const claims = auth?.token;
+    return Boolean(auth?.uid &&
+      claims?.firebase?.sign_in_provider === "phone" &&
+      claims.phone_number === `+55${phone}` &&
+      Number.isFinite(claims.auth_time) &&
+      Math.abs(now - claims.auth_time * 1000) <= 600000);
+  }
+  async function ensureAccountExpress(account,
+      { proof = true, explicit = false } = {}) {
+    const consent = accountConsent(account.consent);
+    const existing = await read(
+      `shopExpressCustomers/${phoneHash(account.phone)}`);
+    const acceptedAt = account.consent?.acceptedAt || account.createdAt || 0;
+    // Cadastro novo sem prova do dono não sobrescreve registro de
+    // ofertas já existente só por conhecer o telefone.
+    if (existing && !proof) return { granted: false };
+    // Revogação posterior ao aceite não é desfeita por pedido/login;
+    // só uma alteração explícita no Meu perfil pode religar.
+    if (existing && consent.expressOffers && !explicit &&
+        ((existing.optOutAt || 0) > acceptedAt ||
+         (existing.consent?.revokedAt || 0) > acceptedAt)) {
+      return { granted: false };
+    }
+    // Registro vigente não é renovado a cada pedido.
+    if (existing && consent.expressOffers && !explicit &&
+        existing.consent?.granted && !existing.optOutAt &&
+        (!existing.consent.expiresAt || existing.consent.expiresAt > clock())) {
+      return { granted: true, expiresAt: existing.consent.expiresAt || null };
+    }
+    return saveExpressConsent({
+      phone: account.phone, name: account.name,
+      granted: consent.expressOffers, source: "account",
+      slug: account.lastSourceSlug || "express-delivery",
+      storeUid: null, recognized: true, accountProof: true,
+    });
+  }
+  async function ensureAccountCross(account, { address = null,
+      expressToken = "" } = {}) {
+    const consent = accountConsent(account.consent);
+    if (!consent.crossStore) return { granted: false };
+    const now = clock();
+    const existing = await read(crossPath(account.phone));
+    if (existing && crossActive(existing, now) &&
+        owns(existing, expressToken, now) && !address) {
+      return { granted: true };
+    }
+    const result = await saveCrossConsent({
+      phone: account.phone, name: account.name, granted: true,
+      source: "account", slug: account.lastSourceSlug || "express-delivery",
+      address, makePrimary: address?.isPrimary === true,
+      channel: "account", expressToken, accountProof: true,
+    });
+    if (result.granted) {
+      await transact(crossPath(account.phone), current => current
+        ? { ...current, customerAccount: phoneHash(account.phone) }
+        : undefined);
+    }
+    return result;
+  }
+  async function linkAccountStoreProofs(account, proofs) {
+    if (!Array.isArray(proofs) || !proofs.length) return 0;
+    fail(proofs.length <= 20, "Selecione até 20 lojas.", "invalid-argument");
+    const stores = [...(account.stores || [])];
+    let included = 0;
+    for (const item of proofs) {
+      if (typeof item?.slug !== "string" ||
+          !/^[a-z0-9-]{1,40}$/.test(item.slug) || !item.customerToken) continue;
+      let proof;
+      try {
+        proof = await profileByProof({ slug: item.slug,
+          customerToken: item.customerToken });
+      } catch { continue; }
+      const { profile, storeUid } = proof;
+      if (!profile || profile.phone !== account.phone ||
+          profile.consents?.reuse?.granted !== true) continue;
+      if (profile.recoveryBinding &&
+          profile.recoveryBinding !== account.binding) continue;
+      const saved = await transact(`shopCustomers/${storeUid}/${profile.id}`,
+        current => owns(current, item.customerToken, clock()) &&
+          current.phone === account.phone
+          ? { ...current, recoveryBinding: account.binding } : undefined);
+      if (!saved.committed) continue;
+      if (!stores.some(store => store.storeUid === storeUid)) {
+        stores.push({ storeUid, id: profile.id, slug: item.slug });
+      }
+      included += 1;
+    }
+    if (included) {
+      const result = await transact(accountPath(account.phone), current =>
+        current ? { ...current, stores, updatedAt: clock() } : undefined);
+      if (result.committed) account.stores = stores;
+    }
+    return included;
+  }
+  async function restoreAccountStores(account) {
+    const now = clock();
+    const stores = [];
+    for (const store of account.stores || []) {
+      if (await read(`shopSlugs/${store.slug}`) !== store.storeUid) continue;
+      const customerToken = `${store.id}.${crypto.randomBytes(32)
+        .toString("base64url")}`;
+      const saved = await transact(
+        `shopCustomers/${store.storeUid}/${store.id}`, current => {
+          if (current?.recoveryBinding !== account.binding ||
+              !current.consents?.reuse?.granted ||
+              current.phone !== account.phone ||
+              (current.lastSeenAt || current.createdAt) + PROFILE_TTL_MS <= now) {
+            return undefined;
+          }
+          const tokenHashes = (current.tokenHashes || [])
+            .filter(entry => entry.expiresAt > now);
+          tokenHashes.push({ hash: sha256(customerToken), createdAt: now,
+            expiresAt: now + TOKEN_TTL_MS });
+          return { ...current, tokenHashes: tokenHashes.slice(-3) };
+        });
+      if (saved.committed) stores.push({ slug: store.slug, customerToken });
+    }
+    return stores;
+  }
+  async function issueAccountSession(account, deviceId,
+      { expressToken = "", address = null } = {}) {
+    const now = clock();
+    const deviceHash = deviceHashOf(deviceId);
+    const token = `${phoneHash(account.phone)}.${
+      crypto.randomBytes(32).toString("hex")}`;
+    const result = await transact(accountPath(account.phone), current => {
+      if (!current) return undefined;
+      const devices = (current.devices || [])
+        .filter(entry => entry.expiresAt > now && entry.hash !== deviceHash);
+      devices.push({ hash: deviceHash, createdAt:
+        (current.devices || []).find(entry => entry.hash === deviceHash)
+          ?.createdAt || now, lastSeenAt: now,
+        expiresAt: now + ACCOUNT_SESSION_TTL_MS });
+      const sessionHashes = (current.sessionHashes || [])
+        .filter(entry => entry.expiresAt > now);
+      sessionHashes.push({ hash: sha256(token), deviceHash, createdAt: now,
+        lastSeenAt: now, expiresAt: now + ACCOUNT_SESSION_TTL_MS });
+      return { ...current, devices: devices.slice(-5),
+        sessionHashes: sessionHashes.slice(-10),
+        failed: { count: 0, lockedUntil: null }, pendingLogin: null,
+        lastSeenAt: now, updatedAt: now };
+    });
+    fail(result.committed, "Conta indisponível. Tente novamente.", "aborted");
+    const fresh = result.value;
+    const cross = await ensureAccountCross(fresh, { address, expressToken });
+    const stores = await restoreAccountStores(fresh);
+    return {
+      account: publicAccount(fresh), accountToken: token,
+      accountTokenExpiresAt: now + ACCOUNT_SESSION_TTL_MS,
+      ...(cross.expressToken ? { expressToken: cross.expressToken,
+        expressTokenExpiresAt: cross.expressTokenExpiresAt } : {}),
+      stores,
+    };
+  }
+  function accountAddressInput(input, now) {
+    const raw = input.address || (Array.isArray(input.addresses)
+      ? input.addresses[0] : null);
+    if (!raw) return null;
+    const address = validAddresses([raw], now)[0];
+    fail(address, "Confira o endereço: rua, número e bairro.",
+      "invalid-argument");
+    return address;
+  }
+  async function createCustomerAccount({ name, phone, password, address,
+      deviceId, cross, expressToken, stores, source, proof = false }) {
+    const now = clock();
+    const addresses = normalizeAddresses([
+      ...(cross?.addresses || []), ...(address ? [address] : []),
+    ], now);
+    const account = {
+      id: phoneHash(phone), binding: crypto.randomBytes(24).toString("hex"),
+      name: text(name || cross?.name, 120, true), phone,
+      password: passwordRecord(password),
+      addresses, favoriteStores: cross?.favoriteStores || [],
+      consent: { ...accountConsent(), version: CONSENT_VERSION,
+        acceptedAt: now, source },
+      devices: [], sessionHashes: [], stores: [],
+      failed: { count: 0, lockedUntil: null }, pendingLogin: null,
+      lastSourceSlug: cross?.lastSourceSlug || "express-delivery",
+      createdAt: now, updatedAt: now, lastSeenAt: now,
+    };
+    const result = await transact(accountPath(phone), current =>
+      current ? undefined : account);
+    fail(result.committed,
+      "Este celular já tem conta. Entre com sua senha ou recupere pelo SMS.",
+      "already-exists");
+    await ensureAccountExpress(account, { proof: proof || Boolean(cross) });
+    const included = await linkAccountStoreProofs(account, stores);
+    const session = await issueAccountSession(account, deviceId,
+      { expressToken, address: addresses[0] || null });
+    return { ...session, created: true, includedStores: included };
+  }
+  async function customerAccount(auth, input = {}) {
+    const now = clock();
+    const operation = text(input.operation, 40, true);
+    if (operation === "register") {
+      const phone = normalizePhone(input.phone);
+      const password = validPassword(input.password);
+      fail(input.acceptTerms === true || input.consentAccepted === true,
+        "Leia e aceite os termos para criar a conta.", "failed-precondition");
+      deviceHashOf(input.deviceId);
+      const existing = await read(accountPath(phone));
+      fail(!existing,
+        "Este celular já tem conta. Entre com sua senha ou recupere pelo SMS.",
+        "already-exists");
+      const cross = await read(crossPath(phone));
+      const proof = cross && (owns(cross, input.expressToken, now) ||
+        verifiedPhone(auth, phone, now));
+      if (cross && crossActive(cross, now) && !proof) {
+        return { requiresSms: true, reason: "claim", phone,
+          message: "Este celular já tem cadastro na Express. " +
+            "Confirme o código SMS para criar sua senha e assumir a conta." };
+      }
+      return createCustomerAccount({
+        name: input.name, phone, password,
+        address: accountAddressInput(input, now),
+        deviceId: input.deviceId, cross: proof ? cross : null,
+        expressToken: input.expressToken, stores: input.stores,
+        source: "account-register", proof: Boolean(proof),
+      });
+    }
+    if (operation === "login") {
+      const phone = normalizePhone(input.phone);
+      const deviceHash = deviceHashOf(input.deviceId);
+      const account = await read(accountPath(phone));
+      if (account?.failed?.lockedUntil > now) {
+        fail(false, "Muitas tentativas. Aguarde alguns minutos ou " +
+          "recupere a senha pelo SMS.", "resource-exhausted");
+      }
+      if (!account || !verifyPassword(input.password, account.password)) {
+        if (account) {
+          await transact(accountPath(phone), current => {
+            if (!current) return undefined;
+            const count = (current.failed?.count || 0) + 1;
+            return { ...current, failed: { count,
+              lockedUntil: count >= ACCOUNT_MAX_FAILED
+                ? now + ACCOUNT_LOCK_MS : null } };
+          });
+        }
+        fail(false, "Celular ou senha incorretos.", "unauthenticated");
+      }
+      const recognized = (account.devices || []).some(entry =>
+        entry.hash === deviceHash && entry.expiresAt > now);
+      if (recognized) {
+        await linkAccountStoreProofs(account, input.stores);
+        return issueAccountSession(account, input.deviceId,
+          { expressToken: input.expressToken });
+      }
+      const challenge = crypto.randomBytes(32).toString("hex");
+      await transact(accountPath(phone), current => current
+        ? { ...current, failed: { count: 0, lockedUntil: null },
+          pendingLogin: { hash: sha256(challenge), deviceHash,
+            expiresAt: now + ACCOUNT_CHALLENGE_TTL_MS } } : undefined);
+      return { requiresSms: true, reason: "unrecognized-device", phone,
+        challenge, challengeExpiresAt: now + ACCOUNT_CHALLENGE_TTL_MS,
+        message: "Aparelho não reconhecido. Confirme o código SMS " +
+          "enviado ao celular cadastrado para entrar." };
+    }
+    if (operation === "confirmSmsLogin") {
+      const phone = normalizePhone(input.phone);
+      const deviceHash = deviceHashOf(input.deviceId);
+      const account = await read(accountPath(phone));
+      fail(account && verifiedPhone(auth, phone, now) &&
+        account.pendingLogin?.deviceHash === deviceHash &&
+        account.pendingLogin.expiresAt > now &&
+        typeof input.challenge === "string" &&
+        account.pendingLogin.hash === sha256(input.challenge),
+        "Código SMS não confirmado. Peça um novo código e tente de novo.",
+        "unauthenticated");
+      await linkAccountStoreProofs(account, input.stores);
+      return issueAccountSession(account, input.deviceId,
+        { expressToken: input.expressToken });
+    }
+    if (operation === "resetPassword") {
+      const phone = normalizePhone(input.phone);
+      const password = validPassword(input.password);
+      deviceHashOf(input.deviceId);
+      fail(verifiedPhone(auth, phone, now),
+        "Confirme o código SMS do celular cadastrado.", "unauthenticated");
+      const account = await read(accountPath(phone));
+      if (!account) {
+        const cross = await read(crossPath(phone));
+        fail(cross && crossActive(cross, now),
+          "Conta não encontrada para este celular. Crie sua conta.",
+          "not-found");
+        fail(input.acceptTerms === true || input.consentAccepted === true,
+          "Leia e aceite os termos para criar sua senha.",
+          "failed-precondition");
+        return createCustomerAccount({
+          name: input.name || cross.name, phone, password,
+          address: accountAddressInput(input, now),
+          deviceId: input.deviceId, cross,
+          expressToken: input.expressToken, stores: input.stores,
+          source: "account-sms-claim", proof: true,
+        });
+      }
+      const deviceHash = deviceHashOf(input.deviceId);
+      const result = await transact(accountPath(phone), current => current
+        ? { ...current, password: passwordRecord(password),
+          sessionHashes: [], devices: (current.devices || [])
+            .filter(entry => entry.hash === deviceHash),
+          failed: { count: 0, lockedUntil: null }, pendingLogin: null,
+          updatedAt: now } : undefined);
+      fail(result.committed, "Conta indisponível.", "aborted");
+      await linkAccountStoreProofs(result.value, input.stores);
+      return issueAccountSession(result.value, input.deviceId,
+        { expressToken: input.expressToken });
+    }
+    if (operation === "session") {
+      const { account } = await accountByToken(
+        input.accountToken, input.deviceId);
+      const cross = await ensureAccountCross(account,
+        { expressToken: input.expressToken });
+      return { account: publicAccount(account),
+        ...(cross.expressToken ? { expressToken: cross.expressToken,
+          expressTokenExpiresAt: cross.expressTokenExpiresAt } : {}) };
+    }
+    if (operation === "update") {
+      const { account } = await accountByToken(
+        input.accountToken, input.deviceId);
+      const consentInput = input.consent || {};
+      const consent = accountConsent(account.consent);
+      for (const name of ["reuse", "storeOffers", "expressOffers",
+          "crossStore"]) {
+        if (consentInput[name] !== undefined) {
+          fail(typeof consentInput[name] === "boolean",
+            "Consentimento inválido.", "invalid-argument");
+          consent[name] = consentInput[name];
+        }
+      }
+      const result = await transact(accountPath(account.phone), current => {
+        if (!current ||
+            !accountOwnsSession(current, input.accountToken,
+              deviceHashOf(input.deviceId), now)) return undefined;
+        const next = { ...current, consent: { ...consent,
+            version: CONSENT_VERSION, acceptedAt:
+              current.consent?.acceptedAt || now, source: "account-profile" },
+          updatedAt: now, lastSeenAt: now };
+        if (input.name !== undefined) next.name = text(input.name, 120, true);
+        if (input.addresses !== undefined) {
+          next.addresses = validAddresses(input.addresses, now);
+        }
+        if (input.favorites !== undefined) {
+          fail(Array.isArray(input.favorites) && input.favorites.length <= 30 &&
+            input.favorites.every(item => typeof item === "string" &&
+              /^[a-z0-9-]{1,40}$/.test(item)),
+            "Favoritas inválidas.", "invalid-argument");
+          next.favoriteStores = [...new Set(input.favorites)];
+        }
+        return next;
+      });
+      fail(result.committed, "Sessão expirada.", "unauthenticated");
+      const fresh = result.value;
+      if (consentInput.expressOffers !== undefined) {
+        await ensureAccountExpress(fresh, { explicit: true });
+      }
+      let cross = { granted: consent.crossStore };
+      if (consentInput.crossStore === false) {
+        await saveCrossConsent({ phone: fresh.phone, name: "",
+          granted: false, revoke: true, source: "account-profile",
+          accountProof: true });
+      } else if (consentInput.crossStore === true ||
+          input.addresses !== undefined) {
+        cross = await ensureAccountCross(fresh, {
+          address: normalizeAddresses(fresh.addresses)[0] || null,
+          expressToken: input.expressToken });
+      }
+      return { account: publicAccount(fresh),
+        ...(cross.expressToken ? { expressToken: cross.expressToken,
+          expressTokenExpiresAt: cross.expressTokenExpiresAt } : {}) };
+    }
+    if (operation === "changePassword") {
+      const { account, deviceHash } = await accountByToken(
+        input.accountToken, input.deviceId);
+      fail(verifyPassword(input.currentPassword, account.password),
+        "Senha atual incorreta.", "unauthenticated");
+      const password = validPassword(input.password);
+      const result = await transact(accountPath(account.phone), current => {
+        if (!current ||
+            !accountOwnsSession(current, input.accountToken, deviceHash, now)) {
+          return undefined;
+        }
+        return { ...current, password: passwordRecord(password),
+          sessionHashes: [], devices: (current.devices || [])
+            .filter(entry => entry.hash === deviceHash),
+          failed: { count: 0, lockedUntil: null }, pendingLogin: null,
+          updatedAt: now };
+      });
+      fail(result.committed, "Sessão expirada.", "unauthenticated");
+      return issueAccountSession(result.value, input.deviceId,
+        { expressToken: input.expressToken });
+    }
+    if (operation === "logout") {
+      const { account } = await accountByToken(
+        input.accountToken, input.deviceId);
+      await transact(accountPath(account.phone), current => current
+        ? { ...current, sessionHashes: (current.sessionHashes || [])
+          .filter(entry => entry.hash !== sha256(input.accountToken)) }
+        : undefined);
+      return { loggedOut: true };
+    }
+    if (operation === "delete") {
+      const { account } = await accountByToken(
+        input.accountToken, input.deviceId);
+      fail(verifyPassword(input.password, account.password),
+        "Senha incorreta. A conta não foi apagada.", "unauthenticated");
+      for (const store of account.stores || []) {
+        const profile = await read(
+          `shopCustomers/${store.storeUid}/${store.id}`);
+        if (profile?.phone === account.phone &&
+            profile.recoveryBinding === account.binding) {
+          await deleteProfile(store.storeUid, profile, "account-deleted");
+        }
+      }
+      await saveCrossConsent({ phone: account.phone, name: "",
+        granted: false, revoke: true, source: "account-deleted",
+        accountProof: true }).catch(() => {});
+      await db.ref().update({
+        [accountPath(account.phone)]: null,
+        [`shopExpressCustomers/${phoneHash(account.phone)}`]: null,
+      });
+      return { deleted: true,
+        message: "Conta apagada. Pedidos encerrados ficaram anonimizados." };
+    }
+    fail(false, "Operação de conta inválida.", "invalid-argument");
+  }
+  async function linkAccountOrderStore(account, storeUid, slug, customerId,
+      address) {
+    const now = clock();
+    await transact(accountPath(account.phone), current => {
+      if (!current) return undefined;
+      const stores = [...(current.stores || [])];
+      if (!stores.some(store => store.storeUid === storeUid)) {
+        stores.push({ storeUid, id: customerId, slug });
+      }
+      return { ...current, stores, lastSourceSlug: slug,
+        addresses: address
+          ? mergeAddress(current.addresses, address, { now })
+          : current.addresses,
+        favoriteStores: [...new Set([slug,
+          ...(current.favoriteStores || [])])].slice(0, 30),
+        lastSeenAt: now, updatedAt: now };
+    }).catch(() => {});
+  }
+
   // Chamado pelo createOrder depois que o pedido foi gravado.
   // Cliente unificado na plataforma (2026-12-26): o checkout não
   // pergunta consentimentos. Sem customerConsent explícito, nada é
   // criado, renovado ou revogado — só se reaproveita a escolha já
   // feita no Meu perfil/conta Express, provada pelo token do aparelho
   // (telefone sozinho nunca libera). Marketing não renova por pedido.
-  async function recordOrderCustomer({ storeUid, slug, order, consentInput, channel, customerToken, expressToken, addressInput = {} }) {
+  async function recordOrderCustomer({ storeUid, slug, order, consentInput, channel, customerToken, expressToken, accountToken, accountDeviceId, addressInput = {} }) {
     let consent = parseConsent(consentInput);
     const now = clock();
     const phone = order.customer.phone;
     const id = customerIdFor(storeUid, phone);
     const source = channel || order.channel || "link";
     const existing = await read(`shopCustomers/${storeUid}/${id}`);
+    let account = null;
+    if (accountToken) {
+      try {
+        const session = await accountByToken(accountToken, accountDeviceId);
+        if (session.account.phone === phone) account = session.account;
+      } catch { /* sessão inválida não bloqueia o pedido */ }
+    }
+    if (!consent?.explicit && account) {
+      const acceptedAt = account.consent?.acceptedAt || account.createdAt || now;
+      const accountChoices = accountConsent(account.consent);
+      const reuseRevokedAt = consentOf(existing, "reuse").revokedAt || 0;
+      consent = {
+        explicit: true, derivedFromProfile: true, derivedFromAccount: true,
+        acceptedAt,
+        reuse: accountChoices.reuse && reuseRevokedAt <= acceptedAt,
+        storeOffers: accountChoices.storeOffers &&
+          acceptedAt + OFFERS_TTL_MS > now &&
+          !(consentOf(existing, "storeOffers").revokedAt > acceptedAt),
+        expressOffers: accountChoices.expressOffers &&
+          acceptedAt + OFFERS_TTL_MS > now,
+        crossStore: accountChoices.crossStore &&
+          acceptedAt + CROSS_TTL_MS > now,
+        crossStoreRevoke: false,
+      };
+      if (consent.expressOffers) await ensureAccountExpress(account);
+    }
     if (!consent?.explicit) {
       if (!existing || !owns(existing, customerToken, now) ||
           consentOf(existing, "reuse").granted !== true) return null;
@@ -370,12 +932,14 @@ function createCustomerBase(deps) {
         crossStoreRevoke: false,
       };
     }
-    const localAccess = !existing || owns(existing, customerToken, now);
+    const localAccess = !existing || owns(existing, customerToken, now) ||
+      Boolean(account);
     const express = consent.derivedFromProfile
       ? { granted: consent.expressOffers }
       : localAccess ? await saveExpressConsent({
         phone, name: order.customer.name, granted: consent.expressOffers,
         source, slug, storeUid, recognized: Boolean(existing),
+        accountProof: Boolean(account),
       }) : { granted: false };
     // Retirada não tem endereço de entrega: nada a guardar/sugerir.
     const orderAddress = order.fulfillment === "pickup" ||
@@ -390,7 +954,7 @@ function createCustomerBase(deps) {
           phone, name: order.customer.name, granted: consent.crossStore,
           revoke: consent.crossStoreRevoke, source, slug,
           address: orderAddress, makePrimary: addressInput.makePrimary === true,
-          channel, expressToken,
+          channel, expressToken, accountProof: Boolean(account),
         })
       : { granted: consent.crossStore === true, saved: false };
     const anyStoreConsent = consent.reuse || consent.storeOffers;
@@ -405,7 +969,9 @@ function createCustomerBase(deps) {
     let token = null;
     const { value: profile, committed } = await transact(
       `shopCustomers/${storeUid}/${id}`, current => {
-        if (current && !owns(current, customerToken, now)) return undefined;
+        if (current && !owns(current, customerToken, now) && !account) {
+          return undefined;
+        }
         const base = current || {
           id, storeUid, createdAt: now, firstSeenAt: now,
           origin: order.origin || "direto", addresses: [], favorites: [],
@@ -418,14 +984,30 @@ function createCustomerBase(deps) {
         next.lastSeenAt = now;
         next.updatedAt = now;
         next.lastOrigin = order.origin || "direto";
-        next.consents = consent.derivedFromProfile
-          ? { ...(base.consents || {}) }
-          : {
-            reuse: consentRecord(consent.reuse, base.consents?.reuse, now, source),
-            storeOffers: consentRecord(consent.storeOffers,
-              base.consents?.storeOffers, now, source),
+        if (consent.derivedFromAccount) {
+          const recordFor = (name, granted) => {
+            const previous = base.consents?.[name];
+            if (previous && (previous.granted === granted ||
+                (previous.revokedAt || 0) > (consent.acceptedAt || 0))) {
+              return previous;
+            }
+            return consentRecord(granted, previous, now, "account");
           };
+          next.consents = {
+            reuse: recordFor("reuse", consent.reuse),
+            storeOffers: recordFor("storeOffers", consent.storeOffers),
+          };
+        } else {
+          next.consents = consent.derivedFromProfile
+            ? { ...(base.consents || {}) }
+            : {
+              reuse: consentRecord(consent.reuse, base.consents?.reuse, now, source),
+              storeOffers: consentRecord(consent.storeOffers,
+                base.consents?.storeOffers, now, source),
+            };
+        }
         next.optOutAt = consent.storeOffers ? null : (base.optOutAt || null);
+        if (account && consent.reuse) next.recoveryBinding = account.binding;
         if (consent.reuse) {
           next.addresses = orderAddress
             ? mergeAddress(base.addresses, orderAddress,
@@ -508,8 +1090,11 @@ function createCustomerBase(deps) {
     if (!consent.reuse && purgeLoyalty) {
       await purgeLoyalty(storeUid, id).catch(() => {});
     }
+    if (account && consent.reuse) {
+      await linkAccountOrderStore(account, storeUid, slug, id, orderAddress);
+    }
     return {
-      saved: Boolean(profile),
+      saved: Boolean(profile), accountLinked: Boolean(account),
       crossStore: cross,
       customerId: id,
       ...(token ? { customerToken: token, tokenExpiresAt: now + TOKEN_TTL_MS } : {}),
@@ -528,7 +1113,16 @@ function createCustomerBase(deps) {
     const { storeUid, storefront } = await storefrontBySlug(slug);
     const now = clock();
     let profile = null;
-    if (input.customerToken) {
+    let account = null;
+    if (input.accountToken) {
+      const session = await accountByToken(
+        input.accountToken, input.accountDeviceId);
+      account = session.account;
+      const candidate = await read(
+        `shopCustomers/${storeUid}/${customerIdFor(storeUid, account.phone)}`);
+      if (candidate?.phone === account.phone) profile = candidate;
+    }
+    if (!profile && input.customerToken) {
       const token = text(input.customerToken, 200, true);
       const [key, secret] = token.split(".");
       if (secret && /^cust_[a-f0-9]{32}$/.test(key)) {
@@ -539,20 +1133,25 @@ function createCustomerBase(deps) {
         const all = await read(`shopCustomers/${storeUid}`) || {};
         profile = Object.values(all).find(item => owns(item, token, now)) || null;
       }
-      fail(profile, "Sessão do cliente expirada.", "permission-denied");
-    } else {
+      fail(profile || account, "Sessão do cliente expirada.",
+        "permission-denied");
+    } else if (!account) {
       fail(false, "Use a sessão do cliente neste aparelho.", "permission-denied");
     }
     if (profile && (profile.lastSeenAt || profile.createdAt) + PROFILE_TTL_MS <= now) {
       await deleteProfile(storeUid, profile, "retention-expired");
       profile = null;
     }
-    const express = profile
-      ? await read(`shopExpressCustomers/${phoneHash(profile.phone)}`) : null;
-    const shared = profile && input.expressToken ? await read(crossPath(profile.phone)) : null;
-    const cross = owns(shared, input.expressToken, now) ? shared : null;
-    return { storeUid, storefront, profile, cross, now,
-      express: sameOrigin(express, storeUid, slug) ? express : null };
+    const phone = profile?.phone || account?.phone;
+    const express = phone
+      ? await read(`shopExpressCustomers/${phoneHash(phone)}`) : null;
+    const shared = phone && (input.expressToken || account)
+      ? await read(crossPath(phone)) : null;
+    const cross = owns(shared, input.expressToken, now) ||
+      (account && shared?.phone === account.phone) ? shared : null;
+    return { storeUid, storefront, profile, cross, now, account,
+      express: account || sameOrigin(express, storeUid, slug)
+        ? express : null };
   }
 
   const audience = ["new", "second", "regular", "inactive30", "inactive60", "inactive90"];
@@ -590,10 +1189,11 @@ function createCustomerBase(deps) {
   }
 
   async function appOffers(input = {}) {
-    const { storeUid, profile, now } = await profileByProof(input);
+    const { storeUid, profile, now, account } = await profileByProof(input);
     fail(profile && typeof input.enabled === "boolean", "Escolha inválida.", "invalid-argument");
     const result = await transact(`shopCustomers/${storeUid}/${profile.id}`, current =>
-      owns(current, input.customerToken, now) ? { ...current,
+      owns(current, input.customerToken, now) ||
+        (account && current?.phone === account.phone) ? { ...current,
         inAppOffers: { granted: input.enabled, at: now, expiresAt: input.enabled ? now + OFFERS_TTL_MS : now,
           version: 1 } } : undefined);
     fail(result.committed, "Sessão expirada.", "permission-denied");
@@ -601,7 +1201,7 @@ function createCustomerBase(deps) {
   }
 
   async function customerProfile(input = {}) {
-    const { storeUid, storefront, profile, express, cross, now } =
+    const { storeUid, storefront, profile, express, cross, now, account } =
       await profileByProof(input);
     // Promoções/cupons vigentes desta loja para o Meu perfil (só com
     // a mesma prova segura do perfil; código é o da loja, sem dados
@@ -629,6 +1229,7 @@ function createCustomerBase(deps) {
         ? await loyaltyView({ storeUid, storefront, profile }).catch(() => null)
         : null,
       store: { slug: storefront.slug, name: storefront.name },
+      account: publicAccount(account),
       profile: publicProfile(profile, now),
       expressOffers: {
         granted: Boolean(express?.consent?.granted && !express.optOutAt &&
@@ -666,12 +1267,13 @@ function createCustomerBase(deps) {
   }
 
   async function updateCustomerProfile(input = {}) {
-    const { storeUid, profile, now } = await profileByProof(input);
+    const { storeUid, profile, now, account } = await profileByProof(input);
     fail(profile, "Cliente ainda não guardado nesta loja.", "not-found");
     const consent = parseConsent(input.consent);
     const { value, committed } = await transact(
       `shopCustomers/${storeUid}/${profile.id}`, current => {
-        if (!owns(current, input.customerToken, now)) return undefined;
+        if (!owns(current, input.customerToken, now) &&
+            !(account && current?.phone === account.phone)) return undefined;
         const next = { ...current, updatedAt: now, lastSeenAt: now };
         if (input.name !== undefined) next.name = text(input.name, 120, true);
         if (input.addresses !== undefined) next.addresses = validAddresses(input.addresses);
@@ -713,7 +1315,8 @@ function createCustomerBase(deps) {
     if (consent?.explicit) {
       await saveExpressConsent({
         phone: profile.phone, name: value.name, granted: consent.expressOffers,
-        source: "profile", slug: input.slug || input.code, storeUid, recognized: true,
+        source: "profile", slug: input.slug || input.code, storeUid,
+        recognized: true, accountProof: Boolean(account),
       });
     }
     if (consent?.explicit && !consent.reuse && purgeLoyalty) {
@@ -766,6 +1369,19 @@ function createCustomerBase(deps) {
 
   async function expressSession(input) {
     const now = clock();
+    if (input.accountToken) {
+      const { account } = await accountByToken(
+        input.accountToken, input.accountDeviceId);
+      let record = await read(crossPath(account.phone));
+      if (!record && accountConsent(account.consent).crossStore) {
+        await ensureAccountCross(account,
+          { expressToken: input.expressToken });
+        record = await read(crossPath(account.phone));
+      }
+      fail(record && record.phone === account.phone,
+        "Uso entre lojas desativado.", "permission-denied");
+      return { record, now, account };
+    }
     fail(input.expressToken, "Telefone sozinho não libera dados. Use a sessão Express.", "permission-denied");
     const token = text(input.expressToken, 200, true);
     // Sessões novas consultam uma única chave. Compatibilidade com sessões antigas.
@@ -878,20 +1494,28 @@ function createCustomerBase(deps) {
   }
 
   async function enableExpressProfile(input = {}) {
-    const { profile, storefront } = await profileByProof(input);
-    fail(profile && input.crossStore === true, "Confirme o uso entre lojas.", "failed-precondition");
-    const primary = normalizeAddresses(profile.addresses)[0];
+    const { profile, storefront, account } = await profileByProof(input);
+    fail((profile || account) && input.crossStore === true, "Confirme o uso entre lojas.", "failed-precondition");
+    const primary = normalizeAddresses(
+      profile?.addresses || account?.addresses)[0];
     const result = await saveCrossConsent({
-      phone: profile.phone, name: profile.name, granted: true, source: "profile",
+      phone: profile?.phone || account.phone,
+      name: profile?.name || account.name, granted: true, source: "profile",
       slug: storefront.slug, address: primary, makePrimary: true, channel: "link",
-      expressToken: input.expressToken,
+      expressToken: input.expressToken, accountProof: Boolean(account),
     });
+    if (account) {
+      await transact(accountPath(account.phone), current => current
+        ? { ...current, consent: { ...accountConsent(current.consent),
+          crossStore: true, version: CONSENT_VERSION }, updatedAt: clock() }
+        : undefined);
+    }
     fail(result.expressToken, "Use o aparelho que já tem a sessão Express.", "failed-precondition");
     return result;
   }
 
   async function expressProfile(input = {}, edit = false) {
-    const { record, now } = await expressSession(input);
+    const { record, now, account } = await expressSession(input);
     fail(crossActive(record, now), "Consentimento expirado.", "permission-denied");
     let profile = record;
     if (edit) {
@@ -909,10 +1533,21 @@ function createCustomerBase(deps) {
           changes.addresses[0]?.id || null;
       }
       const result = await transact(crossPath(record.phone), current =>
-        owns(current, input.expressToken, now) && crossActive(current, now)
+        (owns(current, input.expressToken, now) ||
+          (account && current?.phone === account.phone)) &&
+          crossActive(current, now)
           ? { ...current, ...changes, updatedAt: now } : undefined);
       fail(result.committed, "Sessão expirada.", "permission-denied");
       profile = result.value;
+      if (account) {
+        await transact(accountPath(account.phone), current => current
+          ? { ...current,
+            ...(changes.name ? { name: changes.name } : {}),
+            ...(changes.addresses ? { addresses: changes.addresses } : {}),
+            ...(changes.favoriteStores
+              ? { favoriteStores: changes.favoriteStores } : {}),
+            updatedAt: now } : undefined);
+      }
     }
     return { name: profile.name, phone: profile.phone, favorites: profile.favoriteStores || [], ...publicCross(profile, now) };
   }
@@ -941,10 +1576,15 @@ function createCustomerBase(deps) {
   // Revogação direta do reaproveitamento entre lojas, com a mesma prova
   // da sugestão. Apaga endereços e tokens do cofre Express.
   async function revokeCrossStore(input = {}) {
-    const { record } = await expressSession(input);
+    const { record, account } = await expressSession(input);
     const result = await saveCrossConsent({ phone: record.phone, name: "", granted: false, revoke: true,
-      source: "revoke", expressToken: input.expressToken });
+      source: "revoke", expressToken: input.expressToken,
+      accountProof: Boolean(account) });
     fail(result.revoked, "Sessão expirada.", "permission-denied");
+    await transact(accountPath(record.phone), current => current
+      ? { ...current, consent: { ...accountConsent(current.consent),
+        crossStore: false, version: CONSENT_VERSION }, updatedAt: clock() }
+      : undefined);
     return { revoked: true,
       message: "Reaproveitamento entre lojas revogado. Seus endereços guardados na Express foram apagados; cada loja mantém só o que você permitiu nela." };
   }
@@ -975,7 +1615,8 @@ function createCustomerBase(deps) {
 
   return {
     CONSENT_TEXTS, CONSENT_VERSION, parseConsent, recordOrderCustomer,
-    profileByProof, customerIdFor, deliveryAccount, campaign, appOffers,
+    profileByProof, customerIdFor, deliveryAccount, customerAccount,
+    campaign, appOffers,
     customerProfile, updateCustomerProfile, deleteCustomerProfile,
     exportCustomerData, crossStoreSuggestion, revokeCrossStore, expressProfile, enableExpressProfile,
     listCustomers, exportCustomers: privateContacts, recordCustomerOutreach: privateContacts,
