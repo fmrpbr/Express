@@ -568,3 +568,111 @@ test("financeiro: separa taxa absorvida da repassada sem duplicar custo de retor
   assert.equal(t.passed,300);
   assert.equal(t.drawer,0);
 });
+
+const employee = {uid:"func1",token:{email:"equipe@example.invalid"}};
+async function inviteTeam(shop,role) {
+  const owner = (action,input={}) => shop(auth,{action,input});
+  const staff = (action,input={}) => shop(employee,{action,input:{slug:"loja-exemplo",...input}});
+  const invitation = await owner("teamInvite",{role,revision:0,email:employee.token.email,name:"Equipe"});
+  const {members} = await owner("teamList");
+  return {owner,staff,invitation,id:members[0].id};
+}
+test("equipe: convite individual de uso único, revisão, troca de função e revogação",async()=>{
+  const {shop,data} = setup();
+  const {owner,staff,invitation,id} = await inviteTeam(shop,"kitchen");
+  assert.equal(JSON.stringify(data).includes(invitation.token),false);
+  assert.equal(JSON.stringify(await owner("teamList")).includes(invitation.token),false);
+  await assert.rejects(shop({uid:"outro",token:{email:"outro@example.invalid"}},{action:"teamAccept",input:invitation}),/Convite/);
+  await staff("teamAccept",invitation);
+  await assert.rejects(staff("teamAccept",invitation),/Convite/);
+  await assert.rejects(owner("teamRole",{id,role:"manager",revision:1}),/mudou/);
+  await owner("teamRole",{id,role:"manager",revision:2});
+  assert.equal((await staff("teamDesk")).role,"Gerente");
+  await owner("teamRevoke",{id,revision:3});
+  await assert.rejects(staff("teamDesk"),/indisponível/);
+  assert.equal((await owner("teamList")).history.length,4);
+});
+test("equipe: cozinha recebe apenas dados de preparo e não chama motoboy",async()=>{
+  const {shop,data} = setup();
+  data.storefronts.loja1.paymentConfig.cash = {enabled:true};
+  const {staff,invitation} = await inviteTeam(shop,"kitchen");
+  await staff("teamAccept",invitation);
+  const order = await shop(null,{action:"createOrder",input:base({fulfillment:"delivery",paymentMethod:"cash"})});
+  const view = await staff("teamDesk");
+  assert.equal(view.orders.length,1);
+  assert.doesNotMatch(JSON.stringify(view),/priceCents|customer|stockToken|costCents|phone|totalCents|27999990001/);
+  assert.equal(view.orders[0].total,undefined);
+  const step = step => staff("teamOrder",{orderId:order.id,step,callCourier:true});
+  await assert.rejects(step("confirmOnDeliveryPayment"),/permitida/);
+  await step("markPreparing");
+  await step("markReady");
+  const stored = data.shopOrders[order.id];
+  assert.equal(stored.status,"ready");
+  assert.equal(stored.deliveryOrderId,null);
+  assert.equal(stored.teamActions.markReady.uid,employee.uid);
+  await assert.rejects(staff("teamList"),/Perfil/);
+  await assert.rejects(staff("financeReport"),/Perfil/);
+  await assert.rejects(staff("teamStock",{id:"prod1"}),/Sem acesso/);
+});
+test("equipe: estoquista ajusta só o saldo e não consulta custos ou pedidos",async()=>{
+  const {shop,inventory} = await stocked();
+  const {staff,invitation} = await inviteTeam(shop,"inventory");
+  await staff("teamAccept",invitation);
+  const view = await staff("teamDesk");
+  assert.equal(view.orders,undefined);
+  assert.equal(view.stock[0].costCents,undefined);
+  await staff("teamStock",{id:"prod1",quantity:8,revision:1,costCents:9999});
+  assert.equal(inventory().items.prod1.costCents,1175);
+  assert.equal(inventory().items.prod1.quantity,8);
+  await assert.rejects(staff("teamStock",{id:"prod1",quantity:10,revision:1}),/Saldo alterado/);
+});
+test("equipe: caixa confirma dinheiro na retirada sem acesso de proprietário; Pix MP não é manual",async()=>{
+  const {shop,order,data} = await stocked(4);
+  const {staff,invitation} = await inviteTeam(shop,"cashier");
+  await staff("teamAccept",invitation);
+  const pix = await order({paymentMethod:"pix",requestId:"req-pix-equipe"});
+  assert.equal((await staff("teamDesk")).orders.length,0);
+  await assert.rejects(staff("teamOrder",{step:"confirmPix",orderId:pix.id}),/permitida/);
+  const {id:orderId} = await order({requestId:"req-dinheiro-equipe"});
+  await shop(auth,{action:"markReady",input:{orderId}});
+  assert.equal((await staff("teamDesk")).orders[0].total,5000);
+  await staff("teamOrder",{step:"markPickedUp",orderId});
+  assert.equal(data.shopOrders[orderId].pickedUpBy,employee.uid);
+  assert.equal(data.shopOrders[orderId].payment.confirmedBy,employee.uid);
+  await assert.rejects(staff("myStore"),/Perfil/);
+});
+test("equipe: convite vencido não cria vínculo e loja bloqueada não concede acesso",async()=>{
+  const {shop,data} = setup();
+  const {staff,invitation,id} = await inviteTeam(shop,"attendant");
+  data.shopTeam.loja1.members[id].expires = NOW;
+  await assert.rejects(staff("teamAccept",invitation),/Convite/);
+  data.storefronts.loja1.approvalStatus = "blocked";
+  await assert.rejects(staff("teamDesk"),/bloqueada/);
+});
+test("equipe: atendente não baixa dinheiro na retirada nem opera pedidos de outra loja",async()=>{
+  const {shop,order,data} = await stocked();
+  const {staff,invitation} = await inviteTeam(shop,"attendant");
+  await staff("teamAccept",invitation);
+  const {id:orderId} = await order();
+  data.shopOrders.outra = {...data.shopOrders[orderId],id:"outra",storeUid:"outraLoja"};
+  await assert.rejects(staff("teamOrder",{orderId:"outra",step:"markPreparing"}),/permitida/);
+  assert.equal((await staff("teamDesk")).orders.length,1);
+  await shop(auth,{action:"markReady",input:{orderId}});
+  await assert.rejects(staff("teamOrder",{step:"markPickedUp",orderId}),/permitida/);
+  await shop(auth,{action:"confirmOnDeliveryPayment",input:{orderId}});
+  await staff("teamOrder",{step:"markPickedUp",orderId});
+  assert.equal(data.shopOrders[orderId].status,"completed");
+  assert.equal(data.shopOrders.outra.status,"confirmed");
+});
+test("equipe: limite do gerente e invalidação de convite cancelado",async()=>{
+  const {shop} = setup();
+  const {staff,owner,invitation,id} = await inviteTeam(shop,"manager");
+  await owner("teamRevoke",{id,revision:1});
+  await assert.rejects(staff("teamAccept",invitation),/Convite/);
+  const fresh = await owner("teamInvite",{role:"manager",revision:2,email:employee.token.email,name:"Gerência"});
+  await staff("teamAccept",fresh);
+  assert.ok((await staff("teamDesk")).stock);
+  await assert.rejects(staff("teamInvite",{revision:4,role:"manager"}),/Perfil/);
+  await assert.rejects(staff("adminSubscriptions"),/administrador/);
+  await assert.rejects(staff("financeReport"),/Perfil/);
+});
