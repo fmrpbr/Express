@@ -571,3 +571,29 @@ test("recuperação de uma loja só após vínculo das duas sessões e até revo
     input: { slug, customerToken, consent: consent({ reuse: false }) } });
   assert.deepEqual((await account("restore")).stores, []);
 });
+
+test("Operação separa Pix, prazos e janelas de vendas sem expor cadastros", async () => {
+  const {shop,data} = setup();
+  const day = 86400000, minute = 60000;
+  const add = (status, fields={}) => ({storeUid:"loja1", status, createdAt:NOW-day,
+    totalCents:500, customer:{name:"privado"}, prepMinutes:10, ...fields});
+  data.shopOrders = {
+    a:add("completed",{createdAt:NOW-60*day}),
+    b:add("completed",{createdAt:NOW-30*day,preparingAt:NOW-day,readyAt:NOW-day+10*minute}),
+    c:add("ready",{preparingAt:NOW-12*minute,readyAt:NOW}),
+    d:add("preparing",{preparingAt:NOW-11*minute}),
+    e:add("confirmed",{scheduledFor:NOW+day}), f:add("confirmed"),
+    g:add("expired",{pixStatus:"expired"}), h:add("expired",{pixStatus:"expired",pixReportedAt:NOW-day}),
+    i:add("awaiting_confirmation",{pixReportedAt:NOW-5*minute}),
+    j:add("completed",{createdAt:NOW-60*day-1}), k:add("completed",{storeUid:"outra"}),
+    l:add("completed",{createdAt:NOW+1})
+  };
+  const request = {action:"adminStoreSales",input:{storeUid:"loja1",operations:true}};
+  await assert.rejects(shop({uid:"loja1"},request),/administrador/);
+  const stats = await shop({uid:"adm",token:{admin:true}},request);
+  assert.deepEqual(stats.ops,{at:NOW,previousGross:500,measured:2,late:1,overdue:1,
+    waiting:1,expired:1,reportedExpired:1,pendingPix:1});
+  assert.equal(stats.orders,8);
+  assert.equal(stats.grossCents,2500);
+  assert.ok(!JSON.stringify(stats).includes("privado"));
+});
