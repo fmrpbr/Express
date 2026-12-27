@@ -365,12 +365,14 @@ exports.onCourierAvailabilityChanged = onValueWritten({ ref: "/courierPresence/{
   await db.ref().transaction(state => state === null ? {} : queueLowAvailability(state, now) ? state : undefined, undefined, false);
 });
 
+const { queuePaymentReminders } = require("./courier-payments");
 exports.processPushReminders = onSchedule({ schedule: "every 5 minutes", secrets: pushSecrets }, async () => {
   const now=Date.now();
   await db.ref().transaction(state => {
     if (state === null) return null;
     const pruned = pruneExpressRoutes(state, now);
-    return queueLowAvailability(state, now) ? state : pruned;
+    const reminded = queuePaymentReminders(state, now) > 0;
+    return queueLowAvailability(state, now) || reminded ? state : pruned;
   }, undefined, false);
   await activateTariffs(db,now);
   await releaseDueReturns(db,now);

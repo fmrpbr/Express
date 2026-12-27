@@ -485,6 +485,52 @@ function applyCommand(original, auth, command, context) {
     if (input.enabled) fail(Object.values(state.storeOrders?.[uid] || {}).some(item => item.courierId === target && item.status === 'done' && City.approvedIn(courierProfile,City.cityForOrder(item))), 'Favorite um motoboy do seu histórico de entregas.');
     put(state, `storeFavorites/${uid}/${target}`, input.enabled ? { name: courierProfile.name, addedAt:now } : null);
   }
+  else if (action === "reportCourierPayments" || action === "confirmCourierPayments") {
+    // Conta acumulada do motoboy: lojista paga (Pix/dinheiro) e informa o
+    // lote; a confirmação é solicitada ao motoboy no mesmo momento.
+    const reporting = action === "reportCourierPayments";
+    fail(who?.role === (reporting ? "store" : "courier"),
+      reporting ? "Somente o lojista informa o pagamento." : "Somente o motoboy confirma o recebimento.", "permission-denied");
+    fail(Array.isArray(input.orderIds) && input.orderIds.length >= 1 && input.orderIds.length <= 200,
+      "Selecione as corridas do pagamento.", "invalid-argument");
+    const method = reporting ? (input.method === "cash" ? "cash" : "pix") : null;
+    const ids = [...new Set(input.orderIds.map(value => key(value, "Pedido")))];
+    let counterpart = null, cents = 0, changed = 0;
+    for (const orderId of ids) {
+      const item = state.orders?.[orderId];
+      fail(item && item.status === "done", "Corrida não concluída ou não encontrada.", "not-found");
+      fail(reporting ? item.storeId === uid : item.courierId === uid,
+        reporting ? "Pedido de outra loja." : "Corrida de outro motoboy.", "permission-denied");
+      const other = reporting ? item.courierId : item.storeId;
+      if (counterpart === null) counterpart = other;
+      fail(other === counterpart, "Pague um motoboy por vez.", "invalid-argument");
+      const before = structuredClone(item);
+      const status = paymentState(item);
+      if (reporting && status === "pending") {
+        const pix = item.paymentPix || state.profiles?.couriers?.[item.courierId]?.pix;
+        if (pix) item.paymentPix = { ...pix };
+        Object.assign(item, { paid: false, paymentStatus: "reported", paymentSchemaVersion: 2,
+          paymentReportedBy: uid, paymentReportedAt: now, paymentReportedMethod: method });
+      } else if (!reporting && status === "reported") {
+        Object.assign(item, { paid: true, paymentStatus: "confirmed", paymentSchemaVersion: 2,
+          paymentConfirmedBy: uid, paymentConfirmedAt: now });
+      } else continue; // já informado/confirmado: repetição não duplica
+      item.revision = Number(item.revision || 0) + 1;
+      item.updatedAt = now; item.lastActorUid = uid;
+      projectOrder(state, orderId, item, before, now);
+      put(state, `orderEvents/${orderId}/${uid}_${requestId}`, {
+        action: reporting ? "report-payment" : "confirm-payment", actorUid: uid, at: now, revision: item.revision });
+      cents += Math.round(Number(item.fee || 0) * 100);
+      changed++;
+    }
+    if (changed && counterpart) {
+      put(state, `pushUpdates/courier_payments_${uid}_${requestId}`, {
+        action: reporting ? "report-courier-payments" : "confirm-courier-payments",
+        count: changed, amount: cents / 100, ...(method && { method }),
+        recipients: [counterpart], createdAt: now });
+    }
+    result = { ok: true, changed, amount: cents / 100 };
+  }
   else if (action === "mergeManualCustomer") {
     store();
     ManualCustomers.merge(state, uid, id, order, now, put, fail);
@@ -934,7 +980,7 @@ function applyCommand(original, auth, command, context) {
         if (paymentAction === "report-payment" && status === "pending") {
           const pix = order.paymentPix || state.profiles?.couriers?.[order.courierId]?.pix;
           if (pix) order.paymentPix = { ...pix };
-          Object.assign(order, { paid: false, paymentStatus: "reported", paymentSchemaVersion: 2, paymentReportedBy: uid, paymentReportedAt: now });
+          Object.assign(order, { paid: false, paymentStatus: "reported", paymentSchemaVersion: 2, paymentReportedBy: uid, paymentReportedAt: now, paymentReportedMethod: input.method === "cash" ? "cash" : "pix" });
         } else if (paymentAction === "confirm-payment" && status !== "confirmed") {
           const cashReceived = action === "confirm-payment" && input.method === "cash";
           fail(cashReceived ? status === "pending" : status === "reported",
