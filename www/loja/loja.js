@@ -5632,10 +5632,8 @@ async function signOutDash() {
   shopDemoChosen = false;
   const fb = initFirebase();
   try { if (fb) await fb.signOut(fb.auth); } catch { /* sessão já encerrada */ }
-  resetDashToDemo();
-  setView(true);
-  showShopLogin();
-  toast("Você saiu da conta.");
+  // Sair volta para a Central (login único do lojista), nunca para a demo.
+  location.replace("/central/");
 }
 
 /* Estado vazio do modo real: nenhum dado da demonstração aparece
