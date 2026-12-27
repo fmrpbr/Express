@@ -74,6 +74,7 @@ let storeDeliveryDiscount = { type: "none", value: 0, minOrderCents: 0 };
 /* Retirada/pagamento escolhidos no fechamento + última cotação do
  * servidor (quoteCart) para cupom/taxa exatos antes de fechar. */
 let checkoutFulfillment = "delivery";
+let pendingConsent = null; // aceite único do cadastro rápido, vai no pedido
 let checkoutPaymentMethod = "pix";
 let lastQuote = null; // { key, quote }
 let quoteTimer = null;
@@ -455,6 +456,21 @@ function syncCheckoutOptions() {
   if (pickupRow) pickupRow.hidden = !pickup.enabled;
   const pickupToggle = $("#pickup-toggle");
   if (pickupToggle) pickupToggle.checked = checkoutFulfillment === "pickup";
+  document.querySelectorAll("[data-cart-fulfillment]").forEach((btn) => {
+    const isPickupBtn = btn.dataset.cartFulfillment === "pickup";
+    btn.setAttribute("aria-pressed",
+      String(checkoutFulfillment === btn.dataset.cartFulfillment));
+    btn.disabled = isPickupBtn && !pickup.enabled;
+    btn.title = isPickupBtn && !pickup.enabled
+      ? "Esta loja não oferece retirada no local" : "";
+  });
+  const switchNote = $("#cart-fulfillment-note");
+  if (switchNote) switchNote.textContent = checkoutFulfillment === "pickup"
+    ? `Retirada no local, sem taxa de entrega${pickup.minutes ? ` · pronto em ~${pickup.minutes} min` : ""}.`
+    : pickup.enabled ? "Entrega com motoboy Express; a taxa é confirmada pelo bairro."
+      : "Esta loja trabalha só com entrega.";
+  const registerAddress = $("#register-address");
+  if (registerAddress) registerAddress.hidden = checkoutFulfillment === "pickup";
   const deliverRow = $("#deliver-to-row");
   if (deliverRow) deliverRow.hidden = checkoutFulfillment === "pickup";
   renderDeliverTo();
@@ -845,13 +861,14 @@ $("#builder-add").addEventListener("click", () => {
 
 function openSheet(step) {
   $("#sheet-backdrop").hidden = false; $("#checkout").hidden = false;
-  ["cart", "checkout", "address", "pix", "track"].forEach((s) => { $("#step-" + s).hidden = s !== step; });
-  $("#sheet-title").textContent = step === "cart" ? "Carrinho"
+  ["cart", "register", "checkout", "address", "pix", "track"].forEach((s) => { $("#step-" + s).hidden = s !== step; });
+  $("#sheet-title").textContent = step === "cart" ? "Sua sacola"
+    : step === "register" ? "Cadastro rápido"
     : step === "checkout" ? "Finalizar pedido"
     : step === "address" ? "Entregar em"
     : step === "pix" ? "Pagar com Pix" : "Acompanhar pedido";
   $("#checkout").scrollTop = 0;
-  if (["cart", "checkout", "address"].includes(step)) { syncCheckoutOptions(); renderCart(); }
+  if (["cart", "register", "checkout", "address"].includes(step)) { syncCheckoutOptions(); renderCart(); }
   $("#sheet-close").focus();
 }
 function closeSheet() {
@@ -5769,10 +5786,91 @@ $("#dashboard-store-btn")?.addEventListener("click", () => {
   if (dash?.mode === "real" && !dash.adminOnly) setDashSection("pedidos");
 });
 $("#search").addEventListener("input", renderCatalog);
+/* Cadastro rápido (Fabio, 2026-12-26): sem registro, Continuar na
+ * sacola abre nome/celular/endereço (só entrega) + termos com um
+ * único botão de aceite englobando tudo; aceitou, volta para a
+ * sacola para finalizar. Sem SMS e sem conta Google por enquanto.
+ * Quem já tem cadastro (perfil salvo ou aceite já feito com contato
+ * preenchido) não vê cadastro de novo. */
+function customerRegistered() {
+  const form = $("#delivery-form");
+  const filled = Boolean(String(form?.elements?.nome?.value || "").trim() &&
+    String(form?.elements?.telefone?.value || "").replace(/\D/g, "").length >= 10);
+  return filled && (contactSaved || consentChosen || Boolean(pendingConsent));
+}
+function syncRegisterZone() {
+  const source = $("#bairro"), target = $("#register-zone");
+  if (!source || !target) return;
+  const current = target.value || source.value;
+  target.innerHTML = source.innerHTML;
+  target.value = [...target.options].some((o) => o.value === current)
+    ? current : "";
+}
+function openRegister() {
+  const form = $("#delivery-form");
+  const get = (n) => String(form?.elements?.[n]?.value || "");
+  $("#register-name").value = get("nome");
+  $("#register-phone").value = get("telefone");
+  $("#register-street").value = get("rua");
+  $("#register-number").value = get("numero");
+  $("#register-neighborhood").value = get("bairroNome");
+  syncRegisterZone();
+  openSheet("register");
+  $("#register-name")?.focus({ preventScroll: true });
+}
+document.querySelectorAll("[data-cart-fulfillment]").forEach((btn) =>
+  btn.addEventListener("click", () => {
+    if (btn.disabled) return;
+    checkoutFulfillment = btn.dataset.cartFulfillment === "pickup"
+      ? "pickup" : "delivery";
+    lastQuote = null; syncCheckoutOptions(); renderCart();
+  }));
+$("#register-back")?.addEventListener("click", () => openSheet("cart"));
+$("#register-form")?.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = $("#register-name").value.trim();
+  const phone = $("#register-phone").value.trim();
+  if (!name || phone.replace(/\D/g, "").length < 10) {
+    toast("Informe seu nome e celular com DDD."); return;
+  }
+  const form = $("#delivery-form");
+  const set = (n, v) => { if (form?.elements?.[n]) form.elements[n].value = v; };
+  if (checkoutFulfillment === "delivery") {
+    const street = $("#register-street").value.trim();
+    const number = $("#register-number").value.trim();
+    const hood = $("#register-neighborhood").value.trim();
+    const zone = $("#register-zone").value;
+    if (!street || !number || !hood) {
+      toast("Informe rua, número e bairro para entregar."); return;
+    }
+    if (!zone) {
+      toast("Escolha a região de entrega. Se as taxas não carregarem, tente de novo em instantes.");
+      return;
+    }
+    set("rua", street); set("numero", number); set("bairroNome", hood);
+    if ($("#bairro")) $("#bairro").value = zone;
+    selectedAddressId = null;
+  }
+  set("nome", name); set("telefone", phone);
+  // Aceite único engloba tudo: guardar dados, ofertas da loja,
+  // ofertas Express e uso entre lojas. Vai explícito no pedido
+  // (customerConsent) e fica registrado neste aparelho; alterar ou
+  // apagar depois é no Meu perfil.
+  pendingConsent = { reuse: true, storeOffers: true,
+    expressOffers: true, crossStore: true };
+  contactSaved = true;
+  const slug = realStore?.slug;
+  if (slug) saveConsentChoice(slug, pendingConsent);
+  else consentChosen = true;
+  lastQuote = null;
+  toast("Cadastro feito. Confira a sacola e finalize.");
+  openSheet("cart");
+});
 $("#cart-bar").addEventListener("click", () => openSheet("cart"));
 $("#cart-continue")?.addEventListener("click", () => {
   if (cartTotals().count === 0) { toast("Adicione pelo menos um item."); return; }
   if (cartMinimum().missing) return addMoreProducts();
+  if (!customerRegistered()) { openRegister(); return; }
   openSheet("checkout");
   document.querySelector('#delivery-form [name="nome"]')?.focus({ preventScroll: true });
 });
@@ -6228,11 +6326,10 @@ async function createRealOrder(formEl) {
     addressLabel: String(data.get("addressLabelCustom") || "").trim() ||
       String(data.get("addressLabel") || "Outro"),
     addressMakePrimary: data.get("addressMakePrimary") === "on",
-    // Cliente unificado na plataforma (Fabio, 2026-12-26): o checkout
-    // não pergunta consentimentos. Sem customerConsent, o servidor só
-    // reaproveita a escolha já feita no Meu perfil/conta Express —
-    // nunca cria, renova marketing nem revoga nada a partir daqui.
-    consent: null,
+    // Aceite único do cadastro rápido vai explícito no pedido; sem
+    // ele (cliente já cadastrado), o servidor reaproveita a escolha
+    // já feita e nunca renova marketing nem revoga a partir daqui.
+    consent: pendingConsent,
   };
   if (form.scheduledFor && !Number.isFinite(form.scheduledFor)) {
     toast("Escolha uma data e hora válidas para o agendamento."); return;
