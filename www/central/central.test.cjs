@@ -10,7 +10,7 @@ test("lojista aprovado com loja Delivery vê as duas áreas ativas", () => {
     storefront: { approvalStatus: "approved" } });
   assert.equal(r.kind, "store");
   assert.deepEqual(r.cards.map((c) => [c.id, c.status, c.href]),
-    [["entregas", "Ativo", "../"], ["delivery", "Ativo", "../loja/"]]);
+    [["entregas", "Ativo", "../entregas/"], ["delivery", "Ativo", "../loja/"]]);
 });
 
 test("lojista só no Entregas vê Delivery como ativar, não como erro", () => {
@@ -26,7 +26,7 @@ test("lojista pendente não promete Delivery ativo", () => {
 });
 
 test("motoboy cai direto na área dele; admin vê as duas áreas", () => {
-  assert.equal(areasFor({ courier: {} }).redirect, "../");
+  assert.equal(areasFor({ courier: {} }).redirect, "../entregas/");
   assert.deepEqual(areasFor({ admin: true }).cards.map((c) => c.id),
     ["entregas", "delivery"]);
   assert.equal(areasFor({}).kind, "none");
@@ -43,4 +43,11 @@ test("página central: login único, sem seletor de perfil, noindex", () => {
   assert.match(html, /name="robots" content="noindex, nofollow"/);
   assert.doesNotMatch(html, /data-login-role|btn-login-store|btn-login-courier/);
   assert.match(html, /Dimension Solutions LTDA · CNPJ 67\.731\.179\/0001-28/);
+});
+
+test("raiz do site abre a central e painel Entregas fica em /entregas/", () => {
+  const build = fs.readFileSync(path.join(__dirname, "..", "..", "scripts", "build-browser-phone.mjs"), "utf8");
+  assert.ok(build.includes("out+'/entregas'"));
+  assert.match(build, /central\/index\.html/);
+  assert.match(build, /canonical/);
 });

@@ -610,7 +610,7 @@ test("dashboard logado tem atalho Entregas Express — Pedir motoboy (nova aba)"
   assert.match(js, /function renderDashExpressLink\(\) \{[\s\S]*?if \(dash\.mode !== "real"\) \{ box\.innerHTML = ""; return; \}/);
   assert.match(js, /renderDashExpressLink\(\); renderDashNav\(\)/);
   // Link oficial, nova aba sem perder o dashboard, rótulo e explicação.
-  assert.match(js, /href="https:\/\/www\.expressentregas\.com\.br\/" target="_blank" rel="noopener"/);
+  assert.match(js, /href="https:\/\/www\.expressentregas\.com\.br\/entregas\/" target="_blank" rel="noopener"/);
   assert.match(js, /aria-label="Entregas Express — Pedir motoboy \(nova aba\)"/);
   assert.match(js, /dados das entregas, o botão vermelho Pedir motoboy, as cotações e o histórico — mesma conta deste dashboard/);
   // O link antigo de Configurações segue a mesma regra (só logado).
