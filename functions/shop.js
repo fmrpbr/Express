@@ -2853,13 +2853,18 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     }
     const storefronts = await read("storefronts") || {};
     const ratingSummaries = await read("shopRatingSummaries") || {};
-    const entries = Object.entries(storefronts)
+    const priority = store => store.approvalStatus === "blocked" ? 2 : store.approvalStatus === "approved" ? 1 : 0;
+    const queue = Object.entries(storefronts)
       .filter(([, storefront]) => storefront &&
         wanted.includes(storefront.approvalStatus || "pending"))
       .sort((a, b) =>
-        ((a[1].approvalStatus === "blocked") - (b[1].approvalStatus === "blocked")) ||
-        (a[1].createdAt || 0) - (b[1].createdAt || 0))
-      .slice(0, 100);
+        priority(a[1]) - priority(b[1]) ||
+        (a[1].createdAt || 0) - (b[1].createdAt || 0) ||
+        a[0].localeCompare(b[0], "en"));
+    const start = input.after == null ? 0 : queue.findIndex(([id]) => id === input.after) + 1;
+    fail(input.after == null || start > 0, "A fila mudou. Atualize as lojas.");
+    const entries = queue.slice(start, start + 100);
+    const next = start + entries.length < queue.length ? entries[entries.length - 1][0] : null;
     const stores = await Promise.all(entries.map(async ([storeUid, storefront]) => {
       const [catalog, pix] = await Promise.all([
         read(`catalogs/${storeUid}`), read(`storefrontPix/${storeUid}`),
@@ -2898,7 +2903,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       cities.set(city, (cities.get(city) || 0) + 1);
     }
     summary.cities = Object.fromEntries(cities);
-    return { stores, summary };
+    return { stores, summary, next };
   }
 
   // Consulta explícita por estabelecimento com o índice storeUid existente.
