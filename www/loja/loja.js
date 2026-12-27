@@ -1248,16 +1248,121 @@ async function loadSavedCustomer(slug) {
     }
   }
 }
+/* Endereço CEP primeiro + GPS (Fabio, 2026-12-26): CEP busca
+ * rua/bairro (ViaCEP gratuito) e liga à zona do servidor; GPS sugere
+ * ao tocar, sem guardar coordenada; lista de bairros com busca é a
+ * reserva e bairro fora dela é digitado com região escolhida — loja
+ * confirma, tarifa nunca inventada. Cupido: trecho do viaduto é
+ * escolha do cliente. */
+function fillNeighborhoodList() {
+  const list = $("#bairros-aracruz");
+  if (list && window.LojaModo?.ARACRUZ_NEIGHBORHOODS) {
+    list.innerHTML = window.LojaModo.ARACRUZ_NEIGHBORHOODS
+      .map((n) => `<option value="${esc(n)}">`).join("");
+  }
+}
+function addressFields(target) {
+  if (target === "register") return {
+    street: $("#register-street"), number: $("#register-number"),
+    hood: $("#register-neighborhood"), zone: $("#register-zone"),
+    status: $("#register-cep-status"), summary: $("#register-address-summary") };
+  const form = $("#delivery-form");
+  return { street: form?.elements?.rua, number: form?.elements?.numero,
+    hood: $("#bairro-nome"), zone: $("#bairro"),
+    status: $("#gps-status"), summary: $("#address-summary") };
+}
+function currentZoneValue(target) {
+  return addressFields(target).zone?.value || "";
+}
+function renderAddressSummary(target) {
+  const f = addressFields(target);
+  if (!f.summary) return;
+  const street = f.street?.value.trim(), number = f.number?.value.trim();
+  const hood = f.hood?.value.trim();
+  f.summary.textContent = street
+    ? `Entregar em: ${street}${number ? `, ${number}` : ""}${hood ? ` · ${hood}` : ""} — está certo? Corrija acima se precisar.`
+    : "";
+}
+function applyAddressSuggestion(suggestion, target) {
+  const f = addressFields(target);
+  if (suggestion.street && f.street) f.street.value = suggestion.street;
+  if (suggestion.number && f.number) f.number.value = suggestion.number;
+  if (suggestion.neighborhood && f.hood) f.hood.value = suggestion.neighborhood;
+  selectedAddressId = null;
+  const zones = [...(f.zone?.options || [])].map((o) => o.value);
+  const zone = window.LojaModo?.zoneForNeighborhood(
+    suggestion.neighborhood, zones);
+  if (zone && f.zone) f.zone.value = zone;
+  lastQuote = null;
+  renderAddressSummary(target);
+  return zone;
+}
+async function lookupCep(rawCep, target) {
+  const f = addressFields(target);
+  const cep = String(rawCep || "").replace(/\D/g, "");
+  if (cep.length !== 8) return;
+  if (f.status) { f.status.hidden = false; f.status.textContent = "Buscando seu CEP…"; }
+  try {
+    const response = await fetch(`https://viacep.com.br/ws/${cep}/json/`,
+      { headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error("cep");
+    const suggestion = window.LojaModo?.cepSuggestionFromViaCep(
+      await response.json());
+    if (!suggestion) throw new Error("cep-nao-encontrado");
+    const zone = applyAddressSuggestion(suggestion, target);
+    renderCart();
+    if (f.status) f.status.textContent =
+      `${suggestion.display}. Confira rua e bairro e complete o número. ` +
+      (suggestion.city && !/aracruz/i.test(suggestion.city)
+        ? "Este CEP não é de Aracruz — confira antes de continuar. "
+        : "") +
+      (zone ? "Região de entrega selecionada; a taxa vem do servidor."
+        : /cupido/i.test(suggestion.neighborhood || "")
+          ? "No Cupido, escolha o trecho: até ou após o viaduto."
+          : "Escolha a região correspondente ao bairro.");
+    f.number?.focus();
+  } catch {
+    if (f.status) f.status.textContent =
+      "Não encontrei esse CEP. Use sua localização ou escolha o bairro na lista abaixo — funciona igual.";
+  }
+}
+function wireAddressHelpers() {
+  fillNeighborhoodList();
+  for (const [cepId, target] of [["#register-cep", "register"],
+      ["#address-cep", "address"]]) {
+    $(cepId)?.addEventListener("input", (e) => {
+      const digits = e.target.value.replace(/\D/g, "").slice(0, 8);
+      e.target.value = digits.length > 5
+        ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits;
+      if (digits.length === 8) lookupCep(digits, target);
+    });
+  }
+  $("#register-gps-btn")?.addEventListener("click",
+    () => useMyLocation("register"));
+  for (const target of ["register", "address"]) {
+    const f = addressFields(target);
+    f.hood?.addEventListener("change", () => {
+      const zones = [...(f.zone?.options || [])].map((o) => o.value);
+      const zone = window.LojaModo?.zoneForNeighborhood(f.hood.value, zones);
+      if (zone && f.zone) f.zone.value = zone;
+      lastQuote = null; renderAddressSummary(target); renderCart();
+    });
+    for (const el of [f.street, f.number, f.hood]) {
+      el?.addEventListener("input", () => renderAddressSummary(target));
+    }
+  }
+}
 /* GPS: permissão só neste toque, nunca ao abrir. A coordenada vai do
  * aparelho ao OpenStreetMap (Nominatim, gratuito) para virar sugestão
  * de rua/bairro; não é enviada nem guardada pela Express. Tudo fica
  * editável e a zona/taxa final é do servidor, pelo bairro confirmado. */
-async function useMyLocation() {
-  const status = $("#gps-status");
+async function useMyLocation(target = "address") {
+  const status = target === "register" ? $("#register-cep-status") : $("#gps-status");
   if (status) status.hidden = false;
   const manual = (message) => {
     if (status) status.textContent = message;
-    $("#delivery-form")?.elements?.rua?.focus();
+    (target === "register" ? $("#register-street")
+      : $("#delivery-form")?.elements?.rua)?.focus();
   };
   if (!navigator.geolocation) {
     manual("Localização indisponível neste aparelho. Preencha rua, número e bairro manualmente — funciona igual.");
@@ -1285,25 +1390,16 @@ async function useMyLocation() {
     const suggestion = window.LojaModo?.gpsSuggestionFromNominatim(
       await response.json());
     if (!suggestion) throw new Error("sem sugestão");
-    const form = $("#delivery-form");
-    const set = (name, value) => {
-      const input = form?.elements?.[name];
-      if (input && value) input.value = value;
-    };
-    set("rua", suggestion.street); set("numero", suggestion.number);
-    set("bairroNome", suggestion.neighborhood);
-    selectedAddressId = null;
-    const zones = [...($("#bairro")?.options || [])].map((o) => o.value);
-    const zone = window.LojaModo?.matchZoneForNeighborhood(
-      suggestion.neighborhood, zones);
-    if (zone) $("#bairro").value = zone;
+    applyAddressSuggestion(suggestion, target);
+    const zone = currentZoneValue(target);
     renderCart();
     if (status) status.textContent =
       `Sugestão pela sua localização: ${suggestion.display || "bairro identificado"} (© OpenStreetMap). ` +
       "Confira e corrija rua, número, bairro e região — o GPS pode errar. " +
       (zone ? "Região correspondente selecionada; " : "Escolha a região correspondente ao bairro; ") +
       "a taxa final é recalculada no servidor pelo bairro confirmado. A coordenada não foi guardada.";
-    if (!suggestion.number) form?.elements?.numero?.focus();
+    if (!suggestion.number) (target === "register" ? $("#register-number")
+      : $("#delivery-form")?.elements?.numero)?.focus();
   } catch {
     manual("Obtive a localização, mas não consegui transformar em rua/bairro agora. Preencha manualmente — a coordenada não foi guardada.");
   }
@@ -5954,7 +6050,8 @@ $("#change-for")?.addEventListener("input", () => {
   lastQuote = null; renderCart();
 });
 $("#bairro-nome")?.addEventListener("input", () => { lastQuote = null; });
-$("#gps-btn")?.addEventListener("click", useMyLocation);
+$("#gps-btn")?.addEventListener("click", () => useMyLocation("address"));
+wireAddressHelpers();
 $("#delivery-form").addEventListener("submit", (e) => {
   e.preventDefault();
   if (!storeOpen) {
