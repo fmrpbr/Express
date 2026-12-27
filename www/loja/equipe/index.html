@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#db4200">
+<meta name="referrer" content="no-referrer">
+<title>Equipe · Express Delivery</title>
+<link rel="stylesheet" href="./portal.css?v=1">
+</head>
+<body>
+<header><div><img src="../express-delivery-logo.svg" alt="" width="44" height="44"><span>Express Delivery<small>Portal da equipe</small></span>
+<button type="button" id="exit" hidden>Sair</button></div></header>
+<main>
+<p id="notice" role="status">Carregando…</p>
+<section id="access" hidden>
+<h1>Acesso individual</h1>
+<p>Use o e-mail do convite e sua senha pessoal.</p>
+<form id="login">
+<label>E-mail<input name="email" type="email" autocomplete="username" required></label>
+<label>Senha<input type="password" name="password" required autocomplete="current-password"></label>
+<button>Entrar</button>
+<button id="register" class="secondary" type="submit" hidden>Criar conta de funcionário</button>
+<button id="recover" class="secondary" type="button">Recuperar senha</button>
+</form></section>
+<section id="workspace" hidden></section>
+</main>
+<script src="../../firebase-config.js"></script>
+<script src="../../vendor/firebase.bundle.js"></script>
+<script src="./portal.js?v=1"></script>
+</body></html>

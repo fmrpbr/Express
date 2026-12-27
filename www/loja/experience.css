@@ -529,3 +529,14 @@ body:has(#merchant-links[open]) {overflow:hidden}
 .fin-panel summary {color:#9e3600;padding:11px 0;cursor:pointer;font-weight:700}
 .fin-panel [role=alert] {color:#9d211b}
 .fin-panel .fin-warning {padding:12px;background:#fff0e6;border-radius:12px}
+
+.team-panel {overflow-wrap:anywhere}
+.team-panel .panel {margin:14px 0}
+.team-panel p {font-size:.91rem;line-height:1.5;margin:8px 0}
+.team-panel label {display:grid;gap:6px;font-weight:600;font-size:.9rem;margin:12px 0}
+.team-panel :is(input,select) {min-width:0;width:100%;border:1px solid #e5d9cf;border-radius:12px;padding:12px;background:white;color:inherit;font-size:16px}
+.team-panel summary {padding:12px 0;cursor:pointer;font-weight:700;color:#963300}
+.team-panel [data-link] {border-radius:16px;padding:14px;background:#fff0e0;margin-bottom:16px}
+.team-panel [role=alert] {color:#9f2016}
+.team-panel button {margin-block:6px}
+.team-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px}
