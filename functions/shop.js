@@ -3194,6 +3194,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return response;
   }
 
+  const staffActor = Symbol("staffActor");
   // Transição de estado do lojista dono, com a regra conferida dentro da
   // transação sobre o estado mais recente.
   async function transition(auth, input, apply) {
@@ -3201,7 +3202,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const now = clock();
     const { value } = await transact(`shopOrders/${order.id}`, current => {
       fail(current && current.storeUid === uid, "Pedido não encontrado.", "not-found");
-      const next = apply(structuredClone(current), now, uid);
+      const actor = auth[staffActor];
+      const next = apply(structuredClone(current), now, actor?.uid || uid);
+      if (actor && next) {
+        next.teamActions = {...current.teamActions,[actor.step]:{uid:actor.uid,at:now}};
+      }
       return next === undefined ? undefined : { ...next, updatedAt: now };
     });
     const saved = value || await read(`shopOrders/${order.id}`);
@@ -3858,9 +3863,26 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   const subscription = require("./shop-subscriptions").subscriptions({
     read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock, ceiling: MAX_PRODUCTS,
   });
+  const team = require("./shop-team").createTeam({
+    db,read,transact,clock,approvedStore,storefrontBySlug,slugFromInput,
+    fail,key,text,intIn,sha256,lazyExpire,
+    runOrder: async (storeUid,uid,orderId,step) => {
+      const allowed = {markPreparing,markReady,confirmPix,markPickedUp,confirmOnDeliveryPayment};
+      fail(Object.hasOwn(allowed,step),"Operação inválida.");
+      await allowed[step]({uid:storeUid,[staffActor]:{uid,step}}, {orderId,callCourier:false});
+    },
+  });
   const handler = async function shop(auth, data = {}, context = {}) {
     const { action, input } = data || {};
     switch (action) {
+      case "teamList":
+      case "teamInvite":
+      case "teamRole":
+      case "teamRevoke":
+      case "teamAccept":
+      case "teamDesk":
+      case "teamStock":
+      case "teamOrder": return team(auth, action, input);
       case "adminPlanGrants":
       case "adminPlanReview":
       case "myPlanReview":

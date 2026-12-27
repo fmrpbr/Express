@@ -1,0 +1,154 @@
+"use strict";
+const crypto = require("node:crypto");
+const roles = {
+  manager: {label:"Gerente", grants:["prepare","serve","cash","stock"]},
+  attendant: {label:"Atendente", grants:["prepare","serve"]},
+  kitchen: {label:"Cozinha", grants:["prepare"]},
+  cashier: {label:"Caixa", grants:["cash","serve"]},
+  inventory: {label:"Estoquista", grants:["stock"]},
+};
+const access = (member, grant) => roles[member.role].grants.includes(grant);
+const mail = value => String(value || "").trim().toLowerCase();
+const members = state => Object.values(state?.members || {});
+const memberFor = (state,uid) => members(state).find(m => m.uid === uid && m.status === "active");
+const root = uid => "shopTeam/" + uid;
+function buttons(m,o) {
+  const actions = [];
+  const pix = !o.payment || o.payment.method === "pix";
+  if (access(m,"prepare")) {
+    if (o.status === "confirmed") actions.push("markPreparing");
+    if (o.status === "preparing") actions.push("markReady");
+  }
+  if (access(m,"cash")) {
+    if (pix && ["awaiting_payment","awaiting_confirmation"].includes(o.status)) actions.push("confirmPix");
+    if (!pix && ["ready","dispatched"].includes(o.status) && o.payment.status !== "confirmed")
+      actions.push("confirmOnDeliveryPayment");
+  }
+  if (access(m,"serve") && o.status === "ready" && o.fulfillment === "pickup" &&
+      (pix || o.payment.status === "confirmed" || access(m,"cash"))) actions.push("markPickedUp");
+  return actions;
+}
+
+function createTeam({db,read,transact,clock,approvedStore,storefrontBySlug,slugFromInput,
+  fail,key,text,intIn,sha256,lazyExpire,runOrder}) {
+  async function owner(auth,action,input) {
+    const {uid} = await approvedStore(auth);
+    const store = await read("storefronts/"+uid);
+    fail(store?.slug,"Cadastre a loja antes de convidar a equipe.");
+    const path = root(uid);
+    const now = clock();
+    if (action === "teamList") {
+      const state = await read(path);
+      return {slug:store.slug,roles,revision:state?.revision || 0,
+        members:members(state).map(({id,name,email,role,status,expires}) => ({
+          id,name,email,role,status:status === "pending" && expires <= now ? "expired" : status,expires,
+        })), history:Object.values(state?.history || {}).sort((a,b)=>b.revision-a.revision).slice(0,20)};
+    }
+    const invite = action === "teamInvite";
+    const token = invite && crypto.randomBytes(32).toString("hex");
+    const id = invite ? "m"+crypto.randomBytes(12).toString("hex") : key(input.id,"Vínculo");
+    const result = await transact(path,old => {
+      const state = old || {revision:0};
+      fail(input.revision === state.revision,"A equipe mudou. Atualize o painel.");
+      state.members ||= {};
+      const role = input.role;
+      if (action !== "teamRevoke") fail(typeof role === "string" && Object.hasOwn(roles,role),"Função inválida.");
+      let member;
+      if (invite) {
+        const email = mail(text(input.email,254,true));
+        fail(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email !== mail(auth.token?.email),"Informe o e-mail individual do funcionário.");
+        fail(!members(state).some(m => m.email === email && (m.status === "active" ||
+          (m.status === "pending" && m.expires > now))),"Já há um vínculo para esse e-mail.");
+        member = state.members[id] = {id,name:text(input.name,70,true),email,role,status:"pending",
+          expires:now+48*3600000,hash:sha256(token)};
+      } else {
+        member = state.members[id];
+        fail(member?.id === id && member.status !== "revoked","Vínculo indisponível.");
+        if (action === "teamRevoke") {
+          member.status = "revoked";
+          delete member.hash;
+        } else {
+          fail(action === "teamRole" && member.status === "active","Vínculo inativo.");
+          member.role = role;
+        }
+      }
+      state.history ||= {};
+      state.history["r"+(++state.revision)] = {revision:state.revision,at:now,action,name:member.name,role:member.role};
+      return state;
+    });
+    fail(result.committed && result.value,"Atualize a equipe antes de tentar novamente.");
+    return invite ? {token,slug:store.slug} : {ok:true};
+  }
+
+  return async function team(auth,action,input={}) {
+    fail(auth?.uid,"Entre na sua conta.","unauthenticated");
+    fail(input && typeof input === "object","Dados inválidos.");
+    if (["teamList","teamInvite","teamRevoke","teamRole"].includes(action)) return owner(auth,action,input);
+    const {storeUid,storefront} = await storefrontBySlug(slugFromInput(input));
+    await approvedStore({uid:storeUid});
+    fail(auth.uid !== storeUid,"Use o painel do proprietário.","permission-denied");
+    const path = root(storeUid);
+    if (action === "teamAccept") {
+      fail(typeof input.token === "string" && /^[a-f0-9]{64}$/.test(input.token),"Convite inválido.");
+      const hash = sha256(input.token);
+      const result = await transact(path,state => {
+        const member = members(state).find(m => m.status === "pending" && m.hash === hash);
+        fail(member && member.expires > clock() && member.email === mail(auth.token?.email) &&
+          !memberFor(state,auth.uid),"Convite inválido, expirado ou de outra conta.","permission-denied");
+        member.uid = auth.uid;
+        member.status = "active";
+        delete member.hash;
+        state.history ||= {};
+        state.history["r"+(++state.revision)] = {revision:state.revision,at:clock(),action,name:member.name,role:member.role};
+        return state;
+      });
+      fail(result.committed && result.value,"Convite indisponível.");
+      return {ok:true};
+    }
+    const member = memberFor(await read(path),auth.uid);
+    fail(member && member.email === mail(auth.token?.email),"Acesso da equipe indisponível.","permission-denied");
+    if (action === "teamOrder") {
+      const id = key(input.orderId,"Pedido");
+      const order = await read("shopOrders/"+id);
+      fail(order && order.storeUid === storeUid && buttons(member,order).includes(input.step),
+        "Ação não permitida ou pedido atualizado.","permission-denied");
+      await runOrder(storeUid,auth.uid,id,input.step);
+      return {ok:true};
+    }
+    if (action === "teamStock") {
+      fail(access(member,"stock"),"Sem acesso ao estoque.","permission-denied");
+      const id = key(input.id,"Produto");
+      const result = await transact(`catalogs/${storeUid}/inventory/items/${id}`,current => {
+        fail(current?.enabled && current.revision === input.revision,"Saldo alterado. Atualize antes de salvar.");
+        return {...current,quantity:intIn(input.quantity,0,100000000,"Saldo"),
+          revision:current.revision+1,updatedAt:clock(),updatedBy:auth.uid};
+      });
+      fail(result.committed && result.value,"Atualize o estoque.");
+      return {ok:true};
+    }
+    fail(action === "teamDesk","Operação inválida.");
+    const desk = {name:member.name,role:roles[member.role].label,store:storefront.name};
+    if (access(member,"stock")) {
+      const catalog = await read("catalogs/"+storeUid);
+      desk.stock = Object.entries(catalog?.inventory?.items || {}).filter(([id,s]) => s.enabled && catalog.products?.[id])
+        .map(([id,s]) => ({id,name:catalog.products[id].name,quantity:s.quantity,minimum:s.minimum,revision:s.revision}));
+    }
+    if (access(member,"prepare") || access(member,"cash") || access(member,"serve")) {
+      const snapshot = await db.ref("shopOrders").orderByChild("storeUid").equalTo(storeUid).once("value");
+      desk.orders = [];
+      for (const raw of Object.values(snapshot.val() || {}).sort((a,b)=>a.createdAt-b.createdAt)) {
+        if (!buttons(member,raw).length && !(raw.status === "ready" && access(member,"prepare"))) continue;
+        const o = await lazyExpire(raw);
+        const steps = buttons(member,o);
+        if (!steps.length && !(o.status === "ready" && access(member,"prepare"))) continue;
+        desk.orders.push({id:o.id,code:o.code,status:o.status,createdAt:o.createdAt,scheduledFor:o.scheduledFor || null,
+          pickup:o.fulfillment === "pickup",steps,
+          ...(access(member,"cash") ? {total:o.totalCents,method:o.payment?.label || "Pix"} : {}),
+          items:(o.items || []).map(i=>({name:i.name,qty:i.qty,note:i.note || "",
+            options:(i.options || []).map(v=>v.name),components:(i.components || []).map(v=>v.qty+" × "+v.name)}))});
+      }
+    }
+    return desk;
+  };
+}
+module.exports = {createTeam};
