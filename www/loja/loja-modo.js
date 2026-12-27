@@ -575,7 +575,7 @@
       .filter((c) => c.active !== false);
     const activeIds = new Set(categories.map((c) => String(c.id)));
     const products = (Array.isArray(data.products) ? data.products : [])
-      .filter((p) => p.available !== false && activeIds.has(String(p.categoryId)));
+      .filter((p) => p.available !== false && (!p.stock?.enabled || p.stock.quantity > 0) && activeIds.has(String(p.categoryId)));
     const zones = (Array.isArray(data.zones) ? data.zones : [])
       .filter((z) => z && z.zone && Number.isFinite(Number(z.deliveryFeeCents)));
     const wanted = Array.isArray(sf.areas) ? sf.areas : [];
