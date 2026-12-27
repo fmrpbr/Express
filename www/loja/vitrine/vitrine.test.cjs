@@ -114,7 +114,7 @@ test("vitrine: selo de retirada e pagamentos resumidos", () => {
   assert.match(js, /Retirada no local/);
   assert.match(js, /pickup-badge/);
   assert.match(js, /paymentSummary/);
-  assert.match(js, /Cartão na maquininha/);
+  assert.match(js, /Cartão online/);
   assert.match(css, /\.pickup-badge/);
 });
 
@@ -176,7 +176,7 @@ test("cadastro antigo reconhecido nao parece deslogado (Fabio 2026-12-26)", () =
   assert.match(js, /Aceitar e criar senha/);
   assert.match(js, /renderAccount\(centralProfile\?\.profile \|\| profiles\[0\]\?\.profile/);
   assert.match(js, /legacyProfile\.name/);
-  assert.match(html, /vitrine\.js\?v=auditoria-vitrine-1/);
+  assert.match(html, /vitrine\.js\?v=dinheiro-mp-cartao-1/);
 });
 
 test("auditoria 2026-12-26: titulo lojas, estados, rodape legal e SEO", () => {
@@ -202,4 +202,19 @@ test("auditoria 2026-12-26: titulo lojas, estados, rodape legal e SEO", () => {
   assert.match(sitemap, /loja\/vitrine\//);
   assert.match(sitemap, /cadastro\//);
   assert.doesNotMatch(sitemap, /rastreio|aba=perfil/);
+});
+
+test("tela do lojista: indicação MP, benefícios e credenciais", () => {
+  const page = fs.readFileSync(path.join(__dirname, "..", "..", "lojista", "index.html"), "utf8");
+  assert.match(page, /https:\/\/mpago\.li\/2Y6fD4B/);
+  assert.match(page, /R\$ 20 de desconto/);
+  assert.match(page, /pagamento mínimo de <strong>R\$ 50<\/strong>/);
+  assert.match(page, /válido por <strong>7 dias<\/strong>/);
+  assert.match(page, /120% do CDI/);
+  assert.match(page, /não vale para faturas, boletos, Pix QR e Pix copia e cola/);
+  assert.match(page, /Access Token/);
+  assert.match(page, /Public Key/);
+  assert.match(page, /nunca envie seu Access Token por WhatsApp/);
+  assert.match(page, /dinheiro<\/strong> na entrega ou retirada/);
+  assert.doesNotMatch(page, /Sem dinheiro/);
 });

@@ -77,17 +77,12 @@ const logo = (st) => st.logoUrl
 /* Retirada/pagamentos resumidos da loja (marketplace do servidor;
  * sem os campos, nada é inventado). */
 function paymentSummary(st) {
-  const methods = Array.isArray(st.paymentMethods) ? st.paymentMethods
-    : st.paymentConfig
-      ? Object.entries(st.paymentConfig)
-          .filter(([, cfg]) => cfg?.enabled === true)
-          .map(([method]) => ({ method }))
-      : [];
+  const methods = Array.isArray(st.paymentMethods) ? st.paymentMethods : [];
   const parts = [];
   for (const m of methods) {
-    const short = m.method === "pix" ? "Pix"
-      : m.method === "cash" ? "Dinheiro"
-      : ["debit", "credit"].includes(m.method) ? "Cartão na maquininha" : "";
+    const short = m.method === "cash" ? "Dinheiro"
+      : m.method === "pix" ? "Pix automático"
+      : m.method === "credit" ? "Cartão online" : "";
     if (short && !parts.includes(short)) parts.push(short);
   }
   return parts.join(" · ");
@@ -688,12 +683,16 @@ async function trackInto(card, code, phone) {
     const view = await callShop("orderStatus", { code, phone, channel: "vitrine" });
     const tracking = view.delivery?.trackingUrl;
     const pay = view.payment || {};
-    const instruction = pay.method && pay.method !== "pix" &&
+    const instruction = pay.method && pay.provider !== "mercadopago" &&
+        pay.method !== "pix" &&
         !["paid", "confirmed", "received"].includes(pay.status) &&
         view.status !== "completed"
-      ? ` Pague ${brl(view.totalCents)} ${pay.method === "cash" ? "em dinheiro" : "no cartão na maquininha"} ${view.fulfillment === "pickup" ? "na retirada" : "na entrega"}.` +
+      ? ` Pague ${brl(view.totalCents)} ${pay.method === "cash" ? "em dinheiro" : "no cartão na maquininha"} ${view.fulfillment === "pickup" ? "na retirada" : "na entrega"}${pay.method === "cash" ? "" : " (pedido antigo)"}.` +
         (pay.changeForCents ? ` Troco para ${brl(pay.changeForCents)}.` : "")
-      : "";
+      : pay.method === "credit" &&
+          ["awaiting_payment", "awaiting_confirmation"].includes(view.status)
+        ? " Conclua o cartão no formulário seguro da página da loja."
+        : "";
     out.innerHTML = `<span class="status">${esc(view.message || view.status)}${esc(instruction)}</span>` +
       (view.fulfillment === "pickup" && view.pickupInstructions
         ? ` <span class="muted">Retirada: ${esc(view.pickupInstructions)}</span>` : "") +

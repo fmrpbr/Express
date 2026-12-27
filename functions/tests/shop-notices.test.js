@@ -7,6 +7,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createShop } = require("../shop");
+const { fakeMercadoPagoFetch, confirmAutomaticPayment } = require("./shop-fixture.cjs");
 const Tariffs = require("../tariffs");
 
 function fakeDb(data) {
@@ -79,6 +80,7 @@ function setup({ trackingFails = false } = {}) {
       areas: [Tariffs.SEDE], cityId: "aracruz", city: "Aracruz",
       approvalStatus: "approved", createdAt: NOW, updatedAt: NOW,
     } },
+    shopMercadoPago: { loja1: { accessToken: "APP_USR-bom-token-1234", publicKey: "APP_USR-publica-1234", enabled: true, nickname: "LOJAEXEMPLO" } },
     storefrontPix: { loja1: {
       key: "loja-exemplo@exemplo.invalid", receiverName: "Loja Exemplo LTDA",
       city: "Aracruz", updatedAt: NOW, updatedBy: "loja1",
@@ -121,8 +123,9 @@ function setup({ trackingFails = false } = {}) {
     }
     throw new Error(`ação inesperada ${command.action}`);
   };
-  const shop = createShop(fakeDb(data), () => now, execute);
-  return { data, shop, calls, setNow: value => { now = value; },
+  const mp = fakeMercadoPagoFetch();
+  const shop = createShop(fakeDb(data), () => now, execute, null, { mercadoPagoFetch: mp.fetchImpl });
+  return { data, shop, mp, confirmPaid: orderId => confirmAutomaticPayment(shop, mp, data, orderId), calls, setNow: value => { now = value; },
     trackingCalls: () => calls.filter(c => c.command.action === "tracking").length };
 }
 
@@ -140,7 +143,7 @@ const updates = (shop, created, extra = {}) => shop(null,
     phone: customer.phone, channel: "loja-chat", ...extra } });
 
 test("eventos do pedido e da corrida só trazem novidades desde since", async () => {
-  const { data, shop, setNow } = setup();
+  const { data, shop, setNow, confirmPaid } = setup();
   const { created, orderId } = await createdOrder(shop, data);
 
   // Criação já devolve o marco; nada de aviso duplicado do recebido.
@@ -156,11 +159,11 @@ test("eventos do pedido e da corrida só trazem novidades desde since", async ()
   await shop(null, { action: "reportPaid",
     input: { code: created.code, phone: customer.phone } });
   setNow(NOW + 120000);
-  await shop({ uid: "loja1" }, { action: "confirmPix", input: { orderId } });
+  await confirmPaid(orderId);
   result = await updates(shop, created, { since });
   assert.deepEqual(result.events.map(e => e.type),
-    ["payment_reported", "pix_confirmed"]);
-  assert.match(result.events[1].message, /Pix confirmado pela loja/);
+    ["pix_confirmed"]);
+  assert.match(result.events[0].message, /Pix confirmado|Pagamento confirmado/);
   since = result.nextSince;
   assert.deepEqual((await updates(shop, created, { since })).events, []);
 
@@ -231,10 +234,10 @@ test("eventos do pedido e da corrida só trazem novidades desde since", async ()
 });
 
 test("since numérico, telefone errado e marco inválido", async () => {
-  const { data, shop, setNow } = setup();
+  const { data, shop, setNow, confirmPaid } = setup();
   const { created, orderId } = await createdOrder(shop, data, "req-aviso-2");
   setNow(NOW + 60000);
-  await shop({ uid: "loja1" }, { action: "confirmPix", input: { orderId } });
+  await confirmPaid(orderId);
   const numeric = await updates(shop, created, { since: NOW });
   assert.deepEqual(numeric.events.map(e => e.type), ["pix_confirmed"]);
   await assert.rejects(updates(shop, created, { phone: "(27) 98888-0002" }),
@@ -246,7 +249,7 @@ test("since numérico, telefone errado e marco inválido", async () => {
 });
 
 test("cancelamento e expiração encerram a verificação", async () => {
-  const { data, shop, setNow } = setup();
+  const { data, shop, setNow, confirmPaid } = setup();
   const { created, orderId } = await createdOrder(shop, data, "req-aviso-3");
   setNow(NOW + 60000);
   await shop({ uid: "loja1" },

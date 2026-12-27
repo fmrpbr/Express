@@ -184,7 +184,7 @@
     <h2>Como funciona</h2>
     <ol>
       <li><strong>Monte o pedido</strong><span>Escolha os itens e entrega ou retirada no local (quando a loja oferece).</span></li>
-      <li><strong>Pague para a loja</strong><span>Pix direto, ou dinheiro/cartão na maquininha na entrega ou retirada, conforme a loja aceita. Taxa, se houver, aparece antes de fechar.</span></li>
+      <li><strong>Pague para a loja</strong><span>Dinheiro na entrega/retirada, ou Pix/cartão pelo Mercado Pago da loja. Taxa de processamento, se houver, aparece antes de fechar.</span></li>
       <li><strong>Acompanhe</strong><span>A loja confirma e prepara; o motoboy Express leva até você ou você retira no local.</span></li>
     </ol>
     <p class="how-note" id="how-note">Você compra direto da loja. A Express cuida da entrega. Participação gratuita durante a fase de testes em Aracruz.</p>
@@ -334,9 +334,8 @@
       <fieldset class="schedule-box" id="payment-box">
         <legend>Forma de pagamento</legend>
         <div id="payment-methods" class="payment-methods"></div>
-        <label id="change-for-wrap" hidden>Troco para quanto? (opcional)
-          <input name="trocoPara" id="change-for" inputmode="decimal" placeholder="Ex.: 50,00">
-          <small class="fine" id="change-for-hint">Informe só se precisar de troco em dinheiro.</small>
+        <label id="change-row" hidden>Troco para quanto? (opcional)
+          <input id="change-for" name="trocoPara" inputmode="decimal" placeholder="Ex.: 50,00">
         </label>
         <p class="fine" id="payment-fine"></p>
       </fieldset>
@@ -350,7 +349,7 @@
         <div id="tot-discount-row" hidden><dt>Desconto (cupom)</dt><dd id="tot-discount">—</dd></div>
         <div id="tot-loyalty-row" hidden><dt id="tot-loyalty-label">Fidelidade (custo da loja)</dt><dd id="tot-loyalty">—</dd></div>
         <div><dt id="tot-delivery-label">Entrega</dt><dd id="tot-delivery">—</dd></div>
-        <div id="tot-payment-fee-row" hidden><dt id="tot-payment-fee-label">Taxa da forma de pagamento</dt><dd id="tot-payment-fee">—</dd></div>
+        <div id="tot-payment-fee-row" hidden><dt id="tot-payment-fee-label">Taxa de processamento</dt><dd id="tot-payment-fee">—</dd></div>
         <div class="grand"><dt id="tot-grand-label">Total</dt><dd id="tot-grand">R$ 0,00</dd></div>
       </dl>
       <button type="button" class="link-btn" id="checkout-minimum" hidden></button>
@@ -411,8 +410,17 @@
     <label class="pix-copy"><span id="pix-copy-label">Pix copia-e-cola (demonstração)</span>
       <span class="pix-copy-row"><input id="pix-code" readonly value="00020126EXEMPLO-PIX-DEMONSTRACAO-EXPRESS-LOJA-PROPRIA-NAO-PAGAR"><button class="btn-ghost" id="pix-copy-btn" type="button">Copiar</button></span>
     </label>
-    <button class="btn-primary" id="paid-btn" type="button">Já paguei</button>
+    <button class="btn-primary" id="paid-btn" type="button">Já paguei · verificar</button>
     <p class="fine" id="pix-fine">Nesta demonstração nenhum pagamento é feito. Na loja real, a loja confirma o recebimento no banco dela antes de preparar.</p>
+  </div>
+
+  <div id="step-card" hidden>
+    <p class="pix-intro">Pague com cartão de crédito direto para <strong id="card-receiver">a loja</strong>, pelo formulário seguro do Mercado Pago.</p>
+    <p class="pix-value">Valor exato: <strong id="card-amount">R$ 0,00</strong> <span id="card-installments"></span></p>
+    <p class="fine" id="card-fee"></p>
+    <div id="card-payment-brick"></div>
+    <p class="fine" id="card-status" role="status">Carregando formulário seguro…</p>
+    <p class="fine">Número e código de segurança são digitados só no Mercado Pago e não passam pelo servidor da Express. Se recusar, você pode tentar outro cartão sem refazer o pedido, enquanto ele não expirar.</p>
   </div>
 
   <div id="step-track" hidden>
@@ -420,6 +428,7 @@
     <p class="fine" id="track-message" role="status" hidden></p>
     <div id="track-payment" class="track-delivery" hidden>
       <p id="track-payment-text"></p>
+      <button class="btn-primary wide" id="track-pay-card" type="button" hidden>Pagar com cartão agora</button>
       <p class="fine" id="track-pickup-text" hidden></p>
     </div>
     <ol class="timeline" id="timeline">
@@ -561,13 +570,13 @@
      para a demonstração identificada (ver loja.js). -->
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
-<script src="./loja-modo.js?v=endereco-cep-gps-1"></script>
+<script src="./loja-modo.js?v=dinheiro-mp-cartao-1"></script>
 <script src="./qr.js?v=20261225-checkout-essencial"></script>
 <script src="./avaliacao.js?v=20261225-checkout-essencial"></script>
 <script src="./central.js?v=1"></script>
 <script src="./assinaturas.js?v=2"></script>
-<script src="./loja.js?v=menu-mais-1"></script>
-<script src="./chat-loja.js?v=pix-confirmado-cliente-1"></script>
-<script src="./chat-loja-ui.js?v=pix-confirmado-cliente-1"></script>
+<script src="./loja.js?v=dinheiro-mp-cartao-1"></script>
+<script src="./chat-loja.js?v=dinheiro-mp-cartao-1"></script>
+<script src="./chat-loja-ui.js?v=dinheiro-mp-cartao-1"></script>
 </body>
 </html>

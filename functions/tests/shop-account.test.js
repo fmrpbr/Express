@@ -3,7 +3,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createShop } = require("../shop");
-const { NOW, seed, customer, orderInput } = require("./shop-fixture.cjs");
+const { NOW, seed, customer, orderInput, fakeMercadoPagoFetch } = require("./shop-fixture.cjs");
 
 // Banco falso mínimo, mesmo padrão de shop-customers.test.js.
 function fakeDb(data) {
@@ -68,7 +68,7 @@ function fakeDb(data) {
 function setup() {
   const data = seed();
   let now = NOW;
-  const shop = createShop(fakeDb(data), () => now, null);
+  const shop = createShop(fakeDb(data), () => now, null, null, { mercadoPagoFetch: fakeMercadoPagoFetch().fetchImpl });
   const account = (auth, input) => shop(auth,
     { action: "customerAccount", input });
   return { data, shop, account, setNow: value => { now = value; } };

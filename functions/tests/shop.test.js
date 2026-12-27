@@ -3,6 +3,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createShop } = require("../shop");
+const { fakeMercadoPagoFetch } = require("./shop-fixture.cjs");
 const Tariffs = require("../tariffs");
 
 // Banco falso no padrão dos testes da chatBridge, com transação,
@@ -99,6 +100,7 @@ function seed() {
         approvalStatus: "pending", createdAt: NOW, updatedAt: NOW,
       },
     },
+    shopMercadoPago: { loja1: { accessToken: "APP_USR-bom-token-1234", publicKey: "APP_USR-publica-1234", enabled: true, nickname: "LOJAEXEMPLO" } },
     storefrontPix: {
       loja1: { key: PIX_KEY, receiverName: "Loja Exemplo LTDA", city: "Aracruz",
         updatedAt: NOW, updatedBy: "loja1" },
@@ -135,8 +137,16 @@ const orderInput = (overrides = {}) => ({
 function setup(execute = null) {
   const data = seed();
   let now = NOW;
-  const shop = createShop(fakeDb(data), () => now, execute);
-  return { data, shop, setNow: value => { now = value; } };
+  const mp = fakeMercadoPagoFetch();
+  const shop = createShop(fakeDb(data), () => now, execute, null,
+    { mercadoPagoFetch: mp.fetchImpl });
+  const confirmPaid = async order => {
+    const paymentId = order.pix?.paymentId ||
+      Object.values(data.shopOrders).find(o => o.id === order.id)?.pix?.paymentId;
+    mp.payments.get(paymentId).status = "approved";
+    return shop.mercadoPagoWebhook({ type: "payment", data: { id: paymentId } });
+  };
+  return { data, shop, mp, confirmPaid, setNow: value => { now = value; } };
 }
 
 test("public storefront exposes catalog and fees, never Pix or personal data", async () => {
@@ -237,7 +247,7 @@ test("listStoreApprovals is admin-only and never leaks the full Pix key", async 
   assert.equal(pending.approvalStatus, "pending");
   assert.equal(pending.createdAt, NOW);
   assert.equal(pending.productCount, 1);
-  assert.equal(pending.pixConfigured, true);
+  assert.equal(pending.pixConfigured, false);
   assert.equal(pending.hoursConfigured, true);
   const serialized = JSON.stringify(stores);
   assert.ok(!serialized.includes("pendente@exemplo.invalid"));
@@ -334,24 +344,13 @@ test("saveStore sem areas descarta zona extinta e só marca áreas no save expl�
   } }), /sem tarifa vigente/);
 });
 
-test("savePix valida tipo de chave e registra troca mascarada", async () => {
+test("savePix manual foi removido e dado antigo é preservado", async () => {
   const { data, shop } = setup();
   const auth = { uid: "loja1" };
-  for (const key of ["a", "....", "12345678901", "loja@invalido"]) {
-    await assert.rejects(shop(auth, { action: "savePix", input: {
-      key, receiverName: "Loja Exemplo", city: "Aracruz",
-    } }), /Chave Pix inválida/);
-  }
-  const saved = await shop(auth, { action: "savePix", input: {
-    key: "+55 (27) 99999-0000", receiverName: "Loja Exemplo", city: "Aracruz",
-  } });
-  assert.equal(saved.keyMasked, "***0000");
-  assert.equal(data.storefrontPix.loja1.key, "+5527999990000");
-  assert.equal(data.storefrontPix.loja1.previousKeyMasked, "l***@exemplo.invalid");
   await assert.rejects(shop(auth, { action: "savePix", input: {
-    key: "loja@exemplo.invalid",
-    receiverName: "Nome Muito Longo Demais Para O Pix", city: "Aracruz",
-  } }), /Texto inválido/);
+    key: "+55 (27) 99999-0000", receiverName: "Loja Exemplo", city: "Aracruz",
+  } }), /Pix manual foi removido/);
+  assert.equal(data.storefrontPix.loja1.key, PIX_KEY);
 });
 
 test("createOrder prices items and delivery on the server, ignoring browser prices", async () => {
@@ -365,10 +364,11 @@ test("createOrder prices items and delivery on the server, ignoring browser pric
   assert.equal(result.deliveryFeeCents, 700);
   assert.equal(result.totalCents, 5700);
   assert.equal(result.pix.amountCents, 5700);
-  assert.equal(result.pix.receiverName, "Loja Exemplo LTDA");
+  assert.equal(result.pix.receiverName, "Loja Exemplo");
+  assert.equal(result.pix.provider, "mercadopago");
   assert.equal(result.pix.txid, `EXP${result.code}`);
-  assert.match(result.pix.brCode, /540557\.00/);
-  assert.ok(result.pix.brCode.includes(PIX_KEY));
+  assert.match(result.pix.brCode, /^000201MP-/);
+  assert.ok(!result.pix.brCode.includes(PIX_KEY));
   const stored = Object.values(data.shopOrders)[0];
   assert.equal(stored.items[0].priceCents, 2500);
   assert.equal(stored.customer.phone, "27999990001");
@@ -475,34 +475,26 @@ test("public status needs code + phone and hides the full address", async () => 
   assert.ok(!serialized.includes("Rua das Flores"));
   assert.ok(!serialized.includes("27999990001"));
   // Com código+telefone o cliente recupera o copia-e-cola p/ pagar.
-  assert.ok(status.pix.brCode.includes(PIX_KEY));
+  assert.match(status.pix.brCode, /^000201MP-/);
   await assert.rejects(shop(null, { action: "orderStatus",
     input: { code: created.code, phone: "27988880001" } }), /não encontrado/);
 });
 
-test("reportPaid then confirmPix only by the owning approved store", async () => {
-  const { data, shop } = setup();
+test("reportPaid não confirma manual; webhook confirma automático", async () => {
+  const { data, shop, confirmPaid } = setup();
   const created = await shop(null, { action: "createOrder", input: orderInput() });
   const reported = await shop(null, { action: "reportPaid",
     input: { code: created.code, phone: customer.phone } });
-  assert.equal(reported.status, "awaiting_confirmation");
-  assert.equal(reported.pixStatus, "reported");
+  assert.equal(reported.status, "awaiting_payment");
   const orderId = Object.keys(data.shopOrders)[0];
-  await assert.rejects(shop({ uid: "loja2" },
-    { action: "confirmPix", input: { orderId } }), /não encontrado/);
-  await assert.rejects(shop({ uid: "pendente" },
-    { action: "confirmPix", input: { orderId } }), /Acesso pendente/);
-  await assert.rejects(shop(null,
-    { action: "confirmPix", input: { orderId } }), /Entre na sua conta/);
-  const confirmed = await shop({ uid: "loja1" },
-    { action: "confirmPix", input: { orderId } });
+  await assert.rejects(shop({ uid: "loja1" },
+    { action: "confirmPix", input: { orderId } }), /confirma sozinho/);
+  const result = await confirmPaid(created);
+  assert.equal(result.confirmed, true);
+  const confirmed = Object.values(data.shopOrders)[0];
   assert.equal(confirmed.status, "confirmed");
   assert.equal(confirmed.pixStatus, "confirmed");
-  assert.equal(confirmed.pixConfirmedBy, "loja1");
   assert.equal(confirmed.expiresAt, null);
-  const again = await shop({ uid: "loja1" },
-    { action: "confirmPix", input: { orderId } });
-  assert.equal(again.status, "confirmed");
 });
 
 test("unpaid orders expire lazily and via expireDue, without dispatch", async () => {
@@ -514,7 +506,7 @@ test("unpaid orders expire lazily and via expireDue, without dispatch", async ()
   assert.equal(status.status, "expired");
   const orderId = Object.keys(data.shopOrders)[0];
   await assert.rejects(shop({ uid: "loja1" },
-    { action: "confirmPix", input: { orderId } }), /expirou/);
+    { action: "confirmPix", input: { orderId } }), /confirma sozinho/);
   await assert.rejects(shop(null, { action: "reportPaid",
     input: { code: created.code, phone: customer.phone } }), /expirou/);
 
@@ -531,11 +523,11 @@ test("markReady calls the courier through execute with loja-propria origin", asy
     calls.push({ auth, command });
     return { ok: true, orderId: "corrida1" };
   };
-  const { data, shop } = setup(execute);
+  const { data, shop, confirmPaid } = setup(execute);
   data.orders = { corrida1: { orderCode: "EXP-CORRIDA1", status: "open" } };
   const created = await shop(null, { action: "createOrder", input: orderInput() });
   const orderId = Object.keys(data.shopOrders)[0];
-  await shop({ uid: "loja1" }, { action: "confirmPix", input: { orderId } });
+  await confirmPaid(created);
   await shop({ uid: "loja1" }, { action: "markPreparing", input: { orderId } });
   const ready = await shop({ uid: "loja1" }, { action: "markReady", input: { orderId } });
   assert.equal(ready.status, "dispatched");
@@ -570,10 +562,10 @@ test("fee change blocks dispatch until the store accepts it", async () => {
     }
     return { ok: true, orderId: "corrida2" };
   };
-  const { data, shop } = setup(execute);
-  await shop(null, { action: "createOrder", input: orderInput() });
+  const { data, shop, confirmPaid } = setup(execute);
+  const createdOrder = await shop(null, { action: "createOrder", input: orderInput() });
   const orderId = Object.keys(data.shopOrders)[0];
-  await shop({ uid: "loja1" }, { action: "confirmPix", input: { orderId } });
+  await confirmPaid(createdOrder);
   await assert.rejects(shop({ uid: "loja1" },
     { action: "markReady", input: { orderId } }), /valor da corrida mudou/);
   assert.equal(data.shopOrders[orderId].status, "ready");
@@ -600,10 +592,12 @@ test("store setup flow: pending until admin approval, Pix stays masked", async (
     name: "Outra Loja", slug: "loja-exemplo", areas: [Tariffs.SEDE],
   } }), /já está em uso/);
 
-  const pix = await shop(auth, { action: "savePix", input: {
-    key: "outra-loja@exemplo.invalid", receiverName: "Outra Loja LTDA", city: "Aracruz",
+  const pix = await shop(auth, { action: "connectMercadoPago", input: {
+    accessToken: "APP_USR-bom-token-9999",
+    publicKey: "APP_USR-publica-9999",
   } });
-  assert.equal(pix.keyMasked, "o***@exemplo.invalid");
+  assert.equal(pix.connected, true);
+  assert.equal(pix.cardReady, true);
   const category = await shop(auth, { action: "saveCategory",
     input: { name: "Geral", order: 1 } });
   const product = await shop(auth, { action: "saveProduct", input: {
@@ -616,7 +610,7 @@ test("store setup flow: pending until admin approval, Pix stays masked", async (
   assert.equal(store.acceptingOrders, true);
   assert.equal(store.products[0].name, "Item");
   const mine = await shop(auth, { action: "myStore", input: {} });
-  assert.ok(!JSON.stringify(mine).includes("outra-loja@exemplo.invalid"));
+  assert.ok(!JSON.stringify(mine).includes("APP_USR-bom-token-9999"));
   assert.equal(data.shopSlugs["loja-pendente"], undefined);
   await shop(auth, { action: "setPaused", input: { paused: true } });
   assert.equal(data.storefronts.loja2.paused, true);
@@ -763,7 +757,7 @@ test("saveProduct valida grupos de opções", async () => {
 });
 
 test("dashboard: cupom percentual, limite de uso e retry idempotente", async () => {
-  const { shop, data: dbData } = setup();
+  const { shop, data: dbData, confirmPaid } = setup();
   const auth = { uid: "loja1" };
   const coupon = await shop(auth, { action: "saveCoupon", input: {
     code: "bemvindo10", type: "percent", value: 10, minOrderCents: 1000, maxUses: 1,
@@ -832,12 +826,12 @@ test("dashboard: pausa temporária, configurações da loja e destaque", async (
   assert.equal(product.featured, true);
 });
 
-test("dashboard: pixTest, importCatalog e números do dia", async () => {
-  const { shop, data: dbData } = setup();
+test("dashboard: teste automático, importCatalog e números do dia", async () => {
+  const { shop, data: dbData, confirmPaid } = setup();
   const auth = { uid: "loja1" };
-  const pix = await shop(auth, { action: "pixTest", input: {} });
+  const pix = await shop(auth, { action: "mercadoPagoTest", input: {} });
   assert.equal(pix.amountCents, 1);
-  assert.ok(pix.brCode.length > 50);
+  assert.match(pix.brCode, /^000201MP-/);
   assert.ok(!("key" in pix)); // chave só dentro do BR Code de pagamento
   await assert.rejects(shop(auth, { action: "importCatalog", input: { rows: [
     { name: "Novo Item", category: "Novidades", priceCents: 1500 },
@@ -851,7 +845,7 @@ test("dashboard: pixTest, importCatalog e números do dia", async () => {
   assert.deepEqual(imported, { imported: 1, categoriesCreated: 1 });
 
   const order = await shop(null, { action: "createOrder", input: orderInput() });
-  await shop(auth, { action: "confirmPix", input: { orderId: order.id } });
+  await confirmPaid(order);
   const dash = await shop(auth, { action: "dashboard", input: { days: 7 } });
   assert.equal(dash.today.orders, 1);
   assert.equal(dash.today.revenueCents, order.totalCents);
@@ -928,13 +922,13 @@ test("customer can reschedule and cancel a scheduled order with code and phone",
 test("courier is not called too early for a scheduled order", async () => {
   let dispatched = 0;
   const execute = async () => { dispatched += 1; return { orderId: "corrida-1" }; };
-  const { shop, setNow } = setup(execute);
+  const { shop, setNow, confirmPaid } = setup(execute);
   const auth = { uid: "loja1" };
   const order = await shop(null, { action: "createOrder",
     input: orderInput({ requestId: "req-cedo-motoboy", scheduledFor: NOW + 3 * 3600000 }) });
   const listed = await shop(auth, { action: "listOrders", input: {} });
   const orderId = listed.orders[0].id;
-  await shop(auth, { action: "confirmPix", input: { orderId } });
+  await confirmPaid(order);
   await assert.rejects(shop(auth, { action: "markPreparing", input: { orderId } }),
     /cedo para preparar/);
   await assert.rejects(shop(auth, { action: "callCourier", input: { orderId } }),
@@ -949,7 +943,7 @@ test("courier is not called too early for a scheduled order", async () => {
 });
 
 test("trackVisit dedupes visitor per day/origin and dashboard reports origins", async () => {
-  const { data, shop } = setup();
+  const { data, shop, confirmPaid } = setup();
   const visit = visitorId => shop(null, { action: "trackVisit",
     input: { slug: "loja-exemplo", origin: "whatsapp", visitorId } });
   assert.equal((await visit("visitante-1")).counted, true);
@@ -960,7 +954,7 @@ test("trackVisit dedupes visitor per day/origin and dashboard reports origins", 
     input: orderInput({ requestId: "req-origem", origin: "whatsapp" }) });
   const auth = { uid: "loja1" };
   const listed = await shop(auth, { action: "listOrders", input: {} });
-  await shop(auth, { action: "confirmPix", input: { orderId: listed.orders[0].id } });
+  await confirmPaid(order);
   const dash = await shop(auth, { action: "dashboard", input: { days: 7 } });
   const whatsapp = dash.origins.find(entry => entry.origin === "whatsapp");
   assert.equal(whatsapp.visits, 2);
@@ -979,7 +973,7 @@ test("entrega grátis/desconto/preço da loja: cliente paga menos, motoboy receb
     calls.push(command);
     return { orderId: `corrida-${calls.length}` };
   };
-  const { data, shop } = setup(execute);
+  const { data, shop, confirmPaid } = setup(execute);
   const auth = { uid: "loja1" };
   // Grátis: cliente 0, motoboy 700, loja banca 700.
   data.storefronts.loja1.deliveryDiscount = { type: "free", value: 0, minOrderCents: 0 };
@@ -991,7 +985,7 @@ test("entrega grátis/desconto/preço da loja: cliente paga menos, motoboy receb
   assert.equal(free.totalCents, 5000);
   assert.match(free.summaryMessage, /Entrega \(Guanabara.*Grátis/);
   const listed = await shop(auth, { action: "listOrders", input: {} });
-  await shop(auth, { action: "confirmPix", input: { orderId: listed.orders[0].id } });
+  await confirmPaid(free);
   await shop(auth, { action: "callCourier", input: { orderId: listed.orders[0].id } });
   assert.equal(calls[0].input.expectedFee, 7); // valor cheio, nunca 0
   const dash = await shop(auth, { action: "dashboard", input: { days: 7 } });
@@ -1048,7 +1042,7 @@ test("cupom de entrega é custo da loja e não reduz o valor do motoboy", async 
     calls.push(command);
     return { orderId: "corrida-cupom" };
   };
-  const { data, shop } = setup(execute);
+  const { data, shop, confirmPaid } = setup(execute);
   const auth = { uid: "loja1" };
   const coupon = await shop(auth, { action: "saveCoupon", input: {
     code: "FRETE3", type: "fixed", value: 300, scope: "delivery",
@@ -1064,7 +1058,7 @@ test("cupom de entrega é custo da loja e não reduz o valor do motoboy", async 
   assert.equal(order.totalCents, 5400);
   assert.match(order.summaryMessage, /Cupom na entrega: - R\$ 3,00 \(custo da loja\)/);
   const listed = await shop(auth, { action: "listOrders", input: {} });
-  await shop(auth, { action: "confirmPix", input: { orderId: listed.orders[0].id } });
+  await confirmPaid(order);
   await shop(auth, { action: "callCourier", input: { orderId: listed.orders[0].id } });
   assert.equal(calls[0].input.expectedFee, 7);
   assert.ok(data.shopOrders);

@@ -7,6 +7,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createShop } = require("../shop");
+const { fakeMercadoPagoFetch } = require("./shop-fixture.cjs");
 const { maskComment } = require("../shop-reviews");
 const Tariffs = require("../tariffs");
 
@@ -94,6 +95,7 @@ function setup() {
         approvalStatus: "approved", createdAt: NOW, updatedAt: NOW,
       },
     },
+    shopMercadoPago: { loja1: { accessToken: "APP_USR-bom-token-1234", publicKey: "APP_USR-publica-1234", enabled: true, nickname: "LOJAEXEMPLO" } },
     storefrontPix: { loja1: { key: "loja@exemplo.invalid",
       receiverName: "Loja Exemplo", city: "Aracruz", updatedAt: NOW } },
     shopSlugs: { "loja-exemplo": "loja1", "outra-loja": "loja2" },
@@ -138,7 +140,7 @@ function setup() {
     return order;
   };
   return { data, addOrder,
-    shop: createShop(fakeDb(data), () => NOW, null) };
+    shop: createShop(fakeDb(data), () => NOW, null, null, { mercadoPagoFetch: fakeMercadoPagoFetch().fetchImpl }) };
 }
 const call = (shop, authArg, action, input) =>
   shop(authArg, { action, input });

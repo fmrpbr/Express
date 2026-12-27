@@ -40,6 +40,14 @@ function seed() {
       loja3: { key: PIX_KEY, receiverName: "Loja Vizinha LTDA", city: "Aracruz",
         updatedAt: NOW, updatedBy: "loja3" },
     },
+    shopMercadoPago: {
+      loja1: { accessToken: "APP_USR-bom-token-1234",
+        publicKey: "APP_USR-publica-1234", enabled: true,
+        nickname: "LOJAEXEMPLO", connectedAt: NOW },
+      loja3: { accessToken: "APP_USR-bom-token-5678",
+        publicKey: "APP_USR-publica-5678", enabled: true,
+        nickname: "LOJAVIZINHA", connectedAt: NOW },
+    },
     shopSlugs: { "loja-exemplo": "loja1", "loja-pendente": "loja2",
       "loja-vizinha": "loja3" },
     catalogs: { loja1: {
@@ -77,3 +85,61 @@ const orderInput = (overrides = {}) => ({
 });
 
 module.exports = { NOW, seed, customer, orderInput };
+
+// Mercado Pago falso compartilhado: Pix/cartão sem rede de verdade.
+function fakeMercadoPagoFetch({ failCreate = false, cardStatus = "approved",
+    cardStatusDetail = "accredited" } = {}) {
+  const payments = new Map();
+  let seq = 2000;
+  const fetchImpl = async (url, options = {}) => {
+    const reply = (status, body) => ({ ok: status < 400, status,
+      json: async () => body });
+    if (url.endsWith("/users/me")) {
+      return String(options.headers.Authorization || "").includes("APP_USR-bom")
+        ? reply(200, { id: 42, nickname: "LOJAEXEMPLO",
+            email: "loja@exemplo.invalid", site_id: "MLB" })
+        : reply(401, { message: "invalid token" });
+    }
+    if (url.endsWith("/v1/payments") && options.method === "POST") {
+      if (failCreate) return reply(500, { message: "mp fora do ar" });
+      const body = JSON.parse(options.body);
+      const id = String(++seq);
+      const isCard = body.payment_method_id !== "pix";
+      const payment = { id,
+        status: isCard ? cardStatus : "pending",
+        status_detail: isCard ? cardStatusDetail : "pending_waiting_payment",
+        transaction_amount: body.transaction_amount,
+        external_reference: body.external_reference,
+        payment_method_id: body.payment_method_id,
+        payment_type_id: isCard ? "credit_card" : "bank_transfer",
+        installments: body.installments || 1,
+        fee_details: [{ type: "mercadopago_fee",
+          amount: Math.round(body.transaction_amount * 100) / 10000 }],
+        transaction_details: { net_received_amount:
+          Math.round((body.transaction_amount * 0.99) * 100) / 100 },
+        date_approved: isCard && cardStatus === "approved"
+          ? new Date(NOW).toISOString() : null };
+      payments.set(id, payment);
+      return reply(201, { ...payment,
+        point_of_interaction: { transaction_data: {
+          qr_code: `000201MP-${id}`, ticket_url: `https://mp.exemplo/${id}` } } });
+    }
+    const match = url.match(/\/v1\/payments\/(\d+)$/);
+    if (match && payments.has(match[1])) return reply(200, payments.get(match[1]));
+    return reply(404, { message: "not found" });
+  };
+  return { fetchImpl, payments };
+}
+module.exports.fakeMercadoPagoFetch = fakeMercadoPagoFetch;
+
+async function confirmAutomaticPayment(shop, mp, data, orderId) {
+  const order = data.shopOrders?.[orderId] ||
+    Object.values(data.shopOrders || {}).find(item => item.id === orderId);
+  const paymentId = order?.pix?.paymentId || order?.card?.paymentId;
+  if (!paymentId || !mp.payments.has(paymentId)) {
+    throw new Error("Pagamento automático falso não encontrado.");
+  }
+  mp.payments.get(paymentId).status = "approved";
+  return shop.mercadoPagoWebhook({ type: "payment", data: { id: paymentId } });
+}
+module.exports.confirmAutomaticPayment = confirmAutomaticPayment;

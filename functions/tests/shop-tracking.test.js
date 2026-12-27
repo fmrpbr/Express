@@ -7,6 +7,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createShop } = require("../shop");
+const { fakeMercadoPagoFetch, confirmAutomaticPayment } = require("./shop-fixture.cjs");
 const Tariffs = require("../tariffs");
 
 function fakeDb(data) {
@@ -79,6 +80,7 @@ function setup({ trackingFails = false } = {}) {
       areas: [Tariffs.SEDE], cityId: "aracruz", city: "Aracruz",
       approvalStatus: "approved", createdAt: NOW, updatedAt: NOW,
     } },
+    shopMercadoPago: { loja1: { accessToken: "APP_USR-bom-token-1234", publicKey: "APP_USR-publica-1234", enabled: true, nickname: "LOJAEXEMPLO" } },
     storefrontPix: { loja1: {
       key: "loja-exemplo@exemplo.invalid", receiverName: "Loja Exemplo LTDA",
       city: "Aracruz", updatedAt: NOW, updatedBy: "loja1",
@@ -121,25 +123,26 @@ function setup({ trackingFails = false } = {}) {
     }
     throw new Error(`ação inesperada ${command.action}`);
   };
-  const shop = createShop(fakeDb(data), () => now, execute);
-  return { data, shop, calls, setNow: value => { now = value; },
+  const mp = fakeMercadoPagoFetch();
+  const shop = createShop(fakeDb(data), () => now, execute, null, { mercadoPagoFetch: mp.fetchImpl });
+  return { data, shop, mp, confirmPaid: orderId => confirmAutomaticPayment(shop, mp, data, orderId), calls, setNow: value => { now = value; },
     trackingCalls: () => calls.filter(c => c.command.action === "tracking").length };
 }
 
-async function dispatchedOrder(shop, data) {
+async function dispatchedOrder(shop, data, confirmPaid) {
   const created = await shop(null, { action: "createOrder", input: {
     slug: "loja-exemplo", requestId: "req-rastreio-1",
     items: [{ productId: "prod1", qty: 1 }],
     customer, neighborhood: "Guanabara", notes: "",
   } });
   const orderId = Object.keys(data.shopOrders)[0];
-  await shop({ uid: "loja1" }, { action: "confirmPix", input: { orderId } });
+  await confirmPaid(orderId);
   return { created, orderId };
 }
 
 test("cliente vê link de rastreio no acompanhamento sem pedir ao lojista", async () => {
-  const { data, shop, trackingCalls } = setup();
-  const { created, orderId } = await dispatchedOrder(shop, data);
+  const { data, shop, trackingCalls, confirmPaid } = setup();
+  const { created, orderId } = await dispatchedOrder(shop, data, confirmPaid);
 
   // Antes da corrida: sem link e sem gerar nada.
   const before = await shop(null, { action: "orderStatus",
@@ -185,8 +188,8 @@ test("cliente vê link de rastreio no acompanhamento sem pedir ao lojista", asyn
 });
 
 test("lojista obtém mensagem pronta e WhatsApp, sem envio automático", async () => {
-  const { data, shop } = setup();
-  const { created, orderId } = await dispatchedOrder(shop, data);
+  const { data, shop, confirmPaid } = setup();
+  const { created, orderId } = await dispatchedOrder(shop, data, confirmPaid);
   await shop({ uid: "loja1" }, { action: "markReady", input: { orderId } });
   data.orders.corrida1.status = "run"; // motoboy aceitou
 
@@ -215,8 +218,8 @@ test("lojista obtém mensagem pronta e WhatsApp, sem envio automático", async (
 });
 
 test("link expirado regenera na corrida ativa e some na encerrada", async () => {
-  const { data, shop, setNow, trackingCalls } = setup();
-  const { created, orderId } = await dispatchedOrder(shop, data);
+  const { data, shop, setNow, trackingCalls, confirmPaid } = setup();
+  const { created, orderId } = await dispatchedOrder(shop, data, confirmPaid);
   await shop({ uid: "loja1" }, { action: "markReady", input: { orderId } });
   const first = await shop(null, { action: "orderStatus",
     input: { code: created.code, phone: customer.phone } });
@@ -252,8 +255,8 @@ test("link expirado regenera na corrida ativa e some na encerrada", async () => 
 });
 
 test("falha ao gerar link não derruba o acompanhamento do cliente", async () => {
-  const { data, shop } = setup({ trackingFails: true });
-  const { created, orderId } = await dispatchedOrder(shop, data);
+  const { data, shop, confirmPaid } = setup({ trackingFails: true });
+  const { created, orderId } = await dispatchedOrder(shop, data, confirmPaid);
   await shop({ uid: "loja1" }, { action: "markReady", input: { orderId } });
   const status = await shop(null, { action: "orderStatus",
     input: { code: created.code, phone: customer.phone } });

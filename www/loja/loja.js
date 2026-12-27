@@ -67,7 +67,7 @@ let savedCustomer = null; // perfil consentido desta loja (token do aparelho)
 let contactSaved = false; // nome/WhatsApp vieram do perfil: fora do checkout
 let trackTimer = null;
 let trackPolling = false; // verificação de status em andamento
-let realPixProvider = null; // "mercadopago" (automático) ou "manual"
+let realPixProvider = null; // "mercadopago" (automático)
 let activeCat = "Tudo";
 let storeOpen = true;
 let storeDeliveryDiscount = { type: "none", value: 0, minOrderCents: 0 };
@@ -76,9 +76,13 @@ let storeDeliveryDiscount = { type: "none", value: 0, minOrderCents: 0 };
 let checkoutFulfillment = "delivery";
 let pendingConsent = null; // aceite único do cadastro rápido, vai no pedido
 let checkoutPaymentMethod = "pix";
+let checkoutInstallments = 1;
+let checkoutChangeForCents = 0;
 let lastQuote = null; // { key, quote }
 let quoteTimer = null;
 let quotePendingKey = "";
+let cardBrickController = null;
+let mercadoPagoSdkPromise = null;
 
 
 function toast(msg) {
@@ -241,14 +245,21 @@ function checkoutMethods() {
 function selectedPaymentMethod() {
   const methods = checkoutMethods();
   return methods.find((m) => m.method === checkoutPaymentMethod) ||
-    methods[0] || { method: "pix", label: "Pix", feePercentBps: 0,
-      feeFixedCents: 0, feePayer: "customer", feeText: "" };
+    methods[0] || { method: "pix", label: "Pix automático", feePercentBps: 0,
+      feeFixedCents: 0, feePayer: "store", feeText: "" };
 }
-function changeForCents() {
+function selectedChangeForCents() {
   if (checkoutPaymentMethod !== "cash") return 0;
-  const raw = document.querySelector("#change-for")?.value || "";
-  const cents = window.LojaModo.parseMoneyToCents(raw);
-  return cents > 0 ? cents : 0;
+  const raw = String($("#change-for")?.value || "").trim()
+    .replace(/[^0-9,.-]/g, "").replace(".", "").replace(",", ".");
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? Math.round(value * 100) : 0;
+}
+function selectedInstallments() {
+  const method = selectedPaymentMethod();
+  if (method.method !== "credit") return 1;
+  return Math.min(method.maxInstallments || 1,
+    Math.max(1, Math.round(Number(checkoutInstallments) || 1)));
 }
 function couponCodeTyped() {
   return String(document.querySelector('#delivery-form [name="cupom"]')
@@ -309,7 +320,7 @@ function quoteKey() {
   return JSON.stringify({
     cart: cart.map((l) => [l.productId, l.qty, l.options, l.note]),
     fulfillment: checkoutFulfillment, payment: checkoutPaymentMethod,
-    change: changeForCents(), coupon: couponCodeTyped(),
+    installments: selectedInstallments(), changeForCents: selectedChangeForCents(), coupon: couponCodeTyped(),
     loyaltyCode: loyaltyCodeTyped(), useLoyalty: loyaltyUseChecked(),
     hasToken: Boolean(checkoutCustomerToken()),
     zone: checkoutFulfillment === "pickup" ? ""
@@ -340,7 +351,8 @@ function scheduleQuote() {
           form: {
             fulfillment: checkoutFulfillment,
             paymentMethod: checkoutPaymentMethod,
-            changeForCents: changeForCents(),
+            installments: selectedInstallments(),
+            changeForCents: selectedChangeForCents(),
             bairroNome: String(data.get("bairroNome") || ""),
             zona: document.querySelector("#bairro").value,
             cupom: couponCodeTyped(),
@@ -360,7 +372,7 @@ function scheduleQuote() {
         renderCart();
       }
     } catch (error) {
-      if (quoteKey() === key && checkoutPaymentMethod !== "pix" && checkoutFulfillment === "delivery") {
+      if (quoteKey() === key) {
         const note = $("#totals-note");
         note.hidden = false;
         note.textContent = error?.message || "Cotação indisponível. Tente novamente antes de confirmar.";
@@ -401,7 +413,7 @@ function cartTotals() {
   const method = selectedPaymentMethod();
   let paymentFeeCents = window.LojaModo.paymentFeePreviewCents(method,
     Math.max(0, subtotalCents - promotionDiscountCents - coupon.products) +
-      deliveryCents);
+      deliveryCents, selectedInstallments());
   let totalCents = Math.max(0,
     subtotalCents - promotionDiscountCents - coupon.products) +
     deliveryCents + paymentFeeCents;
@@ -503,30 +515,45 @@ function syncCheckoutOptions() {
   renderContactFields();
   const box = $("#payment-methods");
   if (box) {
-    const groupOf = (m) => m.method === "pix" ? "Pagar agora"
-      : `Pagar ${isPickup ? "na retirada" : "na entrega"}`;
-    let lastGroup = "";
-    box.innerHTML = methods.length ? methods.map((m) => {
-      const group = groupOf(m);
-      const heading = group !== lastGroup
-        ? `<p class="payment-group">${esc(group)}</p>` : "";
-      lastGroup = group;
-      const fee = isPickup && m.method !== "pix"
-        ? window.LojaModo.paymentFeeText(
-            { ...m, method: "pix", returnPolicy: undefined }, money)
-        : m.feeText || window.LojaModo.paymentFeeText(m, money);
-      const when = m.method === "pix" ? "pague agora, direto para a loja"
-        : `pague ${isPickup ? "na retirada" : "na entrega"}`;
-      return heading + `<label class="radio-row payment-row">
+    box.innerHTML = (methods.length ? methods.map((m) => {
+      const fee = window.LojaModo.paymentFeeText(
+        m, money, m.method === "credit" ? selectedInstallments() : 1);
+      const when = m.method === "cash"
+        ? (isPickup ? "pague na retirada" : "pague na entrega")
+        : m.method === "pix"
+          ? "pague agora, direto para a loja, confirmação automática"
+          : "pague online agora, confirmação automática";
+      const installments = m.method === "credit" &&
+          checkoutPaymentMethod === "credit" && (m.maxInstallments || 1) > 1
+        ? `<label class="installments-row">Parcelas
+            <select id="checkout-installments">
+              ${Array.from({ length: m.maxInstallments }, (_, i) => i + 1)
+                .map((n) => `<option value="${n}" ${n === selectedInstallments() ? "selected" : ""}>${n}x</option>`)
+                .join("")}
+            </select></label>`
+        : m.method === "credit" && checkoutPaymentMethod === "credit"
+          ? `<p class="fine">Cartão à vista (1x) nesta loja.</p>` : "";
+      return `<label class="radio-row payment-row">
         <input type="radio" name="paymentMethod" value="${esc(m.method)}"
           ${m.method === checkoutPaymentMethod ? "checked" : ""}>
         <span><strong>${esc(m.label)}</strong>
-        <small>${esc(when)} · ${esc(fee)}</small></span></label>`;
+        <small>${esc(when)} · ${esc(fee)}</small></span></label>${installments}`;
     }).join("")
-      : `<p class="fine">Nenhuma forma de pagamento ativada nesta loja agora.</p>`;
+      : `<p class="fine">Esta loja ainda não configurou Dinheiro nem conectou o Mercado Pago e não recebe pedidos novos agora.</p>`);
+    const select = $("#checkout-installments");
+    if (select) select.addEventListener("change", () => {
+      checkoutInstallments = Number(select.value) || 1;
+      lastQuote = null;
+      syncCheckoutOptions();
+      renderCart();
+    });
   }
-  const changeWrap = $("#change-for-wrap");
-  if (changeWrap) changeWrap.hidden = checkoutPaymentMethod !== "cash";
+  const changeRow = $("#change-row");
+  if (changeRow) changeRow.hidden = checkoutPaymentMethod !== "cash";
+  const fine = $("#payment-fine");
+  if (fine) fine.textContent = methods.length
+    ? "Dinheiro na entrega/retirada ou Pix/cartão pelo Mercado Pago da loja. Sem débito, maquininha ou Pix manual."
+    : "";
   const submit = $("#checkout-submit");
   if (submit && !submit.disabled) submit.textContent = "Fazer pedido";
 }
@@ -660,14 +687,16 @@ function renderCart() {
     const storePays = t.method.feePayer === "store" &&
       (t.method.feePercentBps || t.method.feeFixedCents);
     feeRow.hidden = !t.paymentFeeCents && !storePays;
-    $("#tot-payment-fee-label").textContent =
-      `Taxa · ${t.method.label}`;
+    $("#tot-payment-fee-label").textContent = t.method.method === "cash"
+      ? "Retorno do motoboy"
+      : `Taxa de processamento · ${t.method.label}`;
     $("#tot-payment-fee").textContent = storePays && !t.paymentFeeCents
       ? "por conta da loja" : money(t.paymentFeeCents / 100);
   }
-  $("#tot-grand-label").textContent = checkoutPaymentMethod === "pix"
-    ? "Total no Pix"
-    : `Total · pagar ${t.pickup ? "na retirada" : "na entrega"}`;
+  $("#tot-grand-label").textContent = checkoutPaymentMethod === "credit"
+    ? `Total no cartão em ${selectedInstallments()}x`
+    : checkoutPaymentMethod === "cash" ? "Total em dinheiro"
+    : "Total no Pix automático";
   $("#tot-grand").textContent = money(t.total);
   const note = $("#totals-note");
   if (note) {
@@ -677,19 +706,10 @@ function renderCart() {
     const loyaltyReason = mode === "real" && t.quoted &&
       t.loyaltyNotAppliedReason;
     note.hidden = !(loyaltyReason ||
-      (mode === "real" && (coupon || loyaltyPending || (!t.pickup && checkoutPaymentMethod !== "pix")) && !t.quoted));
+      (mode === "real" && (coupon || loyaltyPending || checkoutPaymentMethod === "credit") && !t.quoted));
     note.textContent = note.hidden ? ""
       : loyaltyReason ? `Fidelidade: ${t.loyaltyNotAppliedReason}`
       : "Cupom, benefício de fidelidade e taxa final são confirmados pelo servidor ao cotar/fechar; o total acima é prévia.";
-  }
-  const changeHint = $("#change-for-hint");
-  if (changeHint && checkoutPaymentMethod === "cash") {
-    const changeFor = changeForCents();
-    changeHint.textContent = changeFor > t.totalCents
-      ? `Troco de ${money((changeFor - t.totalCents) / 100)} para você.`
-      : changeFor > 0 && changeFor < t.totalCents
-        ? "O valor do troco precisa ser maior que o total."
-        : "Informe só se precisar de troco em dinheiro.";
   }
   // Resumo enxuto da sacola (etapa 1): só subtotal, descontos já
   // aplicados, entrega/retirada e total. Valores do servidor quando
@@ -861,12 +881,13 @@ $("#builder-add").addEventListener("click", () => {
 
 function openSheet(step) {
   $("#sheet-backdrop").hidden = false; $("#checkout").hidden = false;
-  ["cart", "register", "checkout", "address", "pix", "track"].forEach((s) => { $("#step-" + s).hidden = s !== step; });
+  ["cart", "register", "checkout", "address", "pix", "card", "track"].forEach((s) => { $("#step-" + s).hidden = s !== step; });
   $("#sheet-title").textContent = step === "cart" ? "Sua sacola"
     : step === "register" ? "Cadastro rápido"
     : step === "checkout" ? "Finalizar pedido"
     : step === "address" ? "Entregar em"
-    : step === "pix" ? "Pagar com Pix" : "Acompanhar pedido";
+    : step === "pix" ? "Pagar com Pix automático"
+    : step === "card" ? "Pagar com cartão online" : "Acompanhar pedido";
   $("#checkout").scrollTop = 0;
   if (["cart", "register", "checkout", "address"].includes(step)) { syncCheckoutOptions(); renderCart(); }
   $("#sheet-close").focus();
@@ -893,16 +914,18 @@ function renderTimeline() {
   const payMethod = trackOrderView?.payment?.method || "pix";
   const steps = pickup
     ? [["Pedido recebido", "A loja foi avisada."],
-       [payMethod === "pix" ? "Pix confirmado pela loja" : "Pedido confirmado",
-        payMethod === "pix" ? "Preparo liberado."
-          : "Você paga na retirada."],
+       ["Pagamento confirmado",
+        trackOrderView?.payment?.provider === "mercadopago" ||
+          payMethod === "pix" || payMethod === "credit"
+          ? "Preparo liberado." : "Você paga na retirada."],
        ["Em preparo", "Quase lá."],
        ["Pronto para retirada", "Pode buscar na loja."],
        ["Retirado", "Bom apetite!"]]
     : [["Pedido recebido", "A loja foi avisada."],
-       [payMethod === "pix" ? "Pix confirmado pela loja" : "Pedido confirmado",
-        payMethod === "pix" ? "Preparo liberado."
-          : "Você paga na entrega."],
+       ["Pagamento confirmado",
+        trackOrderView?.payment?.provider === "mercadopago" ||
+          payMethod === "pix" || payMethod === "credit"
+          ? "Preparo liberado." : "Você paga na entrega."],
        ["Em preparo", "Quase lá."],
        ["Saiu para entrega", "Motoboy Express a caminho, com rastreio."],
        ["Entregue", "Bom apetite!"]];
@@ -1617,26 +1640,21 @@ function demoStats(days) {
     today: { orders: 12, awaitingPix: 2, preparing: 3, delivered: 7, revenueCents: 48650,
       pickupOrders: 4, deliveryOrders: 8,
       paymentMethods: [
-        { method: "pix", label: "Pix", orders: 7, revenueCents: 30250, feesChargedCents: 0, storeFeeCostCents: 0 },
-        { method: "cash", label: "Dinheiro", orders: 3, revenueCents: 11400, feesChargedCents: 0, storeFeeCostCents: 0 },
-        { method: "credit", label: "Cartão de crédito na maquininha", orders: 2, revenueCents: 7000, feesChargedCents: 209, storeFeeCostCents: 0 },
+        { method: "pix", label: "Pix automático", orders: 7, revenueCents: 30250, feesChargedCents: 0, storeFeeCostCents: 0 },
+        { method: "credit", label: "Cartão de crédito online", orders: 5, revenueCents: 18400, feesChargedCents: 209, storeFeeCostCents: 0 },
       ] },
     period: days === 30
       ? { days: 30, orders: 264, revenueCents: 1120840, avgTicketCents: 4245, promotionDiscountCents: 18450, promotionOrders: 41, topProducts,
           pickupOrders: 82, deliveryOrders: 182,
           paymentMethods: [
-            { method: "pix", label: "Pix", orders: 170, revenueCents: 720000, feesChargedCents: 0, storeFeeCostCents: 0 },
-            { method: "cash", label: "Dinheiro", orders: 54, revenueCents: 228000, feesChargedCents: 0, storeFeeCostCents: 0 },
-            { method: "debit", label: "Cartão de débito na maquininha", orders: 18, revenueCents: 76000, feesChargedCents: 1512, storeFeeCostCents: 0 },
-            { method: "credit", label: "Cartão de crédito na maquininha", orders: 22, revenueCents: 96840, feesChargedCents: 2895, storeFeeCostCents: 0 },
+            { method: "pix", label: "Pix automático", orders: 170, revenueCents: 720000, feesChargedCents: 0, storeFeeCostCents: 0 },
+            { method: "credit", label: "Cartão de crédito online", orders: 94, revenueCents: 400840, feesChargedCents: 2895, storeFeeCostCents: 0 },
           ] }
       : { days: 7, orders: 68, revenueCents: 289430, avgTicketCents: 4256, promotionDiscountCents: 4320, promotionOrders: 9, topProducts,
           pickupOrders: 21, deliveryOrders: 47,
           paymentMethods: [
-            { method: "pix", label: "Pix", orders: 44, revenueCents: 186000, feesChargedCents: 0, storeFeeCostCents: 0 },
-            { method: "cash", label: "Dinheiro", orders: 14, revenueCents: 59000, feesChargedCents: 0, storeFeeCostCents: 0 },
-            { method: "debit", label: "Cartão de débito na maquininha", orders: 4, revenueCents: 17000, feesChargedCents: 338, storeFeeCostCents: 0 },
-            { method: "credit", label: "Cartão de crédito na maquininha", orders: 6, revenueCents: 27430, feesChargedCents: 820, storeFeeCostCents: 0 },
+            { method: "pix", label: "Pix automático", orders: 44, revenueCents: 186000, feesChargedCents: 0, storeFeeCostCents: 0 },
+            { method: "credit", label: "Cartão de crédito online", orders: 24, revenueCents: 103430, feesChargedCents: 820, storeFeeCostCents: 0 },
           ] },
   };
   Object.assign(result.today, loyaltyToday);
@@ -1703,9 +1721,10 @@ function demoDashState() {
       itemsTotalCents: 3680, deliveryFeeCents: 700, discountCents: 0, totalCents: 4380,
       origin: "instagram", scheduledFor: now + 3 * 3600000,
       fulfillment: "delivery",
-      payment: { method: "credit", label: "Cartão de crédito na maquininha",
+      payment: { method: "credit", label: "Cartão de crédito online",
+        provider: "mercadopago", automatic: true, installments: 1,
         feeCents: 131, storeFeeCostCents: 0, feePayer: "customer",
-        changeForCents: 0, changeCents: 0, collectBy: "courier", status: "pending_on_delivery" },
+        changeForCents: 0, changeCents: 0, collectBy: "mercadopago", status: "confirmed" },
       paymentFeeCents: 131, courierFeeCents: 700,
       delivery: { orderCode: "EXP-EXEMPLO", status: "run", picked: true, done: false } },
     { id: "demo-ord-1044", code: "EXP-LOJA-1044", status: "ready",
@@ -1717,9 +1736,9 @@ function demoDashState() {
       discountCents: 0, totalCents: 2290, delivery: null,
       fulfillment: "pickup",
       pickupInstructions: "Retire no balcão e informe o código do pedido (exemplo).",
-      payment: { method: "cash", label: "Dinheiro", feeCents: 0,
-        storeFeeCostCents: 0, feePayer: "customer",
-        changeForCents: 5000, changeCents: 2710, collectBy: "store", status: "pending_on_delivery" },
+      payment: { method: "pix", label: "Pix automático", provider: "mercadopago",
+        automatic: true, feeCents: 0, storeFeeCostCents: 0, feePayer: "store",
+        changeForCents: 0, changeCents: 0, collectBy: "mercadopago", status: "confirmed" },
       paymentFeeCents: 0 },
   ];
   return {
@@ -1741,18 +1760,32 @@ function demoDashState() {
       pickup: { enabled: true, minutes: 20,
         instructions: "Retire no balcão e informe o código do pedido (exemplo)." },
       paymentConfig: {
-        pix: { enabled: true, feePercentBps: 0, feeFixedCents: 0, feePayer: "customer" },
-        cash: { enabled: true, feePercentBps: 0, feeFixedCents: 0, feePayer: "customer" },
-        debit: { enabled: true, feePercentBps: 199, feeFixedCents: 0, feePayer: "customer" },
-        credit: { enabled: true, feePercentBps: 299, feeFixedCents: 0, feePayer: "customer" },
+        cash: { enabled: true, feePercentBps: 0, feeFixedCents: 0,
+          feePayer: "store", releaseDays: 0, returnPolicy: "delivery" },
+        pix: { enabled: true, feePercentBps: 99, feeFixedCents: 0,
+          feePayer: "store", releaseDays: 0 },
+        credit: { enabled: true, feePercentBps: 399, feeFixedCents: 0,
+          feePayer: "customer", releaseDays: 30, maxInstallments: 3,
+          installmentFeePercentBps: 100 },
       },
+      paymentMethods: [
+        { method: "cash", label: "Dinheiro", enabled: true,
+          feePercentBps: 0, feeFixedCents: 0, feePayer: "store",
+          releaseDays: 0, returnPolicy: "delivery" },
+        { method: "pix", label: "Pix automático", enabled: true,
+          feePercentBps: 99, feeFixedCents: 0, feePayer: "store", releaseDays: 0 },
+        { method: "credit", label: "Cartão de crédito online", enabled: true,
+          feePercentBps: 399, feeFixedCents: 0, feePayer: "customer",
+          releaseDays: 30, maxInstallments: 3, installmentFeePercentBps: 100 },
+      ],
       approvalStatus: "approved",
       schedulingEnabled: true, scheduleLeadMinutes: 60, scheduleMaxDays: 7,
       settings: { notifyNewOrder: true, notifyPix: true, notifyDelivery: true, soundAlert: true },
     },
-    pix: { configured: true, keyMasked: "***0000 (exemplo)",
-      receiverName: "Sabor da Lú (exemplo)", city: "Aracruz" },
-    mercadoPago: { connected: false, enabled: false },
+    pix: { configured: false, automaticOnly: false },
+    mercadoPago: { connected: true, enabled: true, cardReady: true,
+      nickname: "Sabor da Lú (exemplo)", tokenMasked: "***0000",
+      publicKey: "APP_USR-exemplo" },
     categories, products: dashProducts,
     coupons: [
       { id: "demo-cup-1", code: "BEMVINDO10", type: "percent", value: 10,
@@ -2062,7 +2095,7 @@ function renderDashAlert() {
         productCount: dash.products.length,
         pixConfigured: dash.pix.configured, hours: dash.store.hours,
         paymentConfigured: Modo.enabledPaymentMethods(dash.store)
-          .some((m) => m.method !== "pix"),
+          .length > 0,
         pickupEnabled: Modo.normalizePickup(dash.store.pickup).enabled,
         areas: dash.store.areas,
       }),
@@ -2083,7 +2116,7 @@ function renderDashAlert() {
       productCount: dash.products.length,
       pixConfigured: dash.pix.configured, hours: dash.store.hours,
       paymentConfigured: Modo.enabledPaymentMethods(dash.store)
-        .some((m) => m.method !== "pix"),
+        .length > 0,
     });
     notes.push(`<div class="dash-notice warn"><p><strong>Loja própria aguardando aprovação.</strong>
       ${missing.length
@@ -2160,11 +2193,12 @@ function paymentReportHtml(bucket) {
       <li><div class="top-row"><span><strong>${esc(r.label || Modo.paymentLabel(r.method))}</strong>
         <small>${r.orders || 0} pedido(s)${r.feesChargedCents ? ` · taxa cobrada do cliente ${centsMoney(r.feesChargedCents)}` : ""}${r.storeFeeCostCents ? ` · custo de taxa da loja ${centsMoney(r.storeFeeCostCents)}` : ""}</small>
         ${r.estimatedNetCents == null ? "" : `<details class="fine"><summary>Detalhes financeiros</summary>
-        <p>Frete normal · ${centsMoney(r.regularFeeCents)}<br>Frete cobrado · ${centsMoney(r.customerDeliveryCents)}<br>
-        Motoboy · ${centsMoney(r.courierCents)}<br>Retorno · ${centsMoney(r.returnCostCents)}<br>
-        Retorno absorvido · ${centsMoney(r.absorbedReturnCents)}</p>
+        <p>Frete cobrado · ${centsMoney(r.customerDeliveryCents)}<br>
+        Motoboy (valor cheio) · ${centsMoney(r.courierCents)}<br>
+        Taxa real Mercado Pago · ${centsMoney(r.actualProcessingFeeCents || 0)}<br>
+        Líquido recebido Mercado Pago · ${centsMoney(r.netReceivedCents || 0)}</p>
         <strong>Líquido estimado · ${centsMoney(r.estimatedNetCents)}</strong>
-        <p>Vendas menos motoboy e taxas pagas pela loja. O retorno já está incluído na corrida.</p></details>`}</span>
+        <p>Vendas menos motoboy e taxa estimada paga pela loja.</p></details>`}</span>
         <strong>${centsMoney(r.revenueCents)}</strong></div></li>`).join("")}</ul>` : ""}`;
 }
 
@@ -2177,10 +2211,10 @@ function renderVisao() {
       hint: dash.store.slug ? dashStoreLink().replace(/^https?:\/\//, "") : "Defina como o cliente encontra você", section: "loja" },
     { done: dash.products.length > 0, title: "Catálogo com produtos",
       hint: `${dash.products.length} produto(s) cadastrado(s)`, section: "catalogo" },
-    { done: dash.pix.configured ||
-        Modo.enabledPaymentMethods(dash.store).some((m) => m.method !== "pix"),
+    { done: Modo.enabledPaymentMethods(dash.store).length > 0,
       title: "Formas de pagamento",
-      hint: Modo.paymentSummaryText(dash.store) || "Ative Pix, dinheiro ou cartão na maquininha",
+      hint: Modo.paymentSummaryText(dash.store) ||
+        "Ative Dinheiro ou conecte o Mercado Pago",
       section: "pix" },
     { done: (dash.store.areasConfigured && dash.store.areas.length > 0) ||
         Modo.normalizePickup(dash.store.pickup).enabled,
@@ -2290,16 +2324,26 @@ function orderPaymentLine(order) {
   const pay = Modo.orderPayment(order);
   const pickup = Modo.isPickupOrder(order);
   const parts = [pickup ? "Retirada no local" : "Entrega",
-    pay.method === "pix" ? "Pix" : `${pay.label} · pagar ${pickup ? "na retirada" : "na entrega"}`];
-  if (pay.feeCents) parts.push(`taxa ${centsMoney(pay.feeCents)}`);
+    pay.automatic
+      ? `${pay.label}${pay.method === "credit" ? ` em ${pay.installments}x` : ""}`
+      : pay.method === "pix" ? "Pix (pedido antigo)"
+      : `${pay.label} · pagar ${pickup ? "na retirada" : "na entrega"} (pedido antigo)`];
+  if (pay.feeText) parts.push(pay.feeText);
+  if (pay.feeCents) parts.push(`taxa de processamento ${centsMoney(pay.feeCents)}`);
   if (pay.storeFeeCostCents) {
-    parts.push(`custo de taxa da loja ${centsMoney(pay.storeFeeCostCents)}`);
+    parts.push(`custo estimado da loja ${centsMoney(pay.storeFeeCostCents)}`);
+  }
+  if (pay.actualFeeCents != null) {
+    parts.push(`taxa real Mercado Pago ${centsMoney(pay.actualFeeCents)}`);
+  }
+  if (pay.netReceivedCents != null) {
+    parts.push(`líquido recebido ${centsMoney(pay.netReceivedCents)}`);
   }
   if (pay.method === "cash" && pay.changeForCents) {
     parts.push(`troco para ${centsMoney(pay.changeForCents)}` +
       (pay.changeCents ? ` (troco ${centsMoney(pay.changeCents)})` : ""));
   }
-  if (pay.method !== "pix") {
+  if (!pay.automatic && pay.method !== "pix") {
     parts.push(Modo.paymentIsPaid(order) ? "recebimento confirmado"
       : pay.collectBy === "courier"
         ? `motoboy coleta ${centsMoney(order.totalCents)} do cliente e repassa à loja`
@@ -2318,12 +2362,12 @@ function orderCardHtml(order) {
   const secondary = meta.actions.filter((a) => a !== primary);
   const place = [order.neighborhood, order.zone].filter(Boolean).join(" · ");
   const state = orderState(order);
-  const payment = { credit:"Crédito", debit:"Débito", cash:"Dinheiro", pix:"Pix" }[Modo.orderPayment(order).method];
+  const payment = Modo.orderPayment(order).label;
   const status = state.group === "repasse" ? "Repasse pendente" :
     state.group === "trip" ? (order.delivery?.picked ? "Em entrega" : order.delivery?.acceptedAt || order.delivery?.status === "run" ? "Em coleta" : "Em oferta") :
-    order.status === "awaiting_confirmation" ? "Conferir Pix" :
+    order.status === "awaiting_confirmation" ? "Pagamento em análise" :
     order.status === "confirmed" ? "Confirmado" : meta.label;
-  const timeline = [["Pedido",order.createdAt],["Pix informado",order.pixReportedAt],["Confirmado",order.confirmedAt || order.pixConfirmedAt],["Preparo",order.preparingAt],
+  const timeline = [["Pedido",order.createdAt],["Pagamento informado",order.pixReportedAt],["Confirmado",order.confirmedAt || order.pixConfirmedAt],["Preparo",order.preparingAt],
     ["Pronto",order.readyAt],["Despacho",order.dispatchedAt],["Aceite",order.delivery?.acceptedAt],
     ["Coleta",order.delivery?.pickedAt],["Conclusão",order.delivery?.completedAt || order.completedAt]];
   return `<article class="order-card desk-ticket level-${state.priority}" data-ticket="${esc(order.id)}">
@@ -2395,10 +2439,10 @@ function orderCardHtml(order) {
         ${order.courierExtraCents ? `<div><dt>Extra repassado ao motoboy</dt><dd>+ ${centsMoney(order.courierExtraCents)}</dd></div>` : ""}
         <div><dt>Motoboy recebe (total)</dt><dd>${centsMoney(order.courierFeeCents ?? order.deliveryFeeCents)}</dd></div>
         ${(order.deliveryAdjustmentCents ?? order.deliveryDiscountCents) ? `<div><dt>${(order.deliveryAdjustmentCents ?? 0) < 0 ? "Diferença da entrega que fica com a loja" : "Desconto de entrega da loja"}</dt><dd>${centsMoney(Math.abs(order.deliveryAdjustmentCents ?? order.deliveryDiscountCents))}</dd></div>` : ""}`}
-        ${(order.paymentFeeCents ?? Modo.orderPayment(order).feeCents) ? `<div><dt>Taxa da forma de pagamento (cliente)</dt><dd>${centsMoney(order.paymentFeeCents ?? Modo.orderPayment(order).feeCents)}</dd></div>` : ""}
-        ${Modo.orderPayment(order).storeFeeCostCents ? `<div><dt>Custo de taxa da maquininha (loja)</dt><dd>${centsMoney(Modo.orderPayment(order).storeFeeCostCents)}</dd></div>` : ""}
+        ${(order.paymentFeeCents ?? Modo.orderPayment(order).feeCents) ? `<div><dt>Taxa de processamento (cliente)</dt><dd>${centsMoney(order.paymentFeeCents ?? Modo.orderPayment(order).feeCents)}</dd></div>` : ""}
+        ${Modo.orderPayment(order).storeFeeCostCents ? `<div><dt>Custo estimado de processamento (loja)</dt><dd>${centsMoney(Modo.orderPayment(order).storeFeeCostCents)}</dd></div>` : ""}
         ${Modo.orderPayment(order).method === "cash" && Modo.orderPayment(order).changeForCents ? `<div><dt>Troco para / troco</dt><dd>${centsMoney(Modo.orderPayment(order).changeForCents)} / ${centsMoney(Modo.orderPayment(order).changeCents)}</dd></div>` : ""}
-        <div class="grand"><dt>${Modo.orderPayment(order).method === "pix" ? "Total no Pix" : `Total · ${esc(Modo.orderPayment(order).label)}`}</dt><dd>${centsMoney(order.totalCents)}</dd></div>
+        <div class="grand"><dt>${Modo.orderPayment(order).method === "pix" ? "Total no Pix automático" : `Total · ${esc(Modo.orderPayment(order).label)}`}</dt><dd>${centsMoney(order.totalCents)}</dd></div>
       </dl></div></div>` : ""}
   </article>`;
 }
@@ -2945,101 +2989,104 @@ function renderCatalogo() {
 
 function paymentConfigFormHtml() {
   const config = Modo.normalizePaymentConfig(dash.store.paymentConfig);
+  const pct = (bps) => bps
+    ? (bps / 100).toFixed(2).replace(".", ",") : "";
   const row = (method) => {
     const cfg = config[method];
-    const percent = cfg.feePercentBps
-      ? (cfg.feePercentBps / 100).toFixed(2).replace(".", ",") : "";
     return `<fieldset class="dash-fieldset"><legend>${esc(Modo.paymentLabel(method))}</legend>
       <label class="toggle-row"><span><strong>Aceitar ${esc(Modo.paymentLabel(method))}</strong>
-        <small>${method === "pix" ? "Cliente paga agora, direto na sua conta."
-          : method === "cash" ? "Cliente paga em dinheiro na entrega ou retirada."
-          : "Cliente paga na sua maquininha, na entrega ou retirada. O motoboy precisa levar a maquininha na entrega."}</small></span>
+        <small>${method === "cash"
+          ? "Cliente paga na entrega ou retirada. Sem taxa de processamento."
+          : method === "pix"
+            ? "Cliente paga agora e o pedido confirma sozinho."
+            : "Cliente paga online agora; exige Public Key conectada abaixo."}</small></span>
         <input type="checkbox" name="${method}-enabled" ${cfg.enabled ? "checked" : ""}>
         <span class="toggle" aria-hidden="true"></span></label>
-      <div class="form-grid">
-        <label>Taxa percentual (%)<input name="${method}-percent" inputmode="decimal"
-          value="${percent}" placeholder="0,00">
-          <small>Ex.: 2,99 = 2,99% sobre produtos com descontos e frete. Limite de 30%.</small></label>
+      ${method === "cash" ? `<div class="form-grid">
+        <label>Retorno do motoboy no dinheiro<select name="cash-returnPolicy">
+          <option value="delivery" ${cfg.returnPolicy === "delivery" ? "selected" : ""}>Incluir na entrega do cliente</option>
+          <option value="store" ${cfg.returnPolicy === "store" ? "selected" : ""}>Loja absorve</option>
+          <option value="automatic" ${cfg.returnPolicy === "automatic" ? "selected" : ""}>Acréscimo automático no total</option>
+        </select><small>Na entrega, o motoboy recebe o dinheiro e retorna para repassar à loja. O valor dele nunca fica abaixo da tabela. Na retirada, não há retorno.</small></label>
+      </div>` : `<div class="form-grid">
+        <label>Taxa de processamento do seu contrato (%)<input name="${method}-percent" inputmode="decimal"
+          value="${pct(cfg.feePercentBps)}" placeholder="0,00">
+          <small>Informe a taxa que o Mercado Pago cobra da sua loja neste prazo. A Express não inventa essa taxa.</small></label>
         <label>Taxa fixa (R$)<input name="${method}-fixed" inputmode="decimal"
           value="${Modo.centsToInput(cfg.feeFixedCents)}" placeholder="0,00"></label>
         <label>Quem paga a taxa<select name="${method}-feePayer">
-          <option value="customer" ${cfg.feePayer === "customer" ? "selected" : ""}>Cliente</option>
-          <option value="store" ${cfg.feePayer === "store" ? "selected" : ""}>Loja</option>
+          <option value="store" ${cfg.feePayer === "store" ? "selected" : ""}>Loja absorve</option>
+          <option value="customer" ${cfg.feePayer === "customer" ? "selected" : ""}>Repassar ao cliente</option>
+        </select><small>Repasse aparece antes de fechar e entra no total.</small></label>
+        ${method === "credit" ? `
+        <label>Prazo de liberação<select name="credit-releaseDays">
+          <option value="0" ${cfg.releaseDays === 0 ? "selected" : ""}>Na hora</option>
+          <option value="14" ${cfg.releaseDays === 14 ? "selected" : ""}>14 dias</option>
+          <option value="30" ${cfg.releaseDays === 30 ? "selected" : ""}>30 dias</option>
+        </select><small>Use a taxa correspondente a este prazo no seu contrato.</small></label>
+        <label>Máximo de parcelas<select name="credit-maxInstallments">
+          ${Array.from({ length: 12 }, (_, i) => i + 1)
+            .map((n) => `<option value="${n}" ${cfg.maxInstallments === n ? "selected" : ""}>${n}x</option>`).join("")}
         </select></label>
-      </div>
-      ${method === "pix" ? "" : `<label>Retorno do motoboy
-        <select name="${method}-returnPolicy">
-          ${[["delivery","Repassar no frete"], ["store","Loja assume"],
-            ["automatic","Somar ao adicional"], ["percent","Incluir no percentual"]]
-            .map(([key, label]) => `<option value="${key}" ${(cfg.returnPolicy || "delivery") === key ? "selected" : ""}>${label}</option>`).join("")}
-        </select></label>`}
+        <label>Taxa adicional por parcela extra (%)<input name="credit-installmentPercent" inputmode="decimal"
+          value="${pct(cfg.installmentFeePercentBps)}" placeholder="0,00">
+          <small>Ex.: 1,00 soma 1% em 2x, 2% em 3x, conforme seu contrato.</small></label>` : `
+        <label>Prazo de liberação<input value="Na hora" readonly>
+          <small>Pix automático libera na hora.</small></label>`}
+      </div>`}
       </fieldset>`;
   };
-  return `<div class="panel"><div class="panel-head"><h2>Formas de pagamento e taxas</h2></div>
-    <p class="fine">Ative o que a loja aceita. A taxa da maquininha é a que a sua operadora cobra de você: escolha se repassa ao cliente (aparece no fechamento, antes de confirmar) ou se fica como custo da loja. A tarifa do motoboy não muda.</p>
+  return `<div class="panel"><div class="panel-head"><h2>Formas e taxas</h2></div>
+    <p class="fine">Dinheiro sem taxa de processamento. Pix/cartão: configure a taxa do seu contrato Mercado Pago por método/prazo/parcelas e escolha absorver ou repassar. A taxa nunca sai do motoboy, que recebe a tarifa cheia da tabela.</p>
     <form class="dash-form" data-form="payment-config">
-      <details class="fine"><summary>Como funciona o retorno?</summary>
-        <p>O motoboy recebe a tarifa integral. Pix e retirada no balcão não têm retorno.</p>
-        <p><strong>Repassar no frete</strong> usa a corrida com maquininha como base do frete. Nas demais opções o cliente vê o frete normal.</p>
-        <p><strong>Loja assume</strong> mantém a diferença por conta da loja.</p>
-        <p><strong>Somar ao adicional</strong> cobra do cliente a diferença exata além da taxa de pagamento, mesmo se a loja pagar a taxa da operadora.</p>
-        <p><strong>Incluir no percentual</strong> usa o percentual acima como total, sem somar o retorno de novo. Escolha Cliente. A loja cobre eventual diferença. A taxa fixa continua separada.</p>
-      </details>
       ${Modo.PAYMENT_METHOD_IDS.map(row).join("")}
-      <div class="btn-row"><button class="btn-primary" type="submit">Salvar formas de pagamento</button></div>
+      <div class="btn-row"><button class="btn-primary" type="submit">Salvar pagamentos</button></div>
     </form></div>`;
 }
 function renderPix() {
-  const pix = dash.pix;
+  const mp = dash.mercadoPago || { connected: false, enabled: false };
   dashPanel("pix").innerHTML = `
     <h2 class="sec-title">Pagamentos</h2>
-    <p class="sec-sub">O cliente paga direto para a loja: Pix agora, ou dinheiro/cartão na maquininha na entrega ou retirada. A Express não recebe nem segura o valor.</p>
-    ${paymentConfigFormHtml()}
-
-    <div class="panel"><div class="panel-head"><h2>Pix automático · Mercado Pago</h2>
-      <span class="order-status ${dash.mercadoPago?.connected ? "ok" : "warn"}">${dash.mercadoPago?.connected ? (dash.mercadoPago.enabled ? "Conectado e ativo" : "Conectado e pausado") : "Não conectado"}</span></div>
-      <p class="fine">Com o Mercado Pago conectado, cada pedido gera um Pix dinâmico na sua conta e o pedido confirma <strong>sozinho</strong> quando o cliente paga — sem conferir comprovante. O dinheiro cai direto na sua conta Mercado Pago; a Express não recebe nem segura o valor. Se o Mercado Pago falhar, o Pix manual da chave cadastrada continua como reserva.</p>
-      ${dash.mercadoPago?.connected ? `
-        <p>Conta: <strong>${esc(dash.mercadoPago.nickname || dash.mercadoPago.emailMasked || "Mercado Pago")}</strong> · token ${esc(dash.mercadoPago.tokenMasked || "***")}</p>
+    <p class="sec-sub">Dinheiro, Pix pela API do Mercado Pago e cartão online pelo Mercado Pago. Sem débito, maquininha ou Pix manual. A Express não recebe nem segura o valor.</p>
+    <div class="panel"><div class="panel-head"><h2>Mercado Pago da loja</h2>
+      <span class="order-status ${mp.connected && mp.enabled ? "ok" : "warn"}">${mp.connected ? (mp.enabled ? "Conectado e ativo" : "Conectado e pausado") : "Não conectado"}</span></div>
+      <p class="fine">Sem Mercado Pago, só o dinheiro funciona (se ativado abaixo). Pix confirma sozinho; cartão usa formulário seguro do Mercado Pago e também confirma sozinho quando aprovado.</p>
+      <p class="fine"><a href="../lojista/" target="_blank" rel="noopener">Ainda não tem Mercado Pago ou não sabe pegar as credenciais? Abra o passo a passo do lojista</a>.</p>
+      ${mp.connected ? `
+        <p>Conta: <strong>${esc(mp.nickname || mp.emailMasked || "Mercado Pago")}</strong> · Access Token ${esc(mp.tokenMasked || "***")}</p>
+        <p>Cartão online: <strong>${mp.cardReady ? "Public Key cadastrada ✓" : "falta cadastrar a Public Key"}</strong></p>
+        <form class="dash-form" data-form="mercado-pago">
+          <label>Public Key de produção (para cartão)
+            <input name="publicKey" autocomplete="off" placeholder="APP_USR-..." value="${esc(mp.publicKey || "")}">
+            <small>Mesma aplicação do Access Token. A Public Key pode aparecer na página da loja; o Access Token continua só no servidor.</small></label>
+          <label>Trocar Access Token (opcional)
+            <input name="accessToken" autocomplete="off" type="password" placeholder="Deixe vazio para manter o atual">
+            <small>Nunca envie Access Token por WhatsApp ou chat.</small></label>
+          <div class="btn-row"><button class="btn-primary" type="submit">Salvar credenciais</button></div>
+        </form>
         <div class="btn-row">
           <button class="btn-soft" type="button" data-action="mp-test">Gerar teste automático de R$ 0,01</button>
-          <button class="btn-ghost" type="button" data-action="mp-toggle">${dash.mercadoPago.enabled ? "Pausar Pix automático" : "Ativar Pix automático"}</button>
+          <button class="btn-ghost" type="button" data-action="mp-toggle">${mp.enabled ? "Pausar pagamentos automáticos" : "Ativar pagamentos automáticos"}</button>
           <button class="btn-ghost" type="button" data-action="mp-disconnect">Desconectar</button>
         </div>
-        <p class="fine">Pague o teste com outra conta: a confirmação chega sozinha e fica registrada aqui.</p>`
+        <p class="fine">Pague o teste de R$ 0,01 com outra conta: a confirmação chega sozinha e fica registrada aqui.</p>`
       : `
         <form class="dash-form" data-form="mercado-pago">
-          <label>Access Token de produção do Mercado Pago
+          <label>Access Token de produção
             <input name="accessToken" required autocomplete="off" type="password" placeholder="APP_USR-...">
-            <small>No Mercado Pago: Suas integrações → sua aplicação → Credenciais de produção → Access Token. Cole aqui uma única vez; ele fica guardado só no servidor e nunca é exibido de volta. Não envie o token por WhatsApp ou chat.</small></label>
+            <small>Mercado Pago → Suas integrações → sua aplicação → Credenciais de produção → Access Token. Fica só no servidor e nunca é exibido de volta. Não envie por WhatsApp ou chat.</small></label>
+          <label>Public Key de produção (para cartão)
+            <input name="publicKey" autocomplete="off" placeholder="APP_USR-...">
+            <small>Mesma tela de credenciais. Sem ela, só o Pix automático funciona.</small></label>
           <div class="btn-row"><button class="btn-primary" type="submit">Conectar Mercado Pago</button></div>
         </form>`}
+      ${dash.pixTest ? `<p class="pix-value">Teste: <strong>${centsMoney(dash.pixTest.amountCents)}</strong>
+          · recebedor <strong>${esc(dash.pixTest.receiverName || "Mercado Pago")}</strong></p>
+        <label class="pix-copy"><span>Pix copia-e-cola do teste automático</span>
+          <span class="pix-copy-row"><input id="pix-test-code" readonly value="${esc(dash.pixTest.brCode)}">
+          <button class="btn-ghost" type="button" data-action="copy-pix-test">Copiar</button></span></label>` : ""}
     </div>
-    <div class="dash-cols">
-      <div class="panel"><div class="panel-head"><h2>Chave cadastrada</h2>
-        <span class="order-status ${pix.configured ? "ok" : "warn"}">${pix.configured ? "Configurado" : "Não configurado"}</span></div>
-        ${pix.configured ? `<p>Chave: <strong>${esc(pix.keyMasked)}</strong></p>
-          <p>Recebedor: <strong>${esc(pix.receiverName)}</strong> · ${esc(pix.city)}</p>
-          <p class="fine">Por segurança a chave completa nunca é exibida aqui; ela só aparece dentro do código Pix de cada pedido.</p>`
-          : `<p class="fine">Sem chave Pix, o Pix fica indisponível; dinheiro e cartão na maquininha continuam valendo se ativados acima.</p>`}
-        <h3 class="sub">Testar recebimento</h3>
-        <p class="fine">Gere um Pix de R$ 0,01 para a sua própria chave e pague com outra conta para conferir se cai na conta certa.</p>
-        <div class="btn-row"><button class="btn-soft" type="button" data-action="pix-test">Gerar teste de R$ 0,01</button></div>
-        ${dash.pixTest ? `<p class="pix-value">Valor: <strong>${centsMoney(dash.pixTest.amountCents)}</strong>
-            · recebedor <strong>${esc(dash.pixTest.receiverName || pix.receiverName)}</strong></p>
-          <label class="pix-copy"><span>Pix copia-e-cola do teste</span>
-            <span class="pix-copy-row"><input id="pix-test-code" readonly value="${esc(dash.pixTest.brCode)}">
-            <button class="btn-ghost" type="button" data-action="copy-pix-test">Copiar</button></span></label>` : ""}
-      </div>
-      <div class="panel"><div class="panel-head"><h2>${pix.configured ? "Trocar chave Pix" : "Cadastrar chave Pix"}</h2></div>
-        <form class="dash-form" data-form="pix">
-          <label>Chave Pix<input name="key" required autocomplete="off" placeholder="CPF, CNPJ, e-mail, telefone ou chave aleatória">
-            <small>${pix.configured ? "Para trocar recebedor ou cidade, informe a chave novamente." : "Use a chave da conta que deve receber as vendas."}</small></label>
-          <label>Nome do recebedor<input name="receiverName" required maxlength="25" value="${esc(pix.receiverName.replace(" (exemplo)", ""))}" placeholder="Como aparece no banco"></label>
-          <label>Cidade<input name="city" required maxlength="15" value="${esc(pix.city || "Aracruz")}"></label>
-          <div class="btn-row"><button class="btn-primary" type="submit">Salvar Pix</button></div>
-        </form></div>
-    </div>`;
+    ${paymentConfigFormHtml()}`;
 }
 
 function pickupNote(form, text, failed = false) {
@@ -3564,7 +3611,7 @@ function renderRelatorios() {
   const stats = dash.stats;
   dashPanel("relatorios").innerHTML = `
     <h2 class="sec-title">Relatórios</h2>
-    <p class="sec-sub">Vendas da loja pelo link próprio, pagas direto para a loja (Pix, dinheiro ou cartão na maquininha).</p>
+    <p class="sec-sub">Vendas da loja pelo link próprio, pagas direto para a loja por Pix/cartão online Mercado Pago.</p>
     <div class="period-toggle" role="group" aria-label="Período do relatório" style="margin:12px 0">
       ${[7, 30].map((days) => `<button type="button" class="${dash.statsDays === days ? "active" : ""}"
         data-action="report-days" data-days="${days}" aria-pressed="${dash.statsDays === days}">Últimos ${days} dias</button>`).join("")}
@@ -4012,11 +4059,11 @@ function printOrder(order, format = "80mm") {
     ${order.courierExtraCents ? `<div class="row"><span>Extra repassado ao motoboy</span><span>+ ${centsMoney(order.courierExtraCents)}</span></div>` : ""}
     <div class="row"><span>Motoboy recebe (total)</span><span>${centsMoney(order.courierFeeCents ?? order.deliveryFeeCents)}</span></div>
     ${(order.deliveryAdjustmentCents ?? order.deliveryDiscountCents) ? `<div class="row"><span>${(order.deliveryAdjustmentCents ?? 0) < 0 ? "Diferença que fica com a loja" : "Desconto de entrega da loja"}</span><span>${centsMoney(Math.abs(order.deliveryAdjustmentCents ?? order.deliveryDiscountCents))}</span></div>` : ""}`}
-    ${(order.paymentFeeCents ?? Modo.orderPayment(order).feeCents) ? `<div class="row"><span>Taxa da forma de pagamento (cliente)</span><span>${centsMoney(order.paymentFeeCents ?? Modo.orderPayment(order).feeCents)}</span></div>` : ""}
-    ${Modo.orderPayment(order).storeFeeCostCents ? `<div class="row"><span>Custo de taxa da maquininha (loja)</span><span>${centsMoney(Modo.orderPayment(order).storeFeeCostCents)}</span></div>` : ""}
+    ${(order.paymentFeeCents ?? Modo.orderPayment(order).feeCents) ? `<div class="row"><span>Taxa de processamento (cliente)</span><span>${centsMoney(order.paymentFeeCents ?? Modo.orderPayment(order).feeCents)}</span></div>` : ""}
+    ${Modo.orderPayment(order).storeFeeCostCents ? `<div class="row"><span>Custo estimado de processamento (loja)</span><span>${centsMoney(Modo.orderPayment(order).storeFeeCostCents)}</span></div>` : ""}
     ${Modo.orderPayment(order).method === "cash" && Modo.orderPayment(order).changeForCents ? `<div class="row"><span>Troco para / troco</span><span>${centsMoney(Modo.orderPayment(order).changeForCents)} / ${centsMoney(Modo.orderPayment(order).changeCents)}</span></div>` : ""}
     ${Modo.orderPayment(order).method !== "pix" && !Modo.paymentIsPaid(order) ? `<div class="row"><span>${Modo.orderPayment(order).collectBy === "courier" ? "Motoboy coleta do cliente" : "Receber do cliente"}</span><span>${centsMoney(order.totalCents)}</span></div>` : ""}
-    <div class="row grand"><span>${Modo.orderPayment(order).method === "pix" ? "Total no Pix" : `Total · ${esc(Modo.orderPayment(order).label)}`}</span><span>${centsMoney(order.totalCents)}</span></div>
+    <div class="row grand"><span>${Modo.orderPayment(order).method === "pix" ? "Total no Pix automático" : `Total · ${esc(Modo.orderPayment(order).label)}`}</span><span>${centsMoney(order.totalCents)}</span></div>
     ${order.notes ? `<hr><div><strong>Observação:</strong> ${esc(order.notes)}</div>` : ""}
     <hr><div class="center">Express Delivery · pagamento direto para a loja · entrega pela Express Entregas ou retirada no local</div>
     <script>window.onload = () => window.print();<\/script></body></html>`;
@@ -4661,23 +4708,6 @@ const dashActions = {
       }
     } catch (error) { dashError(error, "A importação não foi concluída."); btn.disabled = false; }
   },
-  "pix-test": async (btn) => {
-    btn.disabled = true;
-    try {
-      if (isDemoDash()) {
-        dash.pixTest = { amountCents: 1, receiverName: dash.pix.receiverName,
-          brCode: "00020126EXEMPLO-PIX-TESTE-1-CENTAVO-NAO-PAGAR" };
-        demoToast("Código de teste gerado.");
-      } else {
-        const result = await callShop("pixTest", {});
-        dash.pixTest = { amountCents: result?.amountCents ?? 1,
-          receiverName: result?.receiverName || dash.pix.receiverName,
-          brCode: result?.brCode || "" };
-        toast("Teste de R$ 0,01 gerado. Confira o recebedor no seu banco.");
-      }
-      renderSection("pix");
-    } catch (error) { dashError(error, "Não foi possível gerar o teste Pix."); btn.disabled = false; }
-  },
   "copy-pix-test": () => copyText($("#pix-test-code")?.value || "", "Pix de teste copiado."),
   "mp-test": async (btn) => {
     btn.disabled = true;
@@ -4695,11 +4725,11 @@ const dashActions = {
       dash.mercadoPago = await callShop("setMercadoPagoEnabled",
         { enabled: !dash.mercadoPago?.enabled });
       renderSection("pix");
-      toast(dash.mercadoPago.enabled ? "Pix automático ativado." : "Pix automático pausado. Vale o Pix manual.");
-    } catch (error) { dashError(error, "Não foi possível alterar o Pix automático."); btn.disabled = false; }
+      toast(dash.mercadoPago.enabled ? "Pagamentos automáticos ativados." : "Pagamentos automáticos pausados. Dinheiro continua se estiver ativado.");
+    } catch (error) { dashError(error, "Não foi possível alterar os pagamentos automáticos."); btn.disabled = false; }
   },
   "mp-disconnect": async (btn) => {
-    if (!confirm("Desconectar o Mercado Pago? O Pix volta a ser manual, pela chave cadastrada.")) return;
+    if (!confirm("Desconectar o Mercado Pago? A loja deixa de receber pedidos novos, pois não há pagamento manual.")) return;
     btn.disabled = true;
     try {
       dash.mercadoPago = await callShop("disconnectMercadoPago", {});
@@ -4880,35 +4910,22 @@ const dashForms = {
     if (!rows.length) toast("Nenhum produto válido na planilha. Confira o formato.");
   },
   "mercado-pago": async (form) => {
-    const accessToken = String(new FormData(form).get("accessToken") || "").trim();
-    if (!accessToken) { toast("Cole o Access Token do Mercado Pago."); return; }
+    const data = new FormData(form);
+    const accessToken = String(data.get("accessToken") || "").trim();
+    const publicKey = String(data.get("publicKey") || "").trim();
+    if (!accessToken && !dash.mercadoPago?.connected) {
+      toast("Cole o Access Token do Mercado Pago."); return;
+    }
     if (isDemoDash()) { demoToast("Na demonstração o Mercado Pago não é conectado de verdade."); return; }
     try {
-      dash.mercadoPago = await callShop("connectMercadoPago", { accessToken });
+      dash.mercadoPago = await callShop("connectMercadoPago",
+        { accessToken, publicKey });
+      await reloadMyStore().catch(() => {});
       renderSection("pix"); renderSection("visao");
-      toast("Mercado Pago conectado. Gere o teste de R$ 0,01 para conferir a confirmação automática.");
+      toast(dash.mercadoPago.cardReady
+        ? "Mercado Pago conectado com Pix e cartão online."
+        : "Mercado Pago conectado para Pix. Cadastre a Public Key para liberar cartão.");
     } catch (error) { dashError(error, "Não foi possível conectar o Mercado Pago."); }
-  },
-  pix: async (form) => {
-    const data = new FormData(form);
-    const key = String(data.get("key") || "").trim();
-    const receiverName = String(data.get("receiverName") || "").trim();
-    const city = String(data.get("city") || "").trim();
-    if (!key || !receiverName || !city) { toast("Informe chave, recebedor e cidade."); return; }
-    if (isDemoDash()) {
-      dash.pix = { configured: true, keyMasked: `***${key.slice(-4)} (exemplo)`, receiverName, city };
-      dash.pixTest = null;
-      renderSection("pix"); renderSection("visao");
-      demoToast("Pix salvo. Faça o teste de R$ 0,01 para conferir.");
-      return;
-    }
-    const result = await callShop("savePix", { key, receiverName, city });
-    dash.pix = { configured: true, keyMasked: result?.keyMasked || "***",
-      receiverName: result?.receiverName || receiverName, city: result?.city || city };
-    dash.pixTest = null;
-    syncCustomerPreview();
-    renderSection("pix"); renderSection("visao");
-    toast("Pix salvo. Faça o teste de R$ 0,01 para conferir a conta.");
   },
   "pickup-config": async (form) => {
     const data = new FormData(form);
@@ -4941,13 +4958,20 @@ const dashForms = {
         percent: data.get(`${method}-percent`),
         fixed: data.get(`${method}-fixed`),
         feePayer: data.get(`${method}-feePayer`),
+        releaseDays: data.get(`${method}-releaseDays`),
+        maxInstallments: data.get(`${method}-maxInstallments`),
+        installmentPercent: data.get(`${method}-installmentPercent`),
         returnPolicy: data.get(`${method}-returnPolicy`),
       };
     }
     const { input, error } = Modo.buildPaymentConfigInput(rows);
     if (error) { toast(error); return; }
-    if (input.pix.enabled && !dash.pix.configured && !isDemoDash()) {
-      toast("Pix ativado, mas falta cadastrar a chave Pix abaixo.");
+    if (!dash.mercadoPago?.connected && !input.cash.enabled && !isDemoDash()) {
+      toast("Configuração salva. Ative Dinheiro ou conecte o Mercado Pago para receber pedidos.");
+    }
+    if (input.credit.enabled && dash.mercadoPago?.connected &&
+        !dash.mercadoPago?.cardReady && !isDemoDash()) {
+      toast("Cartão ativado, mas falta a Public Key para aparecer ao cliente.");
     }
     await dashSaveStore({ paymentConfig: input },
       "Formas de pagamento salvas.");
@@ -6146,7 +6170,7 @@ $("#delivery-form").addEventListener("submit", (e) => {
   }
   if (cartTotals().count === 0) { toast("Adicione pelo menos um item."); return; }
   if (cartMinimum().missing) { openSheet("cart"); return; }
-  if (!checkoutMethods().length) { toast("Nenhuma forma de pagamento ativada nesta loja agora."); return; }
+  if (!checkoutMethods().length) { toast("Esta loja ainda não configurou uma forma de pagamento."); return; }
   if (checkoutFulfillment === "delivery") {
     const formEl = $("#delivery-form");
     const get = (n) => String(formEl?.elements?.[n]?.value || "").trim();
@@ -6154,13 +6178,6 @@ $("#delivery-form").addEventListener("submit", (e) => {
       toast("Confira o endereço de entrega.");
       openSheet("address"); return;
     }
-  }
-  const totalsNow = cartTotals();
-  const changeFor = changeForCents();
-  if (checkoutPaymentMethod === "cash" && changeFor > 0 &&
-      changeFor < totalsNow.totalCents) {
-    toast("O valor para troco precisa ser maior que o total do pedido.");
-    $("#change-for")?.focus(); return;
   }
   if (mode === "preview") {
     toast("Esta é a prévia do lojista: nenhum pedido é criado aqui. Para pedir de verdade, abra o link público da loja.");
@@ -6175,17 +6192,28 @@ $("#delivery-form").addEventListener("submit", (e) => {
     pickupInstructions: checkoutPickup().instructions,
     payment: { method: method.method, label: method.label,
       feeCents: t.paymentFeeCents, feePayer: method.feePayer,
-      changeForCents: changeForCents(),
-      changeCents: Math.max(0, changeForCents() - t.totalCents),
-      collectBy: method.method === "pix" ? "pix"
-        : checkoutFulfillment === "pickup" ? "store" : "courier",
-      status: method.method === "pix" ? "pending" : "pending" },
+      installments: selectedInstallments(),
+      changeForCents: selectedChangeForCents(),
+      changeCents: Math.max(0, selectedChangeForCents() - t.totalCents),
+      collectBy: method.method === "cash"
+        ? (checkoutFulfillment === "pickup" ? "store" : "courier")
+        : "mercadopago",
+      provider: method.method === "cash" ? null : "mercadopago",
+      automatic: method.method !== "cash",
+      status: method.method === "cash" ? "pending_on_delivery" : "pending" },
   };
   $("#order-code").textContent = "EXP-LOJA-0001";
   $("#order-code-suffix").textContent = " · exemplo";
   if (method.method === "pix") {
     $("#pix-amount").textContent = money(t.total);
     openSheet("pix");
+  } else if (method.method === "credit") {
+    $("#card-amount").textContent = money(t.total);
+    $("#card-installments").textContent = `em ${selectedInstallments()}x`;
+    $("#card-status").textContent =
+      "Demonstração: nenhum cartão é pedido nem cobrado aqui.";
+    $("#card-payment-brick").innerHTML = "";
+    openSheet("card");
   } else {
     trackStep = 1;
     $("#track-message").textContent =
@@ -6205,7 +6233,7 @@ $("#pix-copy-btn").addEventListener("click", async () => {
 $("#paid-btn").addEventListener("click", () => {
   if (mode === "real") { reportRealPaid(); return; }
   trackStep = 1; renderTimeline(); openSheet("track");
-  toast("A loja foi avisada para conferir o Pix (simulação).");
+  toast("Pagamento automático confirmado (simulação).");
 });
 $("#track-reschedule").addEventListener("click", async () => {
   if (!realOrder || !callShop) return;
@@ -6224,6 +6252,11 @@ $("#track-cancel").addEventListener("click", async () => {
     toast("Pedido agendado cancelado."); showRealTrack(order);
   } catch (error) { toast(error?.message || "Não foi possível cancelar agora."); }
 });
+$("#track-pay-card")?.addEventListener("click", () => {
+  if (mode === "real" && trackOrderView?.card?.publicKey) {
+    showCardPayment(trackOrderView);
+  }
+});
 $("#track-advance").addEventListener("click", () => {
   if (mode === "real") { refreshRealStatus(); return; }
   trackStep = Math.min(4, trackStep + 1); renderTimeline();
@@ -6241,6 +6274,10 @@ window.ExpressLojaChatBridge = {
     ? callShop(action, input)
     : Promise.reject(new Error("Serviço indisponível neste endereço agora."))),
   newRequestId: () => newRequestId(),
+  showCardPayment: (order, identity) => {
+    realOrder = identity;
+    return showCardPayment(order);
+  },
 };
 
 function showNotice(text) {
@@ -6497,7 +6534,8 @@ async function createRealOrder(formEl) {
     bairroNome: String(data.get("bairroNome") || ""), zona: $("#bairro").value,
     fulfillment: checkoutFulfillment,
     paymentMethod: checkoutPaymentMethod,
-    changeForCents: changeForCents(),
+    installments: selectedInstallments(),
+    changeForCents: selectedChangeForCents(),
     cupom: String(data.get("cupom") || ""),
     loyaltyCode: String(data.get("fidelidadeCodigo") || ""),
     customerToken: checkoutCustomerToken(),
@@ -6521,7 +6559,7 @@ async function createRealOrder(formEl) {
   if (form.fulfillment === "delivery" && !form.bairroNome.trim()) { toast("Informe o nome do bairro."); $("#bairro-nome").focus(); return; }
   const slug = Modo.slugFromUrl(location.search, location.pathname);
   const sansId = Modo.buildCreateOrderInput({ slug, requestId: "", cart, form });
-  if (form.fulfillment === "delivery" && form.paymentMethod !== "pix") {
+  if (form.paymentMethod !== "pix" || form.fulfillment === "delivery") {
     const totals = cartTotals();
     if (!totals.quoted) {
       scheduleQuote();
@@ -6541,7 +6579,9 @@ async function createRealOrder(formEl) {
   try {
     const order = await callShop("createOrder", input);
     const isPix = (order?.payment?.method || form.paymentMethod) === "pix";
-    if (!order?.code || (isPix && !order?.pix?.brCode)) {
+    const isCard = (order?.payment?.method || form.paymentMethod) === "credit";
+    if (!order?.code || (isPix && !order?.pix?.brCode) ||
+        (isCard && !order?.card?.publicKey)) {
       toast(order?.message || "O pedido não pôde ser criado agora. Nada foi cobrado.");
       return;
     }
@@ -6566,9 +6606,12 @@ async function createRealOrder(formEl) {
         order.customerProfile?.crossStore?.expressToken)) {
       loadSavedCustomer(slug).catch(() => {});
     }
+    if (isCard) {
+      trackOrderView = order;
+      await showCardPayment(order);
+      return;
+    }
     if (!isPix) {
-      // Pagamento na entrega/retirada: sem Pix, sem "já paguei" —
-      // direto para o acompanhamento com a instrução de pagamento.
       showRealTrack(order);
       return;
     }
@@ -6578,11 +6621,10 @@ async function createRealOrder(formEl) {
     $("#pix-copy-label").textContent = "Pix copia-e-cola da loja";
     $("#pix-code").value = order.pix.brCode;
     $("#pix-amount").textContent = money((order.pix.amountCents ?? order.totalCents) / 100);
-    realPixProvider = order.pix.provider || "manual";
+    realPixProvider = order.pix.provider || "mercadopago";
     trackOrderView = order;
-    $("#pix-fine").textContent = realPixProvider === "mercadopago"
-      ? `Pedido ${order.code}. Abra o app do seu banco, escolha Pix copia-e-cola, confira o recebedor (${order.pix.receiverName || realStore.name}) e o valor antes de confirmar. Quem recebe é a loja, não a Express. Depois de pagar, não precisa avisar nem enviar comprovante: a confirmação é automática e esta tela mostra "Pix confirmado" em segundos, com a página aberta. Se fechar a página, acompanhe depois com o código do pedido e seu telefone.`
-      : `Pedido ${order.code}. Abra o app do seu banco, escolha Pix copia-e-cola, confira o recebedor (${order.pix.receiverName || realStore.name}) e o valor antes de confirmar. Quem recebe é a loja, não a Express. Depois toque em "Já paguei": a loja confere no banco dela antes de preparar.`;
+    $("#pix-fine").textContent =
+      `Pedido ${order.code}. Abra o app do seu banco, escolha Pix copia-e-cola, confira o recebedor (${order.pix.receiverName || realStore.name}) e o valor antes de confirmar. Quem recebe é a loja, não a Express. Depois de pagar, não precisa avisar nem enviar comprovante: a confirmação é automática e esta tela mostra "Pagamento confirmado" em segundos, com a página aberta. Se fechar a página, acompanhe depois com o código do pedido e seu telefone.`;
     openSheet("pix");
     // Já verifica aguardando o Pix (5 s com a página visível): quando
     // o webhook confirmar no servidor, a tela troca sozinha para o
@@ -6603,17 +6645,123 @@ async function createRealOrder(formEl) {
   }
 }
 
+function loadMercadoPagoSdk() {
+  if (window.MercadoPago) return Promise.resolve(window.MercadoPago);
+  if (mercadoPagoSdkPromise) return mercadoPagoSdkPromise;
+  mercadoPagoSdkPromise = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://sdk.mercadopago.com/js/v2";
+    script.async = true;
+    script.onload = () => window.MercadoPago
+      ? resolve(window.MercadoPago)
+      : reject(new Error("SDK do Mercado Pago indisponível."));
+    script.onerror = () => reject(new Error(
+      "Não foi possível carregar o formulário seguro do Mercado Pago."));
+    document.head.appendChild(script);
+  });
+  return mercadoPagoSdkPromise;
+}
+
+async function showCardPayment(order) {
+  trackOrderView = order;
+  $("#card-receiver").textContent = order.storeName || realStore?.name || "a loja";
+  $("#card-amount").textContent = money(order.totalCents / 100);
+  const installments = order.card?.installments ||
+    order.payment?.installments || 1;
+  $("#card-installments").textContent = `em ${installments}x`;
+  $("#card-fee").textContent = order.payment?.feeText
+    ? `Taxa de processamento: ${order.payment.feeText}` +
+      (order.paymentFeeCents
+        ? ` (${money(order.paymentFeeCents / 100)} já incluída no total)` : "")
+    : "";
+  const status = $("#card-status");
+  status.textContent = order.card?.lastError ||
+    "Carregando formulário seguro do Mercado Pago…";
+  openSheet("card");
+  scheduleTrackPoll();
+  try {
+    if (cardBrickController?.unmount) {
+      await cardBrickController.unmount().catch(() => {});
+    }
+    $("#card-payment-brick").innerHTML = "";
+    const MercadoPago = await loadMercadoPagoSdk();
+    const mp = new MercadoPago(order.card.publicKey, { locale: "pt-BR" });
+    const bricks = mp.bricks();
+    cardBrickController = await bricks.create("cardPayment",
+      "card-payment-brick", {
+        initialization: {
+          amount: order.totalCents / 100,
+        },
+        customization: {
+          paymentMethods: {
+            maxInstallments: installments,
+            minInstallments: installments,
+          },
+          visual: { style: { theme: "default" } },
+        },
+        callbacks: {
+          onReady: () => {
+            status.textContent = order.card?.lastError ||
+              "Preencha o cartão no formulário seguro e confirme.";
+          },
+          onSubmit: async (formData) => {
+            status.textContent = "Processando pagamento… não feche esta tela.";
+            try {
+              const result = await callShop("payCard", {
+                ...realOrder,
+                requestId: newRequestId(),
+                token: formData.token,
+                paymentMethodId: formData.payment_method_id,
+                issuerId: formData.issuer_id || "",
+                installments: Number(formData.installments) || installments,
+                payer: formData.payer || {},
+              });
+              trackOrderView = result;
+              const outcome = result.paymentOutcome || {};
+              if (outcome.approved) {
+                toast("Pagamento confirmado ✓ Seu pedido foi aceito pela loja.");
+                showRealTrack(result);
+              } else if (outcome.pending) {
+                status.textContent = outcome.message ||
+                  "Cartão em análise. Aguarde a confirmação automática.";
+                scheduleTrackPoll();
+              } else {
+                status.textContent = outcome.message ||
+                  "Cartão recusado. Confira os dados ou tente outro cartão/Pix.";
+                toast(status.textContent);
+                // Novo token para nova tentativa, sem refazer o pedido.
+                await showCardPayment(result);
+              }
+            } catch (error) {
+              status.textContent = error?.message ||
+                "Não foi possível processar o cartão agora. Tente outro cartão/Pix.";
+              toast(status.textContent);
+              throw error;
+            }
+          },
+          onError: (error) => {
+            console.warn("Card Payment Brick:", error?.message || error);
+            status.textContent =
+              "Confira os dados do cartão no formulário seguro e tente de novo.";
+          },
+        },
+      });
+  } catch (error) {
+    status.textContent = error?.message ||
+      "Não foi possível abrir o pagamento com cartão agora. Tente Pix ou fale com a loja.";
+  }
+}
+
 function showRealTrack(order) {
   trackOrderView = order;
   trackStep = Modo.statusStep(order);
   $("#order-code").textContent = order.code;
   $("#order-code-suffix").textContent = "";
   const msg = $("#track-message");
-  const pixConfirmado = order.pixStatus === "confirmed" &&
-    (!order.payment || order.payment.method === "pix") &&
+  const pagamentoConfirmado = order.pixStatus === "confirmed" &&
     !["rejected", "expired", "cancelled"].includes(order.status);
-  msg.textContent = pixConfirmado
-    ? `Pix confirmado ✓ ${order.message || "Seu pedido foi aceito pela loja."}`
+  msg.textContent = pagamentoConfirmado
+    ? `Pagamento confirmado ✓ ${order.message || "Seu pedido foi aceito pela loja."}`
     : (order.message || "");
   msg.hidden = !msg.textContent;
   // Rastreio da corrida direto na tela do cliente (sem pedir ao lojista):
@@ -6632,6 +6780,20 @@ function showRealTrack(order) {
     }
   }
   renderTimeline();
+  const payCardBtn = $("#track-pay-card");
+  if (payCardBtn) {
+    const canPayCard = order.payment?.method === "credit" &&
+      ["awaiting_payment", "awaiting_confirmation"].includes(order.status) &&
+      order.card?.publicKey;
+    payCardBtn.hidden = !canPayCard;
+    if (canPayCard) {
+      $("#track-payment").hidden = false;
+      $("#track-payment-text").textContent =
+        order.status === "awaiting_confirmation"
+          ? "Cartão em análise pelo Mercado Pago. Se precisar tentar de novo, toque abaixo."
+          : "Falta concluir o pagamento com cartão no formulário seguro do Mercado Pago.";
+    }
+  }
   window.LojaAvaliacao?.mountTrack($("#track-review"), order, {
     callShop, toast, channel: "link",
     code: realOrder?.code || order.code, phone: realOrder?.phone || "",
@@ -6667,12 +6829,16 @@ function awaitingPixOrder(order) {
     ["awaiting_payment", "awaiting_confirmation"].includes(order.status) &&
     (!order.payment || order.payment.method === "pix");
 }
+function awaitingPaymentOrder(order) {
+  return Boolean(order) &&
+    ["awaiting_payment", "awaiting_confirmation"].includes(order.status);
+}
 function scheduleTrackPoll(delayMs) {
   if (trackTimer) { clearTimeout(trackTimer); trackTimer = null; }
   if (!realOrder || !trackOrderView || Modo.isTerminal(trackOrderView)) return;
   if ($("#checkout").hidden) return;
   const delay = Number.isFinite(delayMs) ? delayMs
-    : awaitingPixOrder(trackOrderView) && !document.hidden ? 5000 : 30000;
+    : awaitingPaymentOrder(trackOrderView) && !document.hidden ? 5000 : 30000;
   trackTimer = setTimeout(() => {
     trackTimer = null;
     if (document.hidden) { scheduleTrackPoll(30000); return; }
@@ -6701,24 +6867,33 @@ async function refreshRealStatus({ background = false } = {}) {
     // visto na próxima verificação (dashboard do lojista).
     lastSeenNoticeId = order.updates?.latest?.id || lastSeenNoticeId;
     if (order.pix?.provider) realPixProvider = order.pix.provider;
-    const pixJustConfirmed = awaitingPixOrder(previous) &&
+    const pixJustConfirmed = awaitingPaymentOrder(previous) &&
       order.pixStatus === "confirmed";
     if ($("#checkout").hidden) { trackOrderView = order; return; }
     if (!$("#step-pix").hidden && awaitingPixOrder(order)) {
-      // Ainda aguardando: permanece na tela do Pix verificando.
       trackOrderView = order;
       scheduleTrackPoll();
       return;
     }
-    if (!$("#step-pix").hidden || !$("#step-track").hidden) {
+    if (!$("#step-card").hidden && awaitingPaymentOrder(order) &&
+        order.payment?.method === "credit") {
+      trackOrderView = order;
+      const status = $("#card-status");
+      if (status && order.status === "awaiting_confirmation") {
+        status.textContent = "Cartão em análise pelo Mercado Pago. Aguarde a confirmação automática.";
+      }
+      scheduleTrackPoll();
+      return;
+    }
+    if (!$("#step-pix").hidden || !$("#step-card").hidden || !$("#step-track").hidden) {
       showRealTrack(order);
       if (pixJustConfirmed) {
-        toast("Pix confirmado ✓ Seu pedido foi aceito pela loja.");
+        toast("Pagamento confirmado ✓ Seu pedido foi aceito pela loja.");
       }
     } else {
       trackOrderView = order;
       if (pixJustConfirmed) {
-        toast("Pix confirmado ✓ Seu pedido foi aceito pela loja.");
+        toast("Pagamento confirmado ✓ Seu pedido foi aceito pela loja.");
       }
     }
   } catch (error) {
@@ -6744,10 +6919,8 @@ async function reportRealPaid() {
     const order = await callShop("reportPaid", realOrder);
     if (order.pix?.provider) realPixProvider = order.pix.provider;
     toast(order.pixStatus === "confirmed"
-      ? "Pix confirmado ✓ Seu pedido foi aceito pela loja."
-      : realPixProvider === "mercadopago"
-        ? "Pagamento informado. A confirmação é automática e aparece aqui em segundos."
-        : "A loja foi avisada para conferir o Pix na conta dela.");
+      ? "Pagamento confirmado ✓ Seu pedido foi aceito pela loja."
+      : "A confirmação é automática e aparece aqui em segundos.");
     showRealTrack(order);
   } catch (error) {
     console.warn("reportPaid falhou.", error?.code || error);

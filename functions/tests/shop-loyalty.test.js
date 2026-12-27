@@ -6,6 +6,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createShop } = require("../shop");
+const { fakeMercadoPagoFetch, confirmAutomaticPayment } = require("./shop-fixture.cjs");
 const Tariffs = require("../tariffs");
 
 function fakeDb(data) {
@@ -114,6 +115,7 @@ function setup(execute = null) {
       loja1: storefront("loja-exemplo", "Loja Exemplo"),
       loja2: storefront("outra-loja", "Outra Loja"),
     },
+    shopMercadoPago: { loja1: { accessToken: "APP_USR-bom-token-1234", publicKey: "APP_USR-publica-1234", enabled: true, nickname: "LOJAEXEMPLO" }, loja2: { accessToken: "APP_USR-bom-token-5678", publicKey: "APP_USR-publica-5678", enabled: true, nickname: "OUTRALOJA" } },
     storefrontPix: {
       loja1: { key: "loja@exemplo.invalid", receiverName: "Loja Exemplo",
         city: "Aracruz", updatedAt: NOW },
@@ -125,7 +127,8 @@ function setup(execute = null) {
   };
   let now = NOW;
   let seq = 0;
-  const shop = createShop(fakeDb(data), () => now, execute);
+  const mp = fakeMercadoPagoFetch();
+  const shop = createShop(fakeDb(data), () => now, execute, null, { mercadoPagoFetch: mp.fetchImpl });
   const call = (auth, action, input) => shop(auth, { action, input });
   const advance = ms => { now += ms; };
   const enableLoyalty = async (auth = auth1, loyalty = {}) =>
@@ -135,23 +138,24 @@ function setup(execute = null) {
       loyalty: { enabled: true, ordersRequired: 2, benefitType: "percent",
         value: 10, benefitValidityDays: 30, minOrderCents: 0, ...loyalty },
     });
-  // Pedido de retirada em dinheiro já concluído (conta na fidelidade).
+  // Pedido de retirada pago automático já concluído (conta na fidelidade).
   let deviceToken;
   const completedPickup = async (overrides = {}) => {
     seq += 1;
     const order = await call(null, "createOrder", {
       slug: "loja-exemplo", requestId: `req-pickup-${seq}`,
       items: [{ productId: "prod1", qty: 1 }], customer,
-      fulfillment: "pickup", paymentMethod: "cash",
+      fulfillment: "pickup", paymentMethod: "pix",
       customerToken: deviceToken, useLoyalty: false, customerConsent: consentReuse, ...overrides,
     });
     deviceToken = order.customerProfile?.customerToken || deviceToken;
+    await confirmAutomaticPayment(shop, mp, data, order.id);
     await call(auth1, "markPickedUp", { orderId: order.id });
     return order;
   };
   const profile = (slug, token) =>
     call(null, "customerProfile", { slug, customerToken: token });
-  return { data, shop, call, advance, enableLoyalty, completedPickup,
+  return { data, shop, mp, confirmPaid: orderId => confirmAutomaticPayment(shop, mp, data, orderId), call, advance, enableLoyalty, completedPickup,
     profile, nextSeq: () => ++seq };
 }
 
@@ -193,7 +197,7 @@ test("conta só concluídos com consentimento; atingir X gera benefício e progr
   await call(null, "createOrder", {
     slug: "loja-exemplo", requestId: "req-aberto",
     items: [{ productId: "prod1", qty: 1 }], customer,
-    fulfillment: "pickup", paymentMethod: "cash",
+    fulfillment: "pickup", paymentMethod: "pix",
     customerConsent: consentReuse,
   });
   view = await profile("loja-exemplo", token);
@@ -332,7 +336,7 @@ test("entrega grátis de fidelidade: cliente não paga, motoboy recebe cheio (pi
     dispatched = command;
     return { orderId: "corrida-1" };
   };
-  const { data, call, enableLoyalty, completedPickup } = setup(execute);
+  const { data, call, enableLoyalty, completedPickup, confirmPaid } = setup(execute);
   await enableLoyalty(auth1, { benefitType: "free_delivery" });
   const first = await completedPickup();
   const token = first.customerProfile.customerToken;
@@ -349,7 +353,7 @@ test("entrega grátis de fidelidade: cliente não paga, motoboy recebe cheio (pi
   assert.equal(order.loyaltyDeliveryDiscountCents, 700);
   assert.equal(order.totalCents, 2500);
   assert.match(order.summaryMessage, /motoboy recebe o valor cheio/);
-  await call(auth1, "confirmPix", { orderId: order.id });
+  await confirmPaid(order.id);
   await call(auth1, "markReady", { orderId: order.id });
   assert.equal(dispatched.input.expectedFee, 7);
   assert.ok(data.shopOrders[order.id].loyalty);
@@ -515,7 +519,7 @@ test("isolamento entre lojas: progresso e código não vazam para outra loja", a
 
 test("entrega concluída conta pela tela do pedido e avisa o benefício", async () => {
   const execute = async () => ({ orderId: "corrida-9" });
-  const { data, call, enableLoyalty, completedPickup, profile } = setup(execute);
+  const { data, call, enableLoyalty, completedPickup, profile, confirmPaid } = setup(execute);
   await enableLoyalty();
   const first = await completedPickup();
   const token = first.customerProfile.customerToken;
@@ -524,7 +528,7 @@ test("entrega concluída conta pela tela do pedido e avisa o benefício", async 
     items: [{ productId: "prod1", qty: 1 }], customer,
     neighborhood: "Guanabara", customerConsent: consentReuse,
   });
-  await call(auth1, "confirmPix", { orderId: order.id });
+  await confirmPaid(order.id);
   await call(auth1, "markReady", { orderId: order.id });
   let view = await profile("loja-exemplo", token);
   assert.equal(view.loyalty.progress, 1); // ainda não entregue

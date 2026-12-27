@@ -8,6 +8,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createShop } = require("../shop");
+const { fakeMercadoPagoFetch } = require("./shop-fixture.cjs");
 const Tariffs = require("../tariffs");
 
 function fakeDb(data) {
@@ -86,6 +87,7 @@ function seed() {
       areas: [Tariffs.SEDE], cityId: "aracruz", city: "Aracruz",
       approvalStatus: "approved", createdAt: NOW, updatedAt: NOW,
     } },
+    shopMercadoPago: { loja1: { accessToken: "APP_USR-bom-token-1234", publicKey: "APP_USR-publica-1234", enabled: true, nickname: "LOJAEXEMPLO" } },
     storefrontPix: { loja1: {
       key: "loja-exemplo@exemplo.invalid", receiverName: "Loja Exemplo LTDA",
       city: "Aracruz", updatedAt: NOW, updatedBy: "loja1",
@@ -127,7 +129,7 @@ const museOrder = (overrides = {}) => ({
 
 function setup() {
   const data = seed();
-  const shop = createShop(fakeDb(data), () => NOW, null);
+  const shop = createShop(fakeDb(data), () => NOW, null, null, { mercadoPagoFetch: fakeMercadoPagoFetch().fetchImpl });
   return { data, shop };
 }
 
@@ -159,7 +161,7 @@ test("quoteCart cota com opções e taxa do servidor, sem criar pedido", async (
   assert.equal(quote.itemsTotalCents, 2300); // 1800 + 500 do tamanho
   assert.equal(quote.deliveryFeeCents, 700); // sede, tarifa do servidor
   assert.equal(quote.totalCents, 3000);
-  assert.match(quote.confirmationMessage, /Total no Pix: R\$ 30,00/);
+  assert.match(quote.confirmationMessage, /Total: R\$ 30,00/);
   assert.match(quote.confirmationMessage, /Posso confirmar/);
   assert.equal(data.shopOrders, undefined); // cotar não cria pedido
   // Sem bairro: só produtos, aviso pede o bairro, sem inventar taxa.
@@ -220,8 +222,8 @@ test("createOrder pelo Muse exige confirmação explícita e força origem", asy
   assert.ok(!order.summaryMessage.includes("99999"));
   assert.match(order.pixMessage, /Pix copia-e-cola/);
   assert.ok(order.pixMessage.includes(order.pix.brCode));
-  assert.match(order.pixMessage, /Loja Exemplo LTDA/);
-  assert.match(order.statusMessage, /Pague o Pix/);
+  assert.match(order.pixMessage, /Loja Exemplo/);
+  assert.match(order.statusMessage, /pagamento automático/);
   // Retry idempotente com o mesmo requestId devolve o mesmo pedido.
   const retry = await shop(null, { action: "createOrder", input: museOrder() });
   assert.equal(retry.code, order.code);
@@ -251,7 +253,7 @@ test("status, já paguei, remarcar e cancelar pelo Muse com código+telefone", a
   assert.ok(status.pixMessage.includes(status.pix.brCode));
   const reported = await shop(null, { action: "reportPaid",
     input: { code: order.code, phone: customer.phone } });
-  assert.equal(reported.status, "awaiting_confirmation");
+  assert.equal(reported.status, "awaiting_payment");
   const moved = await shop(null, { action: "rescheduleOrder",
     input: { code: order.code, phone: customer.phone,
       scheduledFor: NOW + 5 * 3600000 } });
