@@ -379,3 +379,99 @@ test("dinheiro retirada: sem retorno, paga na loja e troco validado", async () =
   assert.equal(order.payment.collectBy, "store");
   assert.equal(order.payment.changeCents, 1000);
 });
+
+async function stocked(quantity = 2) {
+  const {shop,data} = setup();
+  data.storefronts.loja1.paymentConfig.cash = {enabled:true, returnPolicy:"store"};
+  const settings = {id:"prod1", enabled:true, quantity, minimum:1, costCents:1175, revision:0};
+  const save = input => shop(auth,{action:"saveStock",input:{...settings,...input}});
+  await save({});
+  const inventory = () => data.catalogs.loja1.inventory;
+  const balance = () => inventory().items.prod1.quantity;
+  const order = extra => shop(null,{action:"createOrder",input:base({paymentMethod:"cash",fulfillment:"pickup",...extra})});
+  return {shop,data,inventory,balance,order,save};
+}
+
+test("estoque: disputa pelas últimas unidades, retry e estorno único",async () => {
+  const {order,shop,balance,save} = await stocked();
+  const results = await Promise.allSettled([order({requestId:"a"}),order({requestId:"b"})]);
+  assert.equal(results.filter(r=>r.status==="fulfilled").length,1);
+  const created = results.find(r=>r.status==="fulfilled").value;
+  assert.match(results.find(r=>r.status==="rejected").reason.message,/estoque/);
+  assert.equal(balance(),0);
+  assert.equal((await order({requestId:created.requestId})).duplicated,true);
+  await assert.rejects(save({revision:1}),/estoque mudou/);
+  await assert.rejects(shop(auth,{action:"deleteProduct",input:{id:"prod1"}}),/pedidos em aberto/);
+  const reject = () => shop(auth,{action:"rejectOrder",input:{orderId:created.id}});
+  await reject();
+  await reject();
+  assert.equal(balance(),2);
+});
+test("estoque: Pix expirado devolve saldo e reabre a vitrine sem expor custo",async () => {
+  const {order,shop,balance,data} = await stocked();
+  const storefront = () => shop(null,{action:"getStorefront",input:{slug:"loja-exemplo"}});
+  assert.doesNotMatch(JSON.stringify(await storefront()),/costCents|stockToken|inventory/);
+  const created = await order({paymentMethod:"pix"});
+  assert.doesNotMatch(JSON.stringify(created),/"costCents":1175|stockToken|inventory|"stock":/);
+  assert.equal((await storefront()).products.length,0);
+  data.shopOrders[created.id].expiresAt = NOW-1;
+  await shop.expireDue();
+  await shop.expireDue();
+  assert.equal(balance(),2);
+  assert.equal((await storefront()).products.length,1);
+});
+test("estoque: conclusão de retirada mantém baixa, sem reservas pendentes",async () => {
+  const {shop,order,balance,inventory} = await stocked(3);
+  const input = {orderId:(await order()).id};
+  await shop(auth,{action:"markReady",input});
+  await shop(auth,{action:"markPickedUp",input});
+  assert.equal(balance(),1);
+  assert.equal(Object.keys(inventory().holds || {}).length,0);
+});
+test("estoque: cancelamento de agendamento devolve as unidades",async () => {
+  const {shop,order,balance} = await stocked();
+  const created = await order({scheduledFor:NOW+7200000});
+  await shop(null,{action:"cancelScheduled",input:{code:created.code,phone:customer.phone}});
+  assert.equal(balance(),2);
+});
+test("estoque: acesso do titular, validação de quantidade e controle opcional",async () => {
+  const {shop,order,save,balance} = await stocked(0);
+  for (const action of ["listStock","saveStock"]) {
+    await assert.rejects(shop(null,{action}),/Entre/);
+    await assert.rejects(shop({uid:"outra"},{action}),/Perfil/);
+  }
+  await assert.rejects(save({quantity:-1,revision:1}),/Quantidade/);
+  await save({enabled:false,revision:1});
+  await order();
+  assert.equal(balance(),0);
+  assert.equal((await shop(auth,{action:"listStock"})).products[0].stock.costCents,1175);
+});
+test("estoque: componentes do combo somados às linhas avulsas",() => {
+  const {requirements} = require("../shop-stock");
+  const needs = requirements([{productId:"a",qty:1},{productId:"a",qty:2},
+    {qty:3,components:[{productId:"a",qty:2},{productId:"b",qty:1}]}]);
+  assert.deepEqual([...needs],[["a",9],["b",3]]);
+});
+test("estoque: consulta de pedidos atualiza saldo sem custo, apenas quando solicitado", async () => {
+  const {shop,order} = await stocked(3);
+  await order();
+  assert.equal((await shop(auth,{action:"listOrders"})).stockLevels,undefined);
+  const {stockLevels} = await shop(auth,{action:"listOrders",input:{includeStock:true}});
+  assert.deepEqual(stockLevels,[{id:"prod1",enabled:true,minimum:1,quantity:1,revision:2}]);
+});
+test("estoque: combo com item avulso respeita o saldo na cotação e na reserva",async () => {
+  const {data,shop,order,balance} = await stocked(3);
+  const products = data.catalogs.loja1.products;
+  products.prod2 = {...products.prod1,name:"Bebida",priceCents:500};
+  const combo = await shop(auth,{action:"savePromotion",input:{type:"combo",name:"Lanche duplo",
+    items:[{productId:"prod1",qty:2},{productId:"prod2",qty:1}],priceCents:4900}});
+  const items = [{comboId:combo.id,qty:1},{productId:"prod1",qty:2}];
+  await assert.rejects(shop(null,{action:"quoteCart",input:base({items})}),/estoque/);
+  assert.equal(balance(),3);
+  items[1].qty=1;
+  const result = await order({items});
+  assert.equal(balance(),0);
+  assert.equal((await shop(null,{action:"getStorefront",input:{slug:"loja-exemplo"}})).combos.length,0);
+  await shop(auth,{action:"rejectOrder",input:{orderId:result.id}});
+  assert.equal(balance(),3);
+});

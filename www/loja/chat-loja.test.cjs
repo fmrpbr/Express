@@ -375,8 +375,8 @@ test("retorno Pix confirmado: verificação rápida só aguardando Pix", () => {
   assert.match(loja, /não precisa avisar nem enviar comprovante/);
   // Cache: página aponta para a versão nova dos três scripts.
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-  assert.match(html, /loja\.js\?v=dinheiro-mp-cartao-1/);
-  assert.match(html, /chat-loja\.js\?v=dinheiro-mp-cartao-1/);
+  assert.match(html, /loja\.js\?v=estoque-1/);
+  assert.match(html, /chat-loja\.js\?v=estoque-1/);
   assert.match(html, /chat-loja-ui\.js\?v=dinheiro-mp-cartao-1/);
 });
 

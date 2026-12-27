@@ -1530,7 +1530,7 @@ async function deleteSavedCustomer() {
  * Link público (?loja=) nunca pede login. Taxas sempre do servidor. */
 const DASH_SECTIONS = [
   ["visao", "Visão geral"], ["pedidos", "Pedidos"], ["clientes", "Clientes"], ["loja", "Loja"],
-  ["horarios", "Horários"], ["catalogo", "Cardápio"], ["pix", "Pagamentos"],
+  ["horarios", "Horários"], ["catalogo", "Cardápio"], ["estoque", "Estoque"], ["pix", "Pagamentos"],
   ["entrega", "Entrega e retirada"], ["cupons", "Cupons"],
   ["promocoes", "Promoções"], ["fidelidade", "Fidelidade"],
   ["relatorios", "Relatórios"],
@@ -1545,7 +1545,7 @@ function visibleDashSections() {
       ? DASH_SECTIONS.filter(([id]) => ["aprovacoes","assinaturas"].includes(id))
       : DASH_SECTIONS;
   }
-  return DASH_SECTIONS.filter(([id]) => id !== "aprovacoes" && (id !== "assinaturas" || dash?.mode === "real"));
+  return DASH_SECTIONS.filter(([id]) => id !== "aprovacoes" && (!["assinaturas","estoque"].includes(id) || dash?.mode === "real"));
 }
 /* Barra inferior do app (imagem aprovada por Fabio em 2026-12-24):
  * Pedidos primeiro; o conteúdo do antigo botão "Mais" mora dentro do
@@ -1555,7 +1555,7 @@ const DASH_BOTTOM = [
   ["pedidos", "Pedidos"], ["catalogo", "Cardápio"], ["clientes", "Clientes"],
   ["relatorios", "Relatórios"], ["menu", "Menu"],
 ];
-const DASH_MORE = ["visao", "loja", "horarios", "pix", "entrega", "cupons",
+const DASH_MORE = ["visao", "loja", "horarios", "pix", "entrega", "cupons", "estoque",
   "promocoes", "fidelidade", "divulgacao", "config", "assinaturas", "aprovacoes"];
 const DASH_ICONS = {
   visao: '<path d="M3 12 12 3l9 9M5 10v11h14V10M10 21v-7h4v7"/>',
@@ -1574,6 +1574,7 @@ const DASH_ICONS = {
   relatorios: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
   mais: '<circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/>',
   menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
+  estoque: '<path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10"/>',
   assinaturas: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h5"/>',
   aprovacoes: '<path d="M4 5h16M4 12h16M4 19h10"/>',
   promocoes: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9-9-9z"/><circle cx="7.5" cy="7.5" r="1.6"/>',
@@ -1974,7 +1975,7 @@ function merchantLinks() {
     <button type="button" data-action="sign-out">${dashIcon("clientes")}Sair</button>` : "";
   dialog.querySelector("nav").innerHTML = `
     <h3>Minha loja</h3>
-    ${buttons(["visao","pedidos","catalogo","clientes","relatorios"])}
+    ${buttons(["visao","pedidos","catalogo","estoque","clientes","relatorios"])}
     <h3>Configurar loja</h3>
     ${buttons(["loja","horarios","pix","entrega","cupons","promocoes","fidelidade","divulgacao","config","assinaturas","aprovacoes"])}
     ${dash.adminOnly ? "" : `<h3>${dash.mode === "demo" ? "Link da sua loja (exemplo)" : "Link da sua loja"}</h3>
@@ -2138,6 +2139,11 @@ function renderDashAlert() {
             <button class="btn-ghost" type="button" data-action="section" data-section="${item.section}">Configurar</button></li>`).join("")}
         </ul></div>`);
     }
+  }
+  if (dash.mode === "real" && !dash.adminOnly && dash.section !== "estoque") {
+    const low = dash.products.filter(p => p.stock?.enabled && p.stock.quantity <= p.stock.minimum);
+    if (low.length) notes.push(`<div class="dash-notice warn"><p>Estoque baixo ou esgotado · ${itemCountLabel(low.length,"produto")}</p>
+      <button type="button" class="btn-soft" data-action="section" data-section="estoque">Ver estoque</button></div>`);
   }
   if (dash.alert) notes.push(`<div class="dash-notice warn"><p>${esc(dash.alert)}</p></div>`);
   box.innerHTML = notes.join("");
@@ -2962,7 +2968,8 @@ function importHtml() {
 
 function renderCatalogo() {
   dashPanel("catalogo").innerHTML = `
-    <h2 class="sec-title">Cardápio</h2>
+    <div class="panel-head"><h2 class="sec-title">Cardápio</h2>
+      ${dash.mode === "real" ? '<button type="button" class="btn-ghost" data-action="section" data-section="estoque">Estoque</button>' : ""}</div>
     <p class="sec-sub">${itemCountLabel(dash.products.length, "produto")} · ${itemCountLabel(dash.categories.length, "categoria")}</p>
     <details class="panel category-panel" ${dash.categoryDraft || !dash.products.length ? "open" : ""}>
       <summary>Gerenciar categorias</summary>
@@ -3808,6 +3815,20 @@ const DASH_RENDERERS = {
   promocoes: renderPromocoes, fidelidade: renderFidelidade,
   relatorios: renderRelatorios,
   divulgacao: renderDivulgacao,
+  estoque: () => {
+    if (dash.mode !== "real" || dash.adminOnly || dash.section !== "estoque") return;
+    const session = dash;
+    window.ShopStock(dashPanel("estoque"), {
+      call: callShop, esc, toast, money:centsMoney, parse:Modo.parseMoneyToCents,
+      active: () => session === dash && dash.mode === "real" && dash.section === "estoque",
+      sync: rows => {
+        const stocks = new Map(rows.map(row => [row.id,row.stock]));
+        for (const p of dash.products) if (stocks.has(p.id)) p.stock = stocks.get(p.id);
+        renderDashAlert();
+        syncCustomerPreview();
+      },
+    });
+  },
   assinaturas: () => {
     if (dash.mode !== "real" || dash.section !== "assinaturas") return;
     const session = dash;
@@ -3833,6 +3854,7 @@ function syncModeChrome() {
   }
 }
 function renderDashboard() {
+  if (dash.mode !== "real" || dash.adminOnly) dashPanel("estoque").replaceChildren();
   if (dash.mode !== "real") dashPanel("assinaturas").replaceChildren();
   syncCustomerPreview();
   syncModeChrome();
@@ -3849,6 +3871,7 @@ function renderDashboard() {
 function setDashSection(name) {
   if (dash.operation && name !== "pedidos") setOperation(false);
   dash.section = name;
+  renderDashAlert();
   renderDashNav();
   DASH_SECTIONS.forEach(([section]) => { dashPanel(section).hidden = section !== name; });
   renderSection(name);
@@ -4103,13 +4126,26 @@ async function refreshRealData(poll = false) {
   if (dash.adminOnly) return loadAdminStores();
   if (poll) owner.polling = true;
   const [ordersResult, statsResult] = await Promise.allSettled([
-    callShop("listOrders", { includeActive: true, limit: dash.orderLimit || 50 }),
+    callShop("listOrders", { includeActive: true, limit: dash.orderLimit || 50, includeStock:dash.products.some(p => p.stock?.enabled) }),
     poll ? null : callShop("dashboard", { days: dash.statsDays }),
   ]);
   if (poll) owner.polling = false;
   if (dash !== owner || request !== refreshSequence || owner.busyOrder && poll) return;
   dash.offline = ordersResult.status !== "fulfilled";
   if (ordersResult.status === "fulfilled") {
+    const levels = new Map((ordersResult.value?.stockLevels || []).map(row => [row.id,row]));
+    let changed = false;
+    for (const p of dash.products) {
+      const level = levels.get(p.id);
+      if (level && level.revision > (p.stock?.revision || 0)) {
+        p.stock = {...p.stock,...level};
+        changed = true;
+      }
+    }
+    if (changed) {
+      renderDashAlert();
+      if (dash.section === "estoque") dashPanel("estoque").firstElementChild?.dispatchEvent(new Event("stockchange"));
+    }
     dash.orders = ordersResult.value?.orders || [];
     ordersUpdatedAt = Date.now();
     notifyNewOrders(dash.orders);
@@ -4263,7 +4299,7 @@ async function saveProductFromForm(form) {
     return;
   }
   const saved = await callShop("saveProduct", payload);
-  const product = { ...payload, ...(saved?.id ? saved : {}),
+  const product = { stock:dash.products.find(p => p.id === payload.id)?.stock, ...payload, ...(saved?.id ? saved : {}),
     id: saved?.id || payload.id, featured: saved?.featured ?? payload.featured };
   dash.products = payload.id
     ? dash.products.map((p) => (String(p.id) === String(product.id) ? product : p))

@@ -753,6 +753,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   // Fidelidade é criada depois do brl (abaixo); os hooks do perfil
   // referenciam a variável, preenchida antes de qualquer chamada.
   let loyalty = null;
+  const stock = require("./shop-stock").createStock({read, transact, approvedStore, clock, fail, key, intIn});
   const customers = createCustomerBase({
     db, clock, read, transact, approvedStore, storefrontBySlug,
     text, fail, sha256, normalizePhone,
@@ -872,10 +873,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const products = Object.entries(catalog?.products || {})
       .map(([id, product]) => ({ id, ...product }))
       .filter(product => !onlyAvailable ||
-        (product.available !== false && activeCategoryIds.has(product.categoryId)))
+        (product.available !== false && activeCategoryIds.has(product.categoryId) &&
+         (!catalog.inventory?.items?.[product.id]?.enabled || catalog.inventory.items[product.id].quantity > 0)))
       .sort((a, b) => (a.order || 0) - (b.order || 0) || a.name.localeCompare(b.name))
       .map(product => ({
         id: product.id, categoryId: product.categoryId, name: product.name,
+        ...(!onlyAvailable && catalog.inventory?.items?.[product.id]
+          ? {stock:catalog.inventory.items[product.id]} : {}),
         description: product.description || "", priceCents: product.priceCents,
         photoUrl: product.photoUrl || "", available: product.available !== false,
         featured: product.featured === true,
@@ -1714,6 +1718,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   }
 
   async function lazyExpire(order) {
+    if (order?.stockToken) await stock.settle(order);
     if (!order || !AWAITING.includes(order.status) ||
       !order.expiresAt || order.expiresAt > clock()) return order;
     const now = clock();
@@ -1726,6 +1731,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       };
     });
     const saved = value || await read(`shopOrders/${order.id}`) || order;
+    await stock.settle(saved);
     if (saved.status === "expired" && order.status !== "expired") {
       // Benefício consumido volta (se ainda na validade).
       await loyalty.releaseBenefit(saved).catch(() => {});
@@ -2079,6 +2085,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           ? "Pagamento já confirmado: a loja devolve direto ao cliente." : null };
     });
     const saved = value || await read(`shopOrders/${order.id}`) || order;
+    await stock.settle(saved);
     if (saved.status === "cancelled") {
       await loyalty.releaseBenefit(saved).catch(() => {});
     }
@@ -2249,6 +2256,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         lineTotalCents: unitPriceCents * requested.qty,
       };
     });
+    const tracksStock = stock.check(catalog?.inventory, pricedLines).length > 0;
     // itemsTotalCents é o valor cheio dos produtos/combos (antes da
     // promoção); o desconto promocional é linha separada, custo da
     // loja, e nunca reduz a taxa do motoboy.
@@ -2455,7 +2463,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     if (totalCents !== null) {
       fail(totalCents <= MAX_TOTAL_CENTS, "Valor do pedido acima do limite.", "invalid-argument");
     }
-    return { items, itemsTotalCents, promotionDiscountCents,
+    return { tracksStock, items, itemsTotalCents, promotionDiscountCents,
       promotionsApplied, coupon, discountCents,
       couponProductDiscountCents, couponDeliveryDiscountCents,
       loyalty: loyaltyPriced?.applied || loyaltyPriced?.pendingDelivery
@@ -2974,29 +2982,41 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
               scheduledFor - Math.max(15, storefront.prepMinutes ?? 30) * 60000)
           : now + PAYMENT_WINDOW_MS,
     };
-    // Benefício de uso único: consome ligado a este pedido antes de
-    // gravar (corrida entre dois pedidos: um ganha, o outro recebe
-    // erro claro sem criar pedido). Retry do mesmo pedido é
-    // idempotente no claim.
-    if (order.loyalty) {
-      await loyalty.claimBenefit({
-        storeUid, customerId: order.loyalty.customerId,
-        benefitId: order.loyalty.benefitId, orderId, orderCode: code,
-        discountCents: order.loyaltyDiscountCents,
-      });
+    if (priced.tracksStock) {
+      const token = crypto.randomBytes(16).toString("hex");
+      if (await stock.reserve(order, token)) order.stockToken = token;
     }
-    // Idempotência: o id determinístico + transação fazem um retry com o
-    // mesmo requestId devolver o mesmo pedido, sem duplicar.
-    let created;
+    let created, claimed = false;
     try {
+      // Benefício de uso único: consome ligado a este pedido antes de
+      // gravar (corrida entre dois pedidos: um ganha, o outro recebe
+      // erro claro sem criar pedido). Retry do mesmo pedido é
+      // idempotente no claim.
+      if (order.loyalty) {
+        await loyalty.claimBenefit({
+          storeUid, customerId: order.loyalty.customerId,
+          benefitId: order.loyalty.benefitId, orderId, orderCode: code,
+          discountCents: order.loyaltyDiscountCents,
+        });
+        claimed = true;
+      }
+      // Idempotência: o id determinístico + transação fazem um retry com o
+      // mesmo requestId devolver o mesmo pedido, sem duplicar.
       created = await transact(`shopOrders/${orderId}`,
         current => (current === null ? order : undefined));
     } catch (error) {
-      if (order.loyalty) await loyalty.releaseBenefit(order).catch(() => {});
+      // Se a resposta da transação se perdeu, não devolver uma venda gravada.
+      const stored = await read(`shopOrders/${orderId}`);
+      if (!stored) {
+        if (order.stockToken) await stock.finish(storeUid, orderId, order.stockToken, true);
+        if (claimed) await loyalty.releaseBenefit(order).catch(() => {});
+      }
       throw error;
     }
     const saved = created.value || await read(`shopOrders/${orderId}`);
     fail(saved, "Não foi possível registrar o pedido. Tente novamente.", "internal");
+    if (order.stockToken && saved.stockToken !== order.stockToken)
+      await stock.finish(storeUid,orderId,order.stockToken,true);
     fail(saved.fingerprint === fingerprint,
       "Identificador reutilizado com outros dados.", "already-exists");
     // Limite de usos das promoções aplicadas: reivindica na criação;
@@ -3019,6 +3039,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           ? { ...current, status: "rejected", pixStatus: "rejected",
               rejectReason: message, expiresAt: null, updatedAt: now }
           : undefined);
+      if (order.stockToken) await stock.settle(await read(`shopOrders/${orderId}`));
       throw new ShopError("failed-precondition", message);
     };
     if (created.committed && promotionsApplied.length) {
@@ -3537,9 +3558,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   async function deleteProduct(auth, input = {}) {
     const { uid } = await approvedStore(auth);
     const id = key(input.id, "Produto");
-    const product = await read(`catalogs/${uid}/products/${id}`);
-    fail(product, "Produto não encontrado.", "not-found");
-    await db.ref(`catalogs/${uid}/products/${id}`).remove();
+    await transact(`catalogs/${uid}`, catalog => {
+      fail(catalog?.products?.[id], "Produto não encontrado.", "not-found");
+      fail(!Object.values(catalog.inventory?.holds || {}).some(h => h.lines.some(line => line.id === id)),
+        "Este produto tem pedidos em aberto. Pause as vendas até a conclusão.");
+      delete catalog.products[id];
+      if (catalog.inventory?.items) delete catalog.inventory.items[id];
+      return catalog;
+    });
     return { id, deleted: true };
   }
 
@@ -3640,7 +3666,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         recent.push(...batch.filter(Boolean));
       }
     }
-    return { orders: await Promise.all(recent.map(ownerOrderView)) };
+    const response = { orders: await Promise.all(recent.map(ownerOrderView)) };
+    if (input.includeStock === true) {
+      // Uma indisponibilidade de estoque não deve interromper a fila de pedidos.
+      const entries = await read(`catalogs/${uid}/inventory/items`).catch(() => undefined);
+      if (entries !== undefined) response.stockLevels = Object.entries(entries || {})
+        .map(([id,s]) => ({id, quantity:s.quantity, minimum:s.minimum, enabled:s.enabled, revision:s.revision}));
+    }
+    return response;
   }
 
   // Transição de estado do lojista dono, com a regra conferida dentro da
@@ -3655,6 +3688,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     });
     const saved = value || await read(`shopOrders/${order.id}`);
     fail(saved && saved.storeUid === uid, "Pedido não encontrado.", "not-found");
+    await stock.settle(saved);
     return { uid, profile, order: saved };
   }
 
@@ -3789,7 +3823,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       return { ...current, status: "dispatched", deliveryOrderId: result.orderId,
         dispatchedAt: now, expiresAt: null, updatedAt: now };
     });
-    return value || await read(`shopOrders/${order.id}`) || order;
+    const saved = value || await read(`shopOrders/${order.id}`) || order;
+    await stock.settle(saved);
+    return saved;
   }
 
   async function callCourier(auth, input = {}) {
@@ -4475,6 +4511,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "setPaused": return setPaused(auth, input);
       case "saveCategory": return saveCategory(auth, input);
       case "deleteCategory": return deleteCategory(auth, input);
+      case "listStock": return stock.list(auth);
+      case "saveStock": return stock.save(auth,input);
       case "saveProduct": return saveProduct(auth, input);
       case "deleteProduct": return deleteProduct(auth, input);
       case "listOrders": return listOrders(auth, input);
