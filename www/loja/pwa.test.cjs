@@ -58,3 +58,23 @@ test('a resposta offline do Delivery contém a marca e a opção de tentar novam
   assert.match(html, /Express Delivery/);
   assert.match(html, /Tentar novamente/);
 });
+
+test('o worker identifica o teste e abre o Delivery para testes e pedidos',async()=>{
+  const handlers = {};
+  let shown, opened;
+  const scope = 'https://localhost/loja/';
+  const self = {registration:{scope,showNotification:async(_,opts)=>{shown=opts;}},
+    clients:{matchAll:async()=>[],openWindow:url=>{opened=url;}},
+    addEventListener:(name,fn)=>{handlers[name]=fn;}};
+  require('node:vm').runInNewContext(read('delivery-sw.js'),{self,URL});
+  for(const payload of [{type:'test',eventId:'t1'},{type:'announcement',noticeId:'delivery_new_x'}]){
+    let done;
+    const waitUntil=p=>{done=p;};
+    handlers.push({data:{json:()=>payload},waitUntil});
+    await done;
+    assert.equal(shown.data.testEvent,payload.eventId||null);
+    handlers.notificationclick({notification:{...shown,close(){}},waitUntil});
+    await done;
+    assert.equal(opened,scope);
+  }
+});

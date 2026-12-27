@@ -2638,6 +2638,18 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return `***${pixKey.slice(-4)}`;
   }
 
+  async function shopPushStatus(auth, input = {}) {
+    const {uid} = await approvedStore(auth);
+    const id = input.subscriptionId;
+    fail(typeof id === "string" && /^[a-f0-9]{64}$/.test(id), "Cadastro inválido.", "invalid-argument");
+    const device = key(input.deviceId, "Aparelho");
+    const [registration, enabled, newOrders] = await Promise.all([
+      read(`pushSubscriptions/${uid}/${id}`), read(`pushPreferences/${uid}/enabled`),
+      read(`storefronts/${uid}/settings/notifyNewOrder`),
+    ]);
+    return {registered:registration?.deviceId === device, enabled:enabled !== false, newOrders:newOrders !== false};
+  }
+
   async function myStore(auth) {
     const { uid, profile } = await approvedStore(auth);
     const now = clock();
@@ -3984,6 +3996,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "updateExpressProfile": return customers.expressProfile(input, true);
       case "crossStoreSuggestion": return customers.crossStoreSuggestion(input);
       case "revokeCrossStore": return customers.revokeCrossStore(input);
+      case "shopPushStatus": return shopPushStatus(auth,input);
       case "myStore": return myStore(auth);
       case "saveStore": return saveStore(auth, input);
       case "approveStore": return approveStore(auth, input);
