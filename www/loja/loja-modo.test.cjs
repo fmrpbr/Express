@@ -1273,3 +1273,16 @@ test("progresso do mínimo usa centavos e limita a barra ao valor da loja", () =
   for (const subtotal of [1500, 2000])
     assert.deepEqual(Modo.minimumProgress(1500, subtotal), {target:1500, value:1500, missing:0});
 });
+
+test("sacola local limita dados, validade e opções",()=>{
+  const option = {groupId:"g",optionId:"op"};
+  const line = {productId:"a",qty:2,options:[option],note:"não armazenar",phone:"nao",price:4};
+  const saved = Modo.cartSnapshot([line],100);
+  assert.deepEqual(saved.lines,[{productId:"a",qty:2,options:[option]}]);
+  const catalog = [{id:"a",optionGroups:[{id:"g",min:1,max:1,options:[{id:"op"}]}]}];
+  assert.equal(Modo.recoverCart(saved,catalog,101).length,1);
+  assert.equal(Modo.recoverCart(saved,catalog,100+86400000).length,0);
+  catalog[0].optionGroups[0].options[0].available=false;
+  assert.equal(Modo.recoverCart(saved,catalog,101).length,0);
+  assert.equal(Modo.recoverCart(saved,[],101).length,0);
+});

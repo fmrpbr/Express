@@ -639,3 +639,20 @@ test("pedido visitante com o mesmo telefone não soma pontos ao cadastro", async
   assert.equal(result.loyalty.totalCounted, 1);
   assert.equal(result.loyalty.benefits.length, 0);
 });
+
+test("cashback: crédito de uso único calculado nos produtos líquidos, sem duplicar",async()=>{
+  const {data,call,enableLoyalty,completedPickup,profile} = setup();
+  await enableLoyalty(auth1,{benefitType:"cashback",ordersRequired:1,value:10});
+  await call(auth1,"saveCoupon",{code:"MENOS",type:"fixed",value:500});
+  const first = await completedPickup({couponCode:"MENOS"});
+  const token = first.customerProfile.customerToken;
+  const view = await profile("loja-exemplo",token);
+  const benefit = view.loyalty.benefits[0];
+  assert.equal(benefit.type,"fixed");
+  assert.equal(benefit.value,Math.floor((first.itemsTotalCents-500)/10));
+  await call(auth1,"markPickedUp",{orderId:first.id});
+  assert.equal((await profile("loja-exemplo",token)).loyalty.benefits.length,1);
+  const second = await completedPickup({useLoyalty:true});
+  assert.equal(data.shopOrders[second.id].loyaltyProductDiscountCents,benefit.value);
+  assert.equal((await profile("loja-exemplo",token)).loyalty.benefits.length,1);
+});

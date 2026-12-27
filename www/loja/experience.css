@@ -523,3 +523,10 @@ body:has(#merchant-links[open]) {overflow:hidden}
 .team-panel [role=alert] {color:#9f2016}
 .team-panel button {margin-block:6px}
 .team-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px}
+
+#resume-bag {margin:12px 0;padding:14px;background:#fff1e7;border-radius:15px;color:#81310b}
+#resume-bag p {font-size:.9rem;line-height:1.45;margin:7px 0}
+#resume-bag button {margin:4px 0}
+#save-bag:not([hidden]) {display:flex;gap:10px;align-items:center;line-height:1.4;font-weight:600;font-size:.88rem;padding:12px 0}
+#save-bag input {width:21px;height:21px;accent-color:#bc4000;flex:none}
+#save-bag small {display:block;font-size:.79rem;color:#63554c;font-weight:400}

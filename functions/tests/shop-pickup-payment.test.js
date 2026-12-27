@@ -651,3 +651,26 @@ test("equipe: limite do gerente e invalidação de convite cancelado",async()=>{
   await assert.rejects(staff("adminSubscriptions"),/administrador/);
   await assert.rejects(staff("financeReport"),/Perfil/);
 });
+
+test("boas-vindas: apenas uma reserva por loja e telefone mesmo com dois cupons e estoque",async()=>{
+  const {shop,order,balance} = await stocked(8);
+  for (const code of ["BEM10","BEM20"]) await shop(auth,{action:"saveCoupon",input:{
+    code,type:"percent",value:10,firstOrderOnly:true}});
+  const attempts = ["BEM10","BEM20"].map(couponCode=>({requestId:couponCode,couponCode}));
+  const results = await Promise.allSettled(attempts.map(order));
+  const winner = results.findIndex(r=>r.status==="fulfilled");
+  assert.equal(results.filter(r=>r.status==="fulfilled").length,1);
+  assert.match(results[1-winner].reason.message,/Cupom indisponível/);
+  assert.equal((await order(attempts[winner])).duplicated,true);
+  assert.equal(balance(),6);
+  const stats = await shop(auth,{action:"dashboard"});
+  assert.equal(stats.marketing.welcomeOrders,1);
+  assert.equal(stats.marketing.couponDiscount,500);
+});
+test("boas-vindas: pedido anterior sem cupom impede uso e campanha de reativação",async()=>{
+  const {shop,order} = await stocked(8);
+  await order();
+  await shop(auth,{action:"saveCoupon",input:{code:"NOVO",type:"fixed",value:200,firstOrderOnly:true}});
+  await assert.rejects(order({requestId:"req2",couponCode:"NOVO"}),/Cupom indisponível/);
+  await assert.rejects(shop(auth,{action:"deliveryCampaign",input:{segment:"inactive30",code:"NOVO"}}),/vigente/);
+});
