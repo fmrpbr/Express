@@ -26,7 +26,7 @@
         { id: "entregas", title: "Express Entregas",
           desc: "Painel de corridas, motoboys, lojas e tarifas.",
           status: admin ? "Administrador" : "Gestor da cidade",
-          href: "../", cta: "Abrir o Entregas" },
+          href: "../entregas/", cta: "Abrir o Entregas" },
         { id: "delivery", title: "Express Delivery",
           desc: "Lojas próprias, aprovações, pedidos e cardápios.",
           status: admin ? "Administrador" : "Gestor da cidade",
@@ -52,7 +52,7 @@
       return { kind: "store", redirect: null, cards: [
         { id: "entregas", title: "Express Entregas",
           desc: "Pedir motoboy, acompanhar corridas e ver tarifas.",
-          status: statusLabel(store), href: "../", cta: "Abrir o Entregas" },
+          status: statusLabel(store), href: "../entregas/", cta: "Abrir o Entregas" },
         { id: "delivery", title: "Express Delivery",
           desc: "Pedidos da sua loja, cardápio, clientes e pagamentos.",
           ...delivery },
@@ -60,10 +60,10 @@
     }
     if (courier) {
       /* Motoboy entra pela mesma porta e cai direto na área dele. */
-      return { kind: "courier", redirect: "../", cards: [
+      return { kind: "courier", redirect: "../entregas/", cards: [
         { id: "motoboy", title: "Área do motoboy",
           desc: "Corridas disponíveis, aceite e ganhos.",
-          status: statusLabel(courier), href: "../", cta: "Abrir minha área" },
+          status: statusLabel(courier), href: "../entregas/", cta: "Abrir minha área" },
       ] };
     }
     return { kind: "none", redirect: null, cards: [] };

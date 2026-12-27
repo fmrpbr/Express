@@ -3,6 +3,22 @@ const out='browser-dist';await rm(out,{recursive:true,force:true});await mkdir(o
 // Public tracking page (built by build:tracking, part of build:web) also lives on
 // the panel domain at /rastreio/; without this copy the published site 404s there.
 await cp('public-tracking/rastreio',out+'/rastreio',{recursive:true});
+// Raiz do site = Central do lojista (Fabio, 2026-12-27). Só no Hosting:
+// www/index.html continua sendo o painel Entregas e a fonte do Android.
+// O painel passa a viver em /entregas/ com caminhos relativos um nível acima.
+const painel=await readFile(out+'/index.html','utf8');
+await mkdir(out+'/entregas',{recursive:true});
+await writeFile(out+'/entregas/index.html',painel.replaceAll('"./','"../').replaceAll("'./","'../"));
+const central=(await readFile(out+'/central/index.html','utf8'))
+  .replace('<meta name="robots" content="noindex, nofollow">',
+    '<link rel="canonical" href="https://www.expressentregas.com.br/">\n<meta property="og:type" content="website">\n<meta property="og:title" content="Central do lojista — Express Entregas e Express Delivery">\n<meta property="og:description" content="Uma conta só para o lojista: Express Entregas para pedir motoboy e Express Delivery para os pedidos da sua loja.">\n<meta property="og:url" content="https://www.expressentregas.com.br/">')
+  .replaceAll('./central-logica.js','./central/central-logica.js')
+  .replaceAll('./central.js','./central/central.js')
+  .replaceAll('../','./');
+await writeFile(out+'/index.html',central);
+// Service worker do painel: shell e clique de push apontam para /entregas/.
+const sw=await readFile(out+'/service-worker.js','utf8');
+await writeFile(out+'/service-worker.js',sw.replaceAll("'./index.html'","'./entregas/index.html'"));
 const config=JSON.parse(await readFile('firebase.json','utf8'));
 const rules=JSON.parse(await readFile('database.rules.json','utf8'));
 const own="auth != null && auth.uid === $uid && root.child('profiles/stores').child(auth.uid).exists() && (!root.child('profiles/stores').child(auth.uid).child('accessStatus').exists() || root.child('profiles/stores').child(auth.uid).child('accessStatus').val() === 'approved')";
