@@ -602,6 +602,10 @@ test("equipe: cozinha recebe apenas dados de preparo e não chama motoboy",async
   assert.equal(view.orders.length,1);
   assert.doesNotMatch(JSON.stringify(view),/priceCents|customer|stockToken|costCents|phone|totalCents|27999990001/);
   assert.equal(view.orders[0].total,undefined);
+  assert.equal(view.serverAt,NOW);
+  assert.equal(view.canPrepare,true);
+  assert.equal(view.orders[0].prepMinutes,30);
+  assert.equal(view.orders[0].confirmedAt,NOW);
   const step = step => staff("teamOrder",{orderId:order.id,step,callCourier:true});
   await assert.rejects(step("confirmOnDeliveryPayment"),/permitida/);
   await step("markPreparing");
@@ -610,6 +614,9 @@ test("equipe: cozinha recebe apenas dados de preparo e não chama motoboy",async
   assert.equal(stored.status,"ready");
   assert.equal(stored.deliveryOrderId,null);
   assert.equal(stored.teamActions.markReady.uid,employee.uid);
+  const ticket = (await staff("teamDesk")).orders[0];
+  assert.equal(ticket.preparingAt,NOW);
+  assert.equal(ticket.readyAt,NOW);
   await assert.rejects(staff("teamList"),/Perfil/);
   await assert.rejects(staff("financeReport"),/Perfil/);
   await assert.rejects(staff("teamStock",{id:"prod1"}),/Sem acesso/);
@@ -620,6 +627,7 @@ test("equipe: estoquista ajusta só o saldo e não consulta custos ou pedidos",a
   await staff("teamAccept",invitation);
   const view = await staff("teamDesk");
   assert.equal(view.orders,undefined);
+  assert.equal(view.canPrepare,false);
   assert.equal(view.stock[0].costCents,undefined);
   await staff("teamStock",{id:"prod1",quantity:8,revision:1,costCents:9999});
   assert.equal(inventory().items.prod1.costCents,1175);
