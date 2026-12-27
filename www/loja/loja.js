@@ -1639,7 +1639,7 @@ const DASH_ICONS = {
 };
 const dashIcon = (id) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DASH_ICONS[id] || DASH_ICONS.mais}</svg>`;
 const pendingApprovalsCount = () =>
-  (dash?.adminStores || []).filter((s) => s.approvalStatus === "pending").length;
+  dash?.adminSummary?.pending ?? (dash?.adminStores || []).filter((s) => s.approvalStatus === "pending").length;
 const STORE_CATEGORIES = ["Marmitas", "Lanches", "Açaí e sobremesas", "Pizza e massas",
   "Mercado", "Farmácia", "Pet shop", "Bebidas", "Outros"];
 let dash = null;
@@ -3790,11 +3790,33 @@ function renderConfig() {
  * filtro por situação e busca; aprovar/bloquear/voltar pendente chama
  * approveStore e pausar/reabrir chama adminSetStorePaused. Nenhum dado
  * de Pix/contato vem do servidor nesta lista. */
+function adminMatches(store, filter) {
+  if (filter === "paused") return store.approvalStatus === "approved" && store.paused;
+  if (filter === "setup") return store.approvalStatus === "approved" &&
+    (!store.productCount || !store.hoursConfigured || !store.pixConfigured);
+  return filter === "all" || store.approvalStatus === filter;
+}
+
+function adminFinanceHtml() {
+  const info = dash.adminFinance;
+  return `<div class="panel admin-money">
+    <div class="panel-head"><h3>Assinaturas</h3>
+      <button type="button" class="btn-soft" data-action="admin-plans">Gerenciar planos</button></div>
+    ${info ? `<div class="admin-kpis">
+      <div>Projeção mensal<strong>${centsMoney(info.monthlyCents)}</strong></div>
+      <div>Recebido · ${esc(info.month)}<strong>${centsMoney(info.received)}</strong></div>
+      <div>Com plano<strong>${info.plans}</strong></div>
+      <div>Vencimentos a conferir<strong>${info.review}</strong></div>
+    </div><p class="fine">Conferir datas vencidas sem recebimento registrado. Valores lançados manualmente.</p>`
+      : '<button type="button" class="btn-ghost" data-action="admin-finance">Consultar resumo mensal</button>'}
+    <p class="fine">Simulação · cobrança automática desativada</p></div>`;
+}
+
 function adminStoreListHtml() {
   const all = dash.adminStores || [];
   const query = norm(dash.adminSearch || "");
   const stores = all.filter((store) =>
-    (dash.adminFilter === "all" || store.approvalStatus === dash.adminFilter) &&
+    adminMatches(store, dash.adminFilter) &&
     (!query || norm([store.name, store.slug, store.city, store.category]
       .filter(Boolean).join(" ")).includes(query)));
   if (!stores.length) {
@@ -3833,11 +3855,13 @@ function adminStoreListHtml() {
       </div>
       <div class="approval-info">
         <small>${esc([store.slug ? `/${store.slug}` : "", store.city, store.category].filter(Boolean).join(" · "))}${store.createdAt ? ` · criada em ${fmtDate(store.createdAt)}` : ""}</small>
+        <details><summary>Configuração e contato</summary>
         <small>${store.productCount || 0} produto(s) · Pix ${store.pixConfigured ? "configurado" : "não configurado"} · horários ${store.hoursConfigured ? "configurados" : "não configurados"} · ${store.areasCount || 0} área(s)${missing.length ? ` · falta: ${esc(missing.join(", "))}` : " · pronta para vender"}</small>
         <small>${esc([store.whatsapp ? `WhatsApp ${store.whatsapp}` : "",
           store.pickupAddress ? `Coleta: ${store.pickupAddress}` : "",
           store.pixReceiverName ? `Pix: ${store.pixReceiverName} (${store.pixKeyMasked || "mascarada"})` : ""]
           .filter(Boolean).join(" · "))}</small>
+        </details>
         ${store.rating?.count ? `<small>Avaliação dos clientes: ${esc(window.LojaAvaliacao?.ratingText(store.rating) || "")}</small>` : `<small>Sem avaliações de clientes ainda.</small>`}
         ${store.slug ? `<small><a href="./?loja=${encodeURIComponent(store.slug)}" target="_blank" rel="noopener">Abrir link da loja</a></small>` : ""}
       </div>
@@ -3850,15 +3874,15 @@ function renderAprovacoes() {
   if (!panel) return;
   if (!(dash.mode === "real" && dash.isAdmin)) { panel.innerHTML = ""; return; }
   const filters = [["pending", "Pendentes"], ["approved", "Aprovadas"],
-    ["blocked", "Bloqueadas"], ["all", "Todas"]];
+    ["paused", "Em pausa"], ["setup", "Configuração incompleta"], ["blocked", "Bloqueadas"], ["all", "Todas"]];
   panel.innerHTML = `
-    <h2 class="sec-title">Lojas e aprovações</h2>
-    ${dash.adminSummary ? `<div class="dash-grid">${Object.entries({ approved:"Aprovadas", pending:"Pendentes", blocked:"Bloqueadas", paused:"Aprovadas em pausa" }).map(([key,label]) =>
-      `<div class="stat-card"><span>${label}</span><strong>${Number(dash.adminSummary[key])}</strong></div>`).join("")}</div>
+    <h2 class="sec-title">Superpainel administrativo</h2>
+    ${dash.adminSummary ? `<div class="admin-kpis">${Object.entries({ approved:"Aprovadas", pending:"Pendentes", blocked:"Bloqueadas", paused:"Aprovadas em pausa" }).map(([key,label]) =>
+      `<button type="button" data-action="admin-filter" data-filter="${key}"><span>${label}</span><strong>${Number(dash.adminSummary[key])}</strong></button>`).join("")}</div>
     <details class="panel"><summary>Lojas aprovadas por cidade</summary>
       ${Object.entries(dash.adminSummary.cities).map(([city,n]) =>
         `<div class="relationship-row">${esc(city)}<b>${Number(n)}</b></div>`).join("")}</details>` : ""}
-    <p class="sec-sub">Gestão das lojas próprias da Express: aprove, bloqueie, volte para pendente ou pause uma loja. Catálogo, Pix e horários são do lojista.</p>
+    ${adminFinanceHtml()}
     <div class="panel"><div class="panel-head"><h2>Lojas próprias</h2>
       <button class="btn-ghost" type="button" data-action="admin-refresh">Atualizar</button></div>
       <div class="filter-chips" role="group" aria-label="Filtrar lojas por situação">
@@ -3867,7 +3891,9 @@ function renderAprovacoes() {
       </div>
       <label class="search-box"><span class="sr-only">Buscar loja</span>
         <input type="search" data-input="admin-search" value="${esc(dash.adminSearch || "")}"
-          placeholder="Buscar por nome, endereço da loja, cidade ou categoria…" autocomplete="off"></label>
+          placeholder="Buscar loja, cidade ou categoria" autocomplete="off"></label>
+      <p class="fine">Busca e filtros nas ${dash.adminStores?.length || 0} lojas carregadas. Configuração incompleta indica falta de produtos, Pix ou horários em lojas aprovadas.</p>
+      ${dash.adminNext && !dash.adminLoading ? '<button type="button" class="btn-soft" data-action="admin-more">Carregar mais lojas</button>' : ""}
       <div id="admin-store-list">
       ${dash.adminLoading ? `<p class="fine">Buscando lojas…</p>`
         : dash.adminError ? `<div class="dash-notice error"><p>${esc(dash.adminError)}</p>
@@ -3968,6 +3994,7 @@ function renderDashboard() {
   });
 }
 function setDashSection(name) {
+  if (name === "assinaturas") dash.adminFinance = null;
   if (dash.operation && name !== "pedidos") setOperation(false);
   dash.section = name;
   renderDashAlert();
@@ -3995,26 +4022,35 @@ async function shareStoreLink() {
   copyText(link, isDemoDash() ? "Link de exemplo copiado." : "Link da loja copiado.");
 }
 
-async function loadAdminStores() {
+async function loadAdminStores(more = false) {
   if (!(dash.mode === "real" && dash.isAdmin) || !callShop) return false;
+  const session = dash;
+  const request = session.adminRequest = {};
+  if (!more) dash.adminFinance = null;
   dash.adminLoading = true; dash.adminError = null;
   renderSection("aprovacoes");
   try {
     const result = await callShop("listStoreApprovals",
-      { approvalStatuses: ["pending", "approved", "blocked"] });
+      { approvalStatuses: ["pending", "approved", "blocked"], ...(more ? {after:session.adminNext} : {}) });
+    if (session !== dash || request !== dash.adminRequest) return false;
+    dash.adminNext = result.next;
     dash.adminSummary = result?.summary;
-    dash.adminStores = Array.isArray(result?.stores) ? result.stores : [];
+    const combined = [...(more ? session.adminStores : []), ...(result.stores || [])];
+    dash.adminStores = [...new Map(combined.map(store => [store.storeUid, store])).values()];
     return true;
   } catch (error) {
+    if (session !== dash || request !== dash.adminRequest) return false;
     console.warn("listStoreApprovals:", error?.code || error);
-    dash.adminStores = dash.adminStores || [];
+    dash.adminStores = []; dash.adminNext = dash.adminSummary = null;
     dash.adminError = /permission-denied/.test(error?.code || "")
       ? "Esta conta não tem permissão de administrador para gerenciar lojas."
       : (error?.message || "Não foi possível buscar as lojas agora.");
     return false;
   } finally {
-    dash.adminLoading = false;
-    renderDashNav(); renderSection("aprovacoes");
+    if (session === dash && request === dash.adminRequest) {
+      dash.adminLoading = false;
+      renderDashNav(); renderSection("aprovacoes");
+    }
   }
 }
 
@@ -4451,6 +4487,25 @@ async function reloadMyStore() {
 }
 
 const dashActions = {
+  "admin-more": () => loadAdminStores(true),
+  "admin-plans": () => setDashSection("assinaturas"),
+  "admin-finance": async btn => {
+    if (!dash.isAdmin || dash.mode !== "real") return;
+    const session = dash;
+    btn.disabled = true;
+    try {
+      const data = await callShop("adminSubscriptions", {});
+      if (session !== dash || dash.section !== "aprovacoes" || !btn.isConnected) return;
+      dash.adminFinance = {
+        month: data.period.split("-").reverse().join("/"),
+        monthlyCents: data.monthlyCents, received: data.received,
+        plans: data.stores.filter(s => s.planId).length,
+        review: data.stores.filter(s => s.record?.due && !s.record.received &&
+          data.period + "-" + String(s.record.due).padStart(2,"0") < data.today).length,
+      };
+      renderSection("aprovacoes");
+    } finally { btn.disabled = false; }
+  },
   "admin-sales": async btn => {
     if (!dash.isAdmin || dash.mode !== "real") return;
     btn.disabled = true;
@@ -4460,7 +4515,7 @@ const dashActions = {
       const card = btn.closest(".approval-card");
       const detail = card.querySelector(".sales-detail") || document.createElement("p");
       detail.className = "sales-detail merchant-tip";
-      detail.textContent = `Últimos 30 dias · ${data.orders} pedidos, ${data.accepted} aceitos. Total bruto dos aceitos com taxas: ${centsMoney(data.grossCents)}. ${data.pickup} retiradas e ${data.delivery} entregas.`;
+      detail.textContent = `Últimos 30 dias · ${data.orders} pedidos, ${data.accepted} aceitos (${data.orders ? Math.round(100 * data.accepted / data.orders) + "%" : "sem pedidos"}). Total bruto dos aceitos com taxas: ${centsMoney(data.grossCents)}. ${data.pickup} retiradas e ${data.delivery} entregas.`;
       card.append(detail);
     } finally { btn.disabled = false; }
   },

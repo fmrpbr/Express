@@ -1065,3 +1065,18 @@ test("cupom de entrega é custo da loja e não reduz o valor do motoboy", async 
   await assert.rejects(shop(auth, { action: "saveCoupon", input: {
     code: "X1", type: "fixed", value: 100, scope: "tudo" } }), /Escopo/);
 });
+
+test("A fila de lojas pagina datas iguais sem duplicar e conserva o resumo global", async () => {
+  const {data, shop} = setup();
+  data.storefronts = Object.fromEntries(Array.from({length:103}, (_, i) =>
+    ["s" + i, {name:"Loja " + i, createdAt:NOW, approvalStatus:"pending"}]));
+  const page = after => shop({uid:"adm", token:{admin:true}},
+    {action:"listStoreApprovals", input:{after}});
+  const first = await page();
+  assert.equal(first.stores.length,100);
+  const last = await page(first.next);
+  assert.equal(last.next,null);
+  assert.equal(last.summary.pending,103);
+  assert.equal(new Set([...first.stores,...last.stores].map(s=>s.storeUid)).size,103);
+  await assert.rejects(page("removida"), /fila mudou/);
+});

@@ -547,3 +547,20 @@ body:has(#merchant-links[open]) {overflow:hidden}
 #save-bag:not([hidden]) {display:flex;gap:10px;align-items:center;line-height:1.4;font-weight:600;font-size:.88rem;padding:12px 0}
 #save-bag input {width:21px;height:21px;accent-color:#bc4000;flex:none}
 #save-bag small {display:block;font-size:.79rem;color:#63554c;font-weight:400}
+
+[data-panel="aprovacoes"] .admin-kpis {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0;
+}
+[data-panel="aprovacoes"] .admin-kpis > * {
+  background:white;border:1px solid #eadfd7;border-radius:16px;padding:12px;
+  color:#574942;font-size:13px;text-align:left;overflow-wrap:anywhere;
+}
+[data-panel="aprovacoes"] .admin-kpis strong {display:block;font-size:1.2rem;color:#a63900;margin-top:5px}
+[data-panel="aprovacoes"] .admin-kpis button:is(:hover,:focus-visible) {border-color:#d74800;background:#fff3ea}
+[data-panel="aprovacoes"] summary {cursor:pointer;font-weight:650;padding:8px 0}
+[data-panel="aprovacoes"] .approval-info small {display:block;overflow-wrap:anywhere}
+[data-panel="aprovacoes"] .filter-chips {flex-wrap:wrap}
+[data-panel="aprovacoes"] .admin-money .panel-head {flex-wrap:wrap}
+@media(min-width:900px){
+  [data-panel="aprovacoes"] .admin-kpis {grid-template-columns:repeat(4,minmax(0,1fr))}
+}
