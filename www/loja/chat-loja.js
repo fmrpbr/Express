@@ -520,6 +520,29 @@
    * Evento já mostrado nunca repete, mesmo se a resposta voltar. */
   const NOTICE_POLL_MS = 45000;
   const NOTICE_RETRY_MS = 60000;
+  /* Aguardando Pix (janela curta do pagamento): verificação rápida
+   * para o cliente ver "Pix confirmado" em segundos após o webhook
+   * do Mercado Pago confirmar no servidor, sem atualizar a página.
+   * Só com a aba visível; em segundo plano volta ao ritmo espaçado
+   * (custo só quando necessário) e ao voltar para a aba a interface
+   * verifica na hora. Não é push: página fechada não recebe aviso. */
+  const NOTICE_PIX_POLL_MS = 5000;
+  function awaitingPixStatus(status) {
+    return ["awaiting_payment", "awaiting_confirmation"].includes(status);
+  }
+  function noticePollDelay({ awaitingPix, hidden } = {}) {
+    return awaitingPix && !hidden ? NOTICE_PIX_POLL_MS : NOTICE_POLL_MS;
+  }
+  /* Texto do aviso de Pix confirmado na conversa: direto e sem
+   * depender de o cliente tocar em "já paguei" ou atualizar. */
+  function noticeText(event, code) {
+    if (event?.type === "pix_confirmed") {
+      return `Pix confirmado ✓ Pedido ${code || ""}: pagamento ` +
+        "recebido pela loja e pedido aceito. Não precisa enviar " +
+        "comprovante.";
+    }
+    return event?.message || "";
+  }
   function newNoticeEvents(events, seenIds) {
     const seen = new Set(seenIds || []);
     const out = [];
@@ -555,7 +578,9 @@
 
   return {
     CHANNEL, ORIGIN, ORIGIN_LABEL,
-    NOTICE_POLL_MS, NOTICE_RETRY_MS, newNoticeEvents, shouldPollNotices,
+    NOTICE_POLL_MS, NOTICE_RETRY_MS, NOTICE_PIX_POLL_MS,
+    awaitingPixStatus, noticePollDelay, noticeText,
+    newNoticeEvents, shouldPollNotices,
     buildUpdatesInput, noticeNotification,
     normalize, tokens, money, isYes, isNo, isSkip, parseIntent,
     parseQtyAndQuery, matchProducts, matchOption,

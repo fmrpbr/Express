@@ -36,7 +36,8 @@
     scheduledFor: null, quote: null, lastRequest: null,
     order: null, // {code, phone, since, seenIds}
     notice: { since: null, seen: new Set(), ackPending: [], timer: null,
-      terminal: false, orderCode: null, trackingShownFor: null },
+      terminal: false, orderCode: null, trackingShownFor: null,
+      awaitingPix: false },
   };
 
   /* ---------- DOM ---------- */
@@ -834,9 +835,17 @@
     }
   }
   function showPix(order) {
+    S.notice.awaitingPix = true;
+    const automatico = order.pix.provider === "mercadopago";
     bot(`Pague o Pix direto para a loja (${order.pix.receiverName}), ` +
       `valor exato de ${Chat.money(order.pix.amountCents ?? order.totalCents)}. ` +
-      "Confira o recebedor no seu banco antes de confirmar.");
+      "Confira o recebedor no seu banco antes de confirmar." +
+      (automatico
+        ? "\nDepois de pagar, não precisa avisar nem enviar " +
+          "comprovante: a confirmação é automática e eu aviso aqui " +
+          "\u201cPix confirmado\u201d em segundos, com este chat aberto. " +
+          "Se fechar a página, volte e toque em Acompanhar pedido."
+        : ""));
     const card = document.createElement("div");
     card.className = "chat-card";
     card.innerHTML = '<label>Pix copia-e-cola<input readonly></label>';
@@ -954,6 +963,7 @@
     if (!S.order?.code) return;
     S.order.since = S.notice.since;
     S.order.seenIds = [...S.notice.seen].slice(-30);
+    S.order.awaitingPix = S.notice.awaitingPix === true;
     rememberOrder();
   }
   function restoreNotice() {
@@ -963,7 +973,8 @@
       S.notice = { since: known.since || null,
         seen: new Set(known.seenIds || []), ackPending: [],
         timer: null, terminal: false, orderCode: known.code,
-        trackingShownFor: null };
+        trackingShownFor: null,
+        awaitingPix: known.awaitingPix === true };
     }
   }
   /* Estado já mostrado na conversa (criação, "acompanhar", "já
@@ -978,9 +989,14 @@
       S.notice.ackPending = [order.updates.latest.id];
     }
     S.notice.terminal = order.updates.terminal === true;
+    S.notice.awaitingPix = Chat.awaitingPixStatus(order.status);
     persistNotice();
     if (S.notice.terminal) stopNoticePolling(true);
-    else startNoticePolling();
+    else if (S.notice.awaitingPix && S.open) {
+      // Aguardando Pix: encurta a espera já agendada (5 s visível).
+      scheduleNotice(Chat.noticePollDelay(
+        { awaitingPix: true, hidden: document.hidden }));
+    } else startNoticePolling();
   }
   function scheduleNotice(delay) {
     if (S.notice.timer) clearTimeout(S.notice.timer);
@@ -990,7 +1006,8 @@
     restoreNotice();
     if (!Chat.shouldPollNotices(
       { open: S.open, order: S.order, terminal: S.notice.terminal })) return;
-    if (!S.notice.timer) scheduleNotice(Chat.NOTICE_POLL_MS);
+    if (!S.notice.timer) scheduleNotice(Chat.noticePollDelay(
+      { awaitingPix: S.notice.awaitingPix, hidden: document.hidden }));
   }
   function stopNoticePolling(ack) {
     if (S.notice.timer) { clearTimeout(S.notice.timer); S.notice.timer = null; }
@@ -1018,7 +1035,11 @@
     restoreNotice();
     if (!Chat.shouldPollNotices(
       { open: S.open, order: S.order, terminal: S.notice.terminal })) return;
-    if (S.busy) { scheduleNotice(Chat.NOTICE_POLL_MS); return; }
+    if (S.busy) {
+      scheduleNotice(Chat.noticePollDelay(
+        { awaitingPix: S.notice.awaitingPix, hidden: document.hidden }));
+      return;
+    }
     const baseline = !S.notice.since;
     try {
       const result = await callShop("orderUpdates", Chat.buildUpdatesInput(
@@ -1028,12 +1049,13 @@
       for (const event of fresh) S.notice.seen.add(event.id);
       S.notice.since = result.nextSince || S.notice.since;
       S.notice.terminal = result.terminal === true;
+      S.notice.awaitingPix = Chat.awaitingPixStatus(result.status);
       persistNotice();
       // Primeira verificação sem marco (sessão antiga): só fixa o
       // ponto de partida, sem despejar o histórico na conversa.
       if (!baseline) {
         for (const event of fresh) {
-          bot(event.message);
+          bot(Chat.noticeText(event, S.order.code));
           browserNotify(event);
           if (event.trackingUrl &&
               S.notice.trackingShownFor !== S.order.code) {
@@ -1054,7 +1076,8 @@
         }
         return;
       }
-      scheduleNotice(Chat.NOTICE_POLL_MS);
+      scheduleNotice(Chat.noticePollDelay(
+        { awaitingPix: S.notice.awaitingPix, hidden: document.hidden }));
     } catch {
       // Falha de rede não encerra o acompanhamento: tenta de novo
       // com espera maior, sem repetir aviso já mostrado.
@@ -1139,8 +1162,14 @@
       const order = await callShop("reportPaid", known);
       setBusy(false);
       syncNotice(order);
-      bot("Registrado ✓ A loja vai conferir o Pix na conta dela e confirmar. " +
-        (order.statusMessage || ""));
+      bot(order.pixStatus === "confirmed"
+        ? Chat.noticeText({ type: "pix_confirmed" }, order.code)
+        : order.pix?.provider === "mercadopago"
+          ? "Registrado ✓ A confirmação é automática: assim que o " +
+            "pagamento cair, eu aviso aqui \u201cPix confirmado\u201d, sem " +
+            "precisar atualizar. " + (order.statusMessage || "")
+          : "Registrado ✓ A loja vai conferir o Pix na conta dela e confirmar. " +
+            (order.statusMessage || ""));
       afterOrderChips(order, false);
     } catch (error) {
       setBusy(false);
@@ -1445,6 +1474,12 @@
       fab.focus();
     }
   }
+  document.addEventListener("visibilitychange", () => {
+    // Voltou do app do banco com o chat aberto aguardando Pix:
+    // verifica já, sem esperar o próximo ciclo.
+    if (!document.hidden && S.open && S.notice.awaitingPix &&
+        !S.notice.terminal && !S.busy) scheduleNotice(0);
+  });
   fab.addEventListener("click", () => setOpen(!S.open));
   panel.querySelector(".chat-close").addEventListener("click", () => setOpen(false));
   panel.addEventListener("keydown", (event) => {
@@ -1488,7 +1523,8 @@
       stopNoticePolling(false);
       S.cart = []; S.building = null; S.greeted = false; S.order = null;
       S.notice = { since: null, seen: new Set(), ackPending: [], timer: null,
-        terminal: false, orderCode: null, trackingShownFor: null };
+        terminal: false, orderCode: null, trackingShownFor: null,
+        awaitingPix: false };
       messagesEl.innerHTML = "";
     }
     S.store = store;

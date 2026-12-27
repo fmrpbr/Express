@@ -66,6 +66,8 @@ let lastRequest = null; // { fingerprint, requestId } p/ retry idempotente
 let savedCustomer = null; // perfil consentido desta loja (token do aparelho)
 let contactSaved = false; // nome/WhatsApp vieram do perfil: fora do checkout
 let trackTimer = null;
+let trackPolling = false; // verificação de status em andamento
+let realPixProvider = null; // "mercadopago" (automático) ou "manual"
 let activeCat = "Tudo";
 let storeOpen = true;
 let storeDeliveryDiscount = { type: "none", value: 0, minOrderCents: 0 };
@@ -854,7 +856,7 @@ function openSheet(step) {
 }
 function closeSheet() {
   $("#sheet-backdrop").hidden = true; $("#checkout").hidden = true; $("#builder").hidden = true; builder = null;
-  if (trackTimer) { clearInterval(trackTimer); trackTimer = null; }
+  if (trackTimer) { clearTimeout(trackTimer); trackTimer = null; }
 }
 
 /* QR decorativo de demonstração (não é um código Pix válido). */
@@ -6293,9 +6295,16 @@ async function createRealOrder(formEl) {
     $("#pix-copy-label").textContent = "Pix copia-e-cola da loja";
     $("#pix-code").value = order.pix.brCode;
     $("#pix-amount").textContent = money((order.pix.amountCents ?? order.totalCents) / 100);
-    $("#pix-fine").textContent =
-      `Pedido ${order.code}. Abra o app do seu banco, escolha Pix copia-e-cola, confira o recebedor (${order.pix.receiverName || realStore.name}) e o valor antes de confirmar. Quem recebe é a loja, não a Express. Depois toque em "Já paguei": a loja confere no banco dela antes de preparar.`;
+    realPixProvider = order.pix.provider || "manual";
+    trackOrderView = order;
+    $("#pix-fine").textContent = realPixProvider === "mercadopago"
+      ? `Pedido ${order.code}. Abra o app do seu banco, escolha Pix copia-e-cola, confira o recebedor (${order.pix.receiverName || realStore.name}) e o valor antes de confirmar. Quem recebe é a loja, não a Express. Depois de pagar, não precisa avisar nem enviar comprovante: a confirmação é automática e esta tela mostra "Pix confirmado" em segundos, com a página aberta. Se fechar a página, acompanhe depois com o código do pedido e seu telefone.`
+      : `Pedido ${order.code}. Abra o app do seu banco, escolha Pix copia-e-cola, confira o recebedor (${order.pix.receiverName || realStore.name}) e o valor antes de confirmar. Quem recebe é a loja, não a Express. Depois toque em "Já paguei": a loja confere no banco dela antes de preparar.`;
     openSheet("pix");
+    // Já verifica aguardando o Pix (5 s com a página visível): quando
+    // o webhook confirmar no servidor, a tela troca sozinha para o
+    // acompanhamento com "Pix confirmado", sem refresh manual.
+    scheduleTrackPoll();
   } catch (error) {
     // Erro do servidor/rede: nenhum pedido fingido; retry reusa o requestId.
     if (input.expectedTotalCents !== undefined) {
@@ -6317,8 +6326,13 @@ function showRealTrack(order) {
   $("#order-code").textContent = order.code;
   $("#order-code-suffix").textContent = "";
   const msg = $("#track-message");
-  msg.textContent = order.message || "";
-  msg.hidden = !order.message;
+  const pixConfirmado = order.pixStatus === "confirmed" &&
+    (!order.payment || order.payment.method === "pix") &&
+    !["rejected", "expired", "cancelled"].includes(order.status);
+  msg.textContent = pixConfirmado
+    ? `Pix confirmado ✓ ${order.message || "Seu pedido foi aceito pela loja."}`
+    : (order.message || "");
+  msg.hidden = !msg.textContent;
   // Rastreio da corrida direto na tela do cliente (sem pedir ao lojista):
   // código da corrida + link clicável quando a corrida já existe.
   const deliveryBox = $("#track-delivery");
@@ -6357,14 +6371,45 @@ function showRealTrack(order) {
   advance.disabled = Modo.isTerminal(order);
   advance.textContent = Modo.isTerminal(order) ? "Pedido encerrado" : "Atualizar status";
   openSheet("track");
-  if (trackTimer) clearInterval(trackTimer);
-  if (!Modo.isTerminal(order)) {
-    trackTimer = setInterval(() => { if (!document.hidden) refreshRealStatus(); }, 30000);
-  }
+  scheduleTrackPoll();
 }
 
-async function refreshRealStatus() {
-  if (!realOrder || !callShop) return;
+/* Verificação do acompanhamento: 5 s só enquanto aguarda Pix e com
+ * a página visível (retorno imediato após a confirmação do Mercado
+ * Pago no servidor); nos demais estados, 30 s. Aba oculta pausa (sem
+ * custo) e voltar para a aba verifica na hora. Fechar a folha para.
+ * Não é push: com a página fechada nenhum aviso chega por aqui. */
+function awaitingPixOrder(order) {
+  return Boolean(order) &&
+    ["awaiting_payment", "awaiting_confirmation"].includes(order.status) &&
+    (!order.payment || order.payment.method === "pix");
+}
+function scheduleTrackPoll(delayMs) {
+  if (trackTimer) { clearTimeout(trackTimer); trackTimer = null; }
+  if (!realOrder || !trackOrderView || Modo.isTerminal(trackOrderView)) return;
+  if ($("#checkout").hidden) return;
+  const delay = Number.isFinite(delayMs) ? delayMs
+    : awaitingPixOrder(trackOrderView) && !document.hidden ? 5000 : 30000;
+  trackTimer = setTimeout(() => {
+    trackTimer = null;
+    if (document.hidden) { scheduleTrackPoll(30000); return; }
+    refreshRealStatus({ background: true });
+  }, delay);
+}
+document.addEventListener("visibilitychange", () => {
+  // Voltou do app do banco: confere já se o Pix caiu.
+  if (!document.hidden && realOrder && trackOrderView &&
+      !$("#checkout").hidden &&
+      (!$("#step-pix").hidden || !$("#step-track").hidden) &&
+      !Modo.isTerminal(trackOrderView)) {
+    refreshRealStatus({ background: true });
+  }
+});
+
+async function refreshRealStatus({ background = false } = {}) {
+  if (!realOrder || !callShop || trackPolling) return;
+  trackPolling = true;
+  const previous = trackOrderView;
   try {
     const order = await callShop("orderStatus",
       { ...realOrder, channel: "link",
@@ -6372,10 +6417,37 @@ async function refreshRealStatus() {
     // A tela mostra o estado atual: o aviso mais recente conta como
     // visto na próxima verificação (dashboard do lojista).
     lastSeenNoticeId = order.updates?.latest?.id || lastSeenNoticeId;
-    if (!$("#checkout").hidden) showRealTrack(order);
+    if (order.pix?.provider) realPixProvider = order.pix.provider;
+    const pixJustConfirmed = awaitingPixOrder(previous) &&
+      order.pixStatus === "confirmed";
+    if ($("#checkout").hidden) { trackOrderView = order; return; }
+    if (!$("#step-pix").hidden && awaitingPixOrder(order)) {
+      // Ainda aguardando: permanece na tela do Pix verificando.
+      trackOrderView = order;
+      scheduleTrackPoll();
+      return;
+    }
+    if (!$("#step-pix").hidden || !$("#step-track").hidden) {
+      showRealTrack(order);
+      if (pixJustConfirmed) {
+        toast("Pix confirmado ✓ Seu pedido foi aceito pela loja.");
+      }
+    } else {
+      trackOrderView = order;
+      if (pixJustConfirmed) {
+        toast("Pix confirmado ✓ Seu pedido foi aceito pela loja.");
+      }
+    }
   } catch (error) {
     console.warn("orderStatus falhou.", error?.code || error);
-    toast("Não foi possível atualizar o status agora. Tente de novo em instantes.");
+    if (!background) {
+      toast("Não foi possível atualizar o status agora. Tente de novo em instantes.");
+    }
+    // Falha de rede na verificação automática: tenta de novo espaçado,
+    // sem repetir aviso na tela a cada ciclo.
+    if (background) scheduleTrackPoll(15000);
+  } finally {
+    trackPolling = false;
   }
 }
 
@@ -6387,7 +6459,12 @@ async function reportRealPaid() {
   btn.disabled = true;
   try {
     const order = await callShop("reportPaid", realOrder);
-    toast("A loja foi avisada para conferir o Pix na conta dela.");
+    if (order.pix?.provider) realPixProvider = order.pix.provider;
+    toast(order.pixStatus === "confirmed"
+      ? "Pix confirmado ✓ Seu pedido foi aceito pela loja."
+      : realPixProvider === "mercadopago"
+        ? "Pagamento informado. A confirmação é automática e aparece aqui em segundos."
+        : "A loja foi avisada para conferir o Pix na conta dela.");
     showRealTrack(order);
   } catch (error) {
     console.warn("reportPaid falhou.", error?.code || error);
