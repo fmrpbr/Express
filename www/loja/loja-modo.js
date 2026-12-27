@@ -791,6 +791,50 @@
       list.find((zone) =>
         normPlace(zone.replace(/\s*\([^)]*\)\s*$/, "")) === target) || null;
   }
+  /* Bairros conhecidos de Aracruz (Fabio, 2026-12-26): sede pela Lei
+   * 3.240/2009 sem Barra do Riacho (na prática orla, zona própria),
+   * mais loteamentos novos. Lista só sugere nome/zona; a tarifa é
+   * sempre a da zona vigente no servidor. Bairro fora da lista:
+   * cliente digita e escolhe a região; loja confirma, sem tarifa
+   * inventada. Cupido tem dois trechos (viaduto): quem escolhe é o
+   * cliente, nunca automático. */
+  const SEDE_NEIGHBORHOODS = ["Bela Vista", "Centro", "Centro Empresarial",
+    "De Carli", "Fátima", "Guanabara", "Guaxindiba", "Itaputera",
+    "Jardins", "Jequitibá", "Limão", "Morobá", "Nova Conquista",
+    "Novo Jequitibá", "Planalto", "Polivalente", "Primavera",
+    "Santa Luzia", "Santa Marta", "São Clemente", "São Marcos",
+    "Sauaçu", "Segato", "Vila Nova", "Vila Rica", "Valle Verde"];
+  const OTHER_NEIGHBORHOODS = ["Barra do Riacho", "Barra do Sahy",
+    "Coqueiral", "Cupido", "Guaraná", "Itaparica", "Jacupemba",
+    "Mar Azul", "Pontal do Piraqueaçu", "Praia dos Padres",
+    "Praia Formosa", "Putiri", "Recanto Feliz", "Santa Cruz",
+    "Santa Rosa", "São Francisco", "São José", "Sauê",
+    "Vila do Riacho", "Villa Santi", "Park Verde"];
+  const ARACRUZ_NEIGHBORHOODS = [...SEDE_NEIGHBORHOODS,
+    ...OTHER_NEIGHBORHOODS].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  function zoneForNeighborhood(neighborhood, zones) {
+    const target = normPlace(neighborhood);
+    if (!target) return null;
+    const list = (Array.isArray(zones) ? zones : [])
+      .map((z) => (typeof z === "string" ? z : z?.zone)).filter(Boolean);
+    if (target === "cupido") return null; // trecho do viaduto: cliente escolhe
+    if (SEDE_NEIGHBORHOODS.some((n) => normPlace(n) === target)) {
+      return list.find((z) => /sede/i.test(z)) || null;
+    }
+    return matchZoneForNeighborhood(neighborhood, list) ||
+      list.find((z) => normPlace(z).startsWith(target + " ")) || null;
+  }
+  /* CEP (ViaCEP, gratuito, sem chave): só rua/bairro/cidade viram
+   * sugestão editável; CEP não é guardado no pedido. */
+  function cepSuggestionFromViaCep(payload) {
+    if (!payload || payload.erro) return null;
+    const street = String(payload.logradouro || "").trim();
+    const neighborhood = String(payload.bairro || "").trim();
+    const city = String(payload.localidade || "").trim();
+    if (!street && !neighborhood) return null;
+    return { street, neighborhood, city,
+      display: [street, neighborhood, city].filter(Boolean).join(", ") };
+  }
   const ADDRESS_LABELS = ["Casa", "Trabalho", "Outro"];
   function addressSummary(address) {
     if (!address) return "";
@@ -1521,6 +1565,8 @@
     customerPreviewKind,
     mapCatalog, buildCreateOrderInput, buildQuoteCartInput, requestIdFor, statusStep,
     gpsSuggestionFromNominatim, matchZoneForNeighborhood,
+    ARACRUZ_NEIGHBORHOODS, SEDE_NEIGHBORHOODS, zoneForNeighborhood,
+    cepSuggestionFromViaCep,
     ADDRESS_LABELS, addressSummary,
     isTerminal, trackingUrlOf, deliveryStatusLabel, canSendTracking, customerNoticeLabel, hoursSummary, hoursGroupedRows,
     isHttpsUrl, parseMoneyToCents, centsToInput, storeLink, originFromUrl, originLink, slugifyName,

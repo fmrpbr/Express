@@ -264,14 +264,21 @@
     <form id="register-form" class="form">
       <label>Seu nome<input id="register-name" required autocomplete="name" placeholder="Nome e sobrenome"></label>
       <label>Celular (WhatsApp)<input id="register-phone" required inputmode="tel" autocomplete="tel" pattern="[0-9()\- ]{10,16}" title="Informe o celular com DDD" placeholder="(27) 99999-0000"></label>
+      <datalist id="bairros-aracruz"></datalist>
       <div id="register-address">
+        <div class="form-row">
+          <label class="grow">CEP (comece por aqui)<input id="register-cep" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="29190-000"></label>
+          <button class="btn-ghost" type="button" id="register-gps-btn">Usar minha localização</button>
+        </div>
+        <p class="fine" id="register-cep-status" role="status" aria-live="polite"></p>
         <div class="form-row">
           <label class="grow">Rua<input id="register-street" placeholder="Rua / avenida"></label>
           <label class="small">Número<input id="register-number" placeholder="123"></label>
         </div>
-        <label>Bairro<input id="register-neighborhood" placeholder="Ex.: Guanabara"></label>
+        <label>Bairro<input id="register-neighborhood" list="bairros-aracruz" placeholder="Digite e escolha — ou escreva o seu"></label>
         <label>Região de entrega<select id="register-zone"><option value="">Carregando regiões e taxas…</option></select></label>
-        <p class="fine">Escolha a região do seu bairro; a taxa vem do servidor.</p>
+        <p class="fine">Bairro fora da lista? Escreva o nome e escolha a região mais próxima; a loja confirma antes de despachar. A taxa vem do servidor.</p>
+        <p class="fine" id="register-address-summary" role="status"></p>
       </div>
       <details class="checkout-options register-terms">
         <summary>Ler os termos antes de aceitar</summary>
@@ -355,7 +362,8 @@
       <div id="address-choices" class="saved-customer"></div>
       <button class="flow-row" type="button" id="address-add-new"><span>Adicionar novo endereço</span><span class="flow-chev" aria-hidden="true">+</span></button>
       <h3 class="flow-address-form-title">Endereço selecionado</h3>
-      <div class="btn-row">
+      <div class="form-row">
+        <label class="grow">CEP (comece por aqui)<input id="address-cep" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="29190-000"></label>
         <button class="btn-ghost" type="button" id="gps-btn">Usar minha localização</button>
       </div>
       <p class="fine" id="gps-status" hidden></p>
@@ -363,11 +371,12 @@
         <label class="grow">Rua<input form="delivery-form" name="rua" placeholder="Rua / avenida"></label>
         <label class="small">Número<input form="delivery-form" name="numero" placeholder="123"></label>
       </div>
-      <label id="bairro-nome-wrap" hidden>Bairro (nome)<input form="delivery-form" name="bairroNome" id="bairro-nome" placeholder="Ex.: Guanabara"></label>
+      <label id="bairro-nome-wrap" hidden>Bairro (nome)<input form="delivery-form" name="bairroNome" id="bairro-nome" list="bairros-aracruz" placeholder="Digite e escolha — ou escreva o seu"></label>
       <label><span id="bairro-label">Bairro</span>
         <select form="delivery-form" name="bairro" id="bairro" ><option value="">Carregando regiões e taxas…</option></select>
       </label>
-      <p class="fine" id="bairro-fine">Escolha a região do seu bairro; a taxa vem do servidor.</p>
+      <p class="fine" id="bairro-fine">Bairro fora da lista? Escreva o nome e escolha a região mais próxima; a loja confirma antes de despachar. A taxa vem do servidor.</p>
+      <p class="fine" id="address-summary" role="status"></p>
       <details class="checkout-options">
         <summary>Complemento, referência e nome do endereço (opcional)</summary>
       <div class="form-row">
@@ -561,12 +570,12 @@
      para a demonstração identificada (ver loja.js). -->
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
-<script src="./loja-modo.js?v=painel-retirada-1-retorno-min"></script>
+<script src="./loja-modo.js?v=endereco-cep-gps-1"></script>
 <script src="./qr.js?v=20261225-checkout-essencial"></script>
 <script src="./avaliacao.js?v=20261225-checkout-essencial"></script>
 <script src="./central.js?v=1"></script>
 <script src="./assinaturas.js?v=2"></script>
-<script src="./loja.js?v=sacola-cadastro-1"></script>
+<script src="./loja.js?v=endereco-cep-gps-1"></script>
 <script src="./chat-loja.js?v=pix-confirmado-cliente-1"></script>
 <script src="./chat-loja-ui.js?v=pix-confirmado-cliente-1"></script>
 </body>
