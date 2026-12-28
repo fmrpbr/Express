@@ -2,6 +2,7 @@
 
 // Piloto comercial. Nenhum caminho desta API debita, emite fatura ou bloqueia pedidos.
 const ROOT = "shopSubscriptions";
+const FOUNDER_LIMIT = 5;
 const DAY = 86400000;
 const benefits = [
   ["orders", "Pedidos ilimitados e pedido mínimo"],
@@ -113,6 +114,7 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         received: stores.reduce((v,s) => v + (s.record?.received || 0), 0),
         tokens: stores.reduce((v,s) => v + (s.record?.tokens || 0), 0),
         plans: state?.plans || defaults, revision: state?.revision || 0,
+        founderLimit: FOUNDER_LIMIT,
         founders: Object.keys(state?.founders || {}).length,
         monthlyCents: stores.reduce((v,s) => v + s.current.cents, 0),
         changes: Object.values(state?.history || {}).sort((a,b) => a.at - b.at).slice(-20).reverse()
@@ -181,7 +183,7 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         if (founder) {
           fail(planId === "premium" && !days && !discount && !exempt && !duration, "Oferta exclusiva Premium.");
           fail(shop.approvalStatus === "approved", "A oferta exige uma loja aprovada.");
-          fail(!state.founders[uid] && Object.keys(state.founders).length < 50, "Oferta já usada ou esgotada.");
+          fail(!state.founders[uid] && Object.keys(state.founders).length < FOUNDER_LIMIT, "Oferta já usada ou esgotada.");
           state.founders[uid] = now;
         }
         event.before = state.stores[uid] || null;

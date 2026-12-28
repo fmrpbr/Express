@@ -115,7 +115,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
       <form data-task="adminAssignSubscription">
         <p>Substitui a condição anterior a partir de hoje. Para retirar a simulação, selecione Sem adesão.</p>
         <label>Plano<select name="planId">${option("","Sem adesão")}${planOptions()}</select></label>
-        ${!s.usedFounder && data.founders < 50 ? check("founder","Fundador · Premium por 90 dias grátis e 12 meses por até R$ 29,90/mês") : ""}
+        ${!s.usedFounder && availableFounders() > 0 ? check("founder","Fundador · Premium por 90 dias grátis e 12 meses por até R$ 29,90/mês") : ""}
         <fieldset class="sub-fields">
           ${field("days","Teste em dias",0,365)}
           ${field("duration","Dias totais (0 sem fim)",0,3650)}
@@ -150,17 +150,32 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
   function planOptions() {
     return Object.entries(data.plans).map(([id,p]) => option(id,p.name)).join("");
   }
+  // Durante a publicação, a revisão anterior da API ainda pode omitir o limite.
+  const founderLimit = () => data.founderLimit ?? 5;
+  const availableFounders = () => Math.max(0, founderLimit() - data.founders);
+  function trials() {
+    const stores = data.stores.filter(s => s.current.trialEnd && !s.current.exempt)
+      .sort((a,b) => a.current.trialEnd - b.current.trialEnd);
+    if (!stores.length) return "";
+    return `<details><summary>Testes em andamento (${stores.length})</summary>
+      ${stores.map(s => `<button type="button" class="sub-due" data-shop="${esc(s.uid)}">
+        <b>${esc(s.name)}</b><span>Até ${date(s.current.trialEnd)}</span></button>`).join("")}</details>`;
+  }
   function calendar() {
     const rows = data.stores.filter(s => s.record?.due).sort((a,b) => a.record.due - b.record.due);
     if (!rows.length) return '<p>Nenhum vencimento registrado neste mês.</p>';
+    const due = s => data.period + "-" + String(s.record.due).padStart(2,"0");
+    const overdue = rows.filter(s => !s.record.received && due(s) < data.today);
     const items = rows.map(s => {
-      const day = data.period + "-" + String(s.record.due).padStart(2,"0");
+      const day = due(s);
       const info = s.record.received ? brl(s.record.received) + " registrados"
         : day < data.today ? "Conferir recebimento" : day === data.today ? "Vence hoje" : "Previsto";
       return `<button type="button" class="sub-due" data-shop="${esc(s.uid)}">
         <b>Dia ${s.record.due} · ${esc(s.name)}</b><span>${info}</span></button>`;
     });
-    return `<details><summary>Vencimentos do mês (${rows.length})</summary>${items.join("")}</details>`;
+    return `<details><summary>Vencimentos do mês (${rows.length}) · ${overdue.length} a conferir</summary>
+      <p>Datas passadas sem recebimento registrado exigem conferência. Um valor parcial não confirma quitação.</p>
+      ${items.join("")}</details>`;
   }
   function render() {
     root.innerHTML = `<h2>Planos e assinaturas</h2>
@@ -168,12 +183,14 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
       <p>Seu acesso continua integral. Os planos abaixo são propostas. Corridas e taxas de pagamento são separadas.</p></div>
       ${admin ? `<div class="sub-grid">
         <div class="panel">Projeção mensal atual<strong>${brl(data.monthlyCents)}</strong></div>
-        <div class="panel">Fundadores<strong>${data.founders} de 50</strong></div>
+        <div class="panel">Fundadores<strong>${data.founders} · limite ${founderLimit()}</strong>
+          <small>${availableFounders() ? "Vagas restantes · " + availableFounders() : "Vagas esgotadas"}</small></div>
       </div>
       <div class="panel"><h3>Gestão por loja</h3>
         <label>Mês de conferência<input type="month" id="sub-period" value="${esc(data.period)}"></label>
         <p>Registros manuais · ${brl(data.received)} recebidos · ${data.tokens} tokens de IA</p>
         ${calendar()}
+        ${trials()}
         <label>Estabelecimento<select id="sub-select">${option("","Selecionar loja")}
         ${data.stores.map(s => option(s.uid,s.name + " · " + s.slug + " · " + s.current.name)).join("")}</select></label>
         <div id="sub-store"></div></div>
