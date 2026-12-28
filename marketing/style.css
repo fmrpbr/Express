@@ -120,3 +120,55 @@ body{font-size:16px}.section{padding:60px 0}
 .hero{padding:52px 0 72px}.hero-buttons .button{flex:1}
 .audience-card,.join-option{padding:28px 24px}
 }
+
+/* Express Experience 3.0 — portal institucional */
+.button.ghost{color:#fff;text-decoration:underline;text-underline-offset:5px;padding-inline:8px}
+.ecosystem-visual{display:grid;grid-template-columns:1fr auto 1fr;gap:14px;align-items:center}
+.solution-preview{background:#fff;color:var(--ink);border-radius:26px;padding:16px;box-shadow:0 28px 64px #0008;min-width:0}
+.solution-preview:nth-child(3){transform:translateY(34px)}
+.preview-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.preview-head img{width:48px;height:48px;border-radius:13px;object-fit:cover}
+.preview-head small{display:block;color:var(--red2);font-size:.66rem;font-weight:900;letter-spacing:.13em}
+.preview-head strong{font-size:1.08rem;line-height:1.1}
+.preview-photo{display:block;width:100%;height:310px;object-fit:cover;border-radius:18px}
+.solution-preview p{color:var(--muted);font-weight:700;font-size:.9rem;margin:14px 2px 2px}
+.ecosystem-link{display:grid;justify-items:center;gap:2px;color:#ffd9d5;font-size:.72rem;font-weight:800;text-align:center;writing-mode:vertical-rl}
+.ecosystem-link b{color:#fff;font-size:1.7rem;line-height:1;writing-mode:horizontal-tb}
+.ecosystem{background:#fff}
+.solution-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.solution-card{border-radius:28px;padding:38px;border:1px solid var(--line);background:var(--paper)}
+.solution-card>img{width:72px;height:72px;border-radius:18px;object-fit:cover;margin-bottom:22px}
+.delivery-card{background:#fff7ed;border-color:#fed7aa}
+.solution-kicker{color:var(--red2);font-size:.75rem;font-weight:900;letter-spacing:.14em}
+.solution-card h3{font-size:2rem}.solution-card>p:not(.solution-kicker){color:var(--muted);font-size:1.06rem}
+.solution-actions{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin-top:28px}
+.solution-actions>a:not(.button){color:var(--red2);font-weight:800;text-underline-offset:4px;padding:12px 0}
+.category-band{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:22px;padding:20px 22px;border:1px solid var(--line);border-radius:20px;background:#fff}
+.category-band strong{margin-right:8px}.category-band span{background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:7px 13px;font-weight:700;color:var(--muted)}
+.availability-note{color:var(--muted);font-size:.92rem;margin-top:16px}
+.join-grid{grid-template-columns:repeat(3,1fr)}
+@media(max-width:1024px){
+ .hero-grid{grid-template-columns:1fr}.ecosystem-visual{max-width:760px;width:100%;margin:18px auto 34px}
+ #navigation{gap:16px}.nav-wrap{gap:10px}.brand{font-size:.92rem}
+}
+@media(max-width:768px){
+ .solution-grid{grid-template-columns:1fr}.join-grid{grid-template-columns:1fr}
+ .preview-photo{height:250px}.solution-card{padding:30px 24px}
+}
+@media(max-width:520px){
+ .ecosystem-visual{grid-template-columns:1fr 1fr;gap:10px}
+ .ecosystem-link{grid-column:1/-1;grid-row:2;writing-mode:horizontal-tb;grid-auto-flow:column}
+ .solution-preview:nth-child(3){transform:none}.solution-preview{padding:12px;border-radius:20px}
+ .preview-head{gap:8px}.preview-head img{width:38px;height:38px}.preview-head strong{font-size:.92rem}.preview-head small{font-size:.58rem}
+ .preview-photo{height:190px;border-radius:14px}.solution-preview p{font-size:.78rem}
+ .hero-buttons .button.ghost{flex-basis:100%}
+ .category-band{padding:18px}.category-band strong{flex-basis:100%}
+}
+@media(max-width:360px){.preview-photo{height:165px}.solution-preview p{display:none}.brand small{letter-spacing:.22em}}
+@media(max-width:900px){
+ .menu-toggle{display:block}
+ #navigation{display:none;position:absolute;top:68px;left:0;right:0;background:var(--ink);flex-direction:column;align-items:stretch;padding:16px 20px 24px;gap:6px}
+ #navigation.is-open{display:flex}#navigation a{padding:14px 4px}
+}
+.button.red{background:var(--red2)}.button.red:hover{background:#a51d15}
+.courier-card{background:linear-gradient(160deg,#a51d15,var(--red2))}
