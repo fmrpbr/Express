@@ -604,3 +604,9 @@ body:has(#merchant-links[open]) {overflow:hidden}
 .delivery-help li p {white-space:pre-wrap}
 .delivery-help [role=status]:empty {display:none}
 .admin-help {width:100%;grid-column:1/-1}
+
+.desk-tabs.order-queues {grid-template-columns:.85fr 1.1fr 1.25fr}
+.order-queues button {overflow-wrap:anywhere}
+.order-queues strong {display:block;font-size:1rem}
+.order-results {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.85rem;margin-bottom:8px}
+.order-results button {background:transparent;border:0;color:var(--action);font-weight:700;min-height:44px}

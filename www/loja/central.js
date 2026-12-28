@@ -54,6 +54,9 @@
   function matches(o, state, filter) {
     if (filter === "scheduled") return !!o.scheduledFor && state.group !== "history";
     if (filter === "active") return !["history","scheduled"].includes(state.group);
+    if (filter === "urgent") return state.priority === 3;
+    if (filter === "dispatch") return state.group === "ready" ? o.fulfillment !== "pickup" :
+      state.group === "trip" && (state.key.endsWith(":waiting") || o.delivery?.status === "cancelled");
     if (filter === "alerts") return state.priority > 0;
     return state.group === filter;
   }

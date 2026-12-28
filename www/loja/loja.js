@@ -2519,6 +2519,7 @@ function renderPedidos() {
       b.state.priority - a.state.priority || (a.state.priority ? b.state.minutes - a.state.minutes : 0))
     .map(row => row.o);
   const summary = [["new","Novos"],["prep","Preparo"],["ready","Prontos"],["trip","Entrega"]];
+  const queues = [["urgent","Urgentes"],["dispatch","Sem motoboy"],["repasse","Recebimentos"]];
   const tabs = [["active","Em andamento"],["scheduled","Agendados"],["history","Histórico"]];
   const panel = dashPanel("pedidos");
   const focused = panel.contains(document.activeElement) ? document.activeElement : null;
@@ -2538,13 +2539,24 @@ function renderPedidos() {
       ${summary.map(([id,label]) => `<button type="button" data-action="order-filter" data-filter="${id}" aria-pressed="${dash.orderFilter === id}"><strong>${rows.filter(row=>row.state.group===id).length}</strong>${label}</button>`).join("")}
     </div>
     <div class="desk-tabs">${tabs.map(([id,label]) => `<button type="button" data-action="order-filter" data-filter="${id}" aria-pressed="${dash.orderFilter === id}">${label}</button>`).join("")}</div>
+    <div class="desk-tabs order-queues" role="group" aria-label="Pendências nos pedidos carregados">
+      ${queues.map(([id,label]) => {
+        const count = rows.filter(({o,state})=>OrderDesk.matches(o,state,id)).length;
+        return `<button type="button" data-action="order-filter" data-filter="${id}" aria-pressed="${dash.orderFilter === id}">
+          <strong>${count}</strong> ${label}</button>`;
+      }).join("")}
+    </div>
+    ${dash.orderFilter === "repasse" ? '<p class="orders-live-note">Confira o pagamento e, quando aplicável, a devolução da maquininha.</p>' : ""}
     <label class="search-box orders-search"><span class="sr-only">Buscar pedido</span>
       <input type="search" data-input="order-search" value="${esc(dash.orderSearch || "")}"
         placeholder="Buscar pedido" autocomplete="off"></label>
+    ${term || dash.orderFilter !== "active" ? `<div class="order-results">
+      <span role="status">${visible.length} de ${rows.length} carregados</span>
+      <button type="button" data-action="reset-orders">Limpar filtros</button></div>` : ""}
     ${visible.length ? `<div class="desk-grid">${visible.map(orderCardHtml).join("")}</div>`
       : `<div class="empty-state"><strong>Nenhum pedido aqui</strong>
-         ${term ? "Nenhum pedido bate com a busca neste filtro." : "Quando um cliente pedir pelo seu link, o pedido aparece nesta lista."}</div>`}
-    ${dash.mode === "real" && dash.orderFilter === "history" && dash.orders.length >= (dash.orderLimit || 50) && (dash.orderLimit || 50) < 100
+         ${term ? "Nenhum pedido bate com a busca neste filtro." : dash.offline ? "Atualize a conexão para conferir novos pedidos." : "Nenhum pedido carregado corresponde a este filtro."}</div>`}
+    ${dash.mode === "real" && dash.orders.length >= (dash.orderLimit || 50) && (dash.orderLimit || 50) < 100
       ? `<div class="btn-row"><button class="btn-ghost" type="button" data-action="orders-more">Carregar mais pedidos</button></div>` : ""}`;
   if (anchor && !panel.hidden && offset < 100) {
     const next = panel.querySelector('[data-ticket="' + CSS.escape(anchor.dataset.ticket) + '"]');
@@ -4960,7 +4972,15 @@ const dashActions = {
     setDashSection("pedidos");
     dashPanel("pedidos").querySelector('[data-ticket="' + CSS.escape(order.id) + '"]')?.scrollIntoView({block:"start"});
   },
-  "order-filter": (btn) => { dash.orderFilter = btn.dataset.filter; dash.expandedOrders.clear(); renderSection("pedidos"); },
+  "reset-orders": () => {
+    dash.orderSearch = "";
+    dash.orderFilter = "active";
+    dash.expandedOrders.clear();
+    renderSection("pedidos");
+  },
+  "order-filter": (btn) => {
+    if (btn.closest(".order-queues")) dash.orderSearch = "";
+    dash.orderFilter = btn.dataset.filter; dash.expandedOrders.clear(); renderSection("pedidos"); },
   "orders-more": async () => {
     dash.orderLimit = Math.min(100, (dash.orderLimit || 50) + 50);
     await refreshRealData();
