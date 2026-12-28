@@ -638,12 +638,18 @@ const fmtDate = (ms) => ms
   ? new Date(ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
   : "";
 
+function historyMatch(entry, query, favorites) {
+  if (favorites && !favorites.includes(entry.slug)) return false;
+  const fields = [entry.storeName,entry.slug,entry.order.code,...(entry.order.items || []).map(i=>i.name)];
+  return fields.some(value => norm(value || "").includes(query));
+}
+
 function orderCard({ slug, storeName, order, phone }) {
   const items = (order.items || []).map((i) => `${i.qty}× ${i.name}`).join(", ");
   return `<article class="order-card" data-order-code="${esc(order.code)}" data-order-phone="${esc(phone || "")}">
     <h3>${esc(storeName || slug)}</h3>
     <p><span class="status">${esc(order.code)}</span>${order.at || order.createdAt ? ` · ${esc(fmtDate(order.at || order.createdAt))}` : ""}${order.totalCents != null ? ` · ${brl(order.totalCents)}` : ""}</p>
-    ${items ? `<p>${esc(items)}</p>` : ""}
+    ${items ? `<p class="repeat-items">${esc(items)}</p>` : ""}
     ${order.fulfillment === "pickup" ? `<p><span class="pickup-badge">Retirada no local</span></p>` : ""}
     ${order.payment?.label ? `<p class="muted">Pagamento: ${esc(order.payment.label)}</p>` : ""}
     <div class="order-status"></div>
@@ -651,39 +657,98 @@ function orderCard({ slug, storeName, order, phone }) {
     <div class="btn-row">
       <button type="button" class="btn-soft" data-track>Acompanhar</button>
       <a class="btn-soft" href="../?loja=${encodeURIComponent(slug)}&origem=vitrine">Pedir de novo</a>
+      ${items ? '<button type="button" class="btn-soft" data-copy-items>Copiar itens</button>' : ""}
+    </div>
+    <div class="muted" role="status" data-copy-feedback>
     </div>
   </article>`;
 }
 
+let historyRequest = 0;
 async function renderPedidos() {
+  const request = ++historyRequest;
   const box = $("pedidos-lista");
+  $("history-tools").hidden = true;
+  $("history-warning").hidden = true;
   box.innerHTML = '<p class="muted">Buscando seus pedidos neste aparelho…</p>';
   const profiles = await loadProfiles();
+  if (request !== historyRequest) return;
   const orders = profiles.flatMap((p) =>
     (p.profile.orders?.length ? p.profile.orders
       : (p.profile.lastOrder ? [p.profile.lastOrder] : []))
       .map((order) => ({ slug: p.slug, storeName: p.store?.name,
         order, phone: p.profile.phone })))
-    .sort((a, b) => (b.order.at || 0) - (a.order.at || 0));
+    .sort((a, b) => (b.order.at || b.order.createdAt || 0) - (a.order.at || a.order.createdAt || 0));
+  const incomplete = profiles.length < deviceTokens().length;
+  $("history-warning").hidden = !incomplete;
+  if (incomplete && !orders.length) { box.replaceChildren(); return; }
   box.innerHTML = orders.length
     ? orders.map(orderCard).join("")
     : `<div class="empty"><div class="icon">${svg(ICON.bag)}</div>
        <strong>Nenhum pedido guardado neste aparelho</strong><br>
        Quando você pedir e permitir guardar seus dados na loja, seu histórico aparece aqui.
        Para acompanhar um pedido feito sem guardar, use o código + telefone abaixo.</div>`;
+  if (!orders.length) return;
+  const query = $("history-query"), fav = $("history-fav");
+  $("history-tools").hidden = false;
+  function filterHistory() {
+    const term = norm(query.value.trim());
+    const favorites = fav.getAttribute("aria-pressed") === "true" ? favoriteSlugs() : null;
+    let count = 0;
+    orders.forEach((entry,index)=>{
+      const match = historyMatch(entry,term,favorites);
+      box.children[index].hidden = !match;
+      if (match) count++;
+    });
+    $("history-count").textContent = count ? count + " de " + orders.length + " pedidos" : "Nenhum resultado. Tente limpar os filtros.";
+  }
+  query.oninput = filterHistory;
+  fav.onclick = () => {
+    fav.setAttribute("aria-pressed", String(fav.getAttribute("aria-pressed") !== "true"));
+    filterHistory();
+  };
+  $("history-reset").onclick = () => {
+    query.value = "";
+    fav.setAttribute("aria-pressed","false");
+    filterHistory();
+  };
+  filterHistory();
 }
+
+$("history-retry").onclick = () => { profilesLoaded = null; renderPedidos(); };
+document.addEventListener("click", async event => {
+  const button = event.target.closest("[data-copy-items]");
+  if (!button) return;
+  const card = button.closest(".order-card");
+  const feedback = card.querySelector("[data-copy-feedback]");
+  try {
+    await navigator.clipboard.writeText(card.querySelector(".repeat-items").textContent);
+    feedback.textContent = "Itens copiados. Confira opções e preços atuais na loja.";
+  } catch {
+    feedback.textContent = "Selecione o texto dos itens acima para copiar.";
+  }
+});
 
 let currentTrack;
 async function watchCustomerOrder(out, code, phone, card) {
-  const state = {};
+  const state = {out};
   if (currentTrack) {
     clearTimeout(currentTrack.timer);
-    if (currentTrack.body?.isConnected)
-      currentTrack.body.lastElementChild.textContent = "Consulta pausada · acompanhe novamente para atualizar";
+    if (currentTrack.out.isConnected && !currentTrack.done)
+      currentTrack.pause();
   }
+  state.pause = () => {
+    const info = state.body ? out.lastElementChild : out;
+    info.textContent = "Consulta pausada · acompanhe novamente para atualizar";
+  };
   currentTrack = state;
   out.textContent = "Consultando situação…";
-  const active = () => currentTrack === state && out.isConnected && !out.closest("[hidden]");
+  const active = () => {
+    if (currentTrack !== state || !out.isConnected) return false;
+    if (!out.closest("[hidden]")) return true;
+    state.pause();
+    return false;
+  };
   async function update() {
     if (!active()) return;
     if (!document.hidden) {
@@ -716,7 +781,7 @@ async function watchCustomerOrder(out, code, phone, card) {
         if (card && terminal) window.LojaAvaliacao?.mountTrack(
           card.querySelector(".order-review"),view,{callShop,code,phone,channel:"perfil",
             toast:msg=>{info.textContent=msg;}});
-        if (terminal) return;
+        if (terminal) { state.done = true; return; }
       } catch (error) {
         if (!active()) return;
         if (!state.body) {

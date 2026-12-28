@@ -313,3 +313,10 @@ main{max-width:1090px;padding-inline:3%}
 .site-footer p{margin:0}
 .site-footer a{color:var(--red);font-weight:700}
 @media(max-width:380px){.brand strong{font-size:15px}.card{gap:10px;padding:12px}.card .logo{width:60px;height:60px}.chips{gap:6px}.site-footer{margin-bottom:88px}}
+
+#history-tools:not([hidden]){display:grid;gap:10px;margin:14px 0}
+#history-query{width:100%;min-width:0;border:1px solid var(--line);background:white;border-radius:16px;padding:12px;font:inherit;font-size:16px}
+#history-fav[aria-pressed=true]{background:#a53600;color:white}
+#history-count{margin:0}
+#pedidos-lista .order-card[hidden], [data-copy-feedback]:empty{display:none}
+#pedidos-lista .order-card{min-width:0;overflow-wrap:anywhere}
