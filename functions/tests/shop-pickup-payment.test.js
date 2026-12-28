@@ -707,3 +707,17 @@ test("boas-vindas: pedido anterior sem cupom impede uso e campanha de reativaç�
   await assert.rejects(order({requestId:"req2",couponCode:"NOVO"}),/Cupom indisponível/);
   await assert.rejects(shop(auth,{action:"deliveryCampaign",input:{segment:"inactive30",code:"NOVO"}}),/vigente/);
 });
+
+test("acompanhamento usa início real e prazo de retirada salvo no pedido",async()=>{
+  const {data,shop}=setup();
+  data.storefronts.loja1.paymentConfig.cash = {enabled:true};
+  const order=await shop(null,{action:"createOrder",input:base({
+    fulfillment:"pickup",paymentMethod:"cash",neighborhood:""
+  })});
+  data.storefronts.loja1.pickup.minutes=45;
+  await shop(auth,{action:"markPreparing",input:{orderId:order.id}});
+  const view=await shop(null,{action:"orderStatus",input:{code:order.code,phone:customer.phone}});
+  assert.equal(view.preparingAt,NOW);
+  assert.equal(view.prepMinutes,20);
+  assert.equal(view.delivery,null);
+});

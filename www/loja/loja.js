@@ -971,6 +971,9 @@ function closeSheet() {
 let trackStep = 0;
 let trackOrderView = null; // {fulfillment, payment, pickupInstructions}
 function renderTimeline() {
+  $("#journey").hidden = mode !== "real";
+  $("#track-help").hidden = mode !== "real";
+  $("#timeline").hidden = mode === "real";
   const pickup = trackOrderView?.fulfillment === "pickup";
   const payMethod = trackOrderView?.payment?.method || "pix";
   const steps = pickup
@@ -991,7 +994,7 @@ function renderTimeline() {
        ["Saiu para entrega", "Motoboy Express a caminho, com rastreio."],
        ["Entregue", "Bom apetite!"]];
   const timeline = $("#timeline");
-  if (timeline) {
+  if (timeline && mode !== "real") {
     timeline.innerHTML = steps.map(([title, sub], i) =>
       `<li data-step="${i}"><strong>${esc(title)}</strong><span>${esc(sub)}</span></li>`
     ).join("");
@@ -1007,7 +1010,7 @@ function renderTimeline() {
     const pickupText = pickup
       ? (trackOrderView.pickupInstructions ||
           checkoutPickup().instructions || "") : "";
-    paymentBox.hidden = !instruction && !pickupText;
+    paymentBox.hidden = Modo.isTerminal(trackOrderView) || (!instruction && !pickupText);
     $("#track-payment-text").textContent = instruction;
     const pickupEl = $("#track-pickup-text");
     pickupEl.hidden = !pickupText;
@@ -4045,6 +4048,7 @@ function adminStoreListHtml() {
     if (status !== "blocked") actions.push(
       `<button class="btn-danger" type="button" data-action="admin-review"
         data-id="${esc(store.storeUid)}" data-status="blocked">Bloquear</button>`);
+    actions.push(`<button class="btn-soft" type="button" data-action="admin-help" data-id="${esc(store.storeUid)}">Atendimento</button>`);
     actions.push(`<button class="btn-soft" type="button" data-action="admin-sales" data-id="${esc(store.storeUid)}">Vendas · 30 dias</button>`);
     actions.push(`<button class="btn-ghost" type="button" data-rv-admin-store="${esc(store.storeUid)}" data-rv-admin-name="${esc(store.name || "")}">Avaliações</button>`);
     return `<article class="approval-card">
@@ -4176,6 +4180,21 @@ function syncModeChrome() {
       "<strong>Express Delivery</strong> · Aracruz, ES · sua loja, seu cliente, seu pagamento. Entrega pela Express Entregas ou retirada no local.";
   }
 }
+let helpSession;
+function syncStoreHelp() {
+  const box = $("#store-help");
+  const session = dash;
+  box.hidden = dash.mode !== "real" || dash.adminOnly || dash.section !== "pedidos";
+  if (helpSession !== dash || dash.mode !== "real" || dash.adminOnly) {
+    box.replaceChildren();
+    helpSession = null;
+  }
+  if (!box.hidden && !helpSession) {
+    helpSession = dash;
+    window.DeliverySupport.mount(box,callShop,{active:()=>session===dash && dash.mode==="real"});
+  }
+}
+
 function renderDashboard() {
   if (dash.mode !== "real" || dash.adminOnly) dashPanel("equipe").replaceChildren();
   if (dash.mode !== "real" || dash.adminOnly) dashPanel("financeiro").replaceChildren();
@@ -4192,6 +4211,7 @@ function renderDashboard() {
     dashPanel(name).hidden = name !== dash.section || !visible.includes(name);
     if (visible.includes(name)) renderSection(name);
   });
+  syncStoreHelp();
 }
 function setDashSection(name) {
   if (name === "assinaturas") dash.adminFinance = null;
@@ -4200,6 +4220,7 @@ function setDashSection(name) {
   renderDashAlert();
   renderDashNav();
   DASH_SECTIONS.forEach(([section]) => { dashPanel(section).hidden = section !== name; });
+  syncStoreHelp();
   renderSection(name);
   window.scrollTo({ top: 0 });
 }
@@ -4730,6 +4751,20 @@ const dashActions = {
       };
       renderSection("aprovacoes");
     } finally { btn.disabled = false; }
+  },
+  "admin-help": btn => {
+    if (!dash.isAdmin || dash.mode !== "real") return;
+    const session = dash;
+    const card = btn.closest(".approval-card");
+    let box = card.querySelector(".admin-help");
+    if (!box) {
+      box = document.createElement("div");
+      box.className = "admin-help";
+      card.append(box);
+      window.DeliverySupport.mount(box,callShop,{storeUid:btn.dataset.id,active:()=>dash===session && dash.isAdmin});
+    }
+    box.firstElementChild.open = !box.firstElementChild.open;
+    if (box.firstElementChild.open) box.scrollIntoView({block:"nearest"});
   },
   "admin-sales": async btn => {
     if (!dash.isAdmin || dash.mode !== "real") return;
@@ -6725,7 +6760,6 @@ $("#delivery-form").addEventListener("submit", (e) => {
     $("#track-message").textContent =
       "Pedido de exemplo confirmado. Nenhum pagamento é feito na demonstração.";
     $("#track-message").hidden = false;
-    $("#track-delivery").hidden = true;
     $("#track-schedule").hidden = true;
     renderTimeline();
     openSheet("track");
@@ -7099,6 +7133,7 @@ async function createRealOrder(formEl) {
       return;
     }
     discardBag();
+    lastSeenNoticeId = null;
     realOrder = { code: order.code, phone: input.customer.phone };
     if (order.customerProfile?.customerToken && slug) {
       try {
@@ -7270,6 +7305,12 @@ async function showCardPayment(order) {
 }
 
 function showRealTrack(order) {
+  const help = $("#track-help");
+  if (help.dataset.code !== order.code || !help.firstElementChild) {
+    const request = realOrder;
+    help.dataset.code = order.code;
+    window.DeliverySupport.mount(help,callShop,{order,phone:request?.phone,active:()=>request===realOrder});
+  }
   trackOrderView = order;
   trackStep = Modo.statusStep(order);
   $("#order-code").textContent = order.code;
@@ -7281,21 +7322,10 @@ function showRealTrack(order) {
     ? `Pagamento confirmado ✓ ${order.message || "Seu pedido foi aceito pela loja."}`
     : (order.message || "");
   msg.hidden = !msg.textContent;
-  // Rastreio da corrida direto na tela do cliente (sem pedir ao lojista):
-  // código da corrida + link clicável quando a corrida já existe.
-  const deliveryBox = $("#track-delivery");
-  if (deliveryBox) {
-    const url = Modo.trackingUrlOf(order);
-    deliveryBox.hidden = !order.delivery || Modo.isPickupOrder(order);
-    if (order.delivery) {
-      $("#track-delivery-text").textContent =
-        `Corrida ${order.delivery.orderCode || ""} · ${Modo.deliveryStatusLabel(order.delivery)}`;
-      const link = $("#track-delivery-link");
-      link.hidden = !url;
-      if (url) link.href = url;
-      $("#track-delivery-note").hidden = Boolean(url);
-    }
-  }
+  // Linha do tempo do cliente (acompanhamento): etapas, horários,
+  // preparo, retirada e rastreio/chegada quando houver corrida.
+  const journeyChanged = window.DeliveryJourney ? window.DeliveryJourney.render($("#journey"), order) : false;
+  if (journeyChanged) toast($("#journey .journey-change")?.textContent || "Seu pedido avançou.");
   renderTimeline();
   const payCardBtn = $("#track-pay-card");
   if (payCardBtn) {
