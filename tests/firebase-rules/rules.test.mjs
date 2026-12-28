@@ -234,3 +234,19 @@ test("cliente não forja capacidade, prioridade ou GPS compartilhado do motoboy"
     await assertFails(set(ref(db,path),0));
   await assertFails(get(ref(env.unauthenticatedContext().database(),"courierLocations/courierA")));
 });
+
+test("Delivery 3.2 mantém chamados, índices de cliente e créditos privados até para contas de loja", async () => {
+  const paths = ["shopSupport/storeA/pedido1","shopCustomerPhones/storeA/hash",
+    "shopOrderCodes/PEDIDO1","shopLoyalty/storeA/cliente","shopExpressCustomers/cliente"];
+  await env.withSecurityRulesDisabled(async ctx => {
+    for (const path of paths) await set(ref(ctx.database(),path),{internal:true});
+  });
+  for (const ctx of [env.unauthenticatedContext(),env.authenticatedContext("storeA"),
+    env.authenticatedContext("storeB"),env.authenticatedContext("courierA")]) {
+    const db = ctx.database();
+    for (const path of paths) {
+      await assertFails(get(ref(db,path)));
+      await assertFails(set(ref(db,path),{internal:false}));
+    }
+  }
+});

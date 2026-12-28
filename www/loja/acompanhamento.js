@@ -43,21 +43,25 @@
   }
 
   // Uma consulta de rota por minuto no acompanhamento aberto. Sem persistir token ou coordenadas.
-  let lastRoute;
-  async function estimate(o, node) {
+  const routes = new WeakMap();
+  const expiryTimers = new WeakMap();
+  async function estimate(o, node, box) {
     const url = link(o);
     const d = o.delivery;
     if (!url || !d.picked || d.arrivalPhase === "to-delivery" && d.arrivedAt ||
         location.origin !== "https://www.expressentregas.com.br") return;
     const now = Date.now();
-    if (!lastRoute || lastRoute.code !== o.code || now-lastRoute.at >= 60000) {
-      lastRoute = {code:o.code,at:now,request:fetch("/rastreio/rota", {
-        method:"POST", headers:{"Content-Type":"application/json"}, cache:"no-store",
+    const trip = d.orderId || d.orderCode;
+    let lastRoute = routes.get(box);
+    if (!lastRoute || lastRoute.code !== o.code || lastRoute.trip !== trip || now-lastRoute.at >= 60000) {
+      lastRoute = {code:o.code,trip,at:now,request:fetch("/rastreio/rota", {
+        method:"POST", redirect:"error", referrerPolicy:"no-referrer", credentials:"omit", headers:{"Content-Type":"application/json"}, cache:"no-store",
         body:JSON.stringify({token:url.split("#track=")[1]}), signal:AbortSignal.timeout(12000)
       }).then(r=>r.ok ? r.json() : null).then(data=>{
         const {phase,seconds,locationAt,calculatedAt} = data?.estimate || {};
         return {phase,seconds,locationAt,calculatedAt};
       }).catch(()=>null)};
+      routes.set(box,lastRoute);
     }
     const route = await lastRoute.request;
     const text = arrival(route);
@@ -69,6 +73,7 @@
 
   function render(box,o) {
     const d = o.delivery;
+    clearTimeout(expiryTimers.get(box));
     const title = summary(o);
     const events = o.updates?.events || [];
     const url = link(o);
@@ -76,7 +81,7 @@
     const latest = o.updates?.latest;
     const key = [o.code, latest?.id, o.status, d?.status, d?.picked, d?.arrivalPhase].join("/");
     const changed = old && old !== key && box.dataset.code === o.code;
-    if (box.dataset.code !== o.code) lastRoute = null;
+    if (!url || box.dataset.code !== o.code) routes.delete(box);
     box.dataset.code = o.code;
     box.dataset.event = key;
     box.hidden = false;
@@ -89,7 +94,7 @@
       ? "Motoboy · " + d.courierFirstName : o.storeName || "";
     if (d?.orderCode && o.fulfillment !== "pickup")
       header.querySelector("span").textContent += " · Corrida " + d.orderCode;
-    estimate(o,header.querySelector("b")).catch(()=>{});
+    estimate(o,header.querySelector("b"),box).catch(()=>{});
     const note = box.querySelector(".journey-change");
     if (changed) note.textContent = "Atualização · " + (latest?.type === "cancelled" ? title : latest?.label || title);
     const list = box.querySelector("ol");
@@ -108,6 +113,14 @@
       a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
       a.textContent = "Acompanhar entrega no rastreio";
       box.querySelector(".journey-map").append(a);
+      const expires = d.trackingExpiresAt;
+      if (expires) {
+        a.addEventListener("click",event=>{
+          if (Date.now() >= expires) { event.preventDefault(); a.remove(); }
+        });
+        if (expires-Date.now() <= 60000)
+          expiryTimers.set(box,setTimeout(()=>a.remove(),Math.max(0,expires-Date.now())));
+      }
     }
     const footer = document.createElement("small");
     footer.textContent = (root.LojaModo.isTerminal(o) ? "Encerrado" : "Atualizado") + " · " + time(Date.now());
