@@ -28,10 +28,13 @@ async function createPendingStore(page,app,email,name='Loja Teste'){
  const profile=app.database().ref('profiles/stores/'+user.uid);
  await profile.set({name,email,phone:'5527999999999',cityId:'aracruz',city:'Aracruz',cityMemberships:{aracruz:'pending'},created:Date.now(),accessStatus:'pending',responsibleName:'Responsável Teste',street:'RUA DA LOJA',number:'1',neighborhood:'CENTRO',address:'RUA DA LOJA, 1, CENTRO'});
  await login(page,email,true);
- const pending=page.getByRole('heading',{name:'Cadastro aguardando aprovação'});
+ const pending=page.locator('#registration-review');
  await expect(pending).toBeVisible();
+ await expect(pending.getByRole('heading',{name:'Cadastro aguardando aprovação'})).toBeVisible();
+ await expect(page.locator('#account-status-title')).toHaveText('Cadastro aguardando aprovação');
  await profile.update({accessStatus:'approved','cityMemberships/aracruz':'approved'});
  await expect(pending).toBeHidden();
+ await expect(page.locator('#account-status')).toBeHidden();
  await expect(page.locator('.store-dashboard')).toBeVisible();
  return user.uid;
 }
