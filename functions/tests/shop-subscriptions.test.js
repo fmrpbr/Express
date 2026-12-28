@@ -63,7 +63,7 @@ test("catálogo editável, preços preservados, revisão concorrente e downgrade
   assert.equal(data.shopSubscriptions.history.r4.before.discount,10);
   assert.equal(data.shopSubscriptions.history.r4.by,admin.uid);
 });
-test("Fundador oferece 90 dias, 12 meses promocionais e reserva única com limite de 50",async () => {
+test("Fundador oferece 90 dias, 12 meses promocionais e reserva única com limite de 5",async () => {
   const {data,assign} = setup();
   const offer = {planId:"premium",founder:true};
   await assign(offer);
@@ -72,7 +72,7 @@ test("Fundador oferece 90 dias, 12 meses promocionais e reserva única com limit
   assert.equal(project(c,now + 90*day).cents,2990);
   assert.equal(project(c,Date.UTC(2027,3,10,12)).cents,4990);
   await assert.rejects(assign({...offer,revision:1}),/esgotada/);
-  for(let i=0;i<49;i++) data.shopSubscriptions.founders["f"+i] = now;
+  for(let i=0;i<4;i++) data.shopSubscriptions.founders["f"+i] = now;
   await assert.rejects(assign({...offer,uid:"store2",revision:1}),/esgotada/);
 });
 test("período, isenção e fim da simulação", async () => {
@@ -140,4 +140,26 @@ test("benefícios individuais ampliam a simulação, têm histórico e não alte
   assert.equal((await review()).current.limit,30);
   assert.equal(data.shopSubscriptions.history.r4.before.unlimited,true);
   assert.equal((await call("mySubscription",{},owner)).unrestricted,true);
+});
+
+test("quinta vaga permitida e sexta bloqueada sem alterar contratos ou histórico", async () => {
+  const {data,assign,call} = setup();
+  data.shopSubscriptions = {revision:0, founders:{a:now,b:now,c:now,d:now}};
+  const offer = {planId:"premium",founder:true};
+  await assign(offer);
+  const report = await call("adminSubscriptions");
+  assert.equal(report.founderLimit,5);
+  assert.equal(report.founders,5);
+  assert.equal(report.billing,false);
+  for (const count of [5,6]) {
+    if (count === 6) data.shopSubscriptions.founders.legacy = now;
+    const before = structuredClone(data.shopSubscriptions);
+    await assert.rejects(assign({...offer,uid:"store2",revision:1}),/esgotada/);
+    assert.deepEqual(data.shopSubscriptions,before);
+    assert.equal((await call("adminSubscriptions")).founders,count);
+  }
+  await assign({uid:"store2",revision:1,exempt:true});
+  assert.equal(data.shopSubscriptions.stores.store2.exempt,true);
+  assert.equal(data.shopSubscriptions.stores.store1.founder,true);
+  assert.equal((await call("adminSubscriptions")).founders,6);
 });
