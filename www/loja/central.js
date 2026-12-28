@@ -51,13 +51,25 @@
     return result("trip", waiting ? "Aguardando motoboy" : "",
       waiting && elapsed(at) >= limits.offer ? 3 : 0, at, waiting ? "waiting" : "run");
   }
+  /* Grupo visual da tela de Pedidos (grade/quadro): separa aguardando
+   * Pix de confirmado, sem mudar as regras de urgência de inspect(). */
+  function boardGroup(o, state) {
+    if (["history","scheduled","repasse"].includes(state.group)) return state.group;
+    if (["awaiting_payment","awaiting_confirmation"].includes(o.status)) return "pix";
+    if (o.status === "confirmed") return "confirmed";
+    if (o.status === "preparing") return "prep";
+    if (o.status === "ready") return "ready";
+    return "trip";
+  }
   function matches(o, state, filter) {
     if (filter === "scheduled") return !!o.scheduledFor && state.group !== "history";
-    if (filter === "active") return !["history","scheduled"].includes(state.group);
+    if (filter === "active") return state.group !== "history";
     if (filter === "urgent") return state.priority === 3;
     if (filter === "dispatch") return state.group === "ready" ? o.fulfillment !== "pickup" :
       state.group === "trip" && (state.key.endsWith(":waiting") || o.delivery?.status === "cancelled");
     if (filter === "alerts") return state.priority > 0;
+    if (["pix","confirmed","prep","ready","trip","repasse","history"].includes(filter))
+      return boardGroup(o, state) === filter;
     return state.group === filter;
   }
   // Repetir somente enquanto a mesma etapa continua urgente.
@@ -93,7 +105,7 @@
       channel: revenueCents && lead ? {origin:lead.origin,share:lead.revenueCents/revenueCents} : null
     };
   }
-  const api = { commercial, reminder, watchChanges, inspect, matches, labels, defaults };
+  const api = { commercial, reminder, watchChanges, inspect, matches, boardGroup, labels, defaults };
   if (typeof module !== "undefined") module.exports = api;
   else root.OrderDesk = api;
 })(globalThis);

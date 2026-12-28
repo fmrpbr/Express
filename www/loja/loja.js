@@ -1645,6 +1645,10 @@ let shopAuthChecked = false;
 let shopOrderPollTimer = null;
 let ordersUpdatedAt = null;
 let shopKnownOrderIds = null;
+function storedOrderView() {
+  try { return localStorage.getItem("express-delivery-pedidos-visao") === "quadro" ? "quadro" : "grade"; }
+  catch { return "grade"; }
+}
 
 const slugId = (name, fallback) => norm(name).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || fallback;
 const centsMoney = (cents) => money((Number(cents) || 0) / 100);
@@ -1855,6 +1859,7 @@ function demoDashState() {
         benefitLabel: "10% de desconto nos produtos", discountCents: 450 }] },
     zones: [], orders: demoOrders, stats: demoStats(7), statsDays: 7,
     orderFilter: "active", orderSearch: "", orderLimit: 50, expandedOrders: new Set(),
+    orderView: storedOrderView(),
     customers: null, customersLoading: false, customersError: false,
     trackingByOrder: {}, openTracking: new Set(),
     promotions: [
@@ -2365,7 +2370,8 @@ function trackingPanelHtml(order) {
 }
 
 const customerInitials = (name) => String(name || "Cliente").trim().split(/\s+/)
-  .slice(0, 2).map((w) => w[0]?.toUpperCase() || "").join("") || "C";
+  .filter((w) => /[A-Za-zÀ-ÿ]/.test(w[0] || "")).slice(0, 2)
+  .map((w) => w[0].toUpperCase()).join("") || "C";
 /* Ação principal por estado (botão vermelho grande da imagem aprovada);
  * as demais ações seguem secundárias, nada some. */
 const ORDER_PRIMARY_ACTION = {
@@ -2412,6 +2418,38 @@ function orderPaymentLine(order) {
   }
   return parts.join(" · ");
 }
+/* Tela de Pedidos aprovada por Fabio em 2026-12-28: grade de cards
+ * compactos (3 colunas em tela larga, 2 em média, 1 no celular) ou
+ * quadro agrupado por estado. Detalhes abrem em camada dentro do
+ * próprio card, sem empurrar nem desalinhar os outros cards. Todas as
+ * ações reais por estado continuam as mesmas do servidor. */
+const ORDER_BOARD_COLUMNS = [
+  ["pix", "Aguardando Pix"], ["confirmed", "Confirmados"],
+  ["prep", "Em preparo"], ["ready", "Prontos"], ["trip", "Em entrega"],
+  ["scheduled", "Agendados"], ["repasse", "Repasse pendente"],
+  ["history", "Concluídos"],
+];
+const ORDER_FILTER_PILLS = [
+  ["active", "Todos"], ["pix", "Aguardando Pix"],
+  ["confirmed", "Confirmados"], ["prep", "Em preparo"],
+  ["ready", "Prontos"], ["trip", "Em entrega"],
+  ["scheduled", "Agendados"], ["history", "Concluídos"],
+];
+function orderAgeText(order) {
+  if (!order.createdAt) return "";
+  const minutes = Math.max(0, Math.floor((Date.now() - order.createdAt) / 60000));
+  const age = minutes < 1 ? "agora" : minutes < 60 ? `há ${minutes} min`
+    : minutes < 1440 ? `há ${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}min` : ""}`
+    : `há ${Math.floor(minutes / 1440)}d`;
+  const time = new Date(order.createdAt).toLocaleTimeString("pt-BR",
+    { hour: "2-digit", minute: "2-digit" });
+  return `${age} · ${time}`;
+}
+const orderAvatarTone = (name) =>
+  [...String(name || "Cliente")].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 6;
+const printIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 8V3.5h10V8"/><rect x="4" y="8" width="16" height="8" rx="2"/><path d="M7 13h10v7.5H7z"/></svg>';
+const eyeIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+
 function orderCardHtml(order) {
   const meta = Modo.orderStatusMeta(order);
   const expanded = dash.expandedOrders.has(order.id);
@@ -2421,9 +2459,11 @@ function orderCardHtml(order) {
   const phoneDigits = String(customer.phone || "").replace(/\D/g, "");
   const primary = primaryActionFor(order, meta);
   const secondary = meta.actions.filter((a) => a !== primary);
-  const place = [order.neighborhood, order.zone].filter(Boolean).join(" · ");
+  const place = Modo.isPickupOrder(order) ? "Retirada no local"
+    : (order.neighborhood || order.zone || "");
+  const detailPlace = Modo.isPickupOrder(order) ? place
+    : [order.neighborhood, order.zone].filter(Boolean).join(" · ");
   const state = orderState(order);
-  const payment = Modo.orderPayment(order).label;
   const status = state.group === "repasse" ? "Repasse pendente" :
     state.group === "trip" ? (order.delivery?.picked ? "Em entrega" : order.delivery?.acceptedAt || order.delivery?.status === "run" ? "Em coleta" : "Em oferta") :
     order.status === "awaiting_confirmation" ? "Pagamento em análise" :
@@ -2431,45 +2471,64 @@ function orderCardHtml(order) {
   const timeline = [["Pedido",order.createdAt],["Pagamento informado",order.pixReportedAt],["Confirmado",order.confirmedAt || order.pixConfirmedAt],["Preparo",order.preparingAt],
     ["Pronto",order.readyAt],["Despacho",order.dispatchedAt],["Aceite",order.delivery?.acceptedAt],
     ["Coleta",order.delivery?.pickedAt],["Conclusão",order.delivery?.completedAt || order.completedAt]];
-  return `<article class="order-card desk-ticket level-${state.priority}" data-ticket="${esc(order.id)}">
-    <button type="button" class="desk-open" data-action="order-toggle" data-id="${esc(order.id)}" aria-expanded="${expanded}">
-      <span class="desk-line"><strong>#${esc(order.code || order.id)}</strong><span class="order-status ${meta.tone}">${esc(status)}</span></span>
-      <span class="desk-line"><span>${esc(Modo.fulfillmentLabel(order))} · ${esc(payment || "Outro")}</span><b>${centsMoney(order.totalCents)}</b></span>
-      <span class="desk-line"><span>${fmtDateTime(order.createdAt)}${["history","scheduled"].includes(state.group) ? "" : " · " + state.minutes + " min na etapa"}</span><span class="caret" aria-hidden="true">${expanded ? "⌃" : "⌄"}</span></span>
-      ${order.scheduledFor ? `<span class="desk-time">Agendado · ${fmtDateTime(order.scheduledFor)}</span>` : ""}
-      ${state.message && (state.priority >= 2 || state.group === "trip") ? `<span class="desk-time">${state.priority === 3 ? "Atenção · " : ""}${esc(state.message)}</span>` : ""}
-    </button>
-    ${primary ? `<button type="button" class="btn-primary order-primary" data-action="order-action"
-      data-order-action="${primary}" data-id="${esc(order.id)}">${Modo.orderActionLabel(primary, order)}</button>` : ""}
-    ${expanded ? `<div class="desk-body">
+  const items = order.items || [];
+  const itemCount = items.reduce((sum, item) => sum + (Number(item.qty) || 0), 0);
+  const primaryHtml = primary
+    ? `<button type="button" class="btn-primary order-primary" data-action="order-action"
+        data-order-action="${primary}" data-id="${esc(order.id)}">${esc(Modo.orderActionLabel(primary, order))}</button>`
+    : `<button type="button" class="order-primary order-primary-state" disabled>${esc(status)}</button>`;
+  return `<article class="order-card desk-ticket level-${state.priority}${expanded ? " is-expanded" : ""}" data-ticket="${esc(order.id)}">
+    <div class="desk-main"${expanded ? " inert" : ""}>
+      <div class="desk-card-head">
+        <span class="desk-code"><strong>#${esc(order.code || order.id)}</strong>
+          <button type="button" class="desk-copy" data-action="order-copy-code"
+            data-code="${esc(order.code || order.id)}" aria-label="Copiar código do pedido ${esc(order.code || order.id)}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+          </button></span>
+        <span class="desk-status-wrap"><span class="order-status ${meta.tone}">${esc(status)}</span>
+          <small>${esc(orderAgeText(order))}</small></span>
+      </div>
+      <div class="order-customer">
+        <span class="order-avatar av-${orderAvatarTone(customer.name)}" aria-hidden="true">${esc(customerInitials(customer.name))}</span>
+        <span class="order-customer-text"><strong>${esc(customer.name || "Cliente")}</strong>
+          ${place ? `<small><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>${esc(place)}</small>` : ""}</span>
+        ${phoneDigits ? `<a class="desk-phone" href="https://wa.me/55${esc(phoneDigits)}" target="_blank" rel="noopener"
+          aria-label="WhatsApp de ${esc(customer.name || "cliente")}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a12 12 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z"/></svg></a>` : ""}
+      </div>
+      <div class="desk-items">
+        <small>${itemCount} ${itemCount === 1 ? "item" : "itens"} · ${esc(Modo.fulfillmentLabel(order))} · ${esc(Modo.orderPayment(order).label || "Outro")}</small>
+        ${items.slice(0, 2).map((item) => `<span>${item.qty}× ${esc(item.name)}</span>`).join("")}
+        ${items.length > 2 ? `<span class="desk-items-more">+ ${items.length - 2} ${items.length - 2 === 1 ? "outro item" : "outros itens"}</span>` : ""}
+        ${items.length ? "" : `<span>Sem itens registrados</span>`}
+      </div>
+      ${order.scheduledFor ? `<p class="desk-time">Agendado · ${fmtDateTime(order.scheduledFor)}</p>` : ""}
+      ${state.message && (state.priority >= 2 || state.group === "trip") ? `<p class="desk-time">${state.priority === 3 ? "Atenção · " : ""}${esc(state.message)}</p>` : ""}
+      <div class="desk-total"><span>Total</span><strong>${centsMoney(order.totalCents)}</strong></div>
+      ${primaryHtml}
+      <div class="desk-card-foot">
+        <button type="button" data-action="order-print" data-id="${esc(order.id)}">${printIcon}Imprimir</button>
+        <button type="button" data-action="order-toggle" data-id="${esc(order.id)}"
+          aria-expanded="${expanded}">${eyeIcon}Detalhes</button>
+      </div>
+    </div>
+    ${expanded ? `<div class="desk-body" role="region" aria-label="Detalhes do pedido ${esc(order.code || order.id)}">
+    <div class="desk-body-head"><strong>Detalhes do pedido</strong>
+      <button type="button" class="desk-close" data-action="order-toggle" data-id="${esc(order.id)}"
+        aria-expanded="true" aria-label="Fechar detalhes do pedido ${esc(order.code || order.id)}">×</button></div>
     <div class="order-customer">
-      <span class="order-avatar" aria-hidden="true">${esc(customerInitials(customer.name))}</span>
+      <span class="order-avatar av-${orderAvatarTone(customer.name)}" aria-hidden="true">${esc(customerInitials(customer.name))}</span>
       <span class="order-customer-text"><strong>${esc(customer.name || "Cliente")}</strong>
-        ${place ? `<small><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>${esc(place)}</small>` : ""}
+        ${detailPlace ? `<small>${esc(detailPlace)}</small>` : ""}
         <small>${fmtDateTime(order.createdAt)}${order.origin && order.origin !== "direto" ? ` · Veio de: ${esc(Modo.originLabel(order.origin))}` : ""}</small></span>
     </div>
     <p class="fine">${esc(orderPaymentLine(order))}</p>
     ${order.delivery && !Modo.isPickupOrder(order) ? `<p class="fine">Corrida Express: <strong>${esc(order.delivery.orderCode || "—")}</strong> · ${esc(Modo.deliveryStatusLabel(order.delivery))}</p>` : ""}
     ${order.customerNotice ? `<p class="fine">Avisos ao cliente: ${esc(Modo.customerNoticeLabel(order, fmtDateTime))}.</p>` : ""}
     ${trackingPanelHtml(order)}
-    <div class="order-actions">
-      <button type="button" class="btn-ghost" data-action="order-print" data-id="${esc(order.id)}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 8V3.5h10V8"/><rect x="4" y="8" width="16" height="8" rx="2"/><path d="M7 13h10v7.5H7z"/></svg>
-        Imprimir comanda</button>
-      <button type="button" class="btn-ghost" data-action="order-copy-code" data-code="${esc(order.code || order.id)}">Copiar código</button>
-      ${secondary.map((action) => `
-        <button type="button" class="${action === "rejectOrder" ? "btn-danger" : "btn-soft"}"
-          data-action="order-action" data-order-action="${action}" data-id="${esc(order.id)}">
-          ${Modo.orderActionLabel(action, order)}</button>`).join("")}
-      ${Modo.canSendTracking(order) ? `<button type="button" class="btn-soft"
-          data-action="order-tracking" data-id="${esc(order.id)}"
-          aria-expanded="${Boolean(dash.openTracking?.has(String(order.id)))}">Enviar rastreio ao cliente</button>` : ""}
-      ${state.priority
-        ? `<button type="button" class="btn-ghost" data-action="order-silence" data-id="${esc(order.id)}">Silenciar alerta</button>` : ""}
-    </div>
     <div class="order-detail">
       <p class="fine">${timeline.filter(([,at]) => at).map(([label,at]) => label + " " + fmtDateTime(at)).join(" · ")}</p>
-      <ul class="order-items">${(order.items || []).map((item) => `
+      <ul class="order-items">${items.map((item) => `
         <li><div class="top-row"><span><strong>${item.qty}× ${esc(item.name)}</strong></span>
           <strong>${centsMoney(item.lineTotalCents)}</strong></div>
           ${item.components?.length ? `<p class="choices">${esc(item.components.map((c) => `${c.qty}x ${c.name}`).join(", "))}</p>` : ""}
@@ -2504,7 +2563,23 @@ function orderCardHtml(order) {
         ${Modo.orderPayment(order).storeFeeCostCents ? `<div><dt>Custo estimado de processamento (loja)</dt><dd>${centsMoney(Modo.orderPayment(order).storeFeeCostCents)}</dd></div>` : ""}
         ${Modo.orderPayment(order).method === "cash" && Modo.orderPayment(order).changeForCents ? `<div><dt>Troco para / troco</dt><dd>${centsMoney(Modo.orderPayment(order).changeForCents)} / ${centsMoney(Modo.orderPayment(order).changeCents)}</dd></div>` : ""}
         <div class="grand"><dt>${Modo.orderPayment(order).method === "pix" ? "Total no Pix automático" : `Total · ${esc(Modo.orderPayment(order).label)}`}</dt><dd>${centsMoney(order.totalCents)}</dd></div>
-      </dl></div></div>` : ""}
+      </dl></div>
+    <div class="order-actions">
+      ${primary ? `<button type="button" class="btn-primary order-primary" data-action="order-action"
+        data-order-action="${primary}" data-id="${esc(order.id)}">${esc(Modo.orderActionLabel(primary, order))}</button>` : ""}
+      <button type="button" class="btn-ghost" data-action="order-print" data-id="${esc(order.id)}">
+        ${printIcon}Imprimir comanda</button>
+      <button type="button" class="btn-ghost" data-action="order-copy-code" data-code="${esc(order.code || order.id)}">Copiar código</button>
+      ${secondary.map((action) => `
+        <button type="button" class="${action === "rejectOrder" ? "btn-danger" : "btn-soft"}"
+          data-action="order-action" data-order-action="${action}" data-id="${esc(order.id)}">
+          ${esc(Modo.orderActionLabel(action, order))}</button>`).join("")}
+      ${Modo.canSendTracking(order) ? `<button type="button" class="btn-soft"
+          data-action="order-tracking" data-id="${esc(order.id)}"
+          aria-expanded="${Boolean(dash.openTracking?.has(String(order.id)))}">Enviar rastreio ao cliente</button>` : ""}
+      ${state.priority
+        ? `<button type="button" class="btn-ghost" data-action="order-silence" data-id="${esc(order.id)}">Silenciar alerta</button>` : ""}
+    </div></div>` : ""}
   </article>`;
 }
 
@@ -2512,46 +2587,89 @@ function renderPedidos() {
   const term = norm((dash.orderSearch || "").trim());
   renderInbox();
   const rows = dash.orders.map(o => ({ o, state: orderState(o) }));
-  const visible = rows.filter(({o,state}) => OrderDesk.matches(o,state,dash.orderFilter) &&
+  const visibleRows = rows.filter(({o,state}) => OrderDesk.matches(o,state,dash.orderFilter) &&
     (!term || norm([o.code, o.customer?.name, o.customer?.phone, o.neighborhood,
       Modo.fulfillmentLabel(o), Modo.orderPayment(o).label].filter(Boolean).join(" ")).includes(term)))
     .sort((a,b) => dash.orderFilter === "scheduled" ? a.o.scheduledFor - b.o.scheduledFor :
-      b.state.priority - a.state.priority || (a.state.priority ? b.state.minutes - a.state.minutes : 0))
-    .map(row => row.o);
-  const summary = [["new","Novos"],["prep","Preparo"],["ready","Prontos"],["trip","Entrega"]];
-  const queues = [["urgent","Urgentes"],["dispatch","Sem motoboy"],["repasse","Recebimentos"]];
-  const tabs = [["active","Em andamento"],["scheduled","Agendados"],["history","Histórico"]];
+      b.state.priority - a.state.priority || (a.state.priority ? b.state.minutes - a.state.minutes : 0) ||
+      (b.o.createdAt || 0) - (a.o.createdAt || 0));
+  const view = dash.orderView === "quadro" ? "quadro" : "grade";
+  const countFor = (filter) => rows.filter(({o,state}) => OrderDesk.matches(o,state,filter)).length;
+  const status = storeStatusInfo();
   const panel = dashPanel("pedidos");
   const focused = panel.contains(document.activeElement) ? document.activeElement : null;
   const anchor = Array.from(panel.querySelectorAll("[data-ticket]")).find(el => el.getBoundingClientRect().bottom > 0);
   const offset = anchor?.getBoundingClientRect().top;
+  const boardHtml = () => {
+    const columns = ["active","urgent","dispatch"].includes(dash.orderFilter)
+      ? ORDER_BOARD_COLUMNS.filter(([id]) => id !== "history")
+      : ORDER_BOARD_COLUMNS.filter(([id]) => id === dash.orderFilter);
+    return `<div class="desk-board" role="group" aria-label="Pedidos agrupados por estado">${columns.map(([id,label]) => {
+      const cards = dash.orderFilter === "scheduled" ? visibleRows
+        : visibleRows.filter(({o,state}) => OrderDesk.boardGroup(o,state) === id);
+      return `<section class="desk-column" aria-label="${esc(label)}">
+        <header><span class="desk-dot dot-${id}" aria-hidden="true"></span><h3>${esc(label)}</h3>
+          <span class="desk-column-count">${cards.length}</span></header>
+        <div class="desk-column-cards">${cards.length ? cards.map(({o}) => orderCardHtml(o)).join("")
+          : `<p class="desk-column-empty">Nenhum pedido aqui.</p>`}</div></section>`;
+    }).join("")}</div>`;
+  };
   panel.innerHTML = `
-    <div class="orders-head"><h2 class="sec-title">Pedidos</h2>
-      <button type="button" class="orders-refresh" data-action="desk-mode" aria-pressed="${!!dash.operation}">${dash.operation ? "Sair" : "Modo operação"}</button>
-      <button type="button" class="orders-refresh" data-action="refresh-orders" aria-label="Atualizar pedidos">↻</button></div>
+    <div class="orders-top">
+      <div class="orders-heading"><h2 class="sec-title">Pedidos</h2>
+        <p>Acompanhe e gerencie os pedidos da sua loja em tempo real.</p></div>
+      <div class="orders-store-chip">
+        ${Modo.isHttpsUrl(dash.store.logoUrl)
+          ? `<img src="${esc(dash.store.logoUrl)}" alt="">`
+          : `<span class="order-avatar av-${orderAvatarTone(dash.store.name)}" aria-hidden="true">${esc(customerInitials(dash.store.name || "Loja"))}</span>`}
+        <strong>${esc(dash.store.name || "Sua loja")}</strong>
+        <span class="order-status ${status.open ? "ok" : "warn"}">${esc(status.open ? "Aberta" : status.label)}</span>
+      </div>
+      <label class="search-box orders-search"><span class="sr-only">Buscar por pedido, cliente ou telefone</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="search" data-input="order-search" value="${esc(dash.orderSearch || "")}"
+          placeholder="Buscar pedido, cliente ou telefone…" autocomplete="off"></label>
+      <div class="orders-head-actions">
+        <button type="button" class="orders-refresh" data-action="desk-mode" aria-pressed="${!!dash.operation}">${dash.operation ? "Sair da operação" : "Modo operação"}</button>
+        <button type="button" class="orders-refresh" data-action="refresh-orders" aria-label="Atualizar pedidos">↻</button>
+      </div>
+    </div>
     ${dash.mode === "real" ? `<div id="order-sync" role="status">${orderSyncHtml()}</div>` : ""}
     ${soundBannerHtml()}
-    <div class="orders-summary" role="group" aria-label="Resumo dos pedidos">
-      ${summary.map(([id,label]) => `<button type="button" data-action="order-filter" data-filter="${id}" aria-pressed="${dash.orderFilter === id}"><strong>${rows.filter(row=>row.state.group===id).length}</strong>${label}</button>`).join("")}
+    <div class="orders-toolbar">
+      <div class="orders-pills" role="group" aria-label="Filtrar pedidos por estado">
+        ${ORDER_FILTER_PILLS.map(([id,label]) => `<button type="button" class="orders-pill${dash.orderFilter === id ? " active" : ""}"
+          data-action="order-filter" data-filter="${id}" aria-pressed="${dash.orderFilter === id}">
+          <span class="desk-dot dot-${id}" aria-hidden="true"></span>${label}
+          <span class="orders-pill-count">${countFor(id)}</span></button>`).join("")}
+      </div>
+      <div class="orders-view-toggle" role="group" aria-label="Alternar visualização dos pedidos">
+        <button type="button" data-action="order-view" data-view="grade" aria-pressed="${view === "grade"}">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
+          Grade</button>
+        <button type="button" data-action="order-view" data-view="quadro" aria-pressed="${view === "quadro"}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="5" height="14" rx="1.5"/></svg>
+          Quadro por estados</button>
+      </div>
     </div>
-    <div class="desk-tabs">${tabs.map(([id,label]) => `<button type="button" data-action="order-filter" data-filter="${id}" aria-pressed="${dash.orderFilter === id}">${label}</button>`).join("")}</div>
     <div class="desk-tabs order-queues" role="group" aria-label="Pendências nos pedidos carregados">
-      ${queues.map(([id,label]) => {
-        const count = rows.filter(({o,state})=>OrderDesk.matches(o,state,id)).length;
-        return `<button type="button" data-action="order-filter" data-filter="${id}" aria-pressed="${dash.orderFilter === id}">
-          <strong>${count}</strong> ${label}</button>`;
-      }).join("")}
+      ${[["urgent","Urgentes"],["dispatch","Sem motoboy"],["repasse","Recebimentos"]].map(([id,label]) =>
+        `<button type="button" data-action="order-filter" data-filter="${id}" aria-pressed="${dash.orderFilter === id}">
+          <strong>${countFor(id)}</strong> ${label}</button>`).join("")}
     </div>
     ${dash.orderFilter === "repasse" ? '<p class="orders-live-note">Confira o pagamento e, quando aplicável, a devolução da maquininha.</p>' : ""}
-    <label class="search-box orders-search"><span class="sr-only">Buscar pedido</span>
-      <input type="search" data-input="order-search" value="${esc(dash.orderSearch || "")}"
-        placeholder="Buscar pedido" autocomplete="off"></label>
     ${term || dash.orderFilter !== "active" ? `<div class="order-results">
-      <span role="status">${visible.length} de ${rows.length} carregados</span>
+      <span role="status">${visibleRows.length} de ${rows.length} carregados</span>
       <button type="button" data-action="reset-orders">Limpar filtros</button></div>` : ""}
-    ${visible.length ? `<div class="desk-grid">${visible.map(orderCardHtml).join("")}</div>`
+    ${visibleRows.length
+      ? view === "quadro" ? boardHtml()
+        : `<div class="desk-grid">${visibleRows.map(({o}) => orderCardHtml(o)).join("")}</div>`
       : `<div class="empty-state"><strong>Nenhum pedido aqui</strong>
-         ${term ? "Nenhum pedido bate com a busca neste filtro." : dash.offline ? "Atualize a conexão para conferir novos pedidos." : "Nenhum pedido carregado corresponde a este filtro."}</div>`}
+         ${term ? "Nenhum pedido bate com a busca neste filtro."
+           : dash.offline ? "Atualize a conexão para conferir novos pedidos."
+           : dash.orderFilter === "history" ? "Pedidos concluídos, recusados ou expirados aparecem aqui."
+           : dash.orderFilter !== "active" ? "Nenhum pedido carregado corresponde a este filtro."
+           : "Quando um cliente pedir pelo seu link, o pedido aparece nesta lista."}</div>`}
     ${dash.mode === "real" && dash.orders.length >= (dash.orderLimit || 50) && (dash.orderLimit || 50) < 100
       ? `<div class="btn-row"><button class="btn-ghost" type="button" data-action="orders-more">Carregar mais pedidos</button></div>` : ""}`;
   if (anchor && !panel.hidden && offset < 100) {
@@ -2565,7 +2683,9 @@ function renderPedidos() {
   } else if (focused?.dataset.action) {
     const next = [...panel.querySelectorAll("[data-action]")].find(el =>
       el.dataset.action === focused.dataset.action && el.dataset.id === focused.dataset.id &&
-      el.dataset.filter === focused.dataset.filter && el.dataset.orderAction === focused.dataset.orderAction);
+      el.dataset.filter === focused.dataset.filter && el.dataset.view === focused.dataset.view &&
+      el.dataset.orderAction === focused.dataset.orderAction &&
+      !el.closest("[inert]"));
     next?.focus({preventScroll:true});
   }
 }
@@ -5009,8 +5129,7 @@ const dashActions = {
     if (!order) return;
     dash.inboxOpen = false;
     dash.orderSearch = "";
-    dash.orderFilter = orderState(order).group;
-    if (dash.orderFilter !== "history" && dash.orderFilter !== "scheduled") dash.orderFilter = "active";
+    dash.orderFilter = OrderDesk.boardGroup(order, orderState(order));
     dash.expandedOrders = new Set([order.id]);
     setDashSection("pedidos");
     dashPanel("pedidos").querySelector('[data-ticket="' + CSS.escape(order.id) + '"]')?.scrollIntoView({block:"start"});
@@ -5024,6 +5143,11 @@ const dashActions = {
   "order-filter": (btn) => {
     if (btn.closest(".order-queues")) dash.orderSearch = "";
     dash.orderFilter = btn.dataset.filter; dash.expandedOrders.clear(); renderSection("pedidos"); },
+  "order-view": (btn) => {
+    dash.orderView = btn.dataset.view === "quadro" ? "quadro" : "grade";
+    try { localStorage.setItem("express-delivery-pedidos-visao", dash.orderView); } catch {}
+    renderSection("pedidos");
+  },
   "orders-more": async () => {
     dash.orderLimit = Math.min(100, (dash.orderLimit || 50) + 50);
     await refreshRealData();
