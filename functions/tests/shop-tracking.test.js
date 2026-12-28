@@ -263,3 +263,81 @@ test("falha ao gerar link não derruba o acompanhamento do cliente", async () =>
     shop({ uid: "loja1" }, { action: "trackingMessage", input: { orderId } }),
     /Não foi possível gerar o link de rastreio/);
 });
+
+test("Atendimento exige código e telefone, protege a outra loja e evita duplicação",async()=>{
+  const {shop,data}=setup();
+  const {created,orderId}=await dispatchedOrder(shop,data);
+  const order = structuredClone(data.shopOrders[orderId]);
+  const open = {code:created.code,phone:customer.phone,status:"open",reason:"missing",message:"Faltou uma unidade"};
+  const request = input=>shop(null,{action:"customerSupport",input});
+  await assert.rejects(request({...open,phone:"27999999999"}));
+  await assert.rejects(request({...open,reason:"other"}));
+  await assert.rejects(request({...open,message:"a".repeat(301)}));
+  const first=await request(open);
+  const duplicate=await request({...open,reason:"wrong"});
+  assert.equal(duplicate.existing,true);
+  assert.deepEqual(duplicate.ticket,first.ticket);
+  assert.equal(duplicate.ticket.history.length,1);
+  assert.ok(!JSON.stringify(duplicate).includes(customer.phone));
+  const list={action:"listSupport",input:{}};
+  await assert.rejects(shop(null,list));
+  data.profiles.stores.loja2={accessStatus:"approved"};
+  assert.deepEqual((await shop({uid:"loja2"},list)).tickets,[]);
+  await assert.rejects(shop({uid:"loja2"},{action:"listSupport",input:{storeUid:"loja1"}}));
+  await assert.rejects(shop({uid:"loja2"},{action:"updateSupport",input:{orderId,status:"review",revision:1}}));
+  assert.deepEqual(data.shopOrders[orderId],order);
+});
+
+test("Atendimento mantém histórico, exige versão atual e reserva a resolução escalada ao administrador",async()=>{
+  const {shop,data}=setup();
+  const {created,orderId}=await dispatchedOrder(shop,data);
+  const owner={uid:"loja1"},admin={uid:"gestor",token:{admin:true}};
+  const customerCall=input=>shop(null,{action:"customerSupport",
+    input:{code:created.code,phone:customer.phone,...input}});
+  const change=(status,revision,message)=>shop(owner,{action:"updateSupport",
+    input:{orderId,status,revision,message}});
+  await customerCall({status:"open",reason:"delay"});
+  await change("review",1,"Verificando");
+  await assert.rejects(change("resolved",1,"Desatualizada"));
+  await assert.rejects(change("resolved",2,""));
+  await change("resolved",2,"A entrega chegou.");
+  await customerCall({status:"escalated",revision:3});
+  await assert.rejects(change("resolved",4,"Loja"),/administração/);
+  const query={action:"listSupport",input:{storeUid:"loja1"}};
+  assert.equal((await shop(admin,query)).pending,1);
+  await shop(admin,{action:"updateSupport",input:{storeUid:"loja1",orderId,status:"resolved",revision:4,message:"Conferido"}});
+  assert.equal((await shop(admin,query)).pending,0);
+  const {ticket}=await customerCall({});
+  assert.deepEqual(ticket.history.map(e=>e.role),["customer","store","store","customer","admin"]);
+  assert.ok(ticket.history.every(e=>!e.actor));
+  assert.equal(data.shopSupport.loja1[orderId].history.at(-1).actor,"gestor");
+  await assert.rejects(customerCall({status:"escalated",revision:5}));
+});
+
+test("fila de atendimento prioriza encaminhamentos na administração e pagina sem omitir chamados",async()=>{
+  const {shop,data}=setup();
+  const admin={uid:"adm",token:{admin:true}};
+  data.shopSupport={loja1:Object.fromEntries(Array.from({length:24},(_,i)=>["pedido"+i,{
+    code:"TESTE"+i, updatedAt:NOW+i, status:i===0?"escalated":i===23?"resolved":"open",
+    revision:1,reason:"missing",history:[{role:"customer",message:"Item",at:NOW,status:"open"}]
+  }]))};
+  const page=after=>shop(admin,{action:"listSupport",input:{storeUid:"loja1",after}});
+  const a=await page();
+  const b=await page(a.next);
+  assert.equal(a.pending,23);
+  assert.equal(a.escalated,1);
+  assert.equal(a.tickets[0].status,"escalated");
+  assert.equal(b.tickets.at(-1).status,"resolved");
+  assert.equal(b.next,null);
+  assert.equal(new Set([...a.tickets,...b.tickets].map(t=>t.code)).size,24);
+});
+
+test("consultar atendimento não altera um Pix com prazo vencido",async()=>{
+  const {shop,data,setNow}=setup();
+  const o=await shop(null,{action:"createOrder",input:{slug:"loja-exemplo",requestId:"req-sup-exp",
+    items:[{productId:"prod1",qty:1}],customer,neighborhood:"Guanabara"}});
+  setNow(NOW+86400000);
+  const before=structuredClone(data.shopOrders);
+  await shop(null,{action:"customerSupport",input:{code:o.code,phone:customer.phone}});
+  assert.deepEqual(data.shopOrders,before);
+});

@@ -927,6 +927,7 @@ let trackStep = 0;
 let trackOrderView = null; // {fulfillment, payment, pickupInstructions}
 function renderTimeline() {
   $("#journey").hidden = mode !== "real";
+  $("#track-help").hidden = mode !== "real";
   $("#timeline").hidden = mode === "real";
   const pickup = trackOrderView?.fulfillment === "pickup";
   const payMethod = trackOrderView?.payment?.method || "pix";
@@ -3788,6 +3789,7 @@ function adminStoreListHtml() {
     if (status !== "blocked") actions.push(
       `<button class="btn-danger" type="button" data-action="admin-review"
         data-id="${esc(store.storeUid)}" data-status="blocked">Bloquear</button>`);
+    actions.push(`<button class="btn-soft" type="button" data-action="admin-help" data-id="${esc(store.storeUid)}">Atendimento</button>`);
     actions.push(`<button class="btn-soft" type="button" data-action="admin-sales" data-id="${esc(store.storeUid)}">Vendas · 30 dias</button>`);
     actions.push(`<button class="btn-ghost" type="button" data-rv-admin-store="${esc(store.storeUid)}" data-rv-admin-name="${esc(store.name || "")}">Avaliações</button>`);
     return `<article class="approval-card">
@@ -3919,6 +3921,21 @@ function syncModeChrome() {
       "<strong>Express Delivery</strong> · Aracruz, ES · sua loja, seu cliente, seu pagamento. Entrega pela Express Entregas ou retirada no local.";
   }
 }
+let helpSession;
+function syncStoreHelp() {
+  const box = $("#store-help");
+  const session = dash;
+  box.hidden = dash.mode !== "real" || dash.adminOnly || dash.section !== "pedidos";
+  if (helpSession !== dash || dash.mode !== "real" || dash.adminOnly) {
+    box.replaceChildren();
+    helpSession = null;
+  }
+  if (!box.hidden && !helpSession) {
+    helpSession = dash;
+    window.DeliverySupport.mount(box,callShop,{active:()=>session===dash && dash.mode==="real"});
+  }
+}
+
 function renderDashboard() {
   if (dash.mode !== "real" || dash.adminOnly) dashPanel("equipe").replaceChildren();
   if (dash.mode !== "real" || dash.adminOnly) dashPanel("financeiro").replaceChildren();
@@ -3936,6 +3953,7 @@ function renderDashboard() {
     if (visible.includes(name)) renderSection(name);
   });
   dashPanel("mais").hidden = dash.section !== "mais";
+  syncStoreHelp();
 }
 function setDashSection(name) {
   if (name === "assinaturas") dash.adminFinance = null;
@@ -3945,6 +3963,7 @@ function setDashSection(name) {
   renderDashNav();
   DASH_SECTIONS.forEach(([section]) => { dashPanel(section).hidden = section !== name; });
   dashPanel("mais").hidden = name !== "mais";
+  syncStoreHelp();
   renderSection(name);
   window.scrollTo({ top: 0 });
 }
@@ -4475,6 +4494,20 @@ const dashActions = {
       };
       renderSection("aprovacoes");
     } finally { btn.disabled = false; }
+  },
+  "admin-help": btn => {
+    if (!dash.isAdmin || dash.mode !== "real") return;
+    const session = dash;
+    const card = btn.closest(".approval-card");
+    let box = card.querySelector(".admin-help");
+    if (!box) {
+      box = document.createElement("div");
+      box.className = "admin-help";
+      card.append(box);
+      window.DeliverySupport.mount(box,callShop,{storeUid:btn.dataset.id,active:()=>dash===session && dash.isAdmin});
+    }
+    box.firstElementChild.open = !box.firstElementChild.open;
+    if (box.firstElementChild.open) box.scrollIntoView({block:"nearest"});
   },
   "admin-sales": async btn => {
     if (!dash.isAdmin || dash.mode !== "real") return;
@@ -6721,6 +6754,12 @@ async function createRealOrder(formEl) {
 }
 
 function showRealTrack(order) {
+  const help = $("#track-help");
+  if (help.dataset.code !== order.code || !help.firstElementChild) {
+    const request = realOrder;
+    help.dataset.code = order.code;
+    window.DeliverySupport.mount(help,callShop,{order,phone:request?.phone,active:()=>request===realOrder});
+  }
   trackOrderView = order;
   trackStep = Modo.statusStep(order);
   $("#order-code").textContent = order.code;

@@ -575,3 +575,15 @@ body:has(#merchant-links[open]) {overflow:hidden}
 .journey-list li:last-child:before {background:#db4700;box-shadow:0 0 0 4px #ffe5d8}
 .journey time,.journey>small {font-size:12px;color:#645955;font-variant-numeric:tabular-nums}
 .journey-map a {display:block;padding:12px 8px;color:white!important;background:#ad3800;border-radius:14px;font-weight:700;text-align:center;text-decoration:none;margin-bottom:10px}
+
+.delivery-help {background:#fff;color:#30251f;border:1px solid #eadfd7;border-radius:16px;margin:12px 0;padding:0 14px;min-width:0;overflow-wrap:anywhere;text-align:left;font-size:14px}
+.delivery-help summary {cursor:pointer;color:#a73600;font-weight:700;padding:14px 0;line-height:1.4}
+.delivery-help details {border-top:1px solid #eadfd7}
+.delivery-help label,.delivery-help small {display:block;margin:8px 0;line-height:1.45}
+.delivery-help small {color:#695f5a;font-size:12px}
+.delivery-help :is(select,textarea) {display:block;box-sizing:border-box;min-width:0;width:100%;margin-top:6px;border:1px solid #dacfc8;border-radius:12px;background:white;color:#30251f;padding:10px;font:inherit;font-size:16px}
+.delivery-help [data-help] {width:100%;margin:4px 0 10px;white-space:normal;height:auto;min-height:42px}
+.delivery-help ol {list-style:none;border-left:3px solid #e65100;margin:12px 0;padding:0 0 0 12px}
+.delivery-help li p {white-space:pre-wrap}
+.delivery-help [role=status]:empty {display:none}
+.admin-help {width:100%;grid-column:1/-1}

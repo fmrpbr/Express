@@ -357,8 +357,9 @@ async function watchCustomerOrder(out, code, phone, card) {
         if (!active()) return;
         if (document.hidden) return schedule();
         if (!state.body) {
-          out.innerHTML = '<p class="order-identity"></p><section class="journey" aria-label="Andamento do pedido"></section><p class="order-pay"></p><p class="muted" role="status"></p>';
+          out.innerHTML = '<p class="order-identity"></p><section class="journey" aria-label="Andamento do pedido"></section><p class="order-pay"></p><div class="order-help"></div><p class="muted" role="status"></p>';
           state.body = out.querySelector(".journey");
+          window.DeliverySupport.mount(out.querySelector(".order-help"),callShop,{order:view,phone});
         }
         if (!state.body.isConnected) return;
         out.querySelector(".order-identity").textContent = card ? "" :
