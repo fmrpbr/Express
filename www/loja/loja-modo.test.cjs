@@ -772,6 +772,15 @@ test("identidade Express Delivery com sacola; entregas seguem Express Entregas",
   assert.doesNotMatch(html, /ENTREGAS · ARACRUZ/);
   assert.match(js, /Express Delivery — sua loja/);
   assert.match(cadastro, /Express Delivery é a loja e os pedidos; Express Entregas é a entrega/);
+  assert.match(cadastro, /Sua empresa vende\.<br>Sua cidade compra\.<br><em>O Express conecta\.<\/em>/);
+  assert.match(cadastro, /DUAS SOLUÇÕES · UM ECOSSISTEMA/);
+  assert.match(cadastro, /href="\.\.\/\?cadastro=lojista"/);
+  assert.match(cadastro, /href="\.\.\/\?cadastro=motoboy"/);
+  assert.match(cadastro, /href="\.\.\/loja\/vitrine\/"/);
+  assert.match(cadastro, /href="\.\.\/central\/"/);
+  assert.match(cadastro, /\.\.\/login-entrega\.webp/);
+  assert.match(cadastro, /\.\.\/login-motoboy\.webp/);
+  assert.doesNotMatch(cadastro, /Express Rotas|Total ilustrativo|Recolha e devolução|DESTAQUE · EXPRESS DELIVERY/);
 });
 
 
