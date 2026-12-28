@@ -1,5 +1,30 @@
 "use strict";
-window.ShopFinance = function(panel,{active,call,esc,money,parse,toast}) {
+function financeReview(t) {
+  return {
+    ticket: t.orders ? Math.round(t.gross / t.orders) : null,
+    freightBalance: t.freight - t.courier,
+    cards: t.methods.credit + t.methods.debit,
+    pix: t.methods.pix
+  };
+}
+
+function reviewAmount(raw) {
+  const value = raw.trim();
+  if (!value) return null;
+  if (!/^\d{1,12}([.,]\d{1,2})?$/.test(value)) return NaN;
+  const [whole, fraction = ""] = value.split(/[.,]/);
+  return Number(whole) * 100 + Number(fraction.padEnd(2,"0"));
+}
+
+function commissionEstimate(gross, rate) {
+  const bps = reviewAmount(rate);
+  if (bps === null) return null;
+  if (!Number.isSafeInteger(bps) || bps > 10000 || !Number.isSafeInteger(gross) || gross < 0) return NaN;
+  return Number((BigInt(gross) * BigInt(bps) + 5000n) / 10000n);
+}
+
+if (typeof module !== "undefined" && module.exports) module.exports = {financeReview,reviewAmount,commissionEstimate};
+else window.ShopFinance = function(panel,{active,call,esc,money,parse,toast}) {
   const root = document.createElement("div");
   panel.replaceChildren(root);
   let data, busy = false, monthly = false;
@@ -24,7 +49,15 @@ window.ShopFinance = function(panel,{active,call,esc,money,parse,toast}) {
   }
   function report() {
     const t = monthly ? data.monthly : data.daily;
+    const review = financeReview(t);
     const fields = rows(t);
+    const indicators = [
+      ...(review.ticket === null ? [] : [["Ticket médio recebido",review.ticket]]),
+      ["Saldo do frete",review.freightBalance],
+      ["Cartões brutos",review.cards]
+    ];
+    const entry = (key,label) => `<label>${label}<input data-review="${key}" inputmode="decimal"
+      autocomplete="off" placeholder="0,00"></label><div role="status" data-result="${key}"></div>`;
     root.querySelector("#fin-report").innerHTML = `
       <div class="fin-switch"><button type="button" aria-pressed="${!monthly}">Dia</button>
       <button type="button" aria-pressed="${monthly}">Mês</button></div>
@@ -33,16 +66,48 @@ window.ShopFinance = function(panel,{active,call,esc,money,parse,toast}) {
         <small>${t.orders} ${t.orders === 1 ? "pedido recebido" : "pedidos recebidos"}</small></div>
       ${t.unknown ? `<p role="status">${t.unknown} pedido(s) sem custo completo. O lucro fica indisponível para evitar uma estimativa inflada.</p>` : ""}
       ${metric(...fields[0])}
+      ${indicators.slice(0,2).map(r=>metric(...r)).join("")}
+      <details id="fin-review"><summary>Conferir repasses</summary>
+        <p>Use o extrato bruto das mesmas vendas, antes de taxas e por data de confirmação. A diferença é o extrato menos o registrado. Liquidações em outras datas podem gerar diferenças.</p>
+        ${metric("Pix registrado",review.pix)}
+        ${entry("pix","Pix bruto no extrato (R$)")}
+        ${metric("Débito e crédito registrados",review.cards)}
+        ${entry("cards","Cartões brutos no extrato (R$)")}
+        <p>Conferência temporária. Trocar o período ou atualizar limpa os campos. Nenhum lançamento é criado.</p>
+      </details>
+      <details><summary>Simular comissão</summary>
+        <p>Percentual sobre os recebimentos de pedidos, incluindo frete e adicionais. Apenas simulação, sem cobrança ou alteração no caixa.</p>
+        ${entry("rate","Comissão hipotética (%)")}
+      </details>
       <details><summary>Pagamentos e adicionais</summary>${fields.slice(1,8).map(r=>metric(...r)).join("")}${metric(...fields[17])}</details>
       ${fields.slice(8,15).map(r=>metric(...r)).join("")}
       <details><summary>Valores fora do resultado</summary>${fields.slice(15,17).map(r=>metric(...r)).join("")}
       <p>Confira manualmente os reembolsos de pedidos cancelados.</p></details>
       <p>Recebimentos pela data de confirmação. Custos de produtos pelo cadastro no pedido, sem custos extras das opções. A corrida já inclui o retorno. Confira o extrato da maquininha e lance apenas despesas ainda não descontadas.</p>
       <button type="button" class="btn-ghost" id="fin-csv">Exportar resumo CSV</button>`;
+    root.querySelectorAll("[data-review]").forEach(input => {
+      input.oninput = () => {
+        const key = input.dataset.review;
+        const rate = key === "rate";
+        const value = rate ? commissionEstimate(t.gross,input.value) : reviewAmount(input.value);
+        const out = root.querySelector(`[data-result="${key}"]`);
+        if (value === null) { out.textContent = ""; return; }
+        if (!Number.isFinite(value)) {
+          out.textContent = rate ? "Use de 0 a 100, com até duas casas decimais." : "Informe um valor positivo ou zero, sem separador de milhar.";
+          return;
+        }
+        if (rate) {
+          out.innerHTML = metric("Comissão simulada",value) + metric("Recebimentos após comissão",t.gross-value);
+          return;
+        }
+        const diff = value - review[key];
+        out.textContent = diff ? money(Math.abs(diff)) + (diff > 0 ? " a mais no extrato" : " a menos no extrato") : "Valores conferem";
+      };
+    });
     root.querySelectorAll(".fin-switch button").forEach((b,i) => b.onclick = () => {monthly = !!i; report();});
     root.querySelector("#fin-csv").onclick = () => {
       const period = monthly ? data.date.slice(0,7) : data.date;
-      const csv = ["Período;Indicador;Valor (R$)", ...fields.map(([label,v]) =>
+      const csv = ["Período;Indicador;Valor (R$)", ...fields.concat(indicators).map(([label,v]) =>
         [period,label,v == null ? "Incompleto" : (v/100).toFixed(2).replace(".",",")].join(";"))].join("\r\n");
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob(["\ufeff",csv],{type:"text/csv;charset=utf-8"}));
