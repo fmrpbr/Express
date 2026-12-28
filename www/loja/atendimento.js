@@ -27,6 +27,8 @@ window.DeliverySupport = (() => {
     const feedback = details.lastElementChild;
     const active = () => details.isConnected && (!context.active || context.active());
     let busy = false, loaded = false, ticket, rows=[], next;
+    // Evitar descartar rascunhos de outra ocorrência ao trocar de página.
+    const drafts = () => Array.from(body.querySelectorAll("textarea")).filter(el=>el.value.trim());
     function customerView(t) {
       ticket = t;
       if (!t) {
@@ -66,11 +68,13 @@ window.DeliverySupport = (() => {
       if (action==="open" && !reason) { feedback.textContent="Selecione o motivo."; return; }
       if (action==="resolved" && !message) { feedback.textContent="Descreva a solução antes de resolver."; return; }
       const change = !["refresh","more"].includes(action);
+      if (drafts().some(el=>!change || (row && !row.contains(el))) &&
+          !confirm("Descartar as outras respostas ainda não enviadas?")) return;
       if (action==="escalated" && !confirm("Encaminhar o chamado? A administração assumirá a resolução.")) return;
       busy = true;
       feedback.textContent="Aguarde…";
       let saved = false;
-      const buttons = details.querySelectorAll("button");
+      const buttons = details.querySelectorAll("button,textarea,select");
       buttons.forEach(b=>b.disabled=true);
       try {
         if (customer) {
@@ -93,7 +97,25 @@ window.DeliverySupport = (() => {
         }
         loaded = true;
       } catch(error) {
-        feedback.textContent=saved ? "Alteração salva. Atualize a fila para conferir." : error.message || "Não foi possível consultar. Atualize o atendimento.";
+        if (!active()) return;
+        if (saved) {
+          // A escrita já terminou. Não oferecer o envio da mesma decisão pela segunda vez.
+          body.innerHTML=button("refresh","Atualizar fila");
+          feedback.textContent="Alteração salva. Atualize a fila para conferir.";
+        } else {
+          const code = String(error?.code || "").split("/").pop();
+          const denied = ["permission-denied","unauthenticated","not-found"].includes(code);
+          if (denied) {
+            body.replaceChildren();
+            details.querySelector("summary").textContent=title;
+            rows=[]; ticket=null; loaded=false;
+          }
+          feedback.textContent = denied ? "Acesso indisponível. Confira sua sessão ou os dados do pedido." :
+            code==="failed-precondition" ? "O chamado mudou. Atualize antes de continuar." :
+            "Não foi possível confirmar a operação. Consulte o chamado antes de reenviar.";
+          if (customer && change && !body.querySelector('[data-help="refresh"]'))
+            body.insertAdjacentHTML("beforeend",button("refresh","Consultar chamado"));
+        }
         if (!body.childElementCount) body.innerHTML=button("refresh","Tentar novamente");
       } finally {
         busy=false;
@@ -101,6 +123,7 @@ window.DeliverySupport = (() => {
       }
     }
     details.ontoggle = () => { if (details.open && !loaded) run("refresh"); };
+
     if (!customer && !storeUid) run("refresh");
     details.onclick = event => {
       const btn = event.target.closest("[data-help]");
