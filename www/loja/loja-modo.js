@@ -238,7 +238,7 @@
       .includes(String(order?.payment?.status || "").toLowerCase());
   function customerPaymentInstruction(order, moneyFn) {
     const pay = orderPayment(order);
-    if (pay.automatic || pay.method === "pix") return "";
+    if (pay.automatic || pay.method === "pix" || isTerminal(order) || paymentIsPaid(order)) return "";
     const when = isPickupOrder(order) ? "na retirada" : "na entrega";
     const what = pay.method === "cash" ? "em dinheiro"
       : pay.method === "debit" ? "no cartão de débito na maquininha"

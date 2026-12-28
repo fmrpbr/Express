@@ -176,7 +176,7 @@ test("cadastro antigo reconhecido nao parece deslogado (Fabio 2026-12-26)", () =
   assert.match(js, /Aceitar e criar senha/);
   assert.match(js, /renderAccount\(centralProfile\?\.profile \|\| profiles\[0\]\?\.profile/);
   assert.match(js, /legacyProfile\.name/);
-  assert.match(html, /vitrine\.js\?v=dinheiro-mp-cartao-1/);
+  assert.match(html, /vitrine\.js\?v=dinheiro-mp-cartao-journey-help-1/);
 });
 
 test("auditoria 2026-12-26: titulo lojas, estados, rodape legal e SEO", () => {

@@ -755,6 +755,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   let loyalty = null;
   const {captureCost, createFinance} = require("./shop-finance");
   const finance = createFinance({db,read,transact,approvedStore,clock,fail,intIn,text,key});
+  const support = require("./shop-support").createSupport({read,transact,clock,fail,key,text,lookupOrder,approvedStore,requireAdmin});
   const stock = require("./shop-stock").createStock({read, transact, approvedStore, clock, fail, key, intIn});
   const customers = createCustomerBase({
     db, clock, read, transact, approvedStore, storefrontBySlug,
@@ -1694,6 +1695,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       })),
       totalCents: order.totalCents,
       neighborhood: order.neighborhood, zone: order.zone,
+      preparingAt: order.preparingAt || null,
+      prepMinutes: order.fulfillment === "pickup" ? order.pickupMinutes ?? order.prepMinutes ?? null : order.prepMinutes ?? null,
       scheduledFor: order.scheduledFor || null,
       origin: order.origin || "direto",
       channel: order.channel || "link",
@@ -1741,7 +1744,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return saved;
   }
 
-  async function orderByCode(code, phone) {
+  async function lookupOrder(code, phone) {
     const normalizedCode = text(code, 16, true).toUpperCase().replace(/[^A-Z0-9]/g, "");
     fail(normalizedCode.length >= 6, "Código do pedido inválido.", "invalid-argument");
     const orderId = await read(`shopOrderCodes/${normalizedCode}`);
@@ -1749,7 +1752,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const order = await read(`shopOrders/${orderId}`);
     fail(order && order.customer?.phone === normalizePhone(phone),
       "Pedido não encontrado.", "not-found");
-    return lazyExpire(order);
+    return order;
+  }
+
+  async function orderByCode(code, phone) {
+    return lazyExpire(await lookupOrder(code, phone));
   }
 
   function ackIdsOf(input = {}) {
@@ -4580,6 +4587,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "deliveryZones": return deliveryZones(input);
       case "marketplace": return marketplace(input);
       case "createOrder": return createOrder(input, context);
+      case "customerSupport":
+      case "listSupport":
+      case "updateSupport": return support(auth,action,input);
       case "orderStatus": return orderStatus(input);
       case "orderUpdates": return orderUpdates(input);
       case "reportPaid": return reportPaid(input);

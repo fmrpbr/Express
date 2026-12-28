@@ -649,7 +649,7 @@ function orderCard({ slug, storeName, order, phone }) {
     ${items ? `<p>${esc(items)}</p>` : ""}
     ${order.fulfillment === "pickup" ? `<p><span class="pickup-badge">Retirada no local</span></p>` : ""}
     ${order.payment?.label ? `<p class="muted">Pagamento: ${esc(order.payment.label)}</p>` : ""}
-    <p class="order-status" aria-live="polite"></p>
+    <div class="order-status"></div>
     <div class="order-review" hidden></div>
     <div class="btn-row">
       <button type="button" class="btn-soft" data-track>Acompanhar</button>
@@ -676,36 +676,66 @@ async function renderPedidos() {
        Para acompanhar um pedido feito sem guardar, use o código + telefone abaixo.</div>`;
 }
 
-async function trackInto(card, code, phone) {
-  const out = card.querySelector(".order-status");
-  out.textContent = "Consultando situação…";
-  try {
-    const view = await callShop("orderStatus", { code, phone, channel: "vitrine" });
-    const tracking = view.delivery?.trackingUrl;
-    const pay = view.payment || {};
-    const instruction = pay.method && pay.provider !== "mercadopago" &&
-        pay.method !== "pix" &&
-        !["paid", "confirmed", "received"].includes(pay.status) &&
-        view.status !== "completed"
-      ? ` Pague ${brl(view.totalCents)} ${pay.method === "cash" ? "em dinheiro" : "no cartão na maquininha"} ${view.fulfillment === "pickup" ? "na retirada" : "na entrega"}${pay.method === "cash" ? "" : " (pedido antigo)"}.` +
-        (pay.changeForCents ? ` Troco para ${brl(pay.changeForCents)}.` : "")
-      : pay.method === "credit" &&
-          ["awaiting_payment", "awaiting_confirmation"].includes(view.status)
-        ? " Conclua o cartão no formulário seguro da página da loja."
-        : "";
-    out.innerHTML = `<span class="status">${esc(view.message || view.status)}${esc(instruction)}</span>` +
-      (view.fulfillment === "pickup" && view.pickupInstructions
-        ? ` <span class="muted">Retirada: ${esc(view.pickupInstructions)}</span>` : "") +
-      (tracking ? ` · <a href="${esc(tracking)}" target="_blank" rel="noopener">Abrir rastreio</a>` : "");
-    // Pedido entregue/retirado: avaliar loja (e motoboy) aqui mesmo,
-    // no histórico do Meu perfil e na aba Pedidos.
-    window.LojaAvaliacao?.mountTrack(
-      card.querySelector(".order-review"), view,
-      { callShop, code, phone, channel: "perfil",
-        toast: (msg) => { out.textContent = msg; } });
-  } catch (error) {
-    out.textContent = error.message || "Não foi possível consultar agora.";
+let currentTrack;
+async function watchCustomerOrder(out, code, phone, card) {
+  const state = {};
+  if (currentTrack) {
+    clearTimeout(currentTrack.timer);
+    if (currentTrack.body?.isConnected)
+      currentTrack.body.lastElementChild.textContent = "Consulta pausada · acompanhe novamente para atualizar";
   }
+  currentTrack = state;
+  out.textContent = "Consultando situação…";
+  const active = () => currentTrack === state && out.isConnected && !out.closest("[hidden]");
+  async function update() {
+    if (!active()) return;
+    if (!document.hidden) {
+      try {
+        const view = await callShop("orderStatus", { code, phone, channel: "vitrine",
+          ...(state.seen ? {ackEventIds:[state.seen]} : {}) });
+        if (!active()) return;
+        if (document.hidden) return schedule();
+        if (!state.body) {
+          out.innerHTML = '<p class="order-identity"></p><section class="journey" aria-label="Andamento do pedido"></section><p class="order-pay"></p><div class="order-help"></div><p class="muted" role="status"></p>';
+          state.body = out.querySelector(".journey");
+          window.DeliverySupport.mount(out.querySelector(".order-help"),callShop,{order:view,phone});
+        }
+        if (!state.body.isConnected) return;
+        out.querySelector(".order-identity").textContent = card ? "" :
+          [view.storeName,view.code,brl(view.totalCents)].filter(Boolean).join(" · ");
+        window.DeliveryJourney.render(state.body,view);
+        state.seen = view.updates?.latest?.id;
+        const terminal = window.LojaModo.isTerminal(view);
+        const pay = view.payment || {};
+        out.querySelector(".order-pay").textContent = terminal ? "" : [
+          window.LojaModo.customerPaymentInstruction(view,n=>brl(Math.round(n*100))),
+          pay.method === "credit" &&
+            ["awaiting_payment","awaiting_confirmation"].includes(view.status)
+            ? "Conclua o cartão no formulário seguro da página da loja." : "",
+          view.fulfillment === "pickup" && view.pickupInstructions
+        ].filter(Boolean).join(" · ");
+        const info = out.lastElementChild;
+        info.textContent = "";
+        if (card && terminal) window.LojaAvaliacao?.mountTrack(
+          card.querySelector(".order-review"),view,{callShop,code,phone,channel:"perfil",
+            toast:msg=>{info.textContent=msg;}});
+        if (terminal) return;
+      } catch (error) {
+        if (!active()) return;
+        if (!state.body) {
+          out.textContent = error.message || "Não foi possível consultar agora.";
+          return;
+        }
+        out.lastElementChild.textContent = "Sem atualização. Mostrando o último status disponível.";
+      }
+    }
+    schedule();
+  }
+  function schedule() { state.timer = setTimeout(update,30000); }
+  await update();
+}
+function trackInto(card,code,phone) {
+  return watchCustomerOrder(card.querySelector(".order-status"),code,phone,card);
 }
 
 const CHOICE_PREFIX = "express-delivery-consentimento-";
@@ -1182,16 +1212,7 @@ $("pedido-busca").addEventListener("submit", async (e) => {
   const code = String(data.get("codigo") || "").trim();
   const phone = String(data.get("telefone") || "").trim();
   const box = $("pedido-busca-resultado");
-  box.innerHTML = '<p class="muted">Consultando…</p>';
-  try {
-    const view = await callShop("orderStatus", { code, phone, channel: "vitrine" });
-    const tracking = view.delivery?.trackingUrl;
-    box.innerHTML = `<p><span class="status">${esc(view.storeName || "Loja")} · ${esc(view.code)}</span><br>
-      ${esc(view.message || view.status)}${view.totalCents != null ? ` · ${brl(view.totalCents)}` : ""}
-      ${tracking ? `<br><a href="${esc(tracking)}" target="_blank" rel="noopener">Abrir rastreio</a>` : ""}</p>`;
-  } catch (error) {
-    box.innerHTML = `<p class="muted">${esc(error.message || "Pedido não encontrado. Confira código e telefone.")}</p>`;
-  }
+  await watchCustomerOrder(box,code,phone);
 });
 
 document.addEventListener("change", async (e) => {
