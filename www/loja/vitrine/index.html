@@ -17,7 +17,7 @@
 <script defer src="../pwa.js"></script>
 <meta name="description" content="Lojas de Aracruz na Express Delivery, a vitrine da Express Entregas: peça pelo link, pague em dinheiro, Pix automático ou cartão online direto para a loja e receba entrega local.">
 <link rel="icon" href="../express-delivery-logo.svg">
-<link rel="stylesheet" href="vitrine.css?v=auditoria-vitrine-1">
+<link rel="stylesheet" href="vitrine.css?v=auditoria-vitrine-1-cliente33">
 <link rel="stylesheet" href="../experience.css?v=7-central-min-journey-help">
 </head>
 <body>
@@ -96,7 +96,19 @@
 
   <section id="view-pedidos" class="view" hidden aria-labelledby="titulo-pedidos">
     <h2 id="titulo-pedidos" class="view-title">Meus pedidos</h2>
-    <p class="muted">Último pedido das lojas onde você permitiu guardar seus dados neste aparelho. Toque em acompanhar para ver a situação atual.</p>
+    <p class="muted">Pedidos das lojas onde você autorizou guardar seus dados. Toque em Acompanhar para consultar o status.</p>
+    <div id="history-warning" hidden>
+      <p role="status">Não foi possível consultar todas as lojas. O histórico pode estar incompleto.</p>
+      <button type="button" class="btn-soft" id="history-retry">Tentar novamente</button>
+    </div>
+    <div id="history-tools" hidden>
+      <input id="history-query" type="search" autocomplete="off" placeholder="Loja, produto ou código" aria-label="Buscar por loja, produto ou código">
+      <div class="btn-row">
+        <button type="button" class="btn-soft" id="history-fav" aria-pressed="false">Só favoritas</button>
+        <button type="button" class="btn-soft" id="history-reset">Limpar filtros</button>
+      </div>
+      <p id="history-count" class="muted" role="status"></p>
+    </div>
     <div id="pedidos-lista" class="list"></div>
     <form id="pedido-busca" class="panel">
       <h3>Acompanhar outro pedido</h3>
@@ -222,6 +234,6 @@
 <script src="../atendimento.js?v=2"></script>
 <script src="../acompanhamento.js?v=2"></script>
 <script src="../sessao-cliente.js?v=1"></script>
-<script src="vitrine.js?v=dinheiro-mp-cartao-journey-help-1-priv32"></script>
+<script src="vitrine.js?v=dinheiro-mp-cartao-journey-help-1-priv32-cliente33"></script>
 </body>
 </html>
