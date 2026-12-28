@@ -101,3 +101,26 @@ test("sem pedidos não inventa percentual nem canal líder",()=>{
   assert.deepEqual(commercial({period,comparison:{previousOrders:0,cancelled:0}}),
     {daily:0,delta:0,cancellations:null,channel:null});
 });
+test("grade/quadro de pedidos separa Pix, confirmado, preparo, pronto, entrega e concluído", () => {
+  const {boardGroup} = require("./central");
+  const group = (status, fields = {}) => {
+    const order = {id:"x",status,createdAt:ago(5),...fields};
+    return boardGroup(order, inspect(order,{},now));
+  };
+  assert.equal(group("awaiting_payment"),"pix");
+  assert.equal(group("awaiting_confirmation"),"pix");
+  assert.equal(group("confirmed"),"confirmed");
+  assert.equal(group("preparing",{preparingAt:ago(2)}),"prep");
+  assert.equal(group("ready",{readyAt:ago(1)}),"ready");
+  assert.equal(group("dispatched",{delivery:{status:"run",picked:true}}),"trip");
+  assert.equal(group("completed"),"history");
+  assert.equal(group("confirmed",{scheduledFor:ago(-90),prepMinutes:30}),"scheduled");
+  assert.equal(group("dispatched",{payment:{method:"cash"},
+    delivery:{done:true,completedAt:ago(3)}}),"repasse");
+  const pix = {id:"p",status:"awaiting_payment",createdAt:ago(3)};
+  assert.ok(matches(pix,inspect(pix,{},now),"pix"));
+  assert.ok(matches(pix,inspect(pix,{},now),"active"));
+  const done = {id:"d",status:"completed",createdAt:ago(30)};
+  assert.equal(matches(done,inspect(done,{},now),"active"),false);
+  assert.ok(matches(done,inspect(done,{},now),"history"));
+});

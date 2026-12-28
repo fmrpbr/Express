@@ -2187,17 +2187,17 @@ function renderDashAlert() {
   else if (dash.mode === "real" && dash.hasStorefront &&
       dash.store.approvalStatus === "approved") {
     const missing = Modo.setupMissing({
-      productCount: dash.products.length,
-      pixConfigured: dash.pix.configured, hours: dash.store.hours,
-      areas: dash.store.areas,
+      productCount: dash.products.length, hours: dash.store.hours, areas: dash.store.areas,
+      pixConfigured: dash.pix.configured,
+      paymentConfigured: Modo.enabledPaymentMethods(dash.store).length > 0,
+      pickupEnabled: Modo.normalizePickup(dash.store.pickup).enabled,
     });
     if (missing.length) {
-      notes.push(`<div class="dash-notice warn"><p><strong>Sua loja está aprovada e o link já é real</strong> — falta terminar a configuração para receber pedidos:</p>
-        <ul class="check-list">${missing.map((item) => `
-          <li><span class="check-mark" aria-hidden="true">!</span>
-            <span class="grow"><strong>${esc(item.title)}</strong><small>${esc(item.hint)}</small></span>
-            <button class="btn-ghost" type="button" data-action="section" data-section="${item.section}">Configurar</button></li>`).join("")}
-        </ul></div>`);
+      notes.push(`<details class="setup-compact"><summary>Para receber pedidos, configure
+        ${missing.map(item=>esc(item.title)).join(" · ")}</summary>
+        <ul class="check-list">${missing.map(item=>`
+          <li><span class="grow">${esc(item.hint)}</span>
+          <button class="btn-ghost" type="button" data-action="section" data-section="${item.section}">Configurar ${esc(item.title)}</button></li>`).join("")}</ul></details>`);
     }
   }
   if (dash.mode === "real" && !dash.adminOnly && dash.section !== "estoque") {
@@ -2512,8 +2512,8 @@ function orderCardHtml(order) {
           aria-expanded="${expanded}">${eyeIcon}Detalhes</button>
       </div>
     </div>
-    ${expanded ? `<div class="desk-body" role="region" aria-label="Detalhes do pedido ${esc(order.code || order.id)}">
-    <div class="desk-body-head"><strong>Detalhes do pedido</strong>
+    ${expanded ? `<dialog class="desk-body" aria-label="Detalhes do pedido ${esc(order.code || order.id)}">
+    <div class="desk-body-head"><strong>Pedido #${esc(order.code || order.id)} · ${esc(status)}</strong>
       <button type="button" class="desk-close" data-action="order-toggle" data-id="${esc(order.id)}"
         aria-expanded="true" aria-label="Fechar detalhes do pedido ${esc(order.code || order.id)}">×</button></div>
     <div class="order-customer">
@@ -2579,7 +2579,7 @@ function orderCardHtml(order) {
           aria-expanded="${Boolean(dash.openTracking?.has(String(order.id)))}">Enviar rastreio ao cliente</button>` : ""}
       ${state.priority
         ? `<button type="button" class="btn-ghost" data-action="order-silence" data-id="${esc(order.id)}">Silenciar alerta</button>` : ""}
-    </div></div>` : ""}
+    </div></dialog>` : ""}
   </article>`;
 }
 
@@ -2597,16 +2597,21 @@ function renderPedidos() {
   const countFor = (filter) => rows.filter(({o,state}) => OrderDesk.matches(o,state,filter)).length;
   const status = storeStatusInfo();
   const panel = dashPanel("pedidos");
+  const oldDrawer = panel.querySelector("dialog.desk-body[open]");
+  const drawerScroll = oldDrawer?.scrollTop || 0;
   const focused = panel.contains(document.activeElement) ? document.activeElement : null;
   const anchor = Array.from(panel.querySelectorAll("[data-ticket]")).find(el => el.getBoundingClientRect().bottom > 0);
   const offset = anchor?.getBoundingClientRect().top;
   const boardHtml = () => {
-    const columns = ["active","urgent","dispatch"].includes(dash.orderFilter)
-      ? ORDER_BOARD_COLUMNS.filter(([id]) => id !== "history")
-      : ORDER_BOARD_COLUMNS.filter(([id]) => id === dash.orderFilter);
-    return `<div class="desk-board" role="group" aria-label="Pedidos agrupados por estado">${columns.map(([id,label]) => {
-      const cards = dash.orderFilter === "scheduled" ? visibleRows
-        : visibleRows.filter(({o,state}) => OrderDesk.boardGroup(o,state) === id);
+    const grouped = ["active","urgent","dispatch","alerts"].includes(dash.orderFilter);
+    const columns = grouped ? [
+      ["confirmed","Novos",["pix","confirmed","scheduled"]],
+      ["prep","Em preparo",["prep"]],
+      ["ready","Prontos",["ready"]],
+      ["trip","Em entrega",["trip","repasse"]]
+    ] : ORDER_BOARD_COLUMNS.filter(([id]) => id === dash.orderFilter);
+    return `<div class="desk-board${grouped ? "" : " single-column"}" role="group" aria-label="Pedidos agrupados por estado">${columns.map(([id,label,groups]) => {
+      const cards = grouped ? visibleRows.filter(({o,state}) => groups.includes(OrderDesk.boardGroup(o,state))) : visibleRows;
       return `<section class="desk-column" aria-label="${esc(label)}">
         <header><span class="desk-dot dot-${id}" aria-hidden="true"></span><h3>${esc(label)}</h3>
           <span class="desk-column-count">${cards.length}</span></header>
@@ -2630,32 +2635,31 @@ function renderPedidos() {
         <input type="search" data-input="order-search" value="${esc(dash.orderSearch || "")}"
           placeholder="Buscar pedido, cliente ou telefone…" autocomplete="off"></label>
       <div class="orders-head-actions">
+        ${dash.operation && document.fullscreenEnabled ? '<button class="orders-refresh" data-action="desk-fullscreen" type="button">Tela cheia</button>' : ""}
         <button type="button" class="orders-refresh" data-action="desk-mode" aria-pressed="${!!dash.operation}">${dash.operation ? "Sair da operação" : "Modo operação"}</button>
         <button type="button" class="orders-refresh" data-action="refresh-orders" aria-label="Atualizar pedidos">↻</button>
       </div>
     </div>
     ${dash.mode === "real" ? `<div id="order-sync" role="status">${orderSyncHtml()}</div>` : ""}
-    ${soundBannerHtml()}
+    <div class="compact-sound">${soundBannerHtml()}</div>
     <div class="orders-toolbar">
-      <div class="orders-pills" role="group" aria-label="Filtrar pedidos por estado">
-        ${ORDER_FILTER_PILLS.map(([id,label]) => `<button type="button" class="orders-pill${dash.orderFilter === id ? " active" : ""}"
-          data-action="order-filter" data-filter="${id}" aria-pressed="${dash.orderFilter === id}">
-          <span class="desk-dot dot-${id}" aria-hidden="true"></span>${label}
-          <span class="orders-pill-count">${countFor(id)}</span></button>`).join("")}
-      </div>
+      <select aria-label="Filtrar pedidos por estado" id="orders-state">
+        ${!ORDER_FILTER_PILLS.some(([id])=>id===dash.orderFilter) ? '<option selected disabled>Filtrar por estado</option>' : ""}
+        ${ORDER_FILTER_PILLS.map(([id,label]) => `<option value="${id}" ${dash.orderFilter===id?"selected":""}>${label} (${countFor(id)})</option>`).join("")}
+      </select>
+    <div class="desk-tabs order-queues" role="group" aria-label="Pendências nos pedidos carregados">
+      ${[["urgent","Urgentes"],["dispatch","Sem motoboy"],["repasse","Recebimentos"]].map(([id,label]) =>
+        `<button type="button" data-action="order-filter" data-filter="${id}" aria-pressed="${dash.orderFilter === id}">
+          <strong>${countFor(id)}</strong> ${label}</button>`).join("")}
+    </div>
       <div class="orders-view-toggle" role="group" aria-label="Alternar visualização dos pedidos">
         <button type="button" data-action="order-view" data-view="grade" aria-pressed="${view === "grade"}">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
           Grade</button>
         <button type="button" data-action="order-view" data-view="quadro" aria-pressed="${view === "quadro"}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="5" height="14" rx="1.5"/></svg>
-          Quadro por estados</button>
+          Quadro</button>
       </div>
-    </div>
-    <div class="desk-tabs order-queues" role="group" aria-label="Pendências nos pedidos carregados">
-      ${[["urgent","Urgentes"],["dispatch","Sem motoboy"],["repasse","Recebimentos"]].map(([id,label]) =>
-        `<button type="button" data-action="order-filter" data-filter="${id}" aria-pressed="${dash.orderFilter === id}">
-          <strong>${countFor(id)}</strong> ${label}</button>`).join("")}
     </div>
     ${dash.orderFilter === "repasse" ? '<p class="orders-live-note">Confira o pagamento e, quando aplicável, a devolução da maquininha.</p>' : ""}
     ${term || dash.orderFilter !== "active" ? `<div class="order-results">
@@ -2672,6 +2676,14 @@ function renderPedidos() {
            : "Quando um cliente pedir pelo seu link, o pedido aparece nesta lista."}</div>`}
     ${dash.mode === "real" && dash.orders.length >= (dash.orderLimit || 50) && (dash.orderLimit || 50) < 100
       ? `<div class="btn-row"><button class="btn-ghost" type="button" data-action="orders-more">Carregar mais pedidos</button></div>` : ""}`;
+  const drawer = panel.querySelector("dialog.desk-body");
+  if (drawer && !panel.hidden && !$("#view-lojista").hidden) {
+    drawer.showModal();
+    drawer.scrollTop = drawerScroll;
+    const close = () => drawer.querySelector(".desk-close").click();
+    drawer.oncancel = e => { e.preventDefault(); close(); };
+    drawer.onclick = e => { if (e.target === drawer && e.clientX < drawer.getBoundingClientRect().left) close(); };
+  }
   if (anchor && !panel.hidden && offset < 100) {
     const next = panel.querySelector('[data-ticket="' + CSS.escape(anchor.dataset.ticket) + '"]');
     if (next) window.scrollBy(0, next.getBoundingClientRect().top - offset);
@@ -4394,8 +4406,18 @@ async function loadAdminStores(more = false) {
 }
 
 let screenLease;
+document.addEventListener("change", event => {
+  if (event.target.id !== "orders-state") return;
+  dash.orderFilter = event.target.value;
+  dash.expandedOrders.clear();
+  renderSection("pedidos");
+  $("#orders-state")?.focus({preventScroll:true});
+});
 async function setOperation(active) {
+  if (!active && dash.operation && document.fullscreenElement) document.exitFullscreen().catch(()=>{});
   dash.operation = active;
+  if (active) $("#dash-auth").before($("#desk-inbox"));
+  else $("#view-lojista .dash-head-actions").prepend($("#desk-inbox"));
   $("#view-lojista").classList.toggle("operating",active);
   if (screenLease) await screenLease.release().catch(()=>{});
   screenLease = null;
@@ -4581,7 +4603,7 @@ function orderSyncHtml() {
     return `<p class="desk-time">${reason}${last}. Confira a conexão e toque em Atualizar.</p>`;
   }
   return `<p class="orders-live-note"><span class="orders-live-dot" aria-hidden="true"></span>
-    Pedidos e status atualizam automaticamente a cada 15 segundos${last}.</p>`;
+    <span title="Pedidos e status atualizam automaticamente a cada 15 segundos">Atualização a cada 15 s${last}.</span></p>`;
 }
 
 function checkOrderSync() {
@@ -5122,6 +5144,7 @@ const dashActions = {
     $("#merchant-links").close();
     setDashSection(btn.dataset.section);
   },
+  "desk-fullscreen": () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(),
   "desk-mode": () => setOperation(!dash.operation),
   "desk-alerts": () => { dash.inboxOpen = !dash.inboxOpen; renderInbox(); },
   "desk-go": (btn) => {
@@ -5778,6 +5801,11 @@ function bindDashboard() {
     pickupNote(form, dirty ? "Alterações ainda não salvas." : "");
   });
   root.addEventListener("click", (event) => {
+    const card = event.target.closest(".desk-main:not([inert])");
+    if (card && !event.target.closest("button,a,input,label,select") && !window.getSelection()?.toString()) {
+      card.querySelector('[data-action="order-toggle"]').click();
+      return;
+    }
     const btn = event.target.closest("[data-action]");
     if (!btn || btn.disabled) return;
     const handler = dashActions[btn.dataset.action];

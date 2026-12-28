@@ -721,12 +721,6 @@ body:has(#merchant-links[open]) {overflow:hidden}
 [data-panel=pedidos] .orders-view-toggle {margin-left:auto}
 [data-panel=pedidos] .desk-board {grid-auto-columns:minmax(320px,350px)}
 [data-panel=pedidos] .desk-body .order-actions {position:sticky;bottom:-14px;background:#fff;padding:10px 0 14px;border-top:1px solid #f0e9e4}
-@media(min-width:1100px){
-  #view-lojista:has([data-panel=pedidos]:not([hidden])) .dash-app-head {background:#fff;color:var(--ink);border-bottom:1px solid var(--line);border-radius:0;padding:10px 4%}
-  #view-lojista:has([data-panel=pedidos]:not([hidden])) .dash-app-head :is(.dash-logo,.dash-wordmark,#dash-title,.dash-store-meta,.dash-eyebrow,.dash-subtitle) {display:none}
-  #view-lojista:has([data-panel=pedidos]:not([hidden])) .merchant-menu-open:not([hidden]) {background:#f4f1ee;color:var(--ink);border-color:var(--line)}
-  #view-lojista:has([data-panel=pedidos]:not([hidden])) .dash-head-actions {margin-left:auto}
-}
 [data-panel=pedidos] .desk-body {inset:0 0 auto 0;min-height:100%;max-height:min(82dvh,760px)}
 [data-panel=pedidos] .desk-body .order-actions {position:static}
 @media(min-width:1100px){
@@ -741,3 +735,131 @@ body:has(#merchant-links[open]) {overflow:hidden}
 .order-queues strong {display:block;font-size:1rem}
 .order-results {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.85rem;margin-bottom:8px}
 .order-results button {background:transparent;border:0;color:var(--action);font-weight:700;min-height:44px}
+
+/* Painel compacto 3.3.1 — somente o ambiente do lojista. */
+body.dash-open #real-notice, #view-lojista :is(#dash-auth,#dash-alert):empty {display:none}
+#view-lojista .setup-compact {padding:8px 12px;background:#fff5e4;border:1px solid #f3dbb7;border-radius:10px;color:#803800;font-size:14px}
+#view-lojista .setup-compact summary {font-weight:700;cursor:pointer}
+#view-lojista #desk-inbox {margin:0;width:auto;position:relative;min-width:0}
+#view-lojista .desk-bell {padding:6px 12px;min-height:36px;font-size:13px;background:#fff;color:#a63500;gap:6px}
+#view-lojista .desk-bell span {display:none}
+#view-lojista .desk-notices {position:absolute;right:0;top:100%;z-index:30;width:min(345px,90vw);color:#33221a;box-shadow:0 8px 28px #47260c33;border-radius:12px}
+#view-lojista .dash-app-head {overflow:visible;position:relative;z-index:12}
+#view-lojista .dash-wrap:not([hidden]):has(#store-help .no-pending:not([open])) {display:flex;flex-direction:column}
+#view-lojista #store-help:has(.no-pending:not([open])) {order:2}
+#view-lojista #store-help summary {font-size:14px;padding:8px}
+#view-lojista .compact-sound:empty {display:none}
+#view-lojista .sound-banner {display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:0;padding:4px 10px;font-size:13px}
+#view-lojista .sound-banner :is(p,.btn-row) {margin:0}
+#view-lojista .compact-sound button {font-size:13px;padding:6px 10px;min-height:34px}
+#view-lojista .orders-heading p,#view-lojista .orders-store-chip {display:none}
+#view-lojista .orders-top {grid-template-columns:auto minmax(0,1fr) auto;gap:12px}
+#view-lojista .orders-heading h2 {font-size:22px}
+#view-lojista .orders-head-actions {flex-wrap:wrap}
+#view-lojista .orders-toolbar {margin:8px 0;gap:6px}
+#view-lojista .orders-pills {gap:4px}
+#view-lojista .orders-pill {font-size:13px;gap:4px;padding:6px 9px;min-height:36px}
+#view-lojista .orders-view-toggle button {min-height:34px;padding:5px 9px;font-size:13px}
+#view-lojista .order-queues {gap:6px;margin:8px 0}
+#view-lojista .order-queues button {min-height:34px;font-size:13px;padding:5px;line-height:1.2}
+#view-lojista .order-queues strong {display:inline;font-size:14px;margin-right:3px}
+#view-lojista .order-queues button:first-child:not([aria-pressed=true]):has(strong) {color:#992c0a}
+#view-lojista .desk-board {display:grid;grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;overflow:visible;padding:0;align-items:start}
+#view-lojista .desk-board.single-column {grid-template-columns:100%}
+#view-lojista .desk-grid,#view-lojista .single-column .desk-column-cards {grid-template-columns:repeat(auto-fill,minmax(min(100%,244px),1fr));gap:10px}
+#view-lojista .desk-grid {grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}
+#view-lojista .desk-column {border-radius:14px;padding:7px;background:#f6f2ee}
+#view-lojista .desk-column header {margin:3px 4px 9px;gap:6px}
+#view-lojista .desk-column h3 {font-size:15px}
+#view-lojista .desk-column-cards {gap:8px;grid-template-columns:minmax(0,1fr)}
+#view-lojista .desk-column-empty {font-size:13px;padding:6px}
+#view-lojista .desk-ticket {border-radius:12px;box-shadow:0 2px 5px #57250009}
+#view-lojista .desk-ticket.level-3 {border-left:3px solid #cb4000}
+#view-lojista .desk-main {padding:10px;gap:5px;font-size:13px;cursor:pointer;grid-template-columns:minmax(0,1fr)}
+#view-lojista .desk-main :is(.desk-code strong,.order-customer strong) {font-size:14px;overflow-wrap:anywhere;white-space:normal}
+#view-lojista .desk-card-head {gap:4px;flex-wrap:wrap;align-items:center}
+#view-lojista .desk-main .desk-status-wrap {gap:2px;min-width:0}
+#view-lojista .desk-main .order-status {padding:4px 7px;white-space:normal;font-size:12px}
+#view-lojista .desk-main .order-customer {margin:0;gap:6px;display:flex;align-items:center}
+#view-lojista .desk-main .order-customer-text {flex:1;min-width:0}
+#view-lojista .desk-main .order-customer-text strong {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#view-lojista .desk-main :is(.order-avatar,.order-customer-text small,.desk-items span,.order-primary-state) {display:none}
+#view-lojista .desk-main :is(.desk-phone,.desk-copy) {width:28px;height:28px;min-height:28px;flex:none;padding:4px}
+#view-lojista .desk-items {padding:0;background:none;border:0;font-size:14px}
+#view-lojista .desk-items small {font-size:12px}
+#view-lojista .desk-main .desk-time {font-size:12px;line-height:1.25;padding:0;margin:0;color:#9b3800}
+#view-lojista .desk-total {padding:0;margin:0;border:0}
+#view-lojista .desk-total strong {font-size:17px}
+#view-lojista .desk-main .order-primary {min-height:35px;padding:7px;font-size:13px;border-radius:9px;box-shadow:none}
+#view-lojista .desk-main .order-primary:not(:disabled) {background:#be4000;color:white}
+#view-lojista .desk-card-foot button {font-size:12px;min-height:30px;padding:4px;gap:4px}
+#view-lojista .desk-card-foot svg {width:15px}
+#view-lojista dialog.desk-body {position:fixed;inset:0 0 0 auto;width:min(460px,100%);max-width:100%;height:100dvh;min-height:0;max-height:100dvh;margin:0;border:0;border-radius:16px 0 0 16px;background:white;color:#241c19;padding:0 18px 32px;overflow-y:auto}
+#view-lojista dialog.desk-body::backdrop {background:#21150755}
+#view-lojista .desk-body-head {position:sticky;top:0;z-index:3;background:white;padding:14px 0;border-bottom:1px solid var(--line)}
+body:has(dialog.desk-body[open]) {overflow:hidden}
+@media(min-width:1100px) {
+ #view-lojista {padding-left:180px}
+ #view-lojista .dash-nav {width:180px;padding:12px 8px}
+ #view-lojista .dash-nav::before {font-size:17px;padding:8px}
+ #view-lojista .dash-nav::after {display:none}
+ #view-lojista .dash-nav .dash-tab {font-size:14px;gap:8px;padding:10px}
+ #view-lojista.operating {padding-left:0}
+ #view-lojista.operating .dash-wrap {width:100%;padding:8px 14px}
+}
+@media(min-width:760px) {
+ #view-lojista .dash-app-head.dash-app-head {background:linear-gradient(100deg,#a73200,#e95900);padding:10px 18px;border:0;border-radius:0;max-width:none}
+ #view-lojista .dash-brand-row {align-items:center;gap:10px;flex-wrap:nowrap}
+ #view-lojista .dash-brand-row .dash-brand-text {display:flex;align-items:center;gap:12px;min-width:0}
+ #view-lojista .dash-brand-row .dash-logo,#view-lojista .dash-logo img {display:block;width:38px;height:38px;border-radius:10px}
+ #view-lojista .dash-brand-row .dash-brand-text #dash-title {display:block;font-size:18px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:white;margin:0}
+ #view-lojista .dash-brand-row .dash-store-meta {display:flex;flex:none;margin:0}
+ #view-lojista .dash-brand-row :is(.dash-wordmark,.dash-city,.dash-eyebrow,.dash-subtitle) {display:none}
+ #view-lojista .dash-brand-row .dash-head-actions {display:flex;margin:0;gap:8px;flex:none}
+ #view-lojista .dash-head-btn {min-height:36px;padding:6px 12px;font-size:13px}
+ #view-lojista .dash-wrap {width:100%;padding:6px 18px 26px;max-width:1600px}
+ #view-lojista #dash-alert:not(:empty) {width:auto;margin:6px 18px;max-width:none}
+ #view-lojista .dash-section .sec-title {font-size:21px}
+ #view-lojista .orders-search input {min-height:38px;padding-block:7px;font-size:14px}
+ #view-lojista .orders-refresh {min-height:36px;padding:6px 10px;font-size:13px}
+ #view-lojista .orders-live-note {margin:3px 0;font-size:12px}
+ #view-lojista #order-sync,.compact-sound:not(:empty) {display:inline-block;vertical-align:middle;margin-right:10px}
+}
+@media(max-width:1149px) {
+ #view-lojista .desk-board {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:759px) {
+ #view-lojista .dash-head-actions {flex-wrap:wrap}
+ #view-lojista .dash-head-actions #desk-inbox {position:static}
+ #view-lojista .desk-notices {right:4vw}
+ #view-lojista .orders-top {grid-template-columns:1fr auto;gap:6px}
+ #view-lojista .orders-search {grid-column:1/-1;grid-row:2}
+ #view-lojista .orders-head-actions {justify-content:end}
+ #view-lojista .orders-head-actions button {padding:6px;font-size:13px}
+ #view-lojista .orders-pill,#view-lojista .orders-view-toggle button,#view-lojista .desk-card-foot button {min-height:40px}
+ #view-lojista .desk-board {grid-template-columns:minmax(0,1fr)}
+ #view-lojista .desk-column:not(:has(.desk-ticket)) {order:1}
+}
+#view-lojista #orders-state {width:auto;max-width:100%;min-height:40px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:white;font-size:14px;font-weight:600;color:var(--ink)}
+#view-lojista .orders-toolbar .order-queues {margin:0;flex:1;min-width:min(100%,370px)}
+#view-lojista .orders-toolbar {margin:6px 0 10px}
+#view-lojista.operating #desk-inbox {float:right;z-index:20}
+@media(max-width:759px) {
+ #view-lojista .orders-toolbar .order-queues {order:2;flex-basis:100%}
+ #view-lojista #orders-state {flex:1;min-width:0;width:100%}
+ #view-lojista .orders-toolbar .orders-view-toggle {width:auto;flex:none}
+ #view-lojista .orders-view-toggle svg {display:none}
+ #view-lojista .orders-view-toggle button {padding:5px}
+ #view-lojista .sound-banner .btn-row {gap:4px}
+ #view-lojista .compact-sound button {padding:5px;font-size:12px}
+}
+@media(max-width:759px) {
+ #view-lojista .dash-app-head {padding:8px 12px}
+ #view-lojista .dash-brand-row :is(.dash-wordmark,.dash-city,.dash-eyebrow) {display:none}
+ #view-lojista .dash-store-meta {margin:2px 0}
+ #view-lojista .dash-head-actions {gap:5px;margin-top:4px}
+ #view-lojista .dash-head-actions .dash-head-btn {font-size:12px;min-height:38px;padding:5px 8px;flex:none}
+ #view-lojista .orders-toolbar .orders-view-toggle {display:flex;min-width:max-content}
+ #view-lojista .orders-toolbar .orders-view-toggle button {white-space:nowrap;width:auto}
+ #view-lojista .orders-toolbar #orders-state {width:0;min-width:125px;flex:1 1 125px;padding-inline:4px;font-size:13px}
+}
