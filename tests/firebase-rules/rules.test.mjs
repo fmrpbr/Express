@@ -250,3 +250,20 @@ test("Delivery 3.2 mantém chamados, índices de cliente e créditos privados at
     }
   }
 });
+
+test("Delivery 3.2 bloqueia acesso direto a contas, credenciais de pagamento, equipe e auditoria",async()=>{
+  const paths=["shopCustomerAccounts/hash","shopMercadoPago/storeA","shopMercadoPagoPayments/orderA",
+    "shopTeam/storeA","shopCustomerAudit/storeA/id","shopSupport/storeA/orderA"];
+  await env.withSecurityRulesDisabled(async ctx=>{
+    for(const path of paths) await set(ref(ctx.database(),path),{internal:true});
+  });
+  for(const ctx of [env.unauthenticatedContext(),env.authenticatedContext("storeA"),
+    env.authenticatedContext("storeB"),env.authenticatedContext("courierA"),
+    env.authenticatedContext("manager",{admin:true})]){
+    const db=ctx.database();
+    for(const path of paths){
+      await assertFails(get(ref(db,path)));
+      await assertFails(set(ref(db,path+"/internal"),false));
+    }
+  }
+});
