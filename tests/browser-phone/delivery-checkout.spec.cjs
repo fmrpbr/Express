@@ -1,0 +1,135 @@
+const {test,expect}=require('@playwright/test');
+const admin=require('../../functions/node_modules/firebase-admin');
+const {SEDE}=require('../../functions/tariffs');
+const base='http://127.0.0.1:8080/';
+const projectId='demo-express-entregas-browser';
+const password='test-password-123';
+
+// O checkout usa o callable "shop" real servido localmente e dados descartáveis.
+// A vitrine agregadora usa uma URL externa fixa; testar pelo link público
+// próprio da loja evita qualquer requisição ao backend implantado.
+async function isolatedContext(browser){
+ const context=await browser.newContext({viewport:{width:393,height:852},serviceWorkers:'block'});
+ await context.route('**/*',route=>{
+  const url=new URL(route.request().url());
+  if(url.protocol==='http:'&&url.hostname==='127.0.0.1'&&['8080','5001','9099','9000'].includes(url.port))
+   return route.continue();
+  return route.abort('blockedbyclient');
+ });
+ // Não autorizar notificações, GPS, SMS ou pagamentos externos.
+ return context;
+}
+
+test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lojista',async({browser})=>{
+ test.setTimeout(60000);
+ for(const key of ['FIREBASE_AUTH_EMULATOR_HOST','FIREBASE_DATABASE_EMULATOR_HOST']){
+  expect(process.env[key]||'').toMatch(/^(127\.0\.0\.1|localhost):\d+$/);
+ }
+ const app=admin.initializeApp({projectId,databaseURL:'https://'+projectId+'-default-rtdb.firebaseio.com'},'delivery-checkout');
+ const db=app.database();
+ const email='qa-delivery-'+Date.now()+'@example.test';
+ const slug='qa-delivery-'+Date.now();
+ const name='Loja Delivery QA';
+ const productName='Hambúrguer QA';
+ const customerName='Cliente Teste Delivery';
+ const now=Date.now();
+ let buyer,merchant;
+ try{
+  const user=await app.auth().createUser({email,password});
+  const uid=user.uid;
+  await db.ref().update({
+   ['profiles/stores/'+uid]:{name,email,phone:'5527900000000',cityId:'aracruz',city:'Aracruz',accessStatus:'approved',cityMemberships:{aracruz:'approved'},created:now,address:'RUA DE TESTE, 1, CENTRO'},
+   ['storefronts/'+uid]:{slug,name,description:'Catálogo exclusivo do emulador',category:'Hambúrguer',cityId:'aracruz',city:'Aracruz',approvalStatus:'approved',paused:false,prepMinutes:20,minOrderCents:1000,areas:[SEDE],pickupAddress:'Rua de Teste, 1',pickup:{enabled:true,instructions:'Balcão de teste',minutes:20},paymentConfig:{cash:{enabled:true},pix:{enabled:false},credit:{enabled:false}},createdAt:now,updatedAt:now},
+   ['shopSlugs/'+slug]:uid,
+   ['catalogs/'+uid]:{categories:{cat1:{name:'Lanches',order:1,active:true}},products:{prod1:{categoryId:'cat1',name:productName,description:'Produto fictício',priceCents:2500,photoUrl:'',available:true,order:1},prod2:{categoryId:'cat1',name:'Produto esgotado QA',description:'',priceCents:1000,photoUrl:'',available:false,order:2}}},
+  });
+  expect((await db.ref('shopMercadoPago/'+uid).get()).exists()).toBe(false);
+  const orders=async()=>Object.values((await db.ref('shopOrders').orderByChild('storeUid').equalTo(uid).get()).val()||{});
+
+  buyer=await isolatedContext(browser);
+  const page=await buyer.newPage();
+  await page.goto(base+'loja/?loja='+slug);
+  await expect(page.locator('#store-name')).toHaveText(name);
+  await expect(page.locator('#demo-banner')).toBeHidden();
+  const product=page.locator('article.product').filter({hasText:productName});
+  await expect(product).toContainText('R$ 25,00');
+  await expect(page.locator('article.product').filter({hasText:'Produto esgotado QA'}).getByRole('button',{name:'Indisponível'})).toBeDisabled();
+  await product.getByRole('button',{name:'Adicionar item'}).click();
+  await product.getByRole('button',{name:'Aumentar '+productName}).click();
+  await expect(page.locator('#cart-bar-count')).toHaveText('2 itens');
+  await page.locator('#cart-bar').click();
+  await expect(page.locator('#cart-items')).toContainText(productName);
+  await expect(page.locator('#sum-products')).toHaveText('R$ 50,00');
+  await page.locator('[data-cart-fulfillment=pickup]').click();
+  await expect(page.locator('#sum-delivery')).toHaveText('Grátis');
+  await expect(page.locator('#sum-total')).toHaveText('R$ 50,00');
+
+  await page.locator('#cart-continue').click();
+  await expect(page.locator('#step-register')).toBeVisible();
+  await expect(page.locator('#register-address')).toBeHidden();
+  await page.locator('#register-name').fill(customerName);
+  await page.locator('#register-phone').fill('(27) 90000-0007');
+  await page.locator('#register-accept').click();
+  await expect(page.locator('#step-cart')).toBeVisible();
+  await page.locator('#cart-continue').click();
+  await expect(page.locator('#step-checkout')).toBeVisible();
+  await expect(page.locator('#payment-methods input[name=paymentMethod]')).toHaveCount(1);
+  await expect(page.locator('#payment-methods input[value=cash]')).toBeChecked();
+  await expect(page.locator('#payment-methods')).toContainText('Dinheiro');
+  await page.locator('#change-for').fill('60,00');
+  // Não usar só a prévia visual: a cotação real precisa ter chegado.
+  await expect.poll(()=>page.evaluate(()=>cartTotals().quoted)).toBe(true);
+  await expect(page.locator('#tot-grand')).toHaveText('R$ 50,00');
+  expect(await orders()).toHaveLength(0);
+  await page.locator('#checkout-submit').click();
+  await expect(page.locator('#step-track')).toBeVisible();
+  await expect(page.locator('#order-code')).toHaveText(/^[A-Z0-9]{8}$/);
+  await expect(page.locator('#order-code-suffix')).toHaveText('');
+  await expect(page.locator('#step-pix')).toBeHidden();
+  await expect(page.locator('#step-card')).toBeHidden();
+  const code=await page.locator('#order-code').innerText();
+
+  const saved=await orders();
+  expect(saved).toHaveLength(1);
+  const order=saved[0];
+  expect(order.code).toBe(code);
+  expect(order.status).toBe('confirmed');
+  expect(order.fulfillment).toBe('pickup');
+  expect(order.totalCents).toBe(5000);
+  expect(order.deliveryFeeCents).toBe(0);
+  expect(order.items).toHaveLength(1);
+  expect(order.items[0]).toMatchObject({productId:'prod1',name:productName,qty:2,lineTotalCents:5000});
+  expect(order.payment).toMatchObject({method:'cash',collectBy:'store',status:'pending_on_delivery',automatic:false,changeForCents:6000,changeCents:1000});
+  expect(order.pix??null).toBeNull();
+  expect(order.card??null).toBeNull();
+
+  // Um segundo navegador, autenticado como dono da loja, recebe
+  // o pedido por sua própria consulta ao callable listOrders.
+  merchant=await isolatedContext(browser);
+  const dash=await merchant.newPage();
+  await dash.goto(base);
+  await dash.locator('#central-email').fill(email);
+  await dash.locator('#central-password').fill(password);
+  await dash.locator('#central-login-submit').click();
+  const card=dash.locator('#central-cards a.area').filter({hasText:'Express Delivery'});
+  await expect(card).toContainText('Ativo');
+  await card.click();
+  await expect(dash).toHaveURL(base+'loja/');
+  await expect(dash.locator('#dash-title')).toHaveText(name);
+  await dash.locator('#dash-nav [data-section=pedidos]').click();
+  const ticket=dash.locator('[data-ticket="'+order.id+'"]');
+  await expect(ticket).toBeVisible();
+  await expect(ticket).toContainText(code);
+  await expect(ticket).toContainText('Dinheiro');
+  await expect(ticket).toContainText('R$ 50,00');
+  await ticket.locator('[data-action=order-toggle]').click();
+  await expect(ticket).toContainText('2× '+productName);
+  await expect(ticket).toContainText(customerName);
+  await expect(ticket).toContainText('Retirada no local');
+  await expect(ticket).toContainText('R$ 60,00 / R$ 10,00');
+ }finally{
+  await buyer?.close();
+  await merchant?.close();
+  await app.delete();
+ }
+});
