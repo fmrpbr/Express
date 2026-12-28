@@ -2606,7 +2606,7 @@ function renderPedidos() {
   const anchor = Array.from(panel.querySelectorAll("[data-ticket]")).find(el => el.getBoundingClientRect().bottom > 0);
   const offset = anchor?.getBoundingClientRect().top;
   const boardHtml = () => {
-    const columns = dash.orderFilter === "active"
+    const columns = ["active","urgent","dispatch"].includes(dash.orderFilter)
       ? ORDER_BOARD_COLUMNS.filter(([id]) => id !== "history")
       : ORDER_BOARD_COLUMNS.filter(([id]) => id === dash.orderFilter);
     return `<div class="desk-board" role="group" aria-label="Pedidos agrupados por estado">${columns.map(([id,label]) => {
@@ -2661,14 +2661,25 @@ function renderPedidos() {
           Quadro por estados</button>
       </div>
     </div>
+    <div class="desk-tabs order-queues" role="group" aria-label="Pendências nos pedidos carregados">
+      ${[["urgent","Urgentes"],["dispatch","Sem motoboy"],["repasse","Recebimentos"]].map(([id,label]) =>
+        `<button type="button" data-action="order-filter" data-filter="${id}" aria-pressed="${dash.orderFilter === id}">
+          <strong>${countFor(id)}</strong> ${label}</button>`).join("")}
+    </div>
+    ${dash.orderFilter === "repasse" ? '<p class="orders-live-note">Confira o pagamento e, quando aplicável, a devolução da maquininha.</p>' : ""}
+    ${term || dash.orderFilter !== "active" ? `<div class="order-results">
+      <span role="status">${visibleRows.length} de ${rows.length} carregados</span>
+      <button type="button" data-action="reset-orders">Limpar filtros</button></div>` : ""}
     ${visibleRows.length
       ? view === "quadro" ? boardHtml()
         : `<div class="desk-grid">${visibleRows.map(({o}) => orderCardHtml(o)).join("")}</div>`
       : `<div class="empty-state"><strong>Nenhum pedido aqui</strong>
          ${term ? "Nenhum pedido bate com a busca neste filtro."
+           : dash.offline ? "Atualize a conexão para conferir novos pedidos."
            : dash.orderFilter === "history" ? "Pedidos concluídos, recusados ou expirados aparecem aqui."
+           : dash.orderFilter !== "active" ? "Nenhum pedido carregado corresponde a este filtro."
            : "Quando um cliente pedir pelo seu link, o pedido aparece nesta lista."}</div>`}
-    ${dash.mode === "real" && dash.orderFilter === "history" && dash.orders.length >= (dash.orderLimit || 50) && (dash.orderLimit || 50) < 100
+    ${dash.mode === "real" && dash.orders.length >= (dash.orderLimit || 50) && (dash.orderLimit || 50) < 100
       ? `<div class="btn-row"><button class="btn-ghost" type="button" data-action="orders-more">Carregar mais pedidos</button></div>` : ""}`;
   if (anchor && !panel.hidden && offset < 100) {
     const next = panel.querySelector('[data-ticket="' + CSS.escape(anchor.dataset.ticket) + '"]');
@@ -5113,7 +5124,15 @@ const dashActions = {
     setDashSection("pedidos");
     dashPanel("pedidos").querySelector('[data-ticket="' + CSS.escape(order.id) + '"]')?.scrollIntoView({block:"start"});
   },
-  "order-filter": (btn) => { dash.orderFilter = btn.dataset.filter; dash.expandedOrders.clear(); renderSection("pedidos"); },
+  "reset-orders": () => {
+    dash.orderSearch = "";
+    dash.orderFilter = "active";
+    dash.expandedOrders.clear();
+    renderSection("pedidos");
+  },
+  "order-filter": (btn) => {
+    if (btn.closest(".order-queues")) dash.orderSearch = "";
+    dash.orderFilter = btn.dataset.filter; dash.expandedOrders.clear(); renderSection("pedidos"); },
   "order-view": (btn) => {
     dash.orderView = btn.dataset.view === "quadro" ? "quadro" : "grade";
     try { localStorage.setItem("express-delivery-pedidos-visao", dash.orderView); } catch {}

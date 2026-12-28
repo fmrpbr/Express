@@ -86,3 +86,28 @@ test("grade/quadro de pedidos separa Pix, confirmado, preparo, pronto, entrega e
   assert.equal(matches(done,inspect(done,{},now),"active"),false);
   assert.ok(matches(done,inspect(done,{},now),"history"));
 });
+
+test("urgência respeita os limites da loja e a antecedência do agendamento",()=>{
+  const settings={orderMinutes:{urgent:8}};
+  assert.equal(matches({},state("confirmed",7,{},settings),"urgent"),false);
+  assert.equal(matches({},state("confirmed",8,{},settings),"urgent"),true);
+  assert.equal(matches({},state("confirmed",60,{scheduledFor:ago(-90)}),"urgent"),false);
+});
+test("sem motoboy separa retirada, oferta, corrida cancelada e aceita",()=>{
+  function pending(status,delivery={},fulfillment="delivery") {
+    const o={status,delivery,fulfillment};
+    return matches(o,state(status,10,o),"dispatch");
+  }
+  assert.equal(pending("ready"),true);
+  assert.equal(pending("ready",{},"pickup"),false);
+  assert.equal(pending("dispatched"),true);
+  assert.equal(pending("dispatched",{acceptedAt:ago(2)}),false);
+  assert.equal(pending("dispatched",{status:"cancelled"}),true);
+  assert.equal(pending("completed",{status:"cancelled"}),false);
+});
+test("recebimento sai da fila quando a loja confirma",()=>{
+  for (const [status,expected] of [["pending",true],["received",false]]) {
+    const s=state("completed",15,{payment:{method:"cash",status}});
+    assert.equal(matches({},s,"repasse"),expected);
+  }
+});

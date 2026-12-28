@@ -735,3 +735,9 @@ body:has(#merchant-links[open]) {overflow:hidden}
 [data-panel=pedidos] .totals dd {white-space:nowrap}
 [data-panel=pedidos] .totals dt {min-width:0;overflow-wrap:anywhere}
 [data-panel=pedidos] .orders-search input {font-size:.95rem}
+
+.desk-tabs.order-queues {grid-template-columns:.85fr 1.1fr 1.25fr}
+.order-queues button {overflow-wrap:anywhere}
+.order-queues strong {display:block;font-size:1rem}
+.order-results {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.85rem;margin-bottom:8px}
+.order-results button {background:transparent;border:0;color:var(--action);font-weight:700;min-height:44px}
