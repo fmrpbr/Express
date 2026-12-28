@@ -112,7 +112,7 @@ function createCustomerBase(deps) {
     const id = `aud_${sha256(`${storeUid}:${customerId}:${event}:${now}:${crypto.randomBytes(6).toString("hex")}`).slice(0, 24)}`;
     await db.ref(`shopCustomerAudit/${storeUid}/${id}`).set({
       id, customerId, event, at: now, ...detail,
-    }).catch(() => {});
+    }).catch(() => console.warn("delivery.customer.audit_write_failed"));
   }
 
   // Endereço nomeado (Casa, Trabalho, Outro ou nome curto do cliente),
@@ -402,7 +402,7 @@ function createCustomerBase(deps) {
     typeof token === "string" && token.length <= 220 &&
     Boolean(account?.sessionHashes?.some(entry =>
       entry.expiresAt > now && entry.hash === sha256(token) &&
-      (!deviceHash || entry.deviceHash === deviceHash)));
+      entry.deviceHash === deviceHash));
   function publicAccount(account) {
     if (!account) return null;
     return {
@@ -421,7 +421,7 @@ function createCustomerBase(deps) {
     const [key, secret] = token.split(".");
     fail(secret && /^[a-f0-9]{64}$/.test(key),
       "Entre na sua conta.", "unauthenticated");
-    const deviceHash = deviceId ? deviceHashOf(deviceId) : null;
+    const deviceHash = deviceHashOf(deviceId);
     const account = await read(`shopCustomerAccounts/${key}`);
     fail(account && accountOwnsSession(account, token, deviceHash, now),
       "Sessão expirada. Entre novamente.", "unauthenticated");
@@ -821,12 +821,14 @@ function createCustomerBase(deps) {
         { expressToken: input.expressToken });
     }
     if (operation === "logout") {
-      const { account } = await accountByToken(
+      const { account, deviceHash } = await accountByToken(
         input.accountToken, input.deviceId);
-      await transact(accountPath(account.phone), current => current
-        ? { ...current, sessionHashes: (current.sessionHashes || [])
-          .filter(entry => entry.hash !== sha256(input.accountToken)) }
-        : undefined);
+      // Revalidar após concorrência com troca de senha ou outra saída.
+      const result = await transact(accountPath(account.phone), current => {
+        if (!accountOwnsSession(current,input.accountToken,deviceHash,clock())) return undefined;
+        return {...current,sessionHashes:current.sessionHashes.filter(entry=>entry.deviceHash!==deviceHash)};
+      });
+      fail(result.committed && result.value,"Sessão expirada.","unauthenticated");
       return { loggedOut: true };
     }
     if (operation === "delete") {

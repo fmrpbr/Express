@@ -1035,20 +1035,10 @@ function renderTimeline() {
 const customerTokenKey = (slug) => `express-delivery-cliente-${slug}`;
 const EXPRESS_TOKEN_KEY = "express-delivery-cliente-express";
 const ACCOUNT_TOKEN_KEY = "express-delivery-conta-cliente";
-const DEVICE_ID_KEY = "express-delivery-aparelho-id";
+
 let accountCustomer = null;
-function accountDeviceId() {
-  try {
-    let id = localStorage.getItem(DEVICE_ID_KEY);
-    if (!id) {
-      id = window.crypto?.randomUUID
-        ? window.crypto.randomUUID()
-        : `device-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;
-      localStorage.setItem(DEVICE_ID_KEY, id);
-    }
-    return id;
-  } catch { return "aparelho-sem-storage-1"; }
-}
+function accountDeviceId() { return window.DeliverySession.deviceId(); }
+
 let crossSuggestion = null; // {name, phone, addresses} com consentimento
 let crossWasGranted = false;
 let selectedAddressId = null;
@@ -1285,8 +1275,12 @@ async function loadSavedCustomer(slug) {
             store.customerToken);
         } catch { /* ok */ }
       }
-    } catch {
-      try { localStorage.removeItem(ACCOUNT_TOKEN_KEY); } catch { /* ok */ }
+    } catch (error) {
+      if (error?.code?.endsWith("unauthenticated") && storedToken(ACCOUNT_TOKEN_KEY)===accountToken) {
+        window.DeliverySession.clear();
+        if (!storedToken(ACCOUNT_TOKEN_KEY)) location.reload();
+        return;
+      }
       accountCustomer = null;
     }
   }
@@ -7617,3 +7611,7 @@ else if (lojaParam) {
   // Sem slug: quem decide é a sessão (painel real), o login ou a escolha
   // explícita da demonstração — nada é renderizado como exemplo antes.
 
+
+window.DeliverySession.watch(()=>{
+  if (mode==="real" && !document.body.classList.contains("dash-open")) location.reload();
+});
