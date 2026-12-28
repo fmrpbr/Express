@@ -111,3 +111,17 @@ test("recebimento sai da fila quando a loja confirma",()=>{
     assert.equal(matches({},s,"repasse"),expected);
   }
 });
+
+const {commercial} = require("./central");
+test("comercial usa dias corridos, pedidos totais e participação por valor",()=>{
+  const period={orders:10,days:7,revenueCents:10000,paidOrders:6};
+  const origins=[{origin:"a",revenueCents:2000},{origin:"b",revenueCents:8000}];
+  assert.deepEqual(commercial({period,origins,comparison:{previousOrders:12,cancelled:2}}),
+    {daily:1429,delta:-2,cancellations:0.2,channel:{origin:"b",share:0.8}});
+});
+test("sem pedidos não inventa percentual nem canal líder",()=>{
+  const period={orders:0,days:30,revenueCents:0};
+  assert.equal(commercial({period}),null);
+  assert.deepEqual(commercial({period,comparison:{previousOrders:0,cancelled:0}}),
+    {daily:0,delta:0,cancellations:null,channel:null});
+});

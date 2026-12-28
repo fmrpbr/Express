@@ -2329,7 +2329,7 @@ function renderVisao() {
       ${stats ? `<div class="panel"><div class="panel-head"><h2>Últimos ${stats.period.days} dias</h2>
         <button class="btn-ghost" type="button" data-action="section" data-section="relatorios">Relatórios</button></div>
         <div class="dash-grid">
-          <div class="stat-card"><span>Pedidos pagos</span><strong>${stats.period.paidOrders ?? stats.period.orders}</strong><small>${stats.period.orders} no total</small></div>
+          <div class="stat-card"><span>Pedidos aceitos</span><strong>${stats.period.paidOrders ?? stats.period.orders}</strong><small>${stats.period.orders} no total</small></div>
           <div class="stat-card"><span>Faturamento</span><strong>${centsMoney(stats.period.revenueCents)}</strong></div>
           <div class="stat-card"><span>Ticket médio</span><strong>${centsMoney(stats.period.avgTicketCents)}</strong></div>
         </div>
@@ -3858,19 +3858,34 @@ function salesInsights(stats) {
     </div>`;
 }
 
+function commercialHtml(stats) {
+  const summary = OrderDesk.commercial(stats);
+  if (!summary) return "";
+  const percent = value => value.toLocaleString("pt-BR",{style:"percent",maximumFractionDigits:1});
+  const {daily,delta,cancellations,channel} = summary;
+  return `<section class="panel" id="commercial-summary">
+    <div class="panel-head"><h2>Desempenho comercial · ${stats.period.days} dias</h2></div>
+    <div class="fin-row"><span>Vendas por dia</span><b>${centsMoney(daily)}</b></div>
+    <div class="fin-row"><span>Pedidos vs. período anterior</span><b>${delta > 0 ? "+" : ""}${delta}</b></div>
+    <div class="fin-row"><span>Cancelados ou recusados</span><b>${cancellations == null ? "Sem pedidos" : percent(cancellations)}</b></div>
+    ${channel ? `<div class="fin-row"><span>Canal líder em vendas</span><b>${esc(Modo.originLabel(channel.origin))} · ${percent(channel.share)}</b></div>` : ""}
+    <p class="fine">A média inclui dias sem vendas. A variação e os cancelamentos consideram todos os pedidos.</p>
+  </section>`;
+}
+
 function renderRelatorios() {
   const stats = dash.stats;
   dashPanel("relatorios").innerHTML = `
     <div class="panel-head"><h2 class="sec-title">Relatórios</h2>
       ${dash.mode === "real" && !dash.adminOnly ? '<button type="button" class="btn-ghost" data-action="section" data-section="financeiro">Financeiro</button>' : ""}</div>
-    <p class="sec-sub">Vendas da loja pelo link próprio, pagas direto para a loja por Pix/cartão online Mercado Pago.</p>
+    <p class="sec-sub">Vendas por data do pedido, incluindo pedidos aceitos ainda a receber. Confira os recebimentos no Financeiro.</p>
     <div class="period-toggle" role="group" aria-label="Período do relatório" style="margin:12px 0">
       ${[7, 30].map((days) => `<button type="button" class="${dash.statsDays === days ? "active" : ""}"
         data-action="report-days" data-days="${days}" aria-pressed="${dash.statsDays === days}">Últimos ${days} dias</button>`).join("")}
     </div>
     ${stats ? `<div class="dash-grid">
         <div class="stat-card highlight"><span>Faturamento no período</span><strong>${centsMoney(stats.period.revenueCents)}</strong></div>
-        <div class="stat-card"><span>Pedidos pagos</span><strong>${stats.period.paidOrders ?? stats.period.orders}</strong><small>${stats.period.orders} no total</small></div>
+        <div class="stat-card"><span>Pedidos aceitos</span><strong>${stats.period.paidOrders ?? stats.period.orders}</strong><small>${stats.period.orders} no total</small></div>
         <div class="stat-card"><span>Ticket médio</span><strong>${centsMoney(stats.period.avgTicketCents)}</strong></div>
         <div class="stat-card"><span>Hoje</span><strong>${stats.today.orders} pedido(s)</strong><small>${centsMoney(stats.today.revenueCents)} · ${stats.today.delivered} entregue(s)</small></div>
         <div class="stat-card"><span>Entrega: motoboys (valor cheio)</span><strong>${centsMoney(stats.period.courierFeesCents || 0)}</strong><small>tabela ${centsMoney(stats.period.courierBaseFeesCents || 0)} + extra repassado ${centsMoney(stats.period.courierExtraCents || 0)} · cliente pagou ${centsMoney(stats.period.customerDeliveryFeesCents || 0)}</small></div>
@@ -3878,6 +3893,7 @@ function renderRelatorios() {
         <div class="stat-card"><span>Fidelidade (custo da loja)</span><strong>${centsMoney(stats.period.loyaltyDiscountCents || 0)}</strong><small>${stats.period.loyaltyOrders || 0} pedido(s) com benefício no período${stats.period.loyaltyGiftOrders ? ` · ${stats.period.loyaltyGiftOrders} com brinde` : ""}</small></div>
         <div class="stat-card"><span>Promoções (combos e descontos)</span><strong>${centsMoney(stats.period.promotionDiscountCents || 0)}</strong><small>${stats.period.promotionOrders || 0} pedido(s) com promoção no período · custo da loja</small></div>
       </div>
+      ${commercialHtml(stats)}
       ${salesInsights(stats)}
       <div class="panel"><div class="panel-head"><h2>Por forma de pagamento · retirada x entrega</h2></div>
         ${paymentReportHtml(stats.period)}</div>
@@ -4654,12 +4670,12 @@ async function refreshRealData(poll = false) {
     dash.statsAt = Date.now();
     dash.statsRefreshing = true;
     callShop("dashboard",{days:dash.statsDays}).then(stats=>{
-      if (dash !== owner || request !== refreshSequence) return;
+      if (dash !== owner || request !== refreshSequence || stats.period.days !== dash.statsDays) return;
       dash.stats = stats;
       renderSection("visao"); renderSection("relatorios");
     }).catch(()=>{}).finally(()=>{owner.statsRefreshing=false;});
   }
-  if (!poll && statsResult.status === "fulfilled") dash.stats = statsResult.value;
+  if (!poll && statsResult.status === "fulfilled" && statsResult.value.period.days === dash.statsDays) dash.stats = statsResult.value;
   renderDashNav(); renderDashboardStoreButton(); renderSection("pedidos");
   if (!poll) { renderSection("visao"); renderSection("relatorios"); }
   return ordersResult.status === "fulfilled";
@@ -5407,17 +5423,19 @@ const dashActions = {
   },
   "customers-refresh": async () => { await loadCustomers(); },
   "report-days": async (btn) => {
-    dash.statsDays = +btn.dataset.days;
-    if (isDemoDash()) {
-      dash.stats = demoStats(dash.statsDays);
-      renderSection("relatorios"); renderSection("visao");
-      return;
-    }
-    btn.disabled = true;
+    const owner = dash;
+    const days = +btn.dataset.days;
+    const request = owner.reportRequest = Symbol();
     try {
-      dash.stats = await callShop("dashboard", { days: dash.statsDays });
+      const stats = isDemoDash() ? demoStats(days) : await callShop("dashboard", { days });
+      if (owner !== dash || request !== owner.reportRequest) return;
+      if (stats.period.days !== days) throw new Error("Período diferente do solicitado.");
+      dash.statsDays = days;
+      dash.stats = stats;
       renderSection("relatorios"); renderSection("visao");
-    } catch (error) { dashError(error, "Relatório indisponível agora."); btn.disabled = false; }
+    } catch (error) {
+      if (owner === dash && request === owner.reportRequest) dashError(error, "Relatório indisponível agora.");
+    }
   },
 };
 
