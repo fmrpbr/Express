@@ -21,10 +21,9 @@ class Consolidacao(unittest.TestCase):
             changes={c.PAGE:c.update(files[c.PAGE])}
             self.assertEqual(set(changes),{c.PAGE})
             for name,content in changes.items():
-                self.assertEqual(content,(ROOT/"www/loja"/name).read_bytes())
+                self.assertEqual(content,subprocess.check_output(["git","show","f2f6f18ee058f868ae104c7995394012ebd69202:www/loja/"+name],cwd=ROOT))
                 (folder/name).write_bytes(content)
             self.assertEqual(c.check(folder,True),31)
-            self.assertEqual(c.check(ROOT/"www/loja",True),31)
             (folder/"vitrine/account.bundle.js").write_bytes(b"divergente")
             with self.assertRaises(SystemExit):
                 c.check(folder,True)

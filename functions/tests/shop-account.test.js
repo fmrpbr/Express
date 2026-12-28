@@ -251,3 +251,22 @@ test("atualizar consentimento, trocar senha, sair e apagar conta", async () => {
   assert.equal(deleted.deleted, true);
   assert.deepEqual(data.shopCustomerAccounts, {});
 });
+
+test("saída revoga todas as sessões deste aparelho e mantém a outra sessão e o cadastro",async()=>{
+  const {account}=setup();
+  const initial=await account(null,registerInput());
+  const login=deviceId=>account(null,{operation:"login",phone:PHONE,password:"senha-forte-1",deviceId});
+  const second=await login(DEVICE);
+  const challenge=await login(DEVICE2);
+  const other=await account(smsAuth(),{operation:"confirmSmsLogin",phone:PHONE,
+    deviceId:DEVICE2,challenge:challenge.challenge});
+  const session=(accountToken,deviceId)=>account(null,{operation:"session",accountToken,deviceId});
+  await assert.rejects(session(initial.accountToken,undefined),/Aparelho inválido/);
+  await assert.rejects(session(initial.accountToken,DEVICE2),/Sessão expirada/);
+  await account(null,{operation:"logout",deviceId:DEVICE,accountToken:second.accountToken});
+  for(const token of [initial.accountToken,second.accountToken])
+    await assert.rejects(session(token,DEVICE),/Sessão expirada/);
+  const remaining=await session(other.accountToken,DEVICE2);
+  assert.equal(remaining.account.name,initial.account.name);
+  assert.deepEqual(remaining.account.addresses,initial.account.addresses);
+});

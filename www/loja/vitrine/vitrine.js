@@ -16,9 +16,12 @@ async function callShop(action, input = {}) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ data: { action, input } }),
+    ...(action==="customerAccount" && input.operation==="logout" && window.AbortSignal?.timeout
+      ? {signal:AbortSignal.timeout(8000)} : {}),
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || j.error) throw new Error(j.error?.message || "indisponível agora");
+  if (!r.ok || j.error) throw Object.assign(new Error(j.error?.message || "indisponível agora"),
+    {code:String(j.error?.status || "").toLowerCase().replaceAll("_","-")});
   return j.result;
 }
 
@@ -308,22 +311,12 @@ function deviceTokens() {
  * reconhecido, recuperação de senha e reivindicação de cadastro
  * rápido já existente. Sem conta Google. */
 const ACCOUNT_TOKEN_KEY = "express-delivery-conta-cliente";
-const DEVICE_ID_KEY = "express-delivery-aparelho-id";
+
 let accountProfile = null;
 let legacyProfile = null;
 let accountSmsContext = null;
-function accountDeviceId() {
-  try {
-    let id = localStorage.getItem(DEVICE_ID_KEY);
-    if (!id) {
-      id = window.crypto?.randomUUID
-        ? window.crypto.randomUUID()
-        : `device-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;
-      localStorage.setItem(DEVICE_ID_KEY, id);
-    }
-    return id;
-  } catch { return "aparelho-sem-storage-1"; }
-}
+function accountDeviceId() { return window.DeliverySession.deviceId(); }
+
 function accountToken() {
   try { return localStorage.getItem(ACCOUNT_TOKEN_KEY) || ""; }
   catch { return ""; }
@@ -377,8 +370,11 @@ async function loadAccountProfile() {
     }
     accountProfile = result.account;
     return accountProfile;
-  } catch {
-    try { localStorage.removeItem(ACCOUNT_TOKEN_KEY); } catch { /* ok */ }
+  } catch (error) {
+    if (error.code==="unauthenticated" && accountToken()===token) {
+      window.DeliverySession.clear();
+      if (!accountToken()) location.replace("./?aba=perfil");
+    }
     accountProfile = null;
     return null;
   }
@@ -440,7 +436,8 @@ async function renderAccount(legacy = null) {
         <p>Ao tocar em <strong>Aceitar e criar senha</strong>, sua senha fica vinculada ao celular já cadastrado e vale para todas as lojas, com os mesmos consentimentos do Meu perfil. Você pode alterar consentimentos, trocar a senha ou apagar a conta aqui.</p>
       </details>
       <button class="btn" type="submit">Aceitar e criar senha</button>
-    </form>`;
+    </form>
+    <button type="button" id="account-logout" class="btn-soft">Remover acesso deste navegador</button>`;
       return null;
     }
     legacyProfile = null;
@@ -1151,8 +1148,8 @@ document.addEventListener("click", async (e) => {
           localStorage.removeItem(CHOICE_PREFIX + slug);
         }
       } catch { /* ok */ }
-      profilesLoaded = null;
-      renderPerfil();
+      window.DeliverySession.clear();
+      location.replace("./?aba=perfil");
     } catch (error) { window.alert(error.message || "Não foi possível apagar agora."); }
     return;
   }
@@ -1355,16 +1352,23 @@ document.addEventListener("click", async (e) => {
   }
   if (e.target.closest("#account-gps")) { useAccountLocation(); return; }
   if (e.target.closest("#account-logout")) {
+    const button = e.target.closest("#account-logout");
+    const token = accountToken();
+    if (!token && !confirm("Remover os acessos locais, sacolas e favoritos deste navegador? Para voltar ao cadastro antigo, pode ser preciso confirmar seu celular por SMS.")) return;
+    button.disabled = true;
+    let confirmed = false;
     try {
-      await callAccount("logout", {
-        accountToken: accountToken(), deviceId: accountDeviceId(),
-      });
-    } catch { /* sessão local é removida de qualquer forma */ }
-    try { localStorage.removeItem(ACCOUNT_TOKEN_KEY); } catch { /* ok */ }
-    accountProfile = null;
-    accountStatus("Você saiu da conta neste aparelho.");
-    await renderPerfil();
-    accountStatus("Você saiu da conta neste aparelho.");
+      const result = token ? await callAccount("logout", {
+        accountToken:token, deviceId:accountDeviceId()
+      }) : {loggedOut:true};
+      confirmed = result.loggedOut === true;
+    } catch { /* Encerrar localmente mesmo sem rede. */ }
+    if (accountToken() === token) {
+      const cleared = window.DeliverySession.clear();
+      if (!cleared) window.alert("Limpeza local incompleta. Feche o navegador e confira os dados do site.");
+      else if (!confirmed) window.alert("Saída local concluída. A revogação no servidor não foi confirmada.");
+    }
+    location.replace("./?aba=perfil");
     return;
   }
   if (e.target.closest("#account-sms-send")) {
@@ -1527,3 +1531,5 @@ $("account-register-form")?.addEventListener("input", (e) => {
 const aba = new URLSearchParams(location.search).get("aba");
 if (aba === "perfil" || aba === "pedidos" || aba === "lojas") showView(aba);
 load();
+
+window.DeliverySession.watch(()=>location.replace("./?aba=perfil"));
