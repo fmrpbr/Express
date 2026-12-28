@@ -593,9 +593,9 @@
       S.paymentMethod = methods[0].method;
     }
     S.step = "payment";
-    ask("Como você quer pagar? Dinheiro na entrega/retirada, ou " +
-      "Pix/cartão pelo Mercado Pago da loja. A taxa de processamento " +
-      "do Mercado Pago, se houver, aparece no resumo.",
+    ask("Como você quer pagar? Confira as formas disponíveis da loja. " +
+      "O Pix manual exige conferência da loja; no Pix automático ou cartão " +
+      "a taxa do Mercado Pago, se houver, aparece no resumo.",
       [...methods.map((m) => ({
         label: `${m.label}${m.method === "cash" ? "" : " — pagar agora online"} · ${Chat.paymentFeeText(m)}`,
         primary: m.method === S.paymentMethod,
@@ -606,7 +606,7 @@
           else askConsents();
         },
       })), ...abortChips()],
-      "Dinheiro, Pix automático ou cartão online…");
+      "Escolha a forma de pagamento…");
   }
   function askChange() {
     S.step = "change";
@@ -746,7 +746,7 @@
       }
       S.step = "confirm";
       const c = S.customer;
-      const method = Chat.paymentMethodsOf(S.store)
+      const method = quote.payment || Chat.paymentMethodsOf(S.store)
         .find((m) => m.method === S.paymentMethod);
       const payLine = `Pagamento: ${method?.label || S.paymentMethod}` +
         (S.paymentMethod === "credit" ? ` em ${S.installments}x` : "") +
@@ -794,6 +794,7 @@
       addressMakePrimary: S.addressMakePrimary,
       consent: null,
     });
+    if (S.quote?.payment) sansId.expectedPaymentProvider = S.quote.payment.provider ?? null;
     S.lastRequest = Modo.requestIdFor(sansId, S.lastRequest,
       () => (bridge().newRequestId ? bridge().newRequestId() : `chat-${Date.now()}`));
     try {
@@ -860,7 +861,7 @@
   function showPix(order) {
     S.notice.awaitingPix = true;
     const automatico = order.pix.provider === "mercadopago";
-    bot(`Pague o Pix automático para a loja (${order.pix.receiverName}), ` +
+    bot(`Pague o Pix ${automatico ? "automático" : "manual"} para a loja (${order.pix.receiverName}), ` +
       `valor exato de ${Chat.money(order.pix.amountCents ?? order.totalCents)}. ` +
       "Confira o recebedor no seu banco antes de confirmar." +
       (automatico
@@ -868,7 +869,7 @@
           "comprovante: a confirmação é automática e eu aviso aqui " +
           "\u201cPagamento confirmado\u201d em segundos, com este chat aberto. " +
           "Se fechar a página, volte e toque em Acompanhar pedido."
-        : ""));
+        : "\nDepois de pagar, informe a loja e aguarde a conferência bancária. Seu aviso não confirma o pagamento nem libera o pedido."));
     const card = document.createElement("div");
     card.className = "chat-card";
     card.innerHTML = '<label>Pix copia-e-cola<input readonly></label>';
@@ -881,10 +882,10 @@
     copy.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(order.pix.brCode);
-        bot("Pix copiado ✓ Cole no app do seu banco e confira recebedor e valor. A confirmação é automática.");
+        bot("Pix copiado ✓ Cole no app do seu banco e confira recebedor e valor. " + (automatico ? "A confirmação é automática." : "A loja precisa conferir o crédito antes de liberar o pedido."));
       } catch {
         input.select();
-        bot("Selecione e copie o código acima e cole no app do seu banco. A confirmação é automática.");
+        bot("Selecione e copie o código acima e cole no app do seu banco. " + (automatico ? "A confirmação é automática." : "A loja precisa conferir o crédito antes de liberar o pedido."));
       }
     });
     card.appendChild(copy);
@@ -895,7 +896,7 @@
   function afterOrderChips(order, awaitingPix) {
     const chips = [];
     if (awaitingPix) {
-      chips.push({ label: "Já paguei · verificar", primary: true, onClick: reportPaid });
+      chips.push({ label: order?.pix?.provider === "manual" ? "Já paguei · avisar a loja" : "Já paguei · verificar", primary: true, onClick: reportPaid });
     }
     chips.push({ label: "Acompanhar pedido", onClick: () => refreshStatus() });
     if (order?.review?.canReview) {

@@ -81,7 +81,7 @@ function paymentSummary(st) {
   const parts = [];
   for (const m of methods) {
     const short = m.method === "cash" ? "Dinheiro"
-      : m.method === "pix" ? "Pix automático"
+      : m.method === "pix" ? (m.provider === "manual" ? "Pix manual" : "Pix automático")
       : m.method === "credit" ? "Cartão online" : "";
     if (short && !parts.includes(short)) parts.push(short);
   }

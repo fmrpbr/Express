@@ -344,13 +344,14 @@ test("saveStore sem areas descarta zona extinta e só marca áreas no save expl�
   } }), /sem tarifa vigente/);
 });
 
-test("savePix manual foi removido e dado antigo é preservado", async () => {
+test("chave antiga não ativa Pix manual e savePix exige confirmação explícita", async () => {
   const { data, shop } = setup();
   const auth = { uid: "loja1" };
   await assert.rejects(shop(auth, { action: "savePix", input: {
     key: "+55 (27) 99999-0000", receiverName: "Loja Exemplo", city: "Aracruz",
-  } }), /Pix manual foi removido/);
+  } }), /Confirme que a chave/);
   assert.equal(data.storefrontPix.loja1.key, PIX_KEY);
+  assert.equal((await shop(null, { action: "getStorefront", input: { slug:"loja-exemplo" } })).paymentMethods.find(m => m.method === "pix").provider,"mercadopago");
 });
 
 test("createOrder prices items and delivery on the server, ignoring browser prices", async () => {
@@ -1094,4 +1095,72 @@ test("shopPushStatus confere somente o cadastro da própria loja e retorna indic
   assert.equal((await shop({uid:"loja2"},request)).registered,false);
   request.input.deviceId="other";
   assert.equal((await shop({uid:"loja1"},request)).registered,false);
+});
+
+test("Pix manual opcional: chave confirmada, modalidade explícita, sem chamada Mercado Pago e liberação só pelo titular", async () => {
+  const { data, shop, mp } = setup();
+  const owner = { uid:"loja1" };
+  const action = (name,input={},auth=owner) => shop(auth,{action:name,input});
+  const keyInput = { key:"qa-pix@exemplo.invalid", receiverName:"Loja Exemplo", city:"Aracruz", confirmManualKey:true };
+  const paymentConfig = mode => ({ cash:{enabled:false}, pix:{enabled:true,mode,feePercentBps:99,feePayer:"store"}, credit:{enabled:true} });
+  const quoteInput = orderInput({ items:[{productId:"prod1",qty:4}] });
+  await assert.rejects(action("saveStore",{paymentConfig:paymentConfig("manual")}),/Confirme a chave/);
+  await assert.rejects(action("savePix",keyInput,{uid:"pendente"}));
+  const saved=await action("savePix",keyInput);
+  assert.equal(saved.configured,true);
+  assert.ok(saved.keyMasked !== keyInput.key);
+  let store=await action("getStorefront",{slug:"loja-exemplo"},null);
+  assert.equal(store.paymentMethods.find(m=>m.method==="pix").provider,"mercadopago");
+  const mpBefore=structuredClone(data.shopMercadoPago.loja1);
+  await action("saveStore",{paymentConfig:paymentConfig("manual")});
+  store=await action("getStorefront",{slug:"loja-exemplo"},null);
+  assert.equal(store.pixAutomatic,false);
+  assert.equal(store.pixConfigured,true);
+  assert.equal(store.paymentMethods.find(m=>m.method==="pix").provider,"manual");
+  assert.equal(store.paymentMethods.find(m=>m.method==="pix").automatic,false);
+  assert.equal(store.paymentMethods.find(m=>m.method==="credit").provider,"mercadopago");
+  assert.ok(!JSON.stringify(store).includes(keyInput.key));
+  const market=await action("marketplace",{},null);
+  assert.equal(market.stores.find(st=>st.slug==="loja-exemplo").paymentMethods.find(m=>m.method==="pix").provider,"manual");
+  assert.ok(!JSON.stringify(market).includes(keyInput.key));
+  const quote=await action("quoteCart",quoteInput,null);
+  assert.equal(quote.payment.provider,"manual");
+  assert.equal(quote.paymentFeeCents,0);
+  assert.equal(quote.storeFeeCostCents,0);
+  assert.equal(quote.totalCents,10700);
+  await assert.rejects(action("createOrder",{...quoteInput,expectedPaymentProvider:"mercadopago"},null),/forma de pagamento mudou/i);
+  const order=await action("createOrder",{...quoteInput,expectedPaymentProvider:"manual",expectedTotalCents:10700},null);
+  assert.equal(order.pix.provider,"manual");
+  assert.match(order.pix.brCode,/qa-pix@exemplo\.invalid/);
+  assert.equal(order.payment.provider,"manual");
+  assert.equal(order.status,"awaiting_payment");
+  assert.match(order.pixMessage,/conferência/);
+  assert.equal(mp.payments.size,0);
+  assert.deepEqual(data.shopMercadoPago.loja1,mpBefore);
+  const reported=await action("reportPaid",{code:order.code,phone:customer.phone},null);
+  assert.equal(reported.status,"awaiting_confirmation");
+  assert.match(reported.message,/conferir/);
+  await assert.rejects(action("markPreparing",{orderId:order.id}),/Confirme/);
+  await assert.rejects(action("markReady",{orderId:order.id}),/Confirme/);
+  await assert.rejects(action("confirmPix",{orderId:order.id}),/conferir/);
+  await assert.rejects(action("confirmPix",{orderId:order.id,receiptConfirmed:true},null));
+  await assert.rejects(action("confirmPix",{orderId:order.id,receiptConfirmed:true},{uid:"loja2"}),/não encontrado/);
+  assert.equal((await shop.mercadoPagoWebhook({type:"payment",data:{id:"999999999"}})).ignored,true);
+  assert.equal(data.shopOrders[order.id].status,"awaiting_confirmation");
+  const confirmed=await action("confirmPix",{orderId:order.id,receiptConfirmed:true});
+  assert.equal(confirmed.status,"confirmed");
+  assert.equal(confirmed.pixConfirmedBy,"loja1");
+  assert.equal(confirmed.payment.confirmedBy,"loja1");
+  assert.equal((await action("markPreparing",{orderId:order.id})).status,"preparing");
+  await action("saveStore",{paymentConfig:paymentConfig("automatic")});
+  const automaticQuote=await action("quoteCart",quoteInput,null);
+  assert.equal(automaticQuote.payment.provider,"mercadopago");
+  assert.equal(automaticQuote.totalCents,10700);
+  assert.equal(automaticQuote.paymentFeeCents,0);
+  assert.equal(automaticQuote.storeFeeCostCents,106);
+  const automaticOrder=await action("createOrder",{...quoteInput,requestId:"req-auto-after-manual",expectedPaymentProvider:"mercadopago"},null);
+  assert.equal(automaticOrder.pix.provider,"mercadopago");
+  assert.equal(mp.payments.size,1);
+  assert.equal(data.shopOrders[order.id].payment.provider,"manual");
+  await assert.rejects(action("confirmPix",{orderId:automaticOrder.id,receiptConfirmed:true}),/confirma sozinho/);
 });

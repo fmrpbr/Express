@@ -367,7 +367,7 @@ const defaultPaymentEntry = (enabled, method) => method === "cash"
       enabled, feePercentBps: 0, feeFixedCents: 0, feePayer: "store",
       releaseDays: method === "credit" ? 30 : 0,
       ...(method === "credit"
-        ? { maxInstallments: 1, installmentFeePercentBps: 0 } : {}),
+        ? { maxInstallments: 1, installmentFeePercentBps: 0 } : { mode: "automatic" }),
     };
 function validPaymentConfig(value) {
   const fallback = {
@@ -427,8 +427,12 @@ function validPaymentConfig(value) {
         ? "Prazo de liberação do cartão: na hora, 14 ou 30 dias."
         : "Pix automático libera na hora.",
       "invalid-argument");
+    const mode = raw.mode === undefined ? "automatic" : raw.mode;
+    if (method === "pix") fail(["automatic", "manual"].includes(mode),
+      "Escolha Pix automático ou Pix manual.", "invalid-argument");
     config[method] = {
       enabled: raw.enabled === true,
+      ...(method === "pix" ? { mode } : {}),
       feePercentBps,
       feeFixedCents: raw.feeFixedCents !== undefined
         ? intIn(raw.feeFixedCents, 0, MAX_TOTAL_CENTS,
@@ -450,7 +454,7 @@ function validPaymentConfig(value) {
     };
   }
   fail(Object.values(config).some(entry => entry.enabled),
-    "Ative Dinheiro, Pix automático ou cartão de crédito online.",
+    "Ative Dinheiro, Pix ou cartão de crédito online.",
     "invalid-argument");
   return config;
 }
@@ -465,6 +469,9 @@ function processingRateBps(entry, installments = 1) {
       Math.max(0, (installments || 1) - 1);
 }
 function paymentFeeText(entry, method, installments = 1) {
+  if (method === "pix" && entry?.mode === "manual") {
+    return "sem taxa de processamento da Express/Mercado Pago · consulte seu banco · conferência manual pela loja";
+  }
   if (method === "cash") {
     return "sem taxa de processamento · pagar em dinheiro na entrega ou retirada";
   }
@@ -487,25 +494,33 @@ function paymentFeeText(entry, method, installments = 1) {
     ? `taxa de processamento de ${parts.join(" + ")} absorvida pela loja · ${release}${installmentsText}`
     : `+ ${parts.join(" + ")} de taxa de processamento · ${release}${installmentsText}`;
 }
-// Lista pública/dashboard: Dinheiro (se a loja ligou) + Pix/cartão
-// somente com Mercado Pago ativo; cartão exige também Public Key.
-function paymentMethodsView(storefront, mercadoPago = null) {
+// Pix manual é opção explícita, não fallback automático. O token e a
+// configuração do Mercado Pago são preservados, inclusive para cartão.
+const isManualPix = entry => entry?.mode === "manual";
+const manualPixReady = pix => Boolean(pix?.manualReady === true && pix.key &&
+  pix.receiverName && pix.city);
+const manualPixEntry = entry => ({ ...entry, feePercentBps: 0, feeFixedCents: 0,
+  feePayer: "store", releaseDays: 0 });
+function paymentMethodsView(storefront, mercadoPago = null, manualReady = false) {
   const config = paymentConfigOf(storefront);
   const mpActive = Boolean(mercadoPago?.accessToken &&
     mercadoPago.enabled !== false);
   return Object.keys(PAYMENT_METHODS)
     .filter(method => config[method].enabled &&
-      (method === "cash" || (mpActive &&
-        (method !== "credit" || mercadoPago?.publicKey))))
-    .map(method => ({
-      method, label: PAYMENT_METHODS[method], enabled: true,
-      automatic: method !== "cash",
-      provider: method === "cash" ? null : "mercadopago",
-      ...config[method],
-      feeText: paymentFeeText(config[method], method),
-      onDelivery: method === "cash",
-    }));
+      (method === "cash" || (method === "pix" && isManualPix(config.pix)
+        ? manualReady : mpActive && (method !== "credit" || mercadoPago?.publicKey))))
+    .map(method => {
+      const manual = method === "pix" && isManualPix(config.pix);
+      const entry = manual ? manualPixEntry(config.pix) : config[method];
+      return { method, label: manual ? "Pix manual" : PAYMENT_METHODS[method],
+        ...entry, enabled: true, automatic: method !== "cash" && !manual,
+        provider: method === "cash" ? null : manual ? "manual" : "mercadopago",
+        feeText: paymentFeeText(entry, method),
+        onDelivery: method === "cash" };
+    });
 }
+const pixConfiguredOf = (storefront, mp, manualReady) =>
+  paymentMethodsView(storefront, mp, manualReady).some(m => m.method === "pix");
 // Taxa de processamento sobre a base (produtos - descontos + entrega
 // cobrada do cliente). Repasse ao cliente usa gross-up do percentual:
 // o Mercado Pago cobra sobre o total cobrado, então o acréscimo cobre
@@ -513,7 +528,7 @@ function paymentMethodsView(storefront, mercadoPago = null) {
 // o custo estimado é percentual sobre a base + fixa. Nunca reduz o
 // motoboy/piso.
 function paymentFeeFor(entry, baseCents, installments = 1, method = "") {
-  if (method === "cash") {
+  if (method === "cash" || (method === "pix" && isManualPix(entry))) {
     return { feeCents: 0, storeFeeCostCents: 0, rateBps: 0 };
   }
   const rateBps = processingRateBps(entry, installments);
@@ -547,7 +562,7 @@ function validFulfillment(value) {
 function validPaymentMethod(value) {
   const method = text(value, 20).toLowerCase() || "pix";
   fail(Object.hasOwn(PAYMENT_METHODS, method),
-    "Formas de pagamento: Dinheiro, Pix automático ou cartão de " +
+    "Formas de pagamento: Dinheiro, Pix ou cartão de " +
     "crédito online pelo Mercado Pago da loja.", "invalid-argument");
   return method;
 }
@@ -692,12 +707,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     { fetchImpl: imageOptions.mercadoPagoFetch || null });
   const mpNotificationUrl = imageOptions.mpNotificationUrl ||
     "https://southamerica-east1-express-entregas-2-testes.cloudfunctions.net/mercadoPagoWebhook";
-  // Pagamento novo só automático: Mercado Pago conectado e ativo.
-  // Chave Pix manual antiga fica preservada no banco, mas não habilita
-  // checkout nem pedido novo.
+  // Mercado Pago continua automático quando selecionado; o Pix manual
+  // exige chave confirmada e escolha explícita pelo lojista.
   const mpActiveOf = mp =>
     Boolean(mp?.accessToken && mp.enabled !== false);
-  const pixAvailable = (pix, mp) => mpActiveOf(mp);
   const mpView = mp => mp?.accessToken ? {
     connected: true, enabled: mp.enabled !== false,
     nickname: mp.nickname || "", emailMasked: mp.emailMasked || "",
@@ -1050,7 +1063,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         (order.paymentFeeCents
           ? ` (${brl(order.paymentFeeCents)} no total)` : "")
       : payment.method === "pix"
-        ? (order.paymentFeeCents
+        ? (payment.provider === "manual" ? "\nPagamento: Pix manual; pedido liberado somente após conferência pela loja." : "") + (order.paymentFeeCents
             ? `\nTaxa de pagamento (Pix): ${brl(order.paymentFeeCents)}` : "")
         : `\nPagamento: ${payment.label || paymentLabelOf(payment.method)} ${pickup ? "na retirada" : "na entrega"}` +
           (order.paymentFeeCents
@@ -1074,16 +1087,18 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       `\nTotal: ${brl(order.totalCents)}${scheduled}`;
     const pixMessage = payment.method === "pix" &&
         AWAITING.includes(order.status) && order.pix?.brCode
-      ? `Pague o Pix automático para a loja (${order.pix.receiverName}), ` +
+      ? `Pague o Pix ${order.pix.provider === "manual" ? "manual" : "automático"} para a loja (${order.pix.receiverName}), ` +
         `valor exato de ${brl(order.totalCents)}. Pix copia-e-cola:\n` +
         `${order.pix.brCode}\nConfira o recebedor antes de pagar. ` +
-        "A confirmação é automática pelo Mercado Pago." +
+        (order.pix.provider === "manual"
+          ? "Informe quando pagar e aguarde a conferência bancária pela loja. O aviso não libera o preparo."
+          : "A confirmação é automática pelo Mercado Pago.") +
         (order.expiresAt ? ` Pague até ${dateTimeSP(order.expiresAt)}.` : "")
       : null;
     const delivery = order.delivery;
     const statusMessage =
       `Pedido ${order.code} (${order.storeName}): ` +
-      `${STATUS_MESSAGES[order.status] || "Pedido atualizado."}` +
+      `${statusMessageOf(order)}` +
       (order.scheduledFor && !["cancelled", "expired", "rejected"].includes(order.status)
         ? ` Agendado para ${dateTimeSP(order.scheduledFor)}.` : "") +
       (order.status === "completed" ? " Pedido retirado. Obrigado!"
@@ -1132,14 +1147,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       loyalty: loyalty.publicConfig(storefront),
       pickup: pickupOf(storefront),
       paymentConfig: paymentConfigOf(storefront),
-      paymentMethods: paymentMethodsView(storefront, mp),
-      pixConfigured: mpActiveOf(mp),
-      pixAutomatic: mpActiveOf(mp),
+      paymentMethods: paymentMethodsView(storefront, mp, manualPixReady(pix)),
+      pixConfigured: pixConfiguredOf(storefront, mp, manualPixReady(pix)),
+      pixAutomatic: pixConfiguredOf(storefront, mp, false) && !isManualPix(paymentConfigOf(storefront).pix),
       cardAutomatic: mpActiveOf(mp) && Boolean(mp?.publicKey),
       mercadoPagoPublicKey: mpActiveOf(mp) ? (mp?.publicKey || "") : "",
       scheduling: schedulingOf(storefront),
       acceptingOrders: open && !paused && areas.length > 0 &&
-        paymentMethodsView(storefront, mp).length > 0,
+        paymentMethodsView(storefront, mp, manualPixReady(pix)).length > 0,
       // Média só com avaliações reais; sem avaliação, count 0 e
       // average null (a página mostra "sem avaliações ainda").
       rating, recentReviews,
@@ -1201,7 +1216,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           category: st.category || "Loja", logoUrl: st.logoUrl || "",
           coverUrl: st.coverUrl || "", openNow: open, paused,
           acceptingOrders: open && !paused && areas.length > 0 &&
-            paymentMethodsView(st, mercadoPagoNode?.[uid]).length > 0,
+            paymentMethodsView(st, mercadoPagoNode?.[uid], st.pixManualReady === true).length > 0,
           prepMinutes: st.prepMinutes ?? null,
           minOrderCents: st.minOrderCents || 0,
           // Cliente: menor taxa já com desconto quando ele vale sem
@@ -1217,8 +1232,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           loyalty: loyalty.publicConfig(st),
           pickup: pickupOf(st),
           pickupEnabled: pickupOf(st).enabled,
-          paymentMethods: paymentMethodsView(st, mercadoPagoNode?.[uid])
-            .map(m => ({ method: m.method, label: m.label, feeText: m.feeText })),
+          paymentMethods: paymentMethodsView(st, mercadoPagoNode?.[uid], st.pixManualReady === true)
+            .map(m => ({ method: m.method, label: m.label, provider: m.provider, automatic: m.automatic, feeText: m.feeText })),
           freeDelivery: (discountConfig.type === "free" ||
               (discountConfig.type === "price" && discountConfig.value === 0)) &&
             !discountConfig.minOrderCents && areas.length > 0,
@@ -1269,6 +1284,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     cancelled: "Este pedido foi cancelado.",
     expired: "Este pedido expirou sem pagamento confirmado.",
   };
+
+  function statusMessageOf(order) {
+    if (order.pix?.provider === "manual") {
+      if (order.status === "awaiting_payment") return "Pedido recebido. Pague o Pix manual e aguarde a conferência da loja.";
+      if (order.status === "awaiting_confirmation") return "Pagamento informado. A loja precisa conferir o recebimento no banco antes de liberar o pedido.";
+    }
+    return STATUS_MESSAGES[order.status] || "Pedido atualizado.";
+  }
 
   const TRACKING_BASE_URL = "https://www.expressentregas.com.br/rastreio/";
   const trackingUrlOf = delivery =>
@@ -1399,9 +1422,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           `${order.fulfillment === "pickup" ? "na retirada" : "na entrega"}.`
         : order.payment?.method === "credit"
           ? "Pedido recebido. Conclua o cartão online para confirmar."
-          : "Pedido recebido. Pague o Pix automático para confirmar.",
-      payment_reported: "Pagamento em conferência automática.",
-      pix_confirmed: "Pagamento confirmado automaticamente. Seu pedido foi aceito.",
+          : order.pix?.provider === "manual" ? "Pedido recebido. Pague o Pix manual e aguarde a conferência da loja."
+            : "Pedido recebido. Pague o Pix automático para confirmar.",
+      payment_reported: order.pix?.provider === "manual" ? "Pagamento informado. Aguarde a loja verificar o banco." : "Pagamento em conferência automática.",
+      pix_confirmed: order.pix?.provider === "manual" ? "Pagamento conferido pela loja. Seu pedido foi aceito." : "Pagamento confirmado automaticamente. Seu pedido foi aceito.",
       confirmed: "Pedido confirmado pela loja. Seu pedido foi aceito.",
       completed: "Pedido retirado. Obrigado!",
       preparing: "A loja está preparando seu pedido.",
@@ -1640,13 +1664,15 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       id: order.id,
       code: order.code, status: order.status, pixStatus: order.pixStatus,
       message: order.scheduledFor && AWAITING.includes(order.status)
-        ? "Pedido agendado recebido. Conclua o pagamento automático para confirmar o horário."
+        ? (order.pix?.provider === "manual"
+          ? "Pedido agendado recebido. Aguarde a conferência bancária da loja para confirmar o horário."
+          : "Pedido agendado recebido. Conclua o pagamento automático para confirmar o horário.")
         : order.scheduledFor && order.payment?.method === "cash"
           ? "Pedido agendado confirmado. Pague em dinheiro na " +
             (order.fulfillment === "pickup" ? "retirada." : "entrega.")
         : order.fulfillment === "pickup" && order.status === "ready"
           ? "Pedido pronto para retirada no local."
-          : (STATUS_MESSAGES[order.status] || "Pedido atualizado."),
+          : statusMessageOf(order),
       fulfillment: order.fulfillment || "delivery",
       pickupInstructions: order.pickupInstructions || "",
       payment: order.payment || { method: "pix", label: "Pix",
@@ -1863,6 +1889,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const { value } = await transact(`shopOrders/${orderId}`, current => {
       if (!current) return undefined;
       const method = current.payment?.method || "pix";
+      if (current.payment?.provider !== "mercadopago" && current.pix?.provider !== "mercadopago") {
+        outcome = { applied: false, approved: false, mismatch: true };
+        return undefined;
+      }
       const expectedReference = current.id;
       const installmentsOk = method !== "credit" ||
         !payment.installments ||
@@ -2194,7 +2224,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       fail(pickupOf(storefront).enabled,
         "Esta loja não oferece retirada no local.", "failed-precondition");
     }
-    const paymentEntry = paymentConfigOf(storefront)[paymentMethod];
+    const configuredPayment = paymentConfigOf(storefront)[paymentMethod];
+    const manual = paymentMethod === "pix" && isManualPix(configuredPayment);
+    const paymentEntry = manual ? manualPixEntry(configuredPayment) : configuredPayment;
     fail(paymentEntry?.enabled,
       `Esta loja não aceita ${PAYMENT_METHODS[paymentMethod]} neste pedido.`,
       "failed-precondition");
@@ -2496,7 +2528,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       deliveryAdjustmentCents: deliveryAdjustment,
       deliveryDiscount: discountConfig, totalCents,
       fulfillment, pickup: pickupOf(storefront),
-      paymentMethod, paymentLabel: PAYMENT_METHODS[paymentMethod],
+      paymentMethod, paymentLabel: manual ? "Pix manual" : PAYMENT_METHODS[paymentMethod],
       installments, paymentEntry, returnPricing,
       paymentBaseCents,
       processingRateBps: paymentFee.rateBps,
@@ -2569,11 +2601,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     });
     const changeForCents = validChangeFor(
       input, paymentMethod, priced.totalCents);
-    const mp = await read(`shopMercadoPago/${storeUid}`);
+    const [mp, pix] = await Promise.all([read(`shopMercadoPago/${storeUid}`), read(`storefrontPix/${storeUid}`)]);
+    const manual = paymentMethod === "pix" && isManualPix(priced.paymentEntry);
     const open = openNow(storefront, now);
     const paused = storefront.paused === true || Number(storefront.pauseUntil) > now;
     const warnings = [];
-    if (paymentMethod !== "cash" && !mpActiveOf(mp)) {
+    if (manual && !manualPixReady(pix)) {
+      warnings.push("A loja ainda não confirmou a chave de recebimento do Pix manual.");
+    } else if (!manual && paymentMethod !== "cash" && !mpActiveOf(mp)) {
       warnings.push("A loja ainda não conectou o Mercado Pago para " +
         "receber Pix/cartão automático.");
     } else if (paymentMethod === "credit" && !mp.publicKey) {
@@ -2683,23 +2718,23 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           ? changeForCents - priced.totalCents : 0,
         collectBy: paymentMethod === "cash"
           ? (fulfillment === "pickup" ? "store" : "courier")
-          : "mercadopago",
-        provider: paymentMethod === "cash" ? null : "mercadopago",
-        automatic: paymentMethod !== "cash",
+          : manual ? "pix" : "mercadopago",
+        provider: paymentMethod === "cash" ? null : manual ? "manual" : "mercadopago",
+        automatic: paymentMethod !== "cash" && !manual,
         collectAmountCents: paymentMethod === "cash"
           ? priced.totalCents : 0,
         status: paymentMethod === "cash" ? "pending_on_delivery" : "pending",
       },
-      paymentMethods: paymentMethodsView(storefront, mp),
+      paymentMethods: paymentMethodsView(storefront, mp, manualPixReady(pix)),
       totalCents: priced.totalCents, scheduledFor,
       minOrderCents, belowMinOrderCents,
-      openNow: open, paused, pixConfigured: mpActiveOf(mp),
+      openNow: open, paused, pixConfigured: pixConfiguredOf(storefront, mp, manualPixReady(pix)),
       areas: priced.areas, canOrder, warnings,
       summaryMessage,
       confirmationMessage: canOrder
         ? `${summaryMessage}\nPosso confirmar o pedido assim? ` +
           "Responda \"sim\" que eu crio o pedido" +
-          (paymentMethod === "pix" ? " e te passo o Pix automático da loja"
+          (paymentMethod === "pix" ? (manual ? " e te passo o Pix manual; a loja precisa conferir o recebimento" : " e te passo o Pix automático da loja")
             : paymentMethod === "credit" ? " e te passo o pagamento seguro do cartão"
             : " para pagar em dinheiro na " +
               (fulfillment === "pickup" ? "retirada" : "entrega")) +
@@ -2816,9 +2851,15 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         "A loja pausou os pedidos no momento.", "failed-precondition");
       fail(openNow(storefront, now), "A loja está fechada neste horário.", "failed-precondition");
     }
-    const mp = await read(`shopMercadoPago/${storeUid}`);
+    const [mp, staticPix] = await Promise.all([read(`shopMercadoPago/${storeUid}`), read(`storefrontPix/${storeUid}`)]);
+    const manual = paymentMethod === "pix" && isManualPix(paymentConfigOf(storefront).pix);
+    const provider = paymentMethod === "cash" ? null : manual ? "manual" : "mercadopago";
+    fail(input.expectedPaymentProvider === undefined || input.expectedPaymentProvider === provider,
+      "A forma de pagamento mudou. Confira a nova cotação antes de confirmar.", "failed-precondition");
+    fail(!manual || manualPixReady(staticPix),
+      "A loja ainda não confirmou a chave do Pix manual.", "failed-precondition");
     const mpActive = mpActiveOf(mp);
-    fail(paymentMethod === "cash" || mpActive,
+    fail(manual || paymentMethod === "cash" || mpActive,
       "A loja ainda não conectou o Mercado Pago para receber " +
       "Pix/cartão automático.", "failed-precondition");
     if (paymentMethod === "credit") {
@@ -2882,7 +2923,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const txid = `EXP${code}`;
     let brCode = null;
     let pixCharge = null;
-    if (paymentMethod === "pix") {
+    if (manual) {
+      try { brCode = buildPixBrCode({ key: staticPix.key,
+        receiverName: staticPix.receiverName, city: staticPix.city, amountCents: totalCents, txid }); }
+      catch (_) { throw new ShopError("failed-precondition", "Chave ou dados do Pix manual inválidos. Fale com a loja."); }
+    } else if (paymentMethod === "pix") {
       try {
         pixCharge = await mercadoPago.createPixPayment(mp.accessToken, {
           orderId, code, amountCents: totalCents,
@@ -2903,7 +2948,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     }
     const onDeliveryPayment = paymentMethod === "cash";
     const payment = {
-      method: paymentMethod, label: PAYMENT_METHODS[paymentMethod],
+      method: paymentMethod, label: priced.paymentLabel,
       returnPricing: priced.returnPricing,
       feeCents: paymentFeeCents,
       processingFeeCents: priced.processingFeeCents,
@@ -2923,9 +2968,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       changeCents: changeForCents ? changeForCents - totalCents : 0,
       collectBy: onDeliveryPayment
         ? (fulfillment === "pickup" ? "store" : "courier")
-        : "mercadopago",
-      provider: onDeliveryPayment ? null : "mercadopago",
-      automatic: !onDeliveryPayment,
+        : manual ? "pix" : "mercadopago",
+      provider,
+      automatic: !onDeliveryPayment && !manual,
       collectAmountCents: onDeliveryPayment ? totalCents : 0,
       status: onDeliveryPayment ? "pending_on_delivery" : "pending",
     };
@@ -2969,10 +3014,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       confirmedAt: onDeliveryPayment ? now : null,
       pixStatus: onDeliveryPayment ? "on_delivery" : "pending",
       pix: paymentMethod === "pix"
-        ? { brCode, receiverName: storefront.name,
+        ? (manual ? { brCode, receiverName: staticPix.receiverName,
+            txid, amountCents: totalCents, provider: "manual",
+            keyConfirmedAt: staticPix.updatedAt || now }
+          : { brCode, receiverName: storefront.name,
             txid, amountCents: totalCents, provider: "mercadopago",
             paymentId: pixCharge.paymentId,
-            ticketUrl: pixCharge.ticketUrl, mpStatus: pixCharge.status }
+            ticketUrl: pixCharge.ticketUrl, mpStatus: pixCharge.status })
         : null,
       card: paymentMethod === "credit"
         ? { provider: "mercadopago", publicKey: mp.publicKey,
@@ -3177,10 +3225,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         loyalty: loyalty.publicConfig(storefront),
         pickup: pickupOf(storefront),
         paymentConfig: paymentConfigOf(storefront),
-        paymentMethods: paymentMethodsView(storefront, mp),
+        paymentMethods: paymentMethodsView(storefront, mp, manualPixReady(pix)),
       } : null,
       mercadoPago: mpView(mp),
-      pix: { configured: false, automaticOnly: false,
+      pix: { configured: manualPixReady(pix), automaticOnly: false,
         legacyConfigured: Boolean(pix?.key),
         keyMasked: pix?.key ? maskPixKey(pix.key) : "",
         receiverName: pix?.receiverName || "", city: pix?.city || "",
@@ -3265,7 +3313,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       pickup: input.pickup !== undefined
         ? validPickupConfig(input.pickup) : pickupOf(existing),
       paymentConfig: input.paymentConfig !== undefined
-        ? validPaymentConfig(input.paymentConfig)
+        ? validPaymentConfig(existing?.paymentConfig?.pix?.mode === "manual" && input.paymentConfig?.pix?.mode === undefined && input.paymentConfig && typeof input.paymentConfig === "object" && !Array.isArray(input.paymentConfig)
+          ? { ...input.paymentConfig, pix: { ...input.paymentConfig.pix, mode: "manual" } }
+          : input.paymentConfig)
         : paymentConfigOf(existing),
       loyalty: input.loyalty !== undefined
         ? loyalty.validConfig(input.loyalty, existing?.loyalty, now)
@@ -3282,6 +3332,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         ? intIn(input.scheduleMaxDays, 1, 30, "Janela do agendamento")
         : (existing?.scheduleMaxDays ?? 7),
     };
+    if (input.paymentConfig !== undefined && editable.paymentConfig.pix.enabled && isManualPix(editable.paymentConfig.pix)) {
+      fail(manualPixReady(await read(`storefrontPix/${uid}`)),
+        "Confirme a chave bancária do Pix manual antes de ativar o modo manual.", "failed-precondition");
+    }
     const claim = await transact(`shopSlugs/${slug}`,
       current => (current === null || current === uid ? uid : undefined));
     fail(claim.value === uid, "Este endereço de loja já está em uso. Escolha outro.",
@@ -3399,7 +3453,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         pixKeyMasked: pix?.key ? maskPixKey(pix.key) : "",
         rating: reviews.summaryView(ratingSummaries[storeUid]),
         areasCount: Array.isArray(storefront.areas) ? storefront.areas.length : 0,
-        pixConfigured: mpActiveOf(mp),
+        pixConfigured: pixConfiguredOf(storefront, mp, manualPixReady(pix)),
         mercadoPagoConnected: Boolean(mp?.accessToken),
         cardReady: mpActiveOf(mp) && Boolean(mp?.publicKey),
         hoursConfigured: Boolean(storefront.hours &&
@@ -3542,11 +3596,25 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       "invalid-argument");
   }
 
-  async function savePix(auth) {
-    await approvedStore(auth);
-    throw new ShopError("failed-precondition",
-      "Pix manual foi removido. Conecte o Mercado Pago para Pix e " +
-      "cartão automáticos.");
+  async function savePix(auth, input = {}) {
+    const { uid } = await approvedStore(auth);
+    fail(input.confirmManualKey === true,
+      "Confirme que a chave pertence à conta bancária que recebe os pedidos da loja.",
+      "failed-precondition");
+    fail(await read(`storefronts/${uid}`), "Monte sua loja antes de configurar o Pix manual.");
+    const pix = {
+      key: validPixKey(input.key), receiverName: text(input.receiverName, 120, true),
+      city: text(input.city, 80, true), manualReady: true,
+      updatedAt: clock(), updatedBy: uid,
+    };
+    try { buildPixBrCode({ ...pix, amountCents: 100, txid: "TESTE" }); }
+    catch (_) { throw new ShopError("invalid-argument", "Confira chave, nome e cidade do recebedor do Pix."); }
+    await db.ref().update({
+      [`storefrontPix/${uid}`]: pix,
+      [`storefronts/${uid}/pixManualReady`]: true,
+    });
+    return { configured: true, keyMasked: maskPixKey(pix.key),
+      receiverName: pix.receiverName, city: pix.city };
   }
 
   async function setPaused(auth, input = {}) {
@@ -3777,6 +3845,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         "não confirme manualmente.");
       fail(!current.payment || current.payment.method === "pix",
         "Este pedido antigo é pago na entrega/retirada; confirme o recebimento ao entregar/retirar.");
+      if (current.pix?.provider === "manual") {
+        fail(!auth[staffActor] && input.receiptConfirmed === true,
+          "O lojista titular deve conferir o valor na conta bancária e confirmar o recebimento.",
+          "failed-precondition");
+      }
       if (["confirmed", "preparing", "ready", "dispatched"].includes(current.status)) return undefined;
       fail(AWAITING.includes(current.status),
         current.status === "expired"
@@ -3785,7 +3858,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       return { ...current, status: "confirmed", pixStatus: "confirmed",
         confirmedAt: now,
         payment: current.payment
-          ? { ...current.payment, status: "confirmed" } : current.payment,
+          ? { ...current.payment, status: "confirmed",
+              ...(current.pix?.provider === "manual" ? {confirmedAt: now, confirmedBy: uid} : {}) } : current.payment,
         pixConfirmedAt: now, pixConfirmedBy: uid, expiresAt: null };
     });
     return ownerOrderView(order);
