@@ -100,7 +100,7 @@ test('Delivery: exemplo de tarifa, ativação explícita e confirmação de Pix 
   const confirm=ticket.getByRole('button',{name:'Confirmar recebimento no banco'});
   await expect(confirm).toBeVisible();
   // Simulação explícita de conferência do titular; nenhum dinheiro real.
-  dash.once('dialog',async dialog=>{expect(dialog.message()).toContain('R$ 25,00');await dialog.accept();});
+  dash.once('dialog',async dialog=>{expect(dialog.message()).toMatch(/R\$\s25,00/);await dialog.accept();});
   await confirm.click();
   await expect(ticket.locator('[data-order-action=markPreparing]')).toBeVisible();
   await expect.poll(async()=>(await orders())[0].status).toBe('confirmed');
