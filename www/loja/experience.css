@@ -604,3 +604,134 @@ body:has(#merchant-links[open]) {overflow:hidden}
 .delivery-help li p {white-space:pre-wrap}
 .delivery-help [role=status]:empty {display:none}
 .admin-help {width:100%;grid-column:1/-1}
+
+/* Pedidos em grade/quadro (imagem aprovada por Fabio em 2026-12-28). */
+[data-panel=pedidos] .orders-top {display:grid;gap:10px;align-items:center;margin:6px 0 8px}
+[data-panel=pedidos] .orders-heading h2 {margin:0;font-size:clamp(1.5rem,3vw,2rem)}
+[data-panel=pedidos] .orders-heading p {margin:2px 0 0;color:var(--muted);font-size:.9rem}
+[data-panel=pedidos] .orders-store-chip {display:flex;align-items:center;gap:9px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:7px 12px 7px 7px;box-shadow:var(--shadow);min-width:0}
+[data-panel=pedidos] .orders-store-chip img {width:38px;height:38px;border-radius:10px;object-fit:cover;flex:none}
+[data-panel=pedidos] .orders-store-chip .order-avatar {width:38px;height:38px;font-size:.85rem}
+[data-panel=pedidos] .orders-store-chip strong {overflow-wrap:anywhere}
+[data-panel=pedidos] .orders-search {position:relative;display:block;margin:0}
+[data-panel=pedidos] .orders-search svg {position:absolute;left:16px;top:50%;transform:translateY(-50%);width:20px;height:20px;color:var(--muted);pointer-events:none}
+[data-panel=pedidos] .orders-search input {width:100%;min-height:52px;border:1px solid var(--line);border-radius:14px;background:#fff;padding:12px 16px 12px 46px;font-size:1rem;box-shadow:var(--shadow)}
+[data-panel=pedidos] .orders-head-actions {display:flex;gap:6px;align-items:center}
+[data-panel=pedidos] .orders-toolbar {display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:12px 0 14px}
+[data-panel=pedidos] .orders-pills {display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+[data-panel=pedidos] .orders-pill {display:inline-flex;align-items:center;gap:7px;min-height:42px;padding:8px 14px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--ink);font-weight:600;font-size:.9rem;cursor:pointer}
+[data-panel=pedidos] .orders-pill.active {background:#171618;border-color:#171618;color:#fff}
+[data-panel=pedidos] .orders-pill-count {background:#f1ece8;color:#45403c;border-radius:999px;min-width:24px;height:24px;display:inline-grid;place-items:center;padding:0 6px;font-size:.8rem;font-weight:800}
+[data-panel=pedidos] .orders-pill.active .orders-pill-count {background:#ffffff2b;color:#fff}
+[data-panel=pedidos] .desk-dot {width:9px;height:9px;border-radius:50%;flex:none;background:#9a958f}
+[data-panel=pedidos] .dot-pix {background:#f2b705}
+[data-panel=pedidos] .dot-confirmed {background:#7c4dff}
+[data-panel=pedidos] .dot-prep {background:#1a73e8}
+[data-panel=pedidos] .dot-ready {background:#159947}
+[data-panel=pedidos] .dot-trip {background:#e8710a}
+[data-panel=pedidos] .dot-scheduled {background:#00838f}
+[data-panel=pedidos] .dot-repasse {background:#c2185b}
+[data-panel=pedidos] .dot-active {background:#171618}
+[data-panel=pedidos] .orders-pill.active .dot-active {background:#fff}
+[data-panel=pedidos] .orders-view-toggle {display:inline-flex;background:#fff;border:1px solid var(--line);border-radius:14px;padding:4px;gap:4px;box-shadow:var(--shadow)}
+[data-panel=pedidos] .orders-view-toggle button {display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:8px 16px;border:0;border-radius:10px;background:transparent;color:var(--muted);font-weight:700;font-size:.92rem;cursor:pointer}
+[data-panel=pedidos] .orders-view-toggle button svg {width:18px;height:18px}
+[data-panel=pedidos] .orders-view-toggle button[aria-pressed=true] {background:#f4f1ee;color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+[data-panel=pedidos] :is(.orders-pill,.orders-view-toggle button,.desk-card-foot button,.desk-copy,.desk-close):focus-visible,
+[data-panel=pedidos] .orders-search input:focus-visible {outline:3px solid #f2b705;outline-offset:2px}
+[data-panel=pedidos] .desk-grid {display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
+[data-panel=pedidos] .desk-ticket {position:relative;padding:0;margin:0;background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);min-width:0;overflow:visible}
+[data-panel=pedidos] .desk-ticket.is-expanded {z-index:5;border-color:#e8a09a}
+[data-panel=pedidos] .desk-main {display:grid;gap:10px;padding:14px 16px}
+[data-panel=pedidos] .desk-card-head {display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+[data-panel=pedidos] .desk-code {display:inline-flex;align-items:center;gap:4px;min-width:0}
+[data-panel=pedidos] .desk-code strong {font-size:1.12rem;letter-spacing:-.02em;overflow-wrap:anywhere}
+[data-panel=pedidos] .desk-copy {display:grid;place-items:center;width:34px;height:34px;border:0;border-radius:9px;background:transparent;color:var(--muted);cursor:pointer;flex:none}
+[data-panel=pedidos] .desk-copy svg {width:17px;height:17px}
+[data-panel=pedidos] .desk-status-wrap {display:grid;justify-items:end;gap:3px;text-align:right}
+[data-panel=pedidos] .desk-status-wrap small {color:var(--muted);font-size:.78rem}
+[data-panel=pedidos] .order-customer {padding:0;border:0;gap:11px}
+[data-panel=pedidos] .order-avatar {width:44px;height:44px;font-size:.95rem}
+[data-panel=pedidos] .av-0 {background:#fde8d7;color:#9a4a00}
+[data-panel=pedidos] .av-1 {background:#e3ecfd;color:#174ea6}
+[data-panel=pedidos] .av-2 {background:#f3e5f5;color:#6a1b9a}
+[data-panel=pedidos] .av-3 {background:#e0f2e4;color:#146c2e}
+[data-panel=pedidos] .av-4 {background:#fde7ef;color:#a4133c}
+[data-panel=pedidos] .av-5 {background:#e0f2f1;color:#00695c}
+[data-panel=pedidos] .order-customer-text {flex:1}
+[data-panel=pedidos] .desk-phone {display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:#f4f1ee;color:#45403c;flex:none}
+[data-panel=pedidos] .desk-phone svg {width:19px;height:19px}
+[data-panel=pedidos] .desk-items {display:grid;gap:2px;background:#fdf6f3;border-left:3px solid #d81e26;border-radius:10px;padding:9px 12px;font-size:.9rem}
+[data-panel=pedidos] .desk-items small {color:var(--muted);font-weight:700}
+[data-panel=pedidos] .desk-items-more {color:var(--muted)}
+[data-panel=pedidos] .desk-total {display:flex;justify-content:space-between;align-items:baseline;gap:10px;border-top:1px solid #f0e9e4;padding-top:10px}
+[data-panel=pedidos] .desk-total span {color:var(--muted);font-size:.9rem}
+[data-panel=pedidos] .desk-total strong {font-size:1.3rem;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+[data-panel=pedidos] .desk-ticket .order-primary {width:100%;max-width:none;min-height:50px;margin:0;border-radius:12px;font-size:1rem}
+[data-panel=pedidos] .desk-ticket .order-primary:not(:disabled) {background:#d81e26;color:#fff;box-shadow:0 6px 16px #d81e2633}
+[data-panel=pedidos] .desk-ticket .order-primary-state {background:#f1ece8;color:#6b6560;border:0;font-weight:700;cursor:default}
+[data-panel=pedidos] .desk-card-foot {display:grid;grid-template-columns:1fr 1fr;border-top:1px solid #f0e9e4}
+[data-panel=pedidos] .desk-card-foot button {display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;border:0;background:transparent;color:#45403c;font-weight:600;font-size:.92rem;cursor:pointer}
+[data-panel=pedidos] .desk-card-foot button + button {border-left:1px solid #f0e9e4}
+[data-panel=pedidos] .desk-card-foot svg {width:18px;height:18px}
+[data-panel=pedidos] .desk-body {position:absolute;inset:0;z-index:6;overflow:auto;overscroll-behavior:contain;background:#fff;border-radius:18px;padding:14px 16px;margin:0;border-top:3px solid #d81e26;box-shadow:0 18px 44px #46230e33}
+[data-panel=pedidos] .desk-body-head {display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+[data-panel=pedidos] .desk-close {width:38px;height:38px;border:0;border-radius:50%;background:#f4f1ee;color:var(--ink);font-size:1.35rem;line-height:1;cursor:pointer;flex:none}
+[data-panel=pedidos] .desk-body .order-actions {display:grid;gap:8px;margin-top:12px}
+[data-panel=pedidos] .desk-body .order-actions button {min-height:46px}
+[data-panel=pedidos] .desk-board {display:grid;grid-auto-flow:column;grid-auto-columns:minmax(300px,340px);gap:14px;overflow-x:auto;padding-bottom:12px;align-items:start}
+[data-panel=pedidos] .desk-column {background:#f7f2ee;border:1px solid var(--line);border-radius:18px;padding:12px;min-width:0}
+[data-panel=pedidos] .desk-column > header {display:flex;align-items:center;gap:8px;margin:2px 2px 12px}
+[data-panel=pedidos] .desk-column > header h3 {margin:0;font-size:1rem}
+[data-panel=pedidos] .desk-column-count {margin-left:auto;background:#fff;border:1px solid var(--line);border-radius:999px;min-width:26px;height:26px;display:inline-grid;place-items:center;padding:0 7px;font-weight:800;font-size:.82rem}
+[data-panel=pedidos] .desk-column-cards {display:grid;gap:12px}
+[data-panel=pedidos] .desk-column-empty {color:var(--muted);font-size:.9rem;margin:4px 2px}
+@media(min-width:760px){
+  [data-panel=pedidos] .desk-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  [data-panel=pedidos] .orders-top {grid-template-columns:auto auto minmax(220px,1fr) auto}
+}
+@media(min-width:1100px){
+  #view-lojista:has([data-panel=pedidos]:not([hidden])) .dash-wrap {max-width:1520px}
+  #view-lojista .dash-nav {background:#fffdfb}
+  #view-lojista .dash-nav::before {content:"Express Delivery";color:#d81e26;font-size:1.25rem;font-weight:900;letter-spacing:-.03em;padding:8px 12px 4px;order:-2}
+  #view-lojista .dash-nav::after {content:"PAINEL DA LOJA";color:var(--muted);font-size:.7rem;font-weight:700;letter-spacing:.09em;padding:0 12px 14px;order:-1}
+  #view-lojista .dash-tab.active {background:#d81e26;color:#fff}
+  #view-lojista .dash-tab.active .count {background:#fff;color:#d81e26}
+}
+@media(min-width:1280px){
+  [data-panel=pedidos] .desk-grid {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:759px){
+  [data-panel=pedidos] .orders-top {grid-template-columns:minmax(0,1fr) auto}
+  [data-panel=pedidos] .orders-heading {grid-column:1}
+  [data-panel=pedidos] .orders-head-actions {grid-column:2;grid-row:1}
+  [data-panel=pedidos] .orders-store-chip {grid-column:1/-1}
+  [data-panel=pedidos] .orders-search {grid-column:1/-1}
+  [data-panel=pedidos] .orders-pills {flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;max-width:100%}
+  [data-panel=pedidos] .orders-pill {flex:none}
+  [data-panel=pedidos] .orders-toolbar {align-items:stretch}
+  [data-panel=pedidos] .orders-view-toggle {width:100%}
+  [data-panel=pedidos] .orders-view-toggle button {flex:1;justify-content:center}
+  [data-panel=pedidos] .desk-board {grid-auto-columns:minmax(86vw,340px)}
+}
+[data-panel=pedidos] .desk-grid .desk-ticket:has(.desk-body) {grid-column:auto}
+[data-panel=pedidos] .desk-code strong {font-size:1rem;white-space:nowrap;overflow-wrap:normal}
+[data-panel=pedidos] .desk-status-wrap .order-status {font-size:.76rem;padding:5px 10px;white-space:nowrap}
+[data-panel=pedidos] .orders-pill {padding:8px 11px;font-size:.86rem}
+[data-panel=pedidos] .orders-view-toggle {margin-left:auto}
+[data-panel=pedidos] .desk-board {grid-auto-columns:minmax(320px,350px)}
+[data-panel=pedidos] .desk-body .order-actions {position:sticky;bottom:-14px;background:#fff;padding:10px 0 14px;border-top:1px solid #f0e9e4}
+@media(min-width:1100px){
+  #view-lojista:has([data-panel=pedidos]:not([hidden])) .dash-app-head {background:#fff;color:var(--ink);border-bottom:1px solid var(--line);border-radius:0;padding:10px 4%}
+  #view-lojista:has([data-panel=pedidos]:not([hidden])) .dash-app-head :is(.dash-logo,.dash-wordmark,#dash-title,.dash-store-meta,.dash-eyebrow,.dash-subtitle) {display:none}
+  #view-lojista:has([data-panel=pedidos]:not([hidden])) .merchant-menu-open:not([hidden]) {background:#f4f1ee;color:var(--ink);border-color:var(--line)}
+  #view-lojista:has([data-panel=pedidos]:not([hidden])) .dash-head-actions {margin-left:auto}
+}
+[data-panel=pedidos] .desk-body {inset:0 0 auto 0;min-height:100%;max-height:min(82dvh,760px)}
+[data-panel=pedidos] .desk-body .order-actions {position:static}
+@media(min-width:1100px){
+  [data-panel=pedidos] .orders-top {grid-template-columns:minmax(190px,280px) auto minmax(300px,1fr) auto}
+}
+[data-panel=pedidos] .totals dd {white-space:nowrap}
+[data-panel=pedidos] .totals dt {min-width:0;overflow-wrap:anywhere}
+[data-panel=pedidos] .orders-search input {font-size:.95rem}
