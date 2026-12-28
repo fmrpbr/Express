@@ -11,7 +11,7 @@
 <link rel="icon" type="image/svg+xml" href="./express-delivery-logo.svg">
 <link rel="stylesheet" href="../login.css">
 <link rel="stylesheet" href="./loja.css?v=experience-3.0-alpha3">
-<link rel="stylesheet" href="./experience.css?v=5-central-menu-min-planos31-stock-fin-team-marketing-admin31-ops-watch-push">
+<link rel="stylesheet" href="./experience.css?v=5-central-menu-min-planos31-stock-fin-team-marketing-admin31-ops-watch-push-journey">
 </head>
 <body>
 <div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração · Dados de exemplo. Nada será salvo.</div>
@@ -373,6 +373,7 @@
 
   <div id="step-track" hidden>
     <p class="order-code">Pedido <strong id="order-code">EXP-LOJA-0001</strong><span id="order-code-suffix"> · exemplo</span></p>
+    <section id="journey" class="journey" aria-label="Andamento do pedido" hidden></section>
     <p class="fine" id="track-message" role="status" hidden></p>
     <div id="track-payment" class="track-delivery" hidden>
       <p id="track-payment-text"></p>
@@ -385,11 +386,6 @@
       <li data-step="3"><strong>Saiu para entrega</strong><span>Motoboy Express a caminho, com rastreio.</span></li>
       <li data-step="4"><strong>Entregue</strong><span>Bom apetite!</span></li>
     </ol>
-    <div id="track-delivery" class="track-delivery" hidden>
-      <p id="track-delivery-text"></p>
-      <a class="btn-primary wide" id="track-delivery-link" href="#" target="_blank" rel="noopener" hidden>Acompanhar entrega no rastreio</a>
-      <p class="fine" id="track-delivery-note" hidden>O link de rastreio aparece aqui assim que a corrida estiver ativa.</p>
-    </div>
     <div id="track-review" hidden></div>
     <button class="btn-ghost wide" id="track-advance" type="button">Simular próximo passo</button>
     <nav class="track-actions" aria-label="Continuar">
@@ -535,7 +531,7 @@
      para a demonstração identificada (ver loja.js). -->
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
-<script src="./loja-modo.js?v=painel-retirada-1-retorno-min-marketing"></script>
+<script src="./loja-modo.js?v=painel-retirada-1-retorno-min-marketing-journey"></script>
 <script src="./qr.js?v=20261225-checkout-essencial"></script>
 <script src="./avaliacao.js?v=20261225-checkout-essencial"></script>
 <script src="./central.js?v=2"></script>
@@ -543,7 +539,8 @@
 <script src="./financeiro.js?v=1"></script>
 <script src="./estoque.js?v=1"></script>
 <script src="./assinaturas.js?v=2"></script>
-<script src="./loja.js?v=integrado-1-retorno-central-menu-min-planos31-stock-fin-team-marketing-admin31-ops-watch-push"></script>
+<script src="./acompanhamento.js?v=1"></script>
+<script src="./loja.js?v=integrado-1-retorno-central-menu-min-planos31-stock-fin-team-marketing-admin31-ops-watch-push-journey"></script>
 <script src="./chat-loja.js?v=20261225-checkout-essencial-marketing"></script>
 <script src="./chat-loja-ui.js?v=minimo-1"></script>
 </body>

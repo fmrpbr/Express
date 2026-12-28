@@ -926,6 +926,8 @@ function closeSheet() {
 let trackStep = 0;
 let trackOrderView = null; // {fulfillment, payment, pickupInstructions}
 function renderTimeline() {
+  $("#journey").hidden = mode !== "real";
+  $("#timeline").hidden = mode === "real";
   const pickup = trackOrderView?.fulfillment === "pickup";
   const payMethod = trackOrderView?.payment?.method || "pix";
   const steps = pickup
@@ -944,7 +946,7 @@ function renderTimeline() {
        ["Saiu para entrega", "Motoboy Express a caminho, com rastreio."],
        ["Entregue", "Bom apetite!"]];
   const timeline = $("#timeline");
-  if (timeline) {
+  if (timeline && mode !== "real") {
     timeline.innerHTML = steps.map(([title, sub], i) =>
       `<li data-step="${i}"><strong>${esc(title)}</strong><span>${esc(sub)}</span></li>`
     ).join("");
@@ -960,7 +962,7 @@ function renderTimeline() {
     const pickupText = pickup
       ? (trackOrderView.pickupInstructions ||
           checkoutPickup().instructions || "") : "";
-    paymentBox.hidden = !instruction && !pickupText;
+    paymentBox.hidden = Modo.isTerminal(trackOrderView) || (!instruction && !pickupText);
     $("#track-payment-text").textContent = instruction;
     const pickupEl = $("#track-pickup-text");
     pickupEl.hidden = !pickupText;
@@ -6312,7 +6314,6 @@ $("#delivery-form").addEventListener("submit", (e) => {
     $("#track-message").textContent =
       "Pedido de exemplo confirmado. Nenhum pagamento é feito na demonstração.";
     $("#track-message").hidden = false;
-    $("#track-delivery").hidden = true;
     $("#track-schedule").hidden = true;
     renderTimeline();
     openSheet("track");
@@ -6667,6 +6668,7 @@ async function createRealOrder(formEl) {
       return;
     }
     discardBag();
+    lastSeenNoticeId = null;
     realOrder = { code: order.code, phone: input.customer.phone };
     if (order.customerProfile?.customerToken && slug) {
       try {
@@ -6724,23 +6726,11 @@ function showRealTrack(order) {
   $("#order-code").textContent = order.code;
   $("#order-code-suffix").textContent = "";
   const msg = $("#track-message");
-  msg.textContent = order.message || "";
-  msg.hidden = !order.message;
-  // Rastreio da corrida direto na tela do cliente (sem pedir ao lojista):
-  // código da corrida + link clicável quando a corrida já existe.
-  const deliveryBox = $("#track-delivery");
-  if (deliveryBox) {
-    const url = Modo.trackingUrlOf(order);
-    deliveryBox.hidden = !order.delivery || Modo.isPickupOrder(order);
-    if (order.delivery) {
-      $("#track-delivery-text").textContent =
-        `Corrida ${order.delivery.orderCode || ""} · ${Modo.deliveryStatusLabel(order.delivery)}`;
-      const link = $("#track-delivery-link");
-      link.hidden = !url;
-      if (url) link.href = url;
-      $("#track-delivery-note").hidden = Boolean(url);
-    }
-  }
+  const changed = window.DeliveryJourney.render($("#journey"),order);
+  if (changed) toast($("#journey .journey-change").textContent);
+  lastSeenNoticeId = order.updates?.latest?.id || null;
+  msg.textContent = "";
+  msg.hidden = true;
   renderTimeline();
   window.LojaAvaliacao?.mountTrack($("#track-review"), order, {
     callShop, toast, channel: "link",
@@ -6763,26 +6753,31 @@ function showRealTrack(order) {
   const advance = $("#track-advance");
   advance.disabled = Modo.isTerminal(order);
   advance.textContent = Modo.isTerminal(order) ? "Pedido encerrado" : "Atualizar status";
-  openSheet("track");
+  if ($("#checkout").hidden || $("#step-track").hidden) openSheet("track");
   if (trackTimer) clearInterval(trackTimer);
   if (!Modo.isTerminal(order)) {
     trackTimer = setInterval(() => { if (!document.hidden) refreshRealStatus(); }, 30000);
   }
 }
 
+let refreshingTrack = null;
 async function refreshRealStatus() {
-  if (!realOrder || !callShop) return;
+  if (!realOrder || !callShop || refreshingTrack === realOrder || $("#step-track").hidden || $("#checkout").hidden) return;
+  const request = refreshingTrack = realOrder;
+  const previous = trackOrderView;
   try {
     const order = await callShop("orderStatus",
       { ...realOrder, channel: "link",
         ...(lastSeenNoticeId ? { ackEventIds: [lastSeenNoticeId] } : {}) });
-    // A tela mostra o estado atual: o aviso mais recente conta como
-    // visto na próxima verificação (dashboard do lojista).
-    lastSeenNoticeId = order.updates?.latest?.id || lastSeenNoticeId;
-    if (!$("#checkout").hidden) showRealTrack(order);
-  } catch (error) {
-    console.warn("orderStatus falhou.", error?.code || error);
-    toast("Não foi possível atualizar o status agora. Tente de novo em instantes.");
+    if (request === realOrder && previous === trackOrderView && !$("#checkout").hidden &&
+        !$("#step-track").hidden && !document.hidden) showRealTrack(order);
+  } catch {
+    if (request === realOrder && previous === trackOrderView && !$("#checkout").hidden && !$("#step-track").hidden) {
+      $("#track-message").hidden = false;
+      $("#track-message").textContent = "Sem atualização. Mostrando o último status disponível.";
+    }
+  } finally {
+    if (refreshingTrack === request) refreshingTrack = null;
   }
 }
 

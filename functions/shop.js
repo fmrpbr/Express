@@ -1550,6 +1550,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       })),
       totalCents: order.totalCents,
       neighborhood: order.neighborhood, zone: order.zone,
+      preparingAt: order.preparingAt || null,
+      prepMinutes: order.fulfillment === "pickup" ? order.pickupMinutes ?? order.prepMinutes ?? null : order.prepMinutes ?? null,
       scheduledFor: order.scheduledFor || null,
       origin: order.origin || "direto",
       channel: order.channel || "link",

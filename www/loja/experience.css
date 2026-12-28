@@ -558,3 +558,20 @@ body:has(#merchant-links[open]) {overflow:hidden}
 .push-check {border-top:1px solid #eadfd7;padding-top:14px}
 .push-check .btn-row {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .push-check .btn-row button {min-width:0;white-space:normal;height:auto;padding:10px 6px}
+
+/* Consulta do cliente no checkout, na vitrine e no perfil */
+.journey {text-align:left;min-width:0;overflow-wrap:anywhere;color:#29211e;margin:12px 0;font-size:14px;line-height:1.4}
+.journey-head {display:grid;gap:4px;background:linear-gradient(115deg,#ab3500,#dc4a00);color:white;border-radius:18px;padding:16px}
+.journey .journey-head small {color:white;text-transform:uppercase;letter-spacing:.08em;font-weight:700;font-size:11px}
+.journey-head strong {font-size:clamp(17px,4vw,21px);color:white;line-height:1.22}
+.journey-head b:not(:empty) {background:white;color:#9e3100;border-radius:10px;padding:8px;margin-top:5px}
+.journey-change:empty,.journey-head :empty {display:none}
+.journey-change:not(:empty) {color:#076445;font-weight:650;margin:10px 0}
+.journey-list {list-style:none;padding:0;margin:14px 0}
+.journey-list li {position:relative;display:flex;gap:4px 10px;flex-wrap:wrap;justify-content:space-between;align-items:baseline;padding:6px 0 6px 23px}
+.journey-list li:before {content:"";position:absolute;top:11px;left:3px;width:10px;height:10px;border-radius:50%;background:#168259}
+.journey-list li:not(:last-child):after {content:"";position:absolute;left:7px;width:2px;top:22px;bottom:-10px;background:#cce7da}
+.journey-list li:last-child {font-weight:700}
+.journey-list li:last-child:before {background:#db4700;box-shadow:0 0 0 4px #ffe5d8}
+.journey time,.journey>small {font-size:12px;color:#645955;font-variant-numeric:tabular-nums}
+.journey-map a {display:block;padding:12px 8px;color:white!important;background:#ad3800;border-radius:14px;font-weight:700;text-align:center;text-decoration:none;margin-bottom:10px}

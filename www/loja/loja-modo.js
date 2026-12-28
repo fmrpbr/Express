@@ -206,7 +206,7 @@
   /* Instrução clara para o cliente que paga na entrega/retirada. */
   function customerPaymentInstruction(order, moneyFn) {
     const pay = orderPayment(order);
-    if (pay.method === "pix") return "";
+    if (pay.method === "pix" || isTerminal(order) || paymentIsPaid(order)) return "";
     const when = isPickupOrder(order) ? "na retirada" : "na entrega";
     const what = pay.method === "cash" ? "em dinheiro"
       : pay.method === "debit" ? "no cartão de débito na maquininha"

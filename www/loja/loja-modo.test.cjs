@@ -563,9 +563,10 @@ test("rastreio visível: link oficial, rótulos da corrida e botão do lojista",
   assert.match(js, /Abrir WhatsApp com mensagem pronta/);
   assert.match(js, /Nada é enviado automaticamente/);
   // Cliente pelo link: caixa de rastreio clicável na tela de acompanhamento.
-  assert.match(html, /id="track-delivery"/);
-  assert.match(html, /Acompanhar entrega no rastreio/);
-  assert.match(js, /Modo\.trackingUrlOf\(order\)/);
+  assert.match(html, /id="journey"/);
+  assert.match(fs.readFileSync(path.join(__dirname,"acompanhamento.js"),"utf8"), /Acompanhar entrega no rastreio/);
+  assert.match(js, /DeliveryJourney\.render/);
+  assert.match(fs.readFileSync(path.join(__dirname,"acompanhamento.js"),"utf8"), /LojaModo\.trackingUrlOf\(o\)/);
   // Chat da loja: link clicável na conversa.
   assert.match(ui, /showTracking\(order\)/);
   assert.match(ui, /Acompanhar entrega no rastreio/);
