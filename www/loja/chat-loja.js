@@ -260,6 +260,7 @@
       .filter((m) => PAYMENT_LABELS[m?.method] && m.enabled !== false)
       .map((m) => ({ method: m.method,
         label: m.label || PAYMENT_LABELS[m.method],
+        provider: m.method === "cash" ? null : m.provider === "manual" ? "manual" : "mercadopago",
         feePercentBps: Math.max(0, Math.round(Number(m.feePercentBps) || 0)),
         installmentFeePercentBps: Math.max(0,
           Math.round(Number(m.installmentFeePercentBps) || 0)),
@@ -275,6 +276,7 @@
     if (method?.method === "cash") {
       return "sem taxa de processamento · pagar na entrega ou retirada";
     }
+    if (method?.provider === "manual") return "conferência manual pela loja · consulte eventuais tarifas bancárias";
     if (method?.feeText && installments === 1) return method.feeText;
     const bps = (Number(method?.feePercentBps) || 0) +
       (Number(method?.installmentFeePercentBps) || 0) *

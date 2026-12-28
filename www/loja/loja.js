@@ -67,7 +67,7 @@ let savedCustomer = null; // perfil consentido desta loja (token do aparelho)
 let contactSaved = false; // nome/WhatsApp vieram do perfil: fora do checkout
 let trackTimer = null;
 let trackPolling = false; // verificação de status em andamento
-let realPixProvider = null; // "mercadopago" (automático)
+let realPixProvider = null; // "mercadopago" (automático) ou "manual"
 let activeCat = "Tudo";
 let storeOpen = true;
 let storeDeliveryDiscount = { type: "none", value: 0, minOrderCents: 0 };
@@ -522,7 +522,7 @@ function syncCheckoutOptions() {
       const when = m.method === "cash"
         ? (isPickup ? "pague na retirada" : "pague na entrega")
         : m.method === "pix"
-          ? "pague agora, direto para a loja, confirmação automática"
+          ? (m.provider === "manual" ? "pague direto à loja; aguarde a conferência bancária" : "pague agora, direto para a loja, confirmação automática")
           : "pague online agora, confirmação automática";
       const installments = m.method === "credit" &&
           checkoutPaymentMethod === "credit" && (m.maxInstallments || 1) > 1
@@ -552,9 +552,14 @@ function syncCheckoutOptions() {
   const changeRow = $("#change-row");
   if (changeRow) changeRow.hidden = checkoutPaymentMethod !== "cash";
   const fine = $("#payment-fine");
-  if (fine) fine.textContent = methods.length
-    ? "Dinheiro na entrega/retirada ou Pix/cartão pelo Mercado Pago da loja. Sem débito, maquininha ou Pix manual."
-    : "";
+  if (fine) {
+    const selected = methods.find(m => m.method === checkoutPaymentMethod);
+    fine.textContent = !selected ? "" : selected.provider === "manual"
+      ? "Pix direto na conta da loja. A Express não cobra comissão nem confirma o recebimento: aguarde a conferência da loja. Consulte eventuais tarifas do seu banco."
+      : selected.method === "pix"
+        ? "O Mercado Pago publica 0,99% para Pix no Checkout sobre o valor recebido, inclusive entrega; pode variar pelo contrato da loja. A Express não cobra comissão. Só há acréscimo ao cliente se exibido no total."
+        : selected.method === "credit" ? "O Mercado Pago processa o cartão; confira o total antes de pagar. A Express não cobra comissão." : "Dinheiro na entrega/retirada; confira o total antes de finalizar. A Express não cobra comissão.";
+  }
   const submit = $("#checkout-submit");
   if (submit && !submit.disabled) submit.textContent = "Fazer pedido";
 }
@@ -750,7 +755,7 @@ function renderCart() {
   $("#tot-grand-label").textContent = checkoutPaymentMethod === "credit"
     ? `Total no cartão em ${selectedInstallments()}x`
     : checkoutPaymentMethod === "cash" ? "Total em dinheiro"
-    : "Total no Pix automático";
+    : (selectedPaymentMethod().provider === "manual" ? "Total no Pix manual" : "Total no Pix automático");
   $("#tot-grand").textContent = money(t.total);
   const note = $("#totals-note");
   if (note) {
@@ -942,7 +947,7 @@ function openSheet(step) {
     : step === "register" ? "Cadastro rápido"
     : step === "checkout" ? "Finalizar pedido"
     : step === "address" ? "Entregar em"
-    : step === "pix" ? "Pagar com Pix automático"
+    : step === "pix" ? (realPixProvider === "manual" ? "Pagar com Pix manual" : "Pagar com Pix automático")
     : step === "card" ? "Pagar com cartão online" : "Acompanhar pedido";
   $("#checkout").scrollTop = 0;
   if (["cart", "register", "checkout", "address"].includes(step)) { syncCheckoutOptions(); renderCart(); }
@@ -2390,7 +2395,7 @@ function orderPaymentLine(order) {
   const parts = [pickup ? "Retirada no local" : "Entrega",
     pay.automatic
       ? `${pay.label}${pay.method === "credit" ? ` em ${pay.installments}x` : ""}`
-      : pay.method === "pix" ? "Pix (pedido antigo)"
+      : pay.method === "pix" ? (pay.provider === "manual" ? "Pix manual · conferir no banco" : "Pix (pedido antigo)")
       : `${pay.label} · pagar ${pickup ? "na retirada" : "na entrega"} (pedido antigo)`];
   if (pay.feeText) parts.push(pay.feeText);
   if (pay.feeCents) parts.push(`taxa de processamento ${centsMoney(pay.feeCents)}`);
@@ -2506,7 +2511,7 @@ function orderCardHtml(order) {
         ${(order.paymentFeeCents ?? Modo.orderPayment(order).feeCents) ? `<div><dt>Taxa de processamento (cliente)</dt><dd>${centsMoney(order.paymentFeeCents ?? Modo.orderPayment(order).feeCents)}</dd></div>` : ""}
         ${Modo.orderPayment(order).storeFeeCostCents ? `<div><dt>Custo estimado de processamento (loja)</dt><dd>${centsMoney(Modo.orderPayment(order).storeFeeCostCents)}</dd></div>` : ""}
         ${Modo.orderPayment(order).method === "cash" && Modo.orderPayment(order).changeForCents ? `<div><dt>Troco para / troco</dt><dd>${centsMoney(Modo.orderPayment(order).changeForCents)} / ${centsMoney(Modo.orderPayment(order).changeCents)}</dd></div>` : ""}
-        <div class="grand"><dt>${Modo.orderPayment(order).method === "pix" ? "Total no Pix automático" : `Total · ${esc(Modo.orderPayment(order).label)}`}</dt><dd>${centsMoney(order.totalCents)}</dd></div>
+        <div class="grand"><dt>${Modo.orderPayment(order).method === "pix" && Modo.orderPayment(order).automatic ? "Total no Pix automático" : `Total · ${esc(Modo.orderPayment(order).label)}`}</dt><dd>${centsMoney(order.totalCents)}</dd></div>
       </dl></div></div>` : ""}
   </article>`;
 }
@@ -3058,15 +3063,17 @@ function paymentConfigFormHtml() {
     ? (bps / 100).toFixed(2).replace(".", ",") : "";
   const row = (method) => {
     const cfg = config[method];
-    return `<fieldset class="dash-fieldset"><legend>${esc(Modo.paymentLabel(method))}</legend>
-      <label class="toggle-row"><span><strong>Aceitar ${esc(Modo.paymentLabel(method))}</strong>
+    const methodLabel = method === "pix" ? (cfg.mode === "manual" ? "Pix manual" : "Pix automático") : Modo.paymentLabel(method);
+    return `<fieldset class="dash-fieldset"><legend>${esc(methodLabel)}</legend>
+      <label class="toggle-row"><span><strong>Aceitar ${method === "pix" ? "Pix" : esc(methodLabel)}</strong>
         <small>${method === "cash"
           ? "Cliente paga na entrega ou retirada. Sem taxa de processamento."
           : method === "pix"
-            ? "Cliente paga agora e o pedido confirma sozinho."
+            ? "O modo escolhido abaixo define se a confirmação é automática ou depende da conferência da loja."
             : "Cliente paga online agora; exige Public Key conectada abaixo."}</small></span>
         <input type="checkbox" name="${method}-enabled" ${cfg.enabled ? "checked" : ""}>
         <span class="toggle" aria-hidden="true"></span></label>
+      ${method === "pix" ? `<label>Modo do Pix<select name="pix-mode"><option value="automatic" ${cfg.mode === "automatic" ? "selected" : ""}>Automático · Mercado Pago</option><option value="manual" ${cfg.mode === "manual" ? "selected" : ""}>Manual · conferência na conta bancária</option></select><small>Escolha um modo. O manual exige chave bancária confirmada acima; não usa o Mercado Pago, mesmo quando conectado. As credenciais e o cartão online continuam preservados. Não há troca automática entre os modos.</small></label><p class="fine">Os campos de taxa abaixo valem <strong>somente para o Pix automático</strong>. São preservados ao escolher o manual, mas não serão cobrados no Pix manual.</p>` : ""}
       ${method === "cash" ? `<div class="form-grid">
         <label>Retorno do motoboy no dinheiro<select name="cash-returnPolicy">
           <option value="delivery" ${cfg.returnPolicy === "delivery" ? "selected" : ""}>Incluir na entrega do cliente</option>
@@ -3102,20 +3109,44 @@ function paymentConfigFormHtml() {
       </fieldset>`;
   };
   return `<div class="panel"><div class="panel-head"><h2>Formas e taxas</h2></div>
-    <p class="fine">Dinheiro sem taxa de processamento. Pix/cartão: configure a taxa do seu contrato Mercado Pago por método/prazo/parcelas e escolha absorver ou repassar. A taxa nunca sai do motoboy, que recebe a tarifa cheia da tabela.</p>
+    <p class="fine">Dinheiro e Pix manual não têm taxa de processamento da Express; consulte as tarifas do seu banco no Pix direto. Para Pix automático/cartão, configure a taxa do contrato Mercado Pago e escolha absorver ou repassar. A taxa nunca sai da tarifa do motoboy.</p>
     <form class="dash-form" data-form="payment-config">
       ${Modo.PAYMENT_METHOD_IDS.map(row).join("")}
       <div class="btn-row"><button class="btn-primary" type="submit">Salvar pagamentos</button></div>
     </form></div>`;
 }
+function pixFeeReferenceHtml() {
+  return `<section class="panel" aria-label="Taxa de recebimento Pix"><div class="panel-head"><h2>Entenda a taxa de recebimento do Pix automático</h2></div>
+    <p><strong>0,99%</strong> é a tarifa de referência publicada pelo Mercado Pago para Pix no Checkout, com recebimento na hora. Confira o contrato da sua conta: a tarifa pode variar e incide sobre o valor total recebido, inclusive o frete. <strong>Não é comissão da Express.</strong></p>
+    <p class="fine">Exemplo ilustrativo: loja absorve a tarifa de 0,99%, sem outros encargos. A Express não define nem altera automaticamente a tarifa contratada.</p>
+    <dl class="totals"><div><dt>Produtos</dt><dd>R$ 100,00</dd></div><div><dt>Entrega</dt><dd>R$ 7,00</dd></div><div><dt>Cliente paga</dt><dd>R$ 107,00</dd></div><div><dt>Tarifa Mercado Pago (0,99%)</dt><dd>− R$ 1,06</dd></div><div><dt>Valor líquido recebido pela loja</dt><dd>R$ 105,94</dd></div><div><dt>Repasse da corrida ao motoboy</dt><dd>− R$ 7,00</dd></div><div class="grand"><dt>Saldo da venda após a corrida</dt><dd>R$ 98,94</dd></div></dl>
+    <p class="fine">Pix manual é diferente: o pagamento vai diretamente à chave da loja, sem a API e a tarifa de Checkout do Mercado Pago. Eventuais tarifas bancárias dependem da sua conta. O pedido só é liberado depois que a loja confere o crédito no banco.</p>
+    <p class="fine"><a href="https://www.mercadopago.com.br/ferramentas-para-vender/check-out?code=vvjml" target="_blank" rel="noopener noreferrer">Fonte: tarifas de Checkout Mercado Pago</a>. Referência consultada em dezembro de 2026.</p></section>`;
+}
+function manualPixSettingsHtml() {
+  const cfg = Modo.normalizePaymentConfig(dash.store.paymentConfig).pix;
+  const active = Modo.enabledPaymentMethods(dash.store).find(m => m.method === "pix");
+  const modeStatus = active?.provider === "manual" ? "Manual ativo" : active?.provider === "mercadopago" ? "Automático ativo" : "Pix desativado / indisponível";
+  return `<div class="panel"><div class="panel-head"><h2>Pix manual da loja</h2><span class="order-status ${active?.provider === "manual" ? "ok" : "warn"}">${esc(modeStatus)}</span></div>
+    <p class="fine">Opcional, desativado por padrão. Primeiro confirme os dados bancários; depois, em Formas e taxas, escolha Manual e salve. Apenas esse modo ficará disponível para Pix; cartão online e credenciais do Mercado Pago não são alterados.</p>
+    <p class="fine"><strong>Conferência obrigatória:</strong> o cliente pode informar que pagou, mas isso não libera o pedido. Confira o valor exato e recebedor no extrato da loja e só então confirme no painel. Nunca use apenas um comprovante para confirmar. A equipe de preparo não pode liberar Pix manual.</p>
+    ${dash.pix?.configured ? `<p>Chave confirmada: <strong>${esc(dash.pix.keyMasked)}</strong> · ${esc(dash.pix.receiverName)} · ${esc(dash.pix.city)}</p>` : `<p class="fine">Nenhuma chave confirmada para Pix manual.</p>`}
+    ${isDemoDash() ? `<p class="fine">Na demonstração, nenhuma chave é guardada nem ativada.</p>` : `<form class="dash-form" data-form="manual-pix-key">
+      <label>Chave Pix da conta da loja<input name="key" required maxlength="77" autocomplete="off" placeholder="Chave aleatória, e-mail, telefone +55, CPF ou CNPJ"><small>Use preferencialmente uma chave aleatória ou empresarial. A chave fica no servidor e integra o Pix copia-e-cola dos pedidos manuais.</small></label>
+      <label>Nome do recebedor<input name="receiverName" required maxlength="120" value="${esc(dash.pix?.receiverName || "")}" autocomplete="off"></label>
+      <label>Cidade do recebedor<input name="city" required maxlength="80" value="${esc(dash.pix?.city || "")}" autocomplete="off"></label>
+      <label class="radio-row"><input name="confirmManualKey" type="checkbox" required><span>Confirmo que esta chave pertence à conta da loja e conferi nome e cidade no banco.</span></label>
+      <div class="btn-row"><button class="btn-primary" type="submit">Confirmar e salvar chave Pix</button></div></form>`}
+    <p class="fine">Configuração salva não altera o modo dos pedidos antigos. Para desativar, escolha Automático ou desmarque Aceitar Pix e salve em Formas e taxas. ${cfg.mode === "manual" ? "O modo manual está selecionado nas configurações." : ""}</p></div>`;
+}
 function renderPix() {
   const mp = dash.mercadoPago || { connected: false, enabled: false };
   dashPanel("pix").innerHTML = `
     <h2 class="sec-title">Pagamentos</h2>
-    <p class="sec-sub">Dinheiro, Pix pela API do Mercado Pago e cartão online pelo Mercado Pago. Sem débito, maquininha ou Pix manual. A Express não recebe nem segura o valor.</p>
+    <p class="sec-sub">Dinheiro, Pix automático ou manual, e cartão online pelo Mercado Pago. A Express não recebe nem segura o valor e não cobra comissão sobre as vendas.</p>
     <div class="panel"><div class="panel-head"><h2>Mercado Pago da loja</h2>
       <span class="order-status ${mp.connected && mp.enabled ? "ok" : "warn"}">${mp.connected ? (mp.enabled ? "Conectado e ativo" : "Conectado e pausado") : "Não conectado"}</span></div>
-      <p class="fine">Sem Mercado Pago, só o dinheiro funciona (se ativado abaixo). Pix confirma sozinho; cartão usa formulário seguro do Mercado Pago e também confirma sozinho quando aprovado.</p>
+      <p class="fine">Pix automático e cartão online dependem do Mercado Pago e confirmam quando aprovados. Se preferir Pix manual, escolha esse modo explicitamente em Formas e taxas; isso não desconecta o Mercado Pago.</p>
       <p class="fine"><a href="../lojista/" target="_blank" rel="noopener">Ainda não tem Mercado Pago ou não sabe pegar as credenciais? Abra o passo a passo do lojista</a>.</p>
       ${mp.connected ? `
         <p>Conta: <strong>${esc(mp.nickname || mp.emailMasked || "Mercado Pago")}</strong> · Access Token ${esc(mp.tokenMasked || "***")}</p>
@@ -3151,6 +3182,8 @@ function renderPix() {
           <span class="pix-copy-row"><input id="pix-test-code" readonly value="${esc(dash.pixTest.brCode)}">
           <button class="btn-ghost" type="button" data-action="copy-pix-test">Copiar</button></span></label>` : ""}
     </div>
+    ${pixFeeReferenceHtml()}
+    ${manualPixSettingsHtml()}
     ${paymentConfigFormHtml()}`;
 }
 
@@ -4404,7 +4437,7 @@ function printOrder(order, format = "80mm") {
     ${Modo.orderPayment(order).storeFeeCostCents ? `<div class="row"><span>Custo estimado de processamento (loja)</span><span>${centsMoney(Modo.orderPayment(order).storeFeeCostCents)}</span></div>` : ""}
     ${Modo.orderPayment(order).method === "cash" && Modo.orderPayment(order).changeForCents ? `<div class="row"><span>Troco para / troco</span><span>${centsMoney(Modo.orderPayment(order).changeForCents)} / ${centsMoney(Modo.orderPayment(order).changeCents)}</span></div>` : ""}
     ${Modo.orderPayment(order).method !== "pix" && !Modo.paymentIsPaid(order) ? `<div class="row"><span>${Modo.orderPayment(order).collectBy === "courier" ? "Motoboy coleta do cliente" : "Receber do cliente"}</span><span>${centsMoney(order.totalCents)}</span></div>` : ""}
-    <div class="row grand"><span>${Modo.orderPayment(order).method === "pix" ? "Total no Pix automático" : `Total · ${esc(Modo.orderPayment(order).label)}`}</span><span>${centsMoney(order.totalCents)}</span></div>
+    <div class="row grand"><span>${Modo.orderPayment(order).method === "pix" && Modo.orderPayment(order).automatic ? "Total no Pix automático" : `Total · ${esc(Modo.orderPayment(order).label)}`}</span><span>${centsMoney(order.totalCents)}</span></div>
     ${order.notes ? `<hr><div><strong>Observação:</strong> ${esc(order.notes)}</div>` : ""}
     <hr><div class="center">Express Delivery · pagamento direto para a loja · entrega pela Express Entregas ou retirada no local</div>
     <script>window.onload = () => window.print();<\/script></body></html>`;
@@ -4534,7 +4567,7 @@ async function handleOrderAction(action, orderId, btn) {
     let updated;
     try {
       updated = await callShop(action,
-        { orderId, ...(action === "rejectOrder" ? { reason } : {}) });
+        { orderId, ...(action === "rejectOrder" ? { reason } : {}), ...(action === "confirmPix" ? { receiptConfirmed: true } : {}) });
     } catch (error) {
       // Tarifa mudou desde o pedido: o lojista decide chamar mesmo assim.
       const feeChanged = !Modo.isPickupOrder(order) &&
@@ -5354,12 +5387,21 @@ const dashForms = {
       fields.forEach(field => { field.disabled = false; });
     }
   },
+  "manual-pix-key": async (form) => {
+    if (isDemoDash()) return;
+    const data = new FormData(form);
+    await callShop("savePix", { key: String(data.get("key") || ""), receiverName: String(data.get("receiverName") || ""), city: String(data.get("city") || ""), confirmManualKey: data.get("confirmManualKey") === "on" });
+    applyMyStore(await callShop("myStore", {}));
+    toast("Chave Pix confirmada. Escolha Manual em Formas e taxas para disponibilizá-la.");
+    renderDashboard();
+  },
   "payment-config": async (form) => {
     const data = new FormData(form);
     const rows = {};
     for (const method of Modo.PAYMENT_METHOD_IDS) {
       rows[method] = {
         enabled: data.get(`${method}-enabled`) === "on",
+        mode: data.get(`${method}-mode`),
         percent: data.get(`${method}-percent`),
         fixed: data.get(`${method}-fixed`),
         feePayer: data.get(`${method}-feePayer`),
@@ -5371,7 +5413,8 @@ const dashForms = {
     }
     const { input, error } = Modo.buildPaymentConfigInput(rows);
     if (error) { toast(error); return; }
-    if (!dash.mercadoPago?.connected && !input.cash.enabled && !isDemoDash()) {
+    if (input.pix.enabled && input.pix.mode === "manual" && !dash.pix?.configured && !isDemoDash()) { toast("Confirme e salve a chave da loja antes de ativar Pix manual."); return; }
+    if (!dash.mercadoPago?.connected && !input.cash.enabled && !(input.pix.enabled && input.pix.mode === "manual") && !isDemoDash()) {
       toast("Configuração salva. Ative Dinheiro ou conecte o Mercado Pago para receber pedidos.");
     }
     if (input.credit.enabled && dash.mercadoPago?.connected &&
@@ -7032,6 +7075,12 @@ async function createRealOrder(formEl) {
     }
     sansId.expectedTotalCents = totals.totalCents;
   }
+  const chosenProvider = selectedPaymentMethod().provider ?? null;
+  const quotedPayment = lastQuote?.quote?.payment;
+  if (quotedPayment && (quotedPayment.provider ?? null) !== chosenProvider) {
+    toast("A forma de pagamento mudou. Atualize a página e confira o modo do Pix antes de pagar."); return;
+  }
+  sansId.expectedPaymentProvider = chosenProvider;
   lastRequest = Modo.requestIdFor(sansId, lastRequest, newRequestId);
   const input = { ...sansId, requestId: lastRequest.requestId,
     expressToken: storedToken(EXPRESS_TOKEN_KEY),
@@ -7083,13 +7132,16 @@ async function createRealOrder(formEl) {
     $("#pix-receiver").textContent = order.pix.receiverName || realStore.name;
     $("#pix-intro").firstChild.textContent = "Pague direto para ";
     $("#qr-demo").hidden = true; // sem lib de QR no projeto: copia-e-cola, sem CDN
-    $("#pix-copy-label").textContent = "Pix copia-e-cola da loja";
+    $("#pix-copy-label").textContent = order.pix.provider === "manual" ? "Pix copia-e-cola manual da loja" : "Pix copia-e-cola da loja";
     $("#pix-code").value = order.pix.brCode;
     $("#pix-amount").textContent = money((order.pix.amountCents ?? order.totalCents) / 100);
     realPixProvider = order.pix.provider || "mercadopago";
     trackOrderView = order;
+    $("#paid-btn").textContent = realPixProvider === "manual" ? "Já paguei · avisar a loja" : "Já paguei · verificar";
     $("#pix-fine").textContent =
-      `Pedido ${order.code}. Abra o app do seu banco, escolha Pix copia-e-cola, confira o recebedor (${order.pix.receiverName || realStore.name}) e o valor antes de confirmar. Quem recebe é a loja, não a Express. Depois de pagar, não precisa avisar nem enviar comprovante: a confirmação é automática e esta tela mostra "Pagamento confirmado" em segundos, com a página aberta. Se fechar a página, acompanhe depois com o código do pedido e seu telefone.`;
+      `Pedido ${order.code}. Abra o app do seu banco, escolha Pix copia-e-cola, confira o recebedor (${order.pix.receiverName || realStore.name}) e o valor antes de confirmar. Quem recebe é a loja, não a Express. ` +
+      (realPixProvider === "manual" ? "Após pagar, avise a loja e aguarde a conferência do crédito no banco. O aviso não confirma o pagamento e não libera o preparo. " : "Depois de pagar, não precisa avisar nem enviar comprovante: a confirmação é automática com a página aberta. ") +
+      "Se fechar a página, acompanhe depois com o código do pedido e seu telefone.";
     openSheet("pix");
     // Já verifica aguardando o Pix (5 s com a página visível): quando
     // o webhook confirmar no servidor, a tela troca sozinha para o
@@ -7385,7 +7437,7 @@ async function reportRealPaid() {
     if (order.pix?.provider) realPixProvider = order.pix.provider;
     toast(order.pixStatus === "confirmed"
       ? "Pagamento confirmado ✓ Seu pedido foi aceito pela loja."
-      : "A confirmação é automática e aparece aqui em segundos.");
+      : realPixProvider === "manual" ? "Pagamento informado. Aguarde a conferência da loja antes do preparo." : "A confirmação é automática e aparece aqui em segundos.");
     showRealTrack(order);
   } catch (error) {
     console.warn("reportPaid falhou.", error?.code || error);

@@ -20,7 +20,7 @@ function buttons(m,o) {
     if (o.status === "preparing") actions.push("markReady");
   }
   if (access(m,"cash")) {
-    if (pix && o.payment?.provider !== "mercadopago" && o.pix?.provider !== "mercadopago" && ["awaiting_payment","awaiting_confirmation"].includes(o.status)) actions.push("confirmPix");
+    if (pix && o.payment?.provider !== "mercadopago" && o.pix?.provider !== "mercadopago" && o.pix?.provider !== "manual" && ["awaiting_payment","awaiting_confirmation"].includes(o.status)) actions.push("confirmPix");
     if (!pix && ["ready","dispatched"].includes(o.status) && o.payment.status !== "confirmed")
       actions.push("confirmOnDeliveryPayment");
   }

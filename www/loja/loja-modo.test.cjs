@@ -1342,3 +1342,20 @@ test("sacola local limita dados, validade e opções",()=>{
   assert.equal(Modo.recoverCart(saved,catalog,101).length,0);
   assert.equal(Modo.recoverCart(saved,[],101).length,0);
 });
+
+test("Pix manual é opt-in explícito, preserva taxas automáticas sem aplicá-las",()=>{
+  assert.equal(Modo.normalizePaymentConfig(null).pix.mode,"automatic");
+  const {input}=Modo.buildPaymentConfigInput({pix:{enabled:true,mode:"manual",percent:"0,99",feePayer:"customer"}});
+  assert.equal(input.pix.mode,"manual");
+  assert.equal(input.pix.feePercentBps,99);
+  const store={paymentMethods:[{method:"pix",provider:"manual",label:"Pix manual",enabled:true,feePercentBps:99,feePayer:"customer"}]};
+  const pix=Modo.enabledPaymentMethods(store)[0];
+  assert.equal(pix.automatic,false);
+  assert.equal(pix.provider,"manual");
+  assert.equal(Modo.paymentSummaryText(store),"Pix manual");
+  assert.equal(Modo.paymentFeePreviewCents(pix,10700),0);
+  assert.match(Modo.paymentFeeText(pix),/conferência manual/);
+  const order={status:"awaiting_confirmation",payment:{method:"pix",provider:"manual",label:"Pix manual"}};
+  assert.deepEqual(Modo.orderStatusMeta(order).actions,["confirmPix","rejectOrder"]);
+  assert.equal(Modo.orderActionLabel("confirmPix",order),"Confirmar recebimento no banco");
+});

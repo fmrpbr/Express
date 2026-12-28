@@ -21,6 +21,7 @@ jobs:
           java-version: '21'
       - run: npm ci && npm ci --prefix functions && npm ci --prefix tests/firebase-rules
       - run: npm run check && npm test && npm run build:browser
+      - run: node --test functions/tests/shop.test.js functions/tests/shop-mercadopago.test.js functions/tests/shop-pickup-payment.test.js www/loja/loja-modo.test.cjs
       - run: npx playwright install --with-deps chromium
       - run: node scripts/test-browser-phone.mjs
       - uses: actions/upload-artifact@v4

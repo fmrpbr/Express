@@ -78,7 +78,7 @@
 
   /* ---------- Retirada + formas finais de pagamento ----------
    * Dinheiro, Pix pela API do Mercado Pago e cartão online pelo
-   * Mercado Pago. Débito/maquininha/Pix manual só em pedido antigo. */
+   * Mercado Pago, ou Pix manual por opção explícita da loja. Débito/maquininha só em pedido antigo. */
   const PAYMENT_METHOD_IDS = ["cash", "pix", "credit"];
   const PAYMENT_LABELS = {
     pix: "Pix automático", credit: "Cartão de crédito online",
@@ -107,6 +107,7 @@
           ? ([0, 14, 30].includes(Number(raw?.releaseDays))
               ? Number(raw.releaseDays) : 30)
           : 0,
+        ...(method === "pix" ? { mode: raw?.mode === "manual" ? "manual" : "automatic" } : {}),
         ...(method === "credit" ? {
           maxInstallments: Math.min(12, Math.max(1,
             Math.round(Number(raw?.maxInstallments) || 1))),
@@ -130,6 +131,9 @@
     (Number(method?.installmentFeePercentBps) || 0) *
       Math.max(0, (Number(installments) || 1) - 1);
   function paymentFeeText(method, moneyFn, installments = 1) {
+    if (method?.method === "pix" && method.provider === "manual") {
+      return "sem taxa de processamento da Express/Mercado Pago · consulte seu banco · conferência manual pela loja";
+    }
     if (method?.method === "cash") {
       return "sem taxa de processamento · pagar em dinheiro na entrega ou retirada";
     }
@@ -158,8 +162,8 @@
         .map((m) => ({
           method: m.method,
           label: m.label || paymentLabel(m.method),
-          enabled: true, automatic: m.method !== "cash",
-          provider: m.method === "cash" ? null : "mercadopago",
+          enabled: true, automatic: m.method !== "cash" && m.provider !== "manual",
+          provider: m.method === "cash" ? null : (m.method === "pix" && m.provider === "manual" ? "manual" : "mercadopago"),
           onDelivery: m.method === "cash",
           returnPolicy: m.method === "cash"
             ? (["delivery", "store", "automatic"].includes(m.returnPolicy)
@@ -184,7 +188,7 @@
   }
   /* Prévia igual ao servidor: repasse usa gross-up do percentual. */
   function paymentFeePreviewCents(method, baseCents, installments = 1) {
-    if (!method || method.method === "cash" ||
+    if (!method || method.method === "cash" || method.provider === "manual" ||
         method.feePayer === "store") return 0;
     const base = Math.max(0, Math.round(Number(baseCents) || 0));
     const rateBps = processingRateBps(method, installments);
@@ -197,7 +201,7 @@
     const parts = [];
     for (const m of enabledPaymentMethods(store)) {
       const short = m.method === "cash" ? "Dinheiro"
-        : m.method === "pix" ? "Pix automático" : "Cartão online";
+        : m.method === "pix" ? (m.provider === "manual" ? "Pix manual" : "Pix automático") : "Cartão online";
       if (!parts.includes(short)) parts.push(short);
     }
     return parts.join(" · ");
@@ -211,7 +215,7 @@
       ? raw.method : "pix";
     return {
       method,
-      label: raw.label || (method === "credit" &&
+      label: raw.label || (method === "pix" && raw.provider === "manual" ? "Pix manual" : method === "credit" &&
           raw.provider !== "mercadopago"
         ? "Cartão de crédito na maquininha" : paymentLabel(method)),
       provider: raw.provider || "",
@@ -301,6 +305,7 @@
       }
       config[method] = {
         enabled: row.enabled === true,
+        ...(method === "pix" ? { mode: row.mode === "manual" ? "manual" : "automatic" } : {}),
         feePercentBps: base.bps,
         feeFixedCents,
         feePayer: row.feePayer === "customer" ? "customer" : "store",
@@ -311,7 +316,7 @@
       if (config[method].enabled) enabledCount += 1;
     }
     if (!enabledCount) {
-      return { error: "Ative Dinheiro, Pix automático ou cartão de crédito online." };
+      return { error: "Ative Dinheiro, Pix ou cartão de crédito online." };
     }
     return { input: config };
   }
@@ -584,8 +589,8 @@
     const areas = wanted.length
       ? zones.filter((z) => wanted.includes(z.zone))
       : zones;
-    const pixConfigured = data.mercadoPago?.connected === true &&
-      data.mercadoPago?.enabled !== false;
+    const pixConfigured = (data.mercadoPago?.connected === true &&
+      data.mercadoPago?.enabled !== false) || (sf.paymentConfig?.pix?.mode === "manual" && data.pix?.configured === true);
     const paused = sf.paused === true || Number(sf.pauseUntil) > now;
     const openNow = openNowAt(sf.hours || null, now);
     const pickup = normalizePickup(sf.pickup || data.pickup);
@@ -1257,6 +1262,7 @@
   /* Rótulo da ação no contexto do pedido: retirada pronta não chama
    * motoboy; recebimento diz de quem a loja recebe. */
   function orderActionLabel(action, order) {
+    if (action === "confirmPix" && orderPayment(order).provider === "manual") return "Confirmar recebimento no banco";
     if (action === "markReady" && isPickupOrder(order)) {
       return "Pronto para retirada";
     }
