@@ -570,7 +570,7 @@ test("rastreio visível: link oficial, rótulos da corrida e botão do lojista",
   assert.match(ui, /showTracking\(order\)/);
   assert.match(ui, /Acompanhar entrega no rastreio/);
   // Cache velho não segura a página sem rastreio.
-  assert.match(html, /loja\.js\?v=marketing-1/);
+  assert.match(html, /loja\.js\?v=pix-modos-1/);
 });
 
 test("dashboard mostra consulta e último aviso visto pelo cliente", () => {
@@ -618,7 +618,7 @@ test("dashboard logado tem atalho Entregas Express — Pedir motoboy (nova aba)"
   assert.match(css, /\.dash-head-btn\{/);
   // Cache velho não segura a página sem o atalho.
   assert.match(html, /loja\.css\?v=experience-3\.0-alpha3/);
-  assert.match(html, /loja\.js\?v=marketing-1/);
+  assert.match(html, /loja\.js\?v=pix-modos-1/);
 });
 
 
@@ -736,7 +736,7 @@ test("página não pisca exemplo: HTML neutro e sincronização ligada", () => {
   assert.doesNotMatch(js, /back-to-demo/);
   // Prévia do lojista não cria pedido.
   assert.match(js, /mode === "preview"[\s\S]*?nenhum pedido é criado aqui/);
-  assert.match(html, /loja-modo\.js\?v=marketing-1/);
+  assert.match(html, /loja-modo\.js\?v=pix-modos-1/);
 });
 
 test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => {
@@ -753,7 +753,7 @@ test("dashboard da loja: botão só logado e pedidos atualizam sozinhos", () => 
   assert.match(js, /visibilitychange/);
   assert.match(js, /Pedidos e status atualizam automaticamente a cada 15 segundos/);
   assert.match(js, /ordersUpdatedAt = Date\.now\(\)/);
-  assert.match(html, /loja\.js\?v=marketing-1/);
+  assert.match(html, /loja\.js\?v=pix-modos-1/);
 });
 
 test("identidade Express Delivery com sacola; entregas seguem Express Entregas", () => {
@@ -913,7 +913,7 @@ test("dashboard app: Pedidos primeiro, barra inferior e Mais com link/conta/conf
   assert.equal(Modo.orderMatchesFilter({ status: "ready" }, "prontos"), true);
   assert.equal(Modo.orderMatchesFilter({ status: "ready" }, "preparo"), false);
   assert.match(html, /loja\.css\?v=experience-3\.0-alpha3/);
-  assert.match(html, /loja\.js\?v=marketing-1/);
+  assert.match(html, /loja\.js\?v=pix-modos-1/);
 });
 
 test("desconto/preço de entrega da loja: prévia do cliente, motoboy cheio", () => {
@@ -1052,7 +1052,7 @@ test("dashboard: payloads de retirada e taxas automáticas", () => {
       fixed: "", feePayer: "customer", maxInstallments: "12",
       releaseDays: "30" },
   });
-  assert.deepEqual(built.input.pix, { enabled: true, feePercentBps: 99,
+  assert.deepEqual(built.input.pix, { enabled: true, mode: "automatic", feePercentBps: 99,
     feeFixedCents: 0, feePayer: "store", releaseDays: 0 });
   assert.deepEqual(built.input.credit, { enabled: true,
     feePercentBps: 499, feeFixedCents: 0, feePayer: "customer",
@@ -1214,7 +1214,7 @@ test("sacola enxuta: revisão separada do formulário", () => {
   assert.match(js, /cart-detail/);
   assert.match(css, /\.sheet-foot\{position:sticky/);
   assert.match(html, /loja\.css\?v=experience-3\.0-alpha3/);
-  assert.match(html, /loja\.js\?v=marketing-1/);
+  assert.match(html, /loja\.js\?v=pix-modos-1/);
 });
 
 test("fluxo carrinho/checkout/endereços organizado por etapas", () => {
@@ -1247,7 +1247,7 @@ test("fluxo carrinho/checkout/endereços organizado por etapas", () => {
   assert.match(js, /Fazer pedido/);
   assert.match(js, /Adicionar item/);
   assert.match(html, /loja\.css\?v=experience-3\.0-alpha3/);
-  assert.match(html, /loja\.js\?v=marketing-1/);
+  assert.match(html, /loja\.js\?v=pix-modos-1/);
 });
 
 test("checkout só essencial: cupom uma vez no carrinho, sem agendar", () => {
@@ -1281,7 +1281,7 @@ test("checkout só essencial: cupom uma vez no carrinho, sem agendar", () => {
   assert.doesNotMatch(js, /checkout-coupon|#schedule-box/);
   assert.match(css, /\.payment-row input\[type="radio"\]\{width:20px/);
   assert.match(html, /loja\.css\?v=experience-3\.0-alpha3/);
-  assert.match(html, /loja\.js\?v=marketing-1/);
+  assert.match(html, /loja\.js\?v=pix-modos-1/);
 });
 
 test("painel mantém alterações isoladas e aceita horários indexados por dia", () => {

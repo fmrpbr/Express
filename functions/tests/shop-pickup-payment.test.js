@@ -246,7 +246,7 @@ test("saveStore configura retirada e taxas automáticas", async () => {
   await assert.rejects(shop(auth, { action: "saveStore", input: {
     name: "Loja Exemplo", slug: "loja-exemplo",
     paymentConfig: { pix: { enabled: false }, credit: { enabled: false } },
-  } }), /Ative Dinheiro, Pix automático ou cartão/);
+  } }), /Ative Dinheiro, Pix ou cartão/);
   await assert.rejects(shop(auth, { action: "saveStore", input: {
     name: "Loja Exemplo", slug: "loja-exemplo",
     paymentConfig: { credit: { enabled: true, releaseDays: 7 } },
@@ -277,7 +277,7 @@ test("painel salva retirada sem reenviar horários em lista do Realtime Database
       "approvalStatus"]) {
       assert.deepEqual(stored[key], before[key], key);
     }
-    assert.deepEqual(stored.paymentConfig.pix, before.paymentConfig.pix);
+    assert.deepEqual(stored.paymentConfig.pix, { ...before.paymentConfig.pix, mode: "automatic" });
     assert.deepEqual(stored.paymentConfig.credit, before.paymentConfig.credit);
     assert.equal(stored.paymentConfig.cash.enabled, false);
     const publicStore = await shop(null, { action: "getStorefront",
