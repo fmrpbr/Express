@@ -53,7 +53,7 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   await expect(page.locator('#demo-banner')).toBeHidden();
   const product=page.locator('article.product').filter({hasText:productName});
   await expect(product).toContainText('R$ 25,00');
-  await expect(page.locator('article.product').filter({hasText:'Produto esgotado QA'}).getByRole('button',{name:'Indisponível'})).toBeDisabled();
+  await expect(page.locator('article.product').filter({hasText:'Produto esgotado QA'})).toHaveCount(0);
   await product.getByRole('button',{name:'Adicionar item'}).click();
   await product.getByRole('button',{name:'Aumentar '+productName}).click();
   await expect(page.locator('#cart-bar-count')).toHaveText('2 itens');
