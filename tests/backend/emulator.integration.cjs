@@ -269,3 +269,23 @@ test("central envia Pix apenas à loja correta, deduplica e respeita preferênci
   assert.equal(change({}, {status:"done",manualOrigin:"loja-propria"},true),"done");
   assert.equal(change({}, {status:"run",manualOrigin:"loja-propria",arrivedAt:1,arrivalPhase:"to-pickup"},true),"arrived");
 });
+
+test("Delivery 3.2 serializa abertura e resolução de atendimento sem tocar no pedido", async()=>{
+  const shop = require("../../functions/shop").createShop(db,()=>now);
+  const credentials = {code:"DEMO321",phone:"27999990000"};
+  const order = {id:"order32",storeUid:"storeA",code:credentials.code,status:"completed",
+    customer:{phone:credentials.phone},totalCents:4100};
+  await db.ref().update({"shopOrders/order32":order,"shopOrderCodes/DEMO321":"order32"});
+  const open = ()=>shop(null,{action:"customerSupport",input:{...credentials,status:"open",reason:"missing"}});
+  const results = await Promise.all([open(),open()]);
+  assert.equal(results.filter(x=>x.existing).length,1);
+  const resolve = message=>shop(auth("storeA"),{action:"updateSupport",
+    input:{orderId:order.id,revision:1,status:"resolved",message}});
+  const decisions = await Promise.allSettled([resolve("A"),resolve("B")]);
+  assert.equal(decisions.filter(x=>x.status==="fulfilled").length,1);
+  const {ticket} = await shop(null,{action:"customerSupport",input:credentials});
+  assert.equal(ticket.revision,2);
+  assert.equal(ticket.history.length,2);
+  assert.equal(ticket.history[1].actor,undefined);
+  assert.deepEqual((await db.ref("shopOrders/order32").get()).val(),order);
+});
