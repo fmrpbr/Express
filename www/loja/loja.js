@@ -2639,11 +2639,7 @@ function renderPedidos() {
         <button type="button" class="orders-refresh" data-action="refresh-orders" aria-label="Atualizar pedidos">↻</button>
       </div>
     </div>
-    ${dash.offline ? '<p role="alert" class="desk-time">Sem atualização. Confira a conexão e tente novamente.</p>' : ""}
-    ${dash.mode === "real" ? `<p class="orders-live-note" role="status"><span class="orders-live-dot" aria-hidden="true"></span>
-      Pedidos e status atualizam automaticamente a cada 15 segundos${ordersUpdatedAt
-        ? ` · última atualização às ${new Date(ordersUpdatedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`
-        : ""}.</p>` : ""}
+    ${dash.mode === "real" ? `<div id="order-sync" role="status">${orderSyncHtml()}</div>` : ""}
     ${soundBannerHtml()}
     <div class="orders-toolbar">
       <div class="orders-pills" role="group" aria-label="Filtrar pedidos por estado">
@@ -4462,7 +4458,7 @@ function renderInbox() {
   box.innerHTML = `<button type="button" class="desk-bell" data-action="desk-alerts" aria-expanded="${!!dash.inboxOpen}">
     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 10a7 7 0 1 1 14 0v5l2 3H3l2-3zM10 21h4"/></svg>
     ${alerts.length ? alerts.length + " pendência" + (alerts.length === 1 ? "" : "s") : "Avisos"}
-    <span>${dash.offline ? "Sem conexão" : dash.inboxOpen ? "Fechar" : "Ver avisos"}</span></button>
+    <span>${dash.offline ? "Sem atualização" : dash.inboxOpen ? "Fechar" : "Ver avisos"}</span></button>
     ${dash.inboxOpen ? `<div class="desk-notices">
     ${alerts.map(({o,state})=>`<button data-action="desk-go" data-id="${esc(o.id)}">#${esc(o.code)} · ${esc(state.message)} · ${state.minutes} min</button>`).join("") || "Sem pendências."}
     <strong>Últimos avisos desta sessão</strong>
@@ -4609,10 +4605,36 @@ function printOrder(order, format = "80mm") {
   win.document.write(html); win.document.close();
 }
 
+function orderSyncHtml() {
+  const last = ordersUpdatedAt ? " · última atualização às " +
+    new Date(ordersUpdatedAt).toLocaleTimeString("pt-BR") : "";
+  const stale = !ordersUpdatedAt || Date.now() - ordersUpdatedAt >= 45000;
+  if (dash.offline || stale || !navigator.onLine) {
+    const reason = !navigator.onLine ? "Sem conexão" : "Pedidos sem atualização";
+    return `<p class="desk-time">${reason}${last}. Confira a conexão e toque em Atualizar.</p>`;
+  }
+  return `<p class="orders-live-note"><span class="orders-live-dot" aria-hidden="true"></span>
+    Pedidos e status atualizam automaticamente a cada 15 segundos${last}.</p>`;
+}
+
+function checkOrderSync() {
+  const box = $("#order-sync");
+  if (!box || dash?.mode !== "real" || dash.adminOnly) return;
+  const html = orderSyncHtml();
+  if (box.innerHTML !== html) box.innerHTML = html;
+}
+
+async function readOrderList(options) {
+  const result = await callShop("listOrders", options);
+  if (!Array.isArray(result?.orders)) throw new Error("Lista de pedidos indisponível.");
+  return result;
+}
+
 function startOrderPolling() {
   if (shopOrderPollTimer) return;
   const tick = () => {
     if (document.hidden) return;
+    checkOrderSync();
     if (dash?.opsWatch?.size) pollWatches();
     if (dash?.mode === "demo" && dash.section === "pedidos") renderPedidos();
     if (dash?.mode === "real" && !dash.adminOnly &&
@@ -4621,6 +4643,11 @@ function startOrderPolling() {
     }
   };
   shopOrderPollTimer = setInterval(tick, 15000);
+  window.addEventListener("offline", () => {
+    if (dash?.mode === "real" && !dash.adminOnly) dash.offline = true;
+    checkOrderSync();
+  });
+  window.addEventListener("online", tick);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) {
       tick();
@@ -4635,13 +4662,13 @@ function startOrderPolling() {
 }
 let refreshSequence = 0;
 async function refreshRealData(poll = false) {
-  if (poll && (dash.busyOrder || dash.polling)) return;
+  if (dash.initializing || (poll && (dash.busyOrder || dash.polling))) return;
   const owner = dash;
   const request = ++refreshSequence;
   if (dash.adminOnly) return loadAdminStores();
   if (poll) owner.polling = true;
   const [ordersResult, statsResult] = await Promise.allSettled([
-    callShop("listOrders", { includeActive: true, limit: dash.orderLimit || 50, includeStock:dash.products.some(p => p.stock?.enabled) }),
+    readOrderList({ includeActive: true, limit: dash.orderLimit || 50, includeStock:dash.products.some(p => p.stock?.enabled) }),
     poll ? null : callShop("dashboard", { days: dash.statsDays }),
   ]);
   if (poll) owner.polling = false;
@@ -6365,6 +6392,9 @@ async function loadRealDashboard(user, force = false) {
   silencedOrders.clear();
   shopKnownOrderIds = null;
   dash = emptyRealDashState();
+  const session = dash;
+  session.initializing = true;
+  ordersUpdatedAt = null;
   updateSoundAlert();
   Object.assign(dash, keep);
   dash.loadingUid = user.uid;
@@ -6389,6 +6419,7 @@ async function loadRealDashboard(user, force = false) {
         ? fb.getIdTokenResult(authUser) : Promise.resolve(null),
       callShop("myStore", {}),
     ]);
+    if (dash !== session) return;
     dash.isAdmin = tokenResult.status === "fulfilled" &&
       tokenResult.value?.claims?.admin === true;
     if (storeResult.status !== "fulfilled") {
@@ -6413,14 +6444,16 @@ async function loadRealDashboard(user, force = false) {
     if (!dash.zones.length) {
       try {
         const zones = await callShop("deliveryZones", {});
-        dash.zones = zones?.areas || [];
-      } catch { dash.zones = []; }
+        session.zones = zones?.areas || [];
+      } catch { session.zones = []; }
+      if (dash !== session) return;
       syncCustomerPreview();
     }
     const [ordersResult, statsResult] = await Promise.allSettled([
-      callShop("listOrders", { includeActive: true, limit: dash.orderLimit || 50 }),
+      readOrderList({ includeActive: true, limit: dash.orderLimit || 50 }),
       callShop("dashboard", { days: dash.statsDays }),
     ]);
+    if (dash !== session) return;
     dash.orders = ordersResult.status === "fulfilled" ? (ordersResult.value?.orders || []) : [];
     dash.stats = statsResult.status === "fulfilled" ? statsResult.value : null;
     if (ordersResult.status !== "fulfilled" || statsResult.status !== "fulfilled") {
@@ -6435,7 +6468,8 @@ async function loadRealDashboard(user, force = false) {
     renderDashboard();
     if (dash.isAdmin) await loadAdminStores();
   } catch (error) {
-    console.warn("myStore:", error?.code || error);
+    if (dash !== session) return;
+    console.warn("delivery.store.load_failed");
     const code = String(error?.code || "");
     if (code.includes("permission-denied") || code.includes("unauthenticated")) {
       dash.mode = "denied";
@@ -6445,6 +6479,8 @@ async function loadRealDashboard(user, force = false) {
       dash.alert = error?.message || "";
     }
     renderDashboard();
+  } finally {
+    session.initializing = false;
   }
 }
 
