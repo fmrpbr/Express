@@ -81,7 +81,19 @@
     }
     return alerts;
   }
-  const api = { reminder, watchChanges, inspect, matches, labels, defaults };
+  function commercial({period,comparison,origins}) {
+    if (!comparison || ![7,30].includes(period?.days)) return null;
+    const {orders,days,revenueCents} = period;
+    const lead = (origins || []).reduce((best,row) =>
+      row.revenueCents > (best?.revenueCents || 0) ? row : best, null);
+    return {
+      daily: Math.round(revenueCents / days),
+      delta: orders - comparison.previousOrders,
+      cancellations: orders ? comparison.cancelled / orders : null,
+      channel: revenueCents && lead ? {origin:lead.origin,share:lead.revenueCents/revenueCents} : null
+    };
+  }
+  const api = { commercial, reminder, watchChanges, inspect, matches, labels, defaults };
   if (typeof module !== "undefined") module.exports = api;
   else root.OrderDesk = api;
 })(globalThis);
