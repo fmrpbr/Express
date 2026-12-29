@@ -1343,3 +1343,22 @@ test("sacola local limita dados, validade e opções",()=>{
   assert.equal(Modo.recoverCart(saved,catalog,101).length,0);
   assert.equal(Modo.recoverCart(saved,[],101).length,0);
 });
+
+test("vitrine respeita autorização por sacola, expiração e lojas publicadas",()=>{
+  const saved = Modo.cartSnapshot([{productId:"p",qty:2}],100);
+  const prefix = "express.delivery.bag.v1.";
+  const db = new Map();
+  const storage = {getItem:k=>db.get(k),removeItem:k=>db.delete(k)};
+  const stores = ["loja-a","loja-b","loja-c"].map(slug=>({slug}));
+  db.set(prefix+"loja-a",JSON.stringify(saved));
+  db.set(prefix+"loja-b","{");
+  db.set(prefix+"loja-c",JSON.stringify({...saved,showInMarket:true}));
+  db.set(prefix+"loja-d",JSON.stringify({...saved,showInMarket:true}));
+  assert.deepEqual(Modo.savedBags(storage,stores,101),[
+    {store:stores[2],key:prefix+"loja-c",count:2,expires:saved.expires}
+  ]);
+  assert.deepEqual(Modo.savedBags(storage,stores,saved.expires),[]);
+  assert.equal(db.has(prefix+"loja-c"),false);
+  assert.equal(db.has(prefix+"loja-d"),true);
+  assert.deepEqual(Modo.savedBags({getItem(){throw Error()}},stores,101),[]);
+});

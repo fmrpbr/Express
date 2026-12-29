@@ -216,6 +216,53 @@ function recommendations(list, query) {
       <b>${brl(price)}</b></a>`).join("")}`;
 }
 
+let bagExpiry;
+function renderSavedBags() {
+  const box = $("saved-bags");
+  if (!box || !window.LojaModo?.savedBags) return;
+  clearTimeout(bagExpiry);
+  let bags = [];
+  try { bags = window.LojaModo.savedBags(localStorage,stores,Date.now()); } catch { /* bloqueado */ }
+  box.hidden = !bags.length;
+  const body = box.querySelector("div");
+  body.replaceChildren();
+  if (!bags.length) {
+    box.querySelector("summary").textContent = "";
+    box.open = false;
+    return;
+  }
+  box.querySelector("summary").textContent = bags.length===1
+    ? "Continuar pedido · "+bags[0].store.name : bags.length+" sacolas salvas neste aparelho";
+  for (const {store,key,expires,count} of bags) {
+    const row = document.createElement("div");
+    row.className = "relationship-row";
+    const link = document.createElement("a");
+    link.href = "/loja/?loja="+encodeURIComponent(store.slug)+"&origem=vitrine#resume-bag";
+    link.style.overflowWrap = "anywhere";
+    const until = new Date(expires).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+    link.textContent = store.name+" · "+count+(count===1?" item":" itens");
+    const info = document.createElement("small");
+    info.style.display = "block";
+    info.textContent = "Revisar até "+until;
+    link.append(info);
+    const remove = document.createElement("button");
+    remove.className = "btn-soft";
+    remove.textContent = "Apagar";
+    remove.setAttribute("aria-label","Apagar sacola de "+store.name);
+    remove.onclick = () => {
+      try { localStorage.removeItem(key); renderSavedBags(); }
+      catch { window.alert("Não foi possível apagar a sacola neste aparelho."); }
+    };
+    row.append(link,remove);
+    body.append(row);
+  }
+  bagExpiry = setTimeout(renderSavedBags,Math.max(1,bags.at(-1).expires-Date.now()));
+}
+window.addEventListener("pageshow",renderSavedBags);
+window.addEventListener("storage",e=>{
+  if (!e.key || e.key.startsWith("express.delivery.bag.v1.")) renderSavedBags();
+});
+
 function render() {
   const q = norm($("busca").value.trim());
   const list = stores.filter((st) =>
@@ -1066,6 +1113,7 @@ async function load() {
   try {
     const d = await callShop("marketplace", {});
     stores = d.stores || [];
+    renderSavedBags();
     const city = d.cityName || "Aracruz";
     $("titulo-lojas").textContent = "Lojas em " + city;
     $("bairro").options[0].textContent = city;

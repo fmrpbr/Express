@@ -656,6 +656,29 @@
       options:(line.options || []).map(({groupId,optionId})=>({groupId,optionId})),
     }))};
   }
+  function savedBags(storage, stores, now) {
+    const result = [];
+    for (const store of stores) {
+      if (!SLUG_RE.test(store.slug)) continue;
+      const key = "express.delivery.bag.v1."+store.slug;
+      try {
+        const raw = storage.getItem(key);
+        if (!raw) continue;
+        const bag = JSON.parse(raw);
+        if (!Number.isFinite(bag?.expires)) continue;
+        if (bag.expires <= now) {
+          if (storage.getItem(key) === raw) storage.removeItem(key);
+          continue;
+        }
+        if (bag.showInMarket !== true || bag.expires > now+86400000 ||
+            !Array.isArray(bag.lines) || !bag.lines.length || bag.lines.length>100 ||
+            !bag.lines.every(l=>typeof l?.productId==="string" && Number.isInteger(l.qty) &&
+              l.qty>=1 && l.qty<=99 && Array.isArray(l.options))) continue;
+        result.push({store,key,expires:bag.expires,count:bag.lines.reduce((n,l)=>n+l.qty,0)});
+      } catch { /* Uma entrada ilegível não impede a consulta das demais. */ }
+    }
+    return result.sort((a,b)=>b.expires-a.expires);
+  }
   function recoverCart(snapshot,products,now) {
     if (!Number.isFinite(snapshot?.expires) || snapshot.expires <= now ||
         !Array.isArray(snapshot.lines)) return [];
@@ -1666,7 +1689,7 @@
     missingSetup, setupChecklist, setupMissing, customerSetupNotice,
     approvalStatusLabel, acceptingLabel, openNowAt, ownerPreviewStore,
     customerPreviewKind,
-    cartSnapshot, recoverCart, mapCatalog, buildCreateOrderInput, buildQuoteCartInput, requestIdFor, statusStep,
+    cartSnapshot, savedBags, recoverCart, mapCatalog, buildCreateOrderInput, buildQuoteCartInput, requestIdFor, statusStep,
     gpsSuggestionFromNominatim, matchZoneForNeighborhood,
     ARACRUZ_NEIGHBORHOODS, SEDE_NEIGHBORHOODS, zoneForNeighborhood,
     cepSuggestionFromViaCep,

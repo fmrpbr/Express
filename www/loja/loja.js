@@ -598,7 +598,7 @@ function syncCheckoutOptions() {
 }
 
 // O cliente escolhe guardar esta sacola. Não salva observações ou dados de contato.
-let bagKey = "", lastBag = "";
+let bagKey = "", lastBag = "", showBagInMarket = false;
 function discardBag() {
   $("#remember-items").checked = false;
   $("#resume-bag").hidden = true;
@@ -612,6 +612,7 @@ function updateBag() {
   if (!cart.length) return discardBag();
   try {
     const snapshot = Modo.cartSnapshot(cart,Date.now());
+    if (showBagInMarket) snapshot.showInMarket = true;
     const contents = JSON.stringify(snapshot.lines);
     if (contents === lastBag) return;
     localStorage.setItem(bagKey,JSON.stringify(snapshot));
@@ -625,7 +626,11 @@ function readBag() {
   try {
     const snapshot = JSON.parse(localStorage.getItem(bagKey));
     const lines = Modo.recoverCart(snapshot,products,Date.now());
-    if (lines.length) return {lines,removed:snapshot.lines.length-lines.length};
+    if (lines.length) {
+      const count = lines.reduce((sum,line)=>sum+line.qty,0);
+      $("#bag-title").textContent = "Sacola salva · " + count + (count===1?" item":" itens");
+      return {lines,showInMarket:snapshot.showInMarket === true,removed:snapshot.lines.length-lines.length};
+    }
   } catch { /* sem dados utilizáveis */ }
   discardBag();
   return null;
@@ -636,14 +641,26 @@ function offerBag(slug) {
   $("#remember-items").checked = false;
   $("#resume-bag").hidden = !bagKey || !readBag();
 }
-$("#remember-items").onchange = e => e.target.checked ? updateBag() : discardBag();
+$("#remember-items").onchange = e => {
+  showBagInMarket = e.target.checked;
+  if (showBagInMarket) updateBag(); else discardBag();
+};
 $("#discard-items").onclick = discardBag;
+window.addEventListener("storage", event => {
+  if (!bagKey || mode !== "real" || (event.key !== null && event.key !== bagKey)) return;
+  // Uma aba que perdeu a autorização não deve recriar a sacola descartada.
+  $("#remember-items").checked = false;
+  lastBag = "";
+  $("#resume-bag").hidden = !!cart.length || !readBag();
+});
 $("#resume-items").onclick = () => {
   if (mode !== "real" || cart.length) return;
   const saved = readBag();
   if (!saved) return toast("A sacola expirou ou os itens ficaram indisponíveis.");
+  showBagInMarket = saved.showInMarket;
+  lastBag = showBagInMarket ? JSON.stringify(Modo.cartSnapshot(saved.lines,Date.now()).lines) : "";
   cart = saved.lines.map(line=>({...line,lineId:nextLineId++}));
-  $("#remember-items").checked = true;
+  $("#remember-items").checked = showBagInMarket;
   renderCatalog();
   openSheet("cart");
   if (saved.removed) toast("Itens indisponíveis foram retirados. Confira a sacola.");
@@ -7321,6 +7338,10 @@ async function loadRealStore(slug) {
     const store = await callShop("getStorefront", { slug });
     if (!store?.name) throw Object.assign(new Error("vazia"), { code: "functions/not-found" });
     applyRealStore(store);
+    if (location.hash === "#resume-bag" && !$("#resume-bag").hidden) {
+      $("#bag-title").focus();
+      $("#resume-bag").scrollIntoView({block:"center"});
+    }
     loadSavedCustomer(store.slug).catch(() => {});
     // Visita agregada por origem (hash no servidor, sem dado pessoal).
     let visitorId = "";
