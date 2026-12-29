@@ -197,6 +197,9 @@ test("auditoria 2026-12-26: titulo lojas, estados, rodape legal e SEO", () => {
   assert.match(js, /data-retry-vitrine/);
   assert.match(js, /Carregando lojas de Aracruz/);
   assert.match(css, /\.view\[hidden\]\{display:none!important\}/);
+  assert.match(css, /#saved-bags\[hidden\],#personal\[hidden\],#compare\[hidden\],\.panel\[hidden\]\{display:none!important\}/);
+  assert.match(html, /id="personal" hidden/);
+  assert.match(html, /id="compare" class="panel" aria-live="polite" hidden/);
   assert.match(css, /@media\(max-width:380px\)/);
   const robots = fs.readFileSync(path.join(__dirname, "..", "..", "robots.txt"), "utf8");
   assert.match(robots, /Allow: \/loja\/vitrine\//);
