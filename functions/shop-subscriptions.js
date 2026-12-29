@@ -2,6 +2,7 @@
 
 // Piloto comercial. Nenhum caminho desta API debita, emite fatura ou bloqueia pedidos.
 const ROOT = "shopSubscriptions";
+const PLAN_LIMIT = 50;
 const FOUNDER_LIMIT = 5;
 const DAY = 86400000;
 const benefits = [
@@ -115,6 +116,8 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         tokens: stores.reduce((v,s) => v + (s.record?.tokens || 0), 0),
         plans: state?.plans || defaults, revision: state?.revision || 0,
         founderLimit: FOUNDER_LIMIT,
+        capacity: {limit:PLAN_LIMIT, used:Object.keys(state?.plans || defaults).length,
+          remaining:Math.max(0, PLAN_LIMIT - Object.keys(state?.plans || defaults).length)},
         founders: Object.keys(state?.founders || {}).length,
         monthlyCents: stores.reduce((v,s) => v + s.current.cents, 0),
         changes: Object.values(state?.history || {}).sort((a,b) => a.at - b.at).slice(-20).reverse()
@@ -143,8 +146,11 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         event.uid = uid;
         event.before = state.grants[uid] || null;
         event.label = shop.name + " · Benefícios individuais";
-        if (features.length || products || unlimited) {
-          state.grants[uid] = {features:[...new Set(features)], products, unlimited};
+        // Clientes antigos omitem esses campos. Preservar as exceções existentes.
+        const staff = intIn(input.staff ?? event.before?.staff ?? 0,0,10000,"Acessos");
+        const photos = intIn(input.photos ?? event.before?.photos ?? 0,0,100,"Fotos");
+        if (features.length || products || unlimited || staff || photos) {
+          state.grants[uid] = {features:[...new Set(features)], products, unlimited, staff, photos};
         } else delete state.grants[uid];
       } else if (action === "adminSubscriptionRecord") {
         const received = intIn(input.received, 0, 99999999, "Valor recebido");
@@ -163,7 +169,10 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         const plan = validatePlan(input.plan);
         const id = input.id ? key(input.id, "Plano") : "plano_" + (state.revision + 1);
         if (input.id) fail(Object.hasOwn(state.plans, id), "Plano inexistente.");
-        else fail(Object.keys(state.plans).length < 50, "Limite de planos atingido.");
+        else {
+          fail(Object.keys(state.plans).length < PLAN_LIMIT, "Limite de planos atingido.");
+          fail(!Object.hasOwn(state.plans, id), "Identificador já utilizado. Revise o catálogo.");
+        }
         if (id === "inicial") fail(!plan.cents, "O plano Inicial é gratuito.");
         fail(!Object.entries(state.plans).some(([k,p]) => k !== id &&
           p.name.toLowerCase() === plan.name.toLowerCase()), "Nome já utilizado.");

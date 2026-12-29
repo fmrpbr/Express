@@ -1,42 +1,70 @@
 "use strict";
 
-// A simulação não participa de pedidos nem altera as permissões de acesso ao banco.
+// Projeção somente leitura. Não expõe cadastros, e-mails nem convites ao cliente.
+const values = node => Object.values(node || {}).filter(Boolean);
+function quota(used, limit) {
+  return {used, limit, remaining: limit === null ? null : Math.max(0,limit-used),
+    excess: limit === null ? 0 : Math.max(0,used-limit)};
+}
+
 function evaluate(plan, grants, usage, ceiling, benefits) {
   const features = benefits.filter(([id]) => !plan || plan.features[id] || grants.features?.includes(id))
     .map(([id]) => id);
   const commercial = !plan?.products || grants.unlimited ? null : Math.max(plan.products, grants.products || 0);
   const limit = Math.min(commercial ?? ceiling, ceiling);
+  const products = quota(usage.products, limit);
+  const staff = quota(usage.staff, plan ? Math.max(plan.staff, grants.staff || 0) : null);
+  const photos = quota(usage.photos, plan ? Math.max(plan.photos, grants.photos || 0) : null);
+  const missing = usage.configured.filter(id => !features.includes(id));
   return {
     name: plan?.name || "Acesso integral",
-    commercial, limit, features,
-    remaining: Math.max(0, limit - usage.products),
-    excess: Math.max(0, usage.products - limit),
-    missing: usage.configured.filter(id => !features.includes(id)),
+    commercial, limit, features, remaining: products.remaining, excess: products.excess, missing,
+    quotas: {products,staff,photos},
+    withInvites: quota(usage.staff + usage.pending, staff.limit),
+    compatible: !missing.length && !products.excess && !staff.excess && !photos.excess,
   };
 }
+
 async function review({read, uid, now, root, benefits, defaults, ceiling}) {
-  const [shop, products, coupons, promotions, catalog, contract, exceptions] = await Promise.all([
-    read(`storefronts/${uid}`), read(`catalogs/${uid}/products`), read(`shopCoupons/${uid}`),
-    read(`shopPromotions/${uid}`), read(root + "/plans"), read(root + "/stores/" + uid),
-    read(root + "/grants/" + uid),
-  ]);
-  const active = entry => entry && entry.active !== false && (!entry.endsAt || entry.endsAt > now)
+  const [shop, products, coupons, promotions, catalog, contract, exceptions, members, items, campaignEnd] =
+    await Promise.all([
+      read(`storefronts/${uid}`), read(`catalogs/${uid}/products`), read(`shopCoupons/${uid}`),
+      read(`shopPromotions/${uid}`), read(root + "/plans"), read(root + "/stores/" + uid),
+      read(root + "/grants/" + uid), read(`shopTeam/${uid}/members`),
+      read(`catalogs/${uid}/inventory/items`), read(`shopDeliveryCampaigns/${uid}/end`),
+    ]);
+  const active = entry => entry.active !== false && (!entry.endsAt || entry.endsAt > now)
     && (!entry.maxUses || (entry.usedCount || 0) < entry.maxUses);
+  const team = values(members).filter(m => m.status === "active" && m.uid && m.uid !== uid);
+  const accounts = new Set(team.map(m => m.uid));
+  const tracked = Object.keys(products || {}).filter(id => items?.[id]?.enabled === true).length;
   const configured = {
     schedule: !!shop && shop.schedulingEnabled !== false,
     freight: !!shop?.deliveryDiscount?.type && shop.deliveryDiscount.type !== "none",
     loyalty: shop?.loyalty?.enabled === true,
-    coupons: Object.values(coupons || {}).some(active),
-    promos: Object.values(promotions || {}).some(active),
-    combos: Object.values(promotions || {}).some(p => active(p) && p.type === "combo"),
+    coupons: values(coupons).some(active),
+    promos: values(promotions).some(active),
+    combos: values(promotions).some(p => active(p) && p.type === "combo"),
+    stock: tracked > 0,
+    campaigns: campaignEnd > now,
+    roles: accounts.size > 0,
+    kitchen: team.some(m => m.role === "kitchen"),
   };
-  const usage = { products:Object.keys(products || {}).length,
-    configured:Object.keys(configured).filter(id => configured[id]) };
+  const photographed = values(products).filter(p => p.photoUrl).length;
+  const usage = {products:Object.keys(products || {}).length, tracked, photographed,
+    photos: photographed ? 1 : 0, staff: accounts.size + 1,
+    pending: values(members).filter(m=>m.status==="pending" && m.expires > now).length,
+    configured:Object.keys(configured).filter(id => configured[id])};
   const plans = catalog || defaults;
   const current = contract?.end && now >= contract.end ? plans.inicial : contract?.plan;
   const grants = exceptions || {};
   const assess = plan => evaluate(plan, grants, usage, ceiling, benefits);
-  return { usage, ceiling, grants, current:assess(current),
-    options:Object.entries(plans).map(([id,plan]) => ({id,...assess(plan)})) };
+  const baseline = assess(current);
+  const options = Object.entries(plans).map(([id,plan]) => {
+    const result = assess(plan);
+    return {id,...result, added:result.features.filter(k=>!baseline.features.includes(k)),
+      removed:baseline.features.filter(k=>!result.features.includes(k))};
+  });
+  return {simulation:true, usage, ceiling, grants, current:baseline, options};
 }
 module.exports = {review};

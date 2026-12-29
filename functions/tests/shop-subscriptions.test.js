@@ -163,3 +163,67 @@ test("quinta vaga permitida e sexta bloqueada sem alterar contratos ou históric
   assert.equal(data.shopSubscriptions.stores.store1.founder,true);
   assert.equal((await call("adminSubscriptions")).founders,6);
 });
+
+test("simulação 3.5 conta proprietário e acessos distintos e não expõe dados da equipe",async()=>{
+  const {data,call,assign}=setup();
+  data.shopTeam={store1:{members:{
+    a:{uid:"u1",status:"active",role:"kitchen",email:"private@example.invalid"},
+    b:{uid:"u1",status:"active",role:"manager"},
+    c:{uid:"u2",status:"revoked"},d:{status:"pending",expires:now+1},
+    e:{status:"pending",expires:now},f:{uid:"store1",status:"active"}
+  }}};
+  data.shopDeliveryCampaigns={store1:{end:now+1}};
+  data.catalogs={store1:{products:{p:{photoUrl:"private",available:false},q:{}},
+    inventory:{items:{p:{enabled:true},q:{enabled:false},removed:{enabled:true}}}}};
+  await assign({planId:"inicial"});
+  const before=structuredClone(data);
+  const view=await call("myPlanReview",{uid:"store2"},owner);
+  assert.equal(view.simulation,true);
+  assert.equal(view.usage.staff,2);
+  assert.equal(view.usage.pending,1);
+  assert.equal(view.usage.tracked,1);
+  assert.equal(view.usage.photos,1);
+  assert.equal(view.current.quotas.staff.excess,1);
+  assert.equal(view.current.withInvites.excess,2);
+  assert.deepEqual(view.current.missing,["schedule","stock","campaigns","roles","kitchen"]);
+  assert.equal(view.current.compatible,false);
+  const premium=view.options.find(o=>o.id==="premium");
+  assert.equal(premium.compatible,true);
+  assert.equal(premium.added.length,18);
+  assert.deepEqual(premium.removed,[]);
+  assert.doesNotMatch(JSON.stringify(view),/private|u1/);
+  assert.deepEqual(data,before);
+});
+
+test("vagas individuais preservadas por painel anterior e sem reduzir o plano",async()=>{
+  const {call,assign}=setup();
+  await assign({planId:"inicial"});
+  const input={uid:"store1",features:[],products:0,unlimited:false,reason:"Exceção",revision:1};
+  await assert.rejects(call("adminPlanGrants",{...input,staff:10001}),/Acessos/);
+  await assert.rejects(call("adminPlanGrants",{...input,photos:-1}),/Fotos/);
+  await call("adminPlanGrants",{...input,staff:2,photos:2});
+  await call("adminPlanGrants",{...input,revision:2});
+  const v=await call("myPlanReview",{},owner);
+  assert.equal(v.current.quotas.staff.limit,2);
+  assert.equal(v.current.quotas.photos.limit,2);
+  assert.equal(v.options.find(x=>x.id==="premium").quotas.staff.limit,10);
+  await call("adminPlanGrants",{...input,revision:3,staff:0,photos:0});
+  assert.equal((await call("myPlanReview",{},owner)).current.quotas.staff.limit,1);
+});
+
+test("50 planos permitem edição e recusam o 51º sem alteração parcial",async()=>{
+  const {data,call}=setup();
+  assert.equal((await call("adminSubscriptions")).capacity.remaining,47);
+  const save=(revision,id="")=>call("adminSavePlan",{revision,id,reason:"Teste",plan:{...defaults.premium,name:"Extra "+revision}});
+  for(let i=0;i<47;i++) await save(i);
+  const before=structuredClone(data);
+  const info=await call("adminSubscriptions");
+  assert.deepEqual(info.capacity,{limit:50,used:50,remaining:0});
+  const view=await call("myPlanReview",{},owner);
+  assert.equal(view.options.length,50);
+  console.log("Comparação de 50 planos em bytes",Buffer.byteLength(JSON.stringify(view)));
+  await assert.rejects(save(47),/Limite de planos/);
+  assert.deepEqual(data,before);
+  await save(47,"plano_1");
+  assert.equal(data.shopSubscriptions.revision,48);
+});

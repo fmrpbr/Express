@@ -863,3 +863,13 @@ body:has(dialog.desk-body[open]) {overflow:hidden}
  #view-lojista .orders-toolbar .orders-view-toggle button {white-space:nowrap;width:auto}
  #view-lojista .orders-toolbar #orders-state {width:0;min-width:125px;flex:1 1 125px;padding-inline:4px;font-size:13px}
 }
+
+/* Comparação de planos do lojista */
+.subscriptions .sub-meters {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:8px;margin:12px 0}
+.subscriptions .sub-meter {padding:12px;background:white;border:1px solid #eee4dd;border-radius:12px;font-size:14px}
+.subscriptions .sub-meter b {display:block;font-size:18px;margin:5px 0}
+.subscriptions .sub-meter strong {color:#a33900}
+.subscriptions .sub-benefits {padding:0;margin:0;list-style:none;font-size:14px}
+.subscriptions .sub-benefits li {padding:8px 0;border-bottom:1px solid #eee4dd;margin:0}
+.subscriptions .sub-benefits span {display:inline-block;border-radius:8px;background:#ffedda;color:#893200;padding:2px 6px;font-size:12px}
+.subscriptions .plan-result summary {font-size:14px;padding:8px 0}

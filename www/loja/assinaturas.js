@@ -25,15 +25,27 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
     ${c.promoCents != null ? "<span>Oferta de " + brl(c.promoCents) + "/mês até " + date(c.promoEnd) + "</span>" : ""}
     ${c.regularCents !== undefined && c.regularCents !== c.cents ? "<span>Preço mensal após a oferta · " + brl(c.regularCents) + "</span>" : ""}
     ${c.end ? "<span>Fim do período em " + date(c.end) + "</span>" : ""}</div>`;
+  const planned = new Set(["tables","descriptions","spotlight","analysis","colors"]);
+  const partial = new Set(["recovery","import"]);
+  function featureList(entries) {
+    return `<ul class="sub-benefits">${entries.map(([id,name])=>{
+      const status = planned.has(id) ? "Previsto" : partial.has(id) ? "Parcial" : "";
+      return `<li>${esc(name)}${status ? ` <span>${status}</span>` : ""}</li>`;
+    }).join("")}</ul>`;
+  }
   function planCard(p) {
     const features = data.benefits.filter(([id]) => p.features[id]);
     return `<article class="panel"><h3>${esc(p.name)}</h3><strong class="sub-price">${brl(p.cents)}<small> / mês</small></strong>
       <p>${p.products ? p.products + " produtos" : "Produtos sem limite comercial"} · ${p.photos} ${p.photos === 1 ? "foto" : "fotos"} por produto · ${p.staff} ${p.staff === 1 ? "acesso" : "acessos"}</p>
       <p>IA · ${esc(p.ai)}<br>Suporte · ${esc(p.support)}</p>
       <details><summary>${features.length} recursos previstos</summary>
-        <ul>${features.map(([,name]) => "<li>" + esc(name) + "</li>").join("")}</ul></details></article>`;
+        ${featureList(features)}</details></article>`;
   }
   function editPlan(id) {
+    if (!id && data.capacity?.remaining === 0) {
+      root.querySelector("#sub-editor").textContent = "Catálogo completo. Escolha um plano existente para editar.";
+      return;
+    }
     const p = data.plans[id] || {...data.plans.inicial, name:""};
     root.querySelector("#sub-editor").innerHTML = `
       <form data-task="adminSavePlan">
@@ -67,16 +79,18 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
         const labels = new Map(data.benefits);
         const names = ids => ids.map(id => esc(labels.get(id))).join(", ");
         view.innerHTML = `
-          <p>Simulação sem bloqueios. Nenhum item será removido.</p>
+          <p>Simulação sem cobrança. Nenhum pedido, acesso ou produto será alterado.</p>
           <label>Comparar com<select id="compare-plan">${option("", "Condição atual · " + current.name)}
             ${options.map(p => option(p.id,p.name)).join("")}</select></label>
           <div class="plan-result" role="status"></div>
-          <small>Limite técnico de ${ceiling} produtos. A análise considera itens cadastrados, inclusive pausados, e configurações de agendamento, frete, fidelidade, cupons, promoções e combos.</small>
+          <small>Contamos produtos pausados e o acesso do proprietário. Hoje o catálogo aceita até ${ceiling} produtos e uma foto por produto. Convites só contam após o aceite.</small>
           ${grants.features?.length ? "<p>Benefícios extras · " + names(grants.features) + "</p>" : ""}
           ${admin ? `<details><summary>Benefícios individuais</summary>
             <form data-task="adminPlanGrants">
               <p>Valem para todas as simulações desta loja, mesmo após trocar o plano. Para restaurar o padrão, use zero e desmarque as opções.</p>
               ${field("products","Mínimo de vagas para produtos",grants.products || 0,ceiling)}
+              ${field("staff","Mínimo de acessos",grants.staff || 0,10000)}
+              ${field("photos","Mínimo de fotos por produto",grants.photos || 0,100)}
               ${check("unlimited","Sem limite comercial de produtos",grants.unlimited)}
               <details><summary>Recursos adicionais</summary>
                 ${data.benefits.map(([k,v]) => check(k,esc(v),grants.features?.includes(k))).join("")}</details>
@@ -86,11 +100,29 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
         const selector = view.querySelector("select");
         selector.onchange = () => {
           const p = options.find(x => x.id === selector.value) || current;
+          const meter = (label,q,note) => `<div class="sub-meter">
+            <span>${label}</span><b>${q.used}${q.limit == null ? "" : " de " + q.limit}</b>
+            ${q.limit == null ? "" : `<progress value="${Math.min(q.used,q.limit)}" max="${q.limit}" aria-label="${label}"></progress>`}
+            <small>${q.excess ? `<strong>${q.excess} acima do previsto</strong> · ` : ""}${note}</small></div>`;
+          const diff = (label,ids) => ids?.length ? `<details><summary>${label} (${ids.length})</summary>
+            ${featureList(data.benefits.filter(([id])=>ids.includes(id)))}</details>` : "";
+          if (!p.quotas) {
+            view.querySelector(".plan-result").textContent = "Atualize a página para consultar os novos limites.";
+            return;
+          }
+          const {products, staff, photos} = p.quotas;
           view.querySelector(".plan-result").innerHTML = `
-            <strong>${usage.products} de ${p.limit} produtos</strong>
-            <progress value="${Math.min(usage.products,p.limit)}" max="${p.limit}" aria-label="Produtos cadastrados"></progress>
-            <p>${p.excess ? p.excess + " acima do limite previsto" : p.remaining + " vagas disponíveis"}</p>
-            <p>${p.missing.length ? "Fora do plano · " + names(p.missing) : "As configurações verificadas estão incluídas."}</p>`;
+            <strong>${p.compatible ? "Uso verificado dentro do previsto" : "Pontos para revisar"}</strong>
+            <div class="sub-meters">
+              ${meter("Produtos",products,p.commercial == null ? "Sem limite comercial" : products.remaining+" vagas disponíveis")}
+              ${meter("Acessos",staff,usage.pending+" convite(s) pendente(s)")}
+              ${meter("Fotos por produto",photos,usage.photographed+" produto(s) com foto")}
+            </div>
+            ${p.withInvites.excess > staff.excess ? `<p>Com todos os convites aceitos, seriam ${p.withInvites.used} acessos para ${staff.limit} vagas.</p>` : ""}
+            ${p.missing.length ? `<p><b>Em uso fora do plano</b> · ${names(p.missing)}</p>` : ""}
+            ${diff("Recursos configurados",usage.configured)}
+            ${diff("Entrariam na proposta",p.added)}
+            ${diff("Sairiam da proposta",p.removed)}`;
         };
         selector.onchange();
         const unlimited = view.querySelector("[name=unlimited]");
@@ -195,12 +227,13 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
         ${data.stores.map(s => option(s.uid,s.name + " · " + s.slug + " · " + s.current.name)).join("")}</select></label>
         <div id="sub-store"></div></div>
       <details class="panel"><summary>Criar ou editar plano</summary>
+        ${data.capacity ? `<p>${data.capacity.used} de ${data.capacity.limit} planos cadastrados · ${data.capacity.remaining} vagas</p>` : ""}
         <label>Catálogo<select id="sub-plan">${option("","Novo plano")}${planOptions()}</select></label>
         <div id="sub-editor"></div></details>
       <details class="panel"><summary>Últimas alterações</summary>
         ${data.changes.map(e => `<p>${date(e.at)} · <b>${esc(e.label)}</b><br>${esc(e.reason)}</p>`).join("") || "<p>Nenhuma alteração.</p>"}</details>`
         : summary(data.current) + review}
-      <h3>Planos previstos</h3><p>O limite técnico atual é de ${data.ceiling} produtos por loja.</p><div class="sub-grid">${Object.values(data.plans).map(planCard).join("")}</div>
+      <h3>Planos previstos</h3><p>Hoje cada loja pode cadastrar até ${data.ceiling} produtos com uma foto por item. Os limites dos planos são simulados. A recuperação de sacola funciona no aparelho e a importação usa CSV.</p><div class="sub-grid">${Object.values(data.plans).map(planCard).join("")}</div>
       <button type="button" class="btn-ghost" data-reload>Atualizar</button>`;
     if (!admin) return bindReview();
     const select = root.querySelector("#sub-select");
@@ -241,7 +274,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
         staff:+v.staff, ai:v.ai, support:v.support,
         features:Object.fromEntries(data.benefits.map(([k]) => [k,!!v[k]]))};
     } else if (action === "adminPlanGrants") {
-      Object.assign(input,{uid, products:Number(v.products || 0), unlimited:!!v.unlimited,
+      Object.assign(input,{uid, staff:+v.staff,photos:+v.photos,products:Number(v.products || 0), unlimited:!!v.unlimited,
         features:data.benefits.map(([id]) => id).filter(id => !!v[id])});
     } else if (action === "adminAssignSubscription") {
       Object.assign(input,{uid, planId:f.elements.planId.value, founder:!!v.founder,
