@@ -7,8 +7,8 @@
   "start_url": "./vitrine/",
   "scope": "./",
   "display": "standalone",
-  "theme_color": "#e74802",
-  "background_color": "#fbf8f6",
+  "theme_color": "#e87b15",
+  "background_color": "#fff3e8",
   "icons": [
     {
       "src": "./icons/delivery-192.png",
