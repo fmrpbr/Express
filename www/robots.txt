@@ -4,6 +4,10 @@ Allow: /loja/vitrine/
 Allow: /cadastro/
 Allow: /termos/
 Allow: /privacidade/
+Allow: /delivery/
+Allow: /download/
+Allow: /ajuda/
+Allow: /lojista/
 Disallow: /loja/
 Disallow: /rastreio/
 Disallow: /webhook/
