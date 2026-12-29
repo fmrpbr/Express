@@ -11,7 +11,7 @@ await mkdir(out+'/entregas',{recursive:true});
 await writeFile(out+'/entregas/index.html',painel.replaceAll('"./','"../').replaceAll("'./","'../"));
 const central=(await readFile(out+'/central/index.html','utf8'))
   .replace('<meta name="robots" content="noindex, nofollow">',
-    '<link rel="canonical" href="https://www.expressentregas.com.br/">\n<meta property="og:type" content="website">\n<meta property="og:title" content="Central do lojista — Express Entregas e Express Delivery">\n<meta property="og:description" content="Uma conta só para o lojista: Express Entregas para pedir motoboy e Express Delivery para os pedidos da sua loja.">\n<meta property="og:url" content="https://www.expressentregas.com.br/">')
+    '<link rel="canonical" href="https://www.expressentregas.com.br/">')
   .replaceAll('./central-logica.js','./central/central-logica.js')
   .replaceAll('./central.js','./central/central.js')
   .replaceAll('../','./');

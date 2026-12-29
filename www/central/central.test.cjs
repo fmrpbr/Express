@@ -43,6 +43,11 @@ test("página central: login único, sem seletor de perfil, noindex", () => {
   assert.match(html, /name="robots" content="noindex, nofollow"/);
   assert.doesNotMatch(html, /data-login-role|btn-login-store|btn-login-courier/);
   assert.match(html, /Dimension Solutions LTDA · CNPJ 67\.731\.179\/0001-28/);
+  assert.match(html, /og:title" content="Express Parceiros — Sua loja vendendo e entregando em Aracruz 🏪"/);
+  assert.match(html, /og:description" content="Loja própria, pedidos, Pix e cartão direto para você e motoboy no mesmo sistema\. Nos testes, participar é grátis: você paga só a corrida, direto ao motoboy\. Cadastre sua loja!"/);
+  assert.match(html, /og:image" content="https:\/\/www\.expressentregas\.com\.br\/icons\/parceiros-512\.png"/);
+  assert.match(html, /twitter:title" content="Express Parceiros — Sua loja vendendo e entregando em Aracruz 🏪"/);
+  assert.match(html, /twitter:image" content="https:\/\/www\.expressentregas\.com\.br\/icons\/parceiros-512\.png"/);
 });
 
 test("raiz do site abre a central e painel Entregas fica em /entregas/", () => {
