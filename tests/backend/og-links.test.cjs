@@ -60,3 +60,15 @@ test("logos padronizadas por contexto e sem subtítulo técnico", () => {
     assert.ok(!ler(arquivo).includes("3.0 Experience"), arquivo);
   assert.ok(!ler("www/lojista/index.html").includes("vitrine da Express Entregas"));
 });
+
+test("loja não trava em Carregando se painel do dashboard faltar no HTML", () => {
+  const js = fs.readFileSync(path.join(raiz, "www/loja/loja.js"), "utf8");
+  const html = fs.readFileSync(path.join(raiz, "www/loja/index.html"), "utf8");
+  // Regressão 2026-12-29: index sem data-panel="mesas" + loja.js ao vivo
+  // chamando dashPanel("mesas").replaceChildren() derrubava o init e a
+  // loja ficava em "Carregando… Buscando a loja…" para todo mundo.
+  assert.ok(html.includes('data-panel="mesas"'));
+  for (const painel of ["mesas", "equipe", "financeiro", "estoque", "assinaturas"])
+    assert.ok(js.includes(`dashPanel("${painel}")?.replaceChildren()`), painel);
+  assert.ok(!/dashPanel\("(mesas|equipe|financeiro|estoque|assinaturas)"\)\.replaceChildren\(\)/.test(js));
+});
