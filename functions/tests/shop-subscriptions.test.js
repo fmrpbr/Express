@@ -239,3 +239,62 @@ test("galeria mede o máximo por produto e diferencia as propostas com e sem per
   assert.equal(v.options.find(o=>o.id==="premium").compatible,true);
   assert.deepEqual(v.options.find(o=>o.id==="profissional").missing,["spotlight","colors"]);
 });
+
+test("financeiro usa a data de Brasília, preserva parcial e separa dados das lojas",async()=>{
+  const {data,call,assign}=setup();
+  await assign();
+  data.shopSubscriptions.stores.store1.start=now-40*day;
+  data.shopSubscriptions.stores.store1.trialEnd=now-40*day;
+  const record={uid:"store1",period:"2026-01",due:8,received:1000,tokens:20,grace:2,reason:"Parcial"};
+  await call("adminSubscriptionRecord",{...record,revision:1});
+  const mine=async()=> (await call("mySubscription",{history:true,uid:"store2"},owner)).history;
+  data.shopSubscriptions.records["2026-01"].store2={due:1,received:100000};
+  data.shopSubscriptions.records["2025-01"]={store1:{due:2,received:100}};
+  const history=await mine();
+  assert.equal(history.length,1);
+  assert.equal(history[0].balance,1990);
+  assert.equal(history[0].status,"Em carência");
+  assert.equal(history[0].until,"2026-01-10");
+  assert(!("tokens" in history[0]));
+  await assert.rejects(call("mySubscription",{history:true},null));
+  await assign({revision:2,exempt:true});
+  await call("adminSubscriptionRecord",{...record,revision:3,grace:1});
+  const s=(await call("adminSubscriptions")).stores.find(x=>x.uid==="store1").statement;
+  assert.equal(s.status,"Em atraso na simulação");
+  assert.equal(s.attention,true);
+  assert.equal(s.expected,2990);
+  await call("adminSubscriptionRecord",{...record,revision:4,received:2990});
+  assert.equal((await mine())[0].status,"Valor conferido");
+  await assert.rejects(call("adminSubscriptionRecord",{...record,revision:5,grace:31}));
+});
+
+test("financeiro não atribui atraso a fundador em teste, isenção ou mês sem referência",async()=>{
+  for (const options of [{planId:"premium",founder:true},{exempt:true},{days:15}]){
+    const {call,assign}=setup();
+    await assign(options);
+    const r={uid:"store1",received:0,tokens:0,due:15,reason:"Conferência"};
+    await call("adminSubscriptionRecord",{...r,period:"2026-01",revision:1});
+    await call("adminSubscriptionRecord",{...r,period:"2025-12",revision:2});
+    const {history}=await call("mySubscription",{history:true},owner);
+    assert.equal(history[0].expected,0);
+    assert.equal(history[1].expected,null);
+    assert.equal(history[1].status,"Conferir referência");
+  }
+});
+
+test("recorrência isolada recusa credenciais reais e nunca envia cartão",async()=>{
+  const {run}=require("../../scripts/test_recorrencia41.cjs");
+  let calls=0;
+  const mock=async(url,options)=>{
+    calls++;
+    const payload=JSON.parse(options.body);
+    assert.equal(payload.status,"pending");
+    assert(!("card_token_id" in payload));
+    return {ok:true,json:async()=>payload};
+  };
+  const sandbox={MP_TEST_TOKEN:"TEST-local",MP_TEST_BUYER:"buyer@testuser.com"};
+  await assert.rejects(run({...sandbox,MP_TEST_TOKEN:"APP_USR-local"},mock));
+  await assert.rejects(run({...sandbox,MP_TEST_BUYER:"buyer@example.org"},mock));
+  assert.equal(calls,0);
+  assert(await run(sandbox,mock));
+});

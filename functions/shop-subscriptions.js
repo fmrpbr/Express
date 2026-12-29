@@ -63,6 +63,26 @@ function project(contract, now) {
     phase: exempt ? "Isenção" : trial ? "Degustação" : promo ? "Oferta Fundador" : "Plano previsto",
   };
 }
+// Referência do vencimento em Brasília. Não gera títulos ou débitos.
+function reference(contract,period,due) {
+  if (!due || !contract?.start) return null;
+  const start = Date.parse(period+"-"+String(due).padStart(2,"0")+"T03:00:00Z");
+  if (contract.start >= start+DAY) return null;
+  return project(contract,Math.max(start,contract.start)).cents;
+}
+function statement(record,period,today) {
+  if (!record) return null;
+  const {due,received,grace=0,expected=null} = record;
+  const date = due ? period+"-"+String(due).padStart(2,"0") : null;
+  const until = date && new Date(Date.parse(date)+grace*DAY).toISOString().slice(0,10);
+  const balance = expected == null ? null : Math.max(0,expected-received);
+  const status = !date ? "Sem vencimento" : expected == null ? "Conferir referência" :
+    received>expected ? "Recebido acima da referência" : !expected ? "Sem valor previsto" :
+    !balance ? "Valor conferido" : today<date ? "Previsto" : today===date ? "Vence hoje" :
+    today<=until ? "Em carência" : "Em atraso na simulação";
+  return {period,date,received,expected,balance,grace,until,status,
+    attention:expected==null || received>expected || (balance>0 && today>until)};
+}
 function subscriptions({ read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock, ceiling }) {
   function validatePlan(p) {
     fail(p && typeof p === "object", "Plano inválido.");
@@ -96,18 +116,26 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
       }
       return require("./shop-plan-review").review({read, uid, now, root:ROOT, benefits, defaults, ceiling});
     }
+    const today = new Date(now - 3 * 3600000).toISOString().slice(0,10);
     if (action === "mySubscription") {
       const { uid } = await approvedStore(auth);
+      if (input?.history===true) {
+        const month = new Date(today.slice(0,7)+"-01T00:00:00Z");
+        const periods = Array.from({length:12},(_,i)=>new Date(Date.UTC(month.getUTCFullYear(),month.getUTCMonth()-i,1)).toISOString().slice(0,7));
+        const history = await Promise.all(periods.map(async m=>
+          statement(await read(ROOT+"/records/"+m+"/"+uid),m,today)));
+        return {billing:false,history:history.filter(Boolean)};
+      }
       const [plans, contract] = await Promise.all([read(ROOT + "/plans"), read(ROOT + "/stores/" + uid)]);
       return { ...shared, plans: plans || defaults, current: project(contract, now) };
     }
     requireAdmin(auth);
-    const today = new Date(now - 3 * 3600000).toISOString().slice(0,10);
     const period = input?.period ?? today.slice(0,7);
     fail(typeof period === "string" && /^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(period), "Mês inválido.");
     if (action === "adminSubscriptions") {
       const [state, shops] = await Promise.all([read(ROOT), read("storefronts")]);
       const stores = Object.entries(shops || {}).map(([uid, s]) => ({
+        statement:statement(state?.records?.[period]?.[uid],period,today),
         record: state?.records?.[period]?.[uid] || null, uid, slug: s.slug || uid, name: s.name || s.slug || uid, current: project(state?.stores?.[uid], now),
         planId: state?.stores?.[uid]?.planId || "", usedFounder: !!state?.founders?.[uid],
       })).sort((a,b) => a.name.localeCompare(b.name, "pt-BR"));
@@ -164,7 +192,10 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         event.uid = uid;
         event.period = period;
         event.label = shop.name + " · Conferência " + period;
-        month[uid] = { due, tokens, received };
+        const grace = intIn(input.grace ?? event.before?.grace ?? 0,0,30,"Carência");
+        const expected = event.before?.due===due && event.before.expected!=null
+          ? event.before.expected : reference(state.stores?.[uid],period,due);
+        month[uid] = { due, tokens, received, grace, expected };
       } else if (action === "adminSavePlan") {
         const plan = validatePlan(input.plan);
         const id = input.id ? key(input.id, "Plano") : "plano_" + (state.revision + 1);

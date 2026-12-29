@@ -200,6 +200,8 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
         <form data-task="adminSubscriptionRecord">
           <p>Registro manual de totais externos. Não emite cobranças. Ao atualizar, informe o total do mês.</p>
           ${field("due","Dia de vencimento (0 sem data)",r?.due || 0,31)}
+          ${field("grace","Carência em dias (0 a 30)",r?.grace || 0,30)}
+          <small>O valor previsto fica registrado ao salvar e será recalculado se o dia mudar. A carência não bloqueia a loja.</small>
           ${field("received","Recebido (R$)",((r?.received || 0)/100).toFixed(2),999999.99,0.01)}
           ${field("tokens","Tokens de IA",r?.tokens || 0,1000000000)}
           ${save("Registrar conferência")}
@@ -233,21 +235,40 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
       ${stores.map(s => `<button type="button" class="sub-due" data-shop="${esc(s.uid)}">
         <b>${esc(s.name)}</b><span>Até ${date(s.current.trialEnd)}</span></button>`).join("")}</details>`;
   }
+  function statementText(r) {
+    return [r.date ? r.date.split("-").reverse().join("/") : r.period, r.status,
+      r.expected==null ? "Sem referência" : "Previsto "+brl(r.expected),
+      "Recebido "+brl(r.received), r.balance ? "Saldo "+brl(r.balance) : "",
+      r.grace && r.until ? "Carência até "+r.until.split("-").reverse().join("/") : ""]
+      .filter(Boolean).map(esc).join(" · ");
+  }
   function calendar() {
-    const rows = data.stores.filter(s => s.record?.due).sort((a,b) => a.record.due - b.record.due);
-    if (!rows.length) return '<p>Nenhum vencimento registrado neste mês.</p>';
-    const due = s => data.period + "-" + String(s.record.due).padStart(2,"0");
-    const overdue = rows.filter(s => !s.record.received && due(s) < data.today);
-    const items = rows.map(s => {
-      const day = due(s);
-      const info = s.record.received ? brl(s.record.received) + " registrados"
-        : day < data.today ? "Conferir recebimento" : day === data.today ? "Vence hoje" : "Previsto";
-      return `<button type="button" class="sub-due" data-shop="${esc(s.uid)}">
-        <b>Dia ${s.record.due} · ${esc(s.name)}</b><span>${info}</span></button>`;
-    });
-    return `<details><summary>Vencimentos do mês (${rows.length}) · ${overdue.length} a conferir</summary>
-      <p>Datas passadas sem recebimento registrado exigem conferência. Um valor parcial não confirma quitação.</p>
-      ${items.join("")}</details>`;
+    const rows = data.stores.filter(s=>s.record).sort((a,b)=>a.record.due-b.record.due);
+    if (!rows.length) return "<p>Nenhum registro neste mês.</p>";
+    const attention = rows.filter(s=>s.statement?.attention ?? true);
+    const balance = rows.reduce((sum,s)=>sum+(s.statement?.balance || 0),0);
+    return `<details><summary>Conferência mensal (${rows.length}) · ${attention.length} a revisar</summary>
+      <p>Saldo simulado com referência · ${brl(balance)}. Registros manuais, sem cobrança ou bloqueio.</p>
+      ${rows.map(s=>`<button type="button" class="sub-due" data-shop="${esc(s.uid)}">
+        <b>${esc(s.name)}</b><span>${s.statement ? statementText(s.statement) : brl(s.record.received)+" registrados"}</span></button>`).join("")}</details>`;
+  }
+  function bindHistory() {
+    const box = root.querySelector("#sub-history");
+    box.ontoggle = async()=>{
+      if (!box.open || box.dataset.loaded) return;
+      box.dataset.loaded="1";
+      const out=box.querySelector("div");
+      out.textContent="Consultando registros…";
+      try {
+        const {history}=await call("mySubscription",{history:true});
+        if (!alive() || !box.isConnected) return;
+        out.innerHTML=history.map(r=>`<p>${statementText(r)}</p>`).join("") ||
+          "<p>Sem registros nos últimos 12 meses.</p>";
+      } catch {
+        delete box.dataset.loaded;
+        out.textContent="Consulta indisponível. Reabra para tentar novamente.";
+      }
+    };
   }
   function render() {
     root.innerHTML = `<h2>Planos e assinaturas</h2>
@@ -272,7 +293,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
         <div id="sub-editor"></div></details>
       <details class="panel"><summary>Últimas alterações</summary>
         ${data.changes.map(e => `<p>${date(e.at)} · <b>${esc(e.label)}</b><br>${esc(e.reason)}</p>`).join("") || "<p>Nenhuma alteração.</p>"}</details>`
-        : summary(data.current) + review}
+        : summary(data.current) + '<details id="sub-history"><summary>Histórico financeiro · 12 meses</summary><p>Simulação e registros manuais. Sem débito automático.</p><div role="status"></div></details>' + review}
       <h3>Planos previstos</h3><p>Hoje cada loja pode cadastrar até ${data.ceiling} produtos com até cinco fotos por item. Os limites dos planos são simulados.</p>
       ${Object.keys(data.plans).length>1 ? `<details class="panel" id="sub-compare">
         <summary>Comparar dois planos</summary>
@@ -282,7 +303,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
       <div class="sub-grid">${Object.values(data.plans).map(planCard).join("")}</div>
       <button type="button" class="btn-ghost" data-reload>Atualizar</button>`;
     bindComparison();
-    if (!admin) return bindReview();
+    if (!admin) { bindHistory(); return bindReview(); }
     const select = root.querySelector("#sub-select");
     select.value = uid;
     root.querySelectorAll("[data-shop]").forEach(button => {
@@ -327,7 +348,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
       Object.assign(input,{uid, planId:f.elements.planId.value, founder:!!v.founder,
         discount:Number(v.discount || 0), exempt:!!v.exempt, days:Number(v.days || 0), duration:Number(v.duration || 0)});
       if (!confirm("Substituir a condição desta loja sem cobrar ou restringir o acesso?")) return;
-    } else Object.assign(input,{uid, received:cents(v.received), tokens:+v.tokens, due:+v.due});
+    } else Object.assign(input,{uid, received:cents(v.received), tokens:+v.tokens, due:+v.due, grace:+v.grace});
     busy = true;
     root.inert = true;
     try {
