@@ -182,7 +182,7 @@ body{background:var(--paper);font-family:Arial,sans-serif;padding-bottom:calc(80
 .brand{gap:2vw;overflow:visible}
 .brand strong{display:block;font-size:clamp(17px,5.4vw,32px);letter-spacing:-.035em}
 .brand small{display:block;font-size:clamp(11px,2.8vw,16px);margin-top:1px}
-.speed{width:clamp(33px,11vw,62px)}
+.brand-logo{width:clamp(40px,11vw,54px);height:auto;border-radius:22%}
 .brand button,#voz,#todas{border:0;background:none;color:inherit;padding:0}
 .brand button{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;align-self:start}
 .brand button:first-of-type{margin-left:auto}
