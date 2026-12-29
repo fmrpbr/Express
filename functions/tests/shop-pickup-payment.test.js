@@ -721,3 +721,98 @@ test("acompanhamento usa início real e prazo de retirada salvo no pedido",async
   assert.equal(view.prepMinutes,20);
   assert.equal(view.delivery,null);
 });
+
+test("débito online exige conta habilitada, cartão de débito e parcela única",async()=>{
+  const {shop,data,mp}=setup();
+  data.storefronts.loja1.paymentConfig.debito={enabled:true};
+  const create = installments=>shop(null,{action:"createOrder",input:base({paymentMethod:"debito",installments})});
+  await assert.rejects(create(1),/Débito/);
+  data.shopMercadoPago.loja1.debitReady=true;
+  await assert.rejects(create(2),/Débito/);
+  const order=await create(1);
+  const pay=paymentMethodId=>shop(null,{action:"payCard",input:{code:order.code,phone:customer.phone,token:"token-teste",paymentMethodId,installments:1}});
+  await assert.rejects(pay("visa"),/modalidade/);
+  assert.equal((await pay("debvisa")).status,"confirmed");
+  const paymentId=data.shopOrders[order.id].card.paymentId;
+  const event={type:"payment",data:{id:paymentId}};
+  mp.payments.get(paymentId).payment_type_id="credit_card";
+  assert.equal((await shop.mercadoPagoWebhook(event)).reason,"mismatch");
+  mp.payments.get(paymentId).payment_type_id="debit_card";
+  assert.equal((await shop.mercadoPagoWebhook(event)).confirmed,true);
+});
+
+function securePix(){
+  const {data}=setup();
+  const db=fakeDb(data);
+  let now=NOW;
+  const email="owner@example.invalid";
+  const owner={uid:"loja1",token:{email,email_verified:true,auth_time:Math.floor(now/1000)}};
+  const shop=createShop(db,()=>now,null,null,{pixSecurity:true,
+    lookupOwner:async()=>({email,emailVerified:true,tokensValidAfterTime:new Date(NOW-5000).toISOString()})});
+  const call=(action,input,user=owner)=>shop(user,{action,input},{ip:"127.0.0.1"});
+  const key="pix@example.invalid";
+  const start=()=>call("startDirectPix",{key,repeatKey:key,receiverName:"Loja Teste",city:"Aracruz"});
+  async function challenge(){
+    const {id}=await start();
+    let message;
+    await require("../shop-pix-security").notify({db,uid:owner.uid,id,event:data.shopPixSecurity.loja1.events[id],
+      secret:"test",now,send:async(url,options)=>{message=JSON.parse(options.body);return {ok:true};}});
+    assert.deepEqual(message.to,[email]);
+    assert.ok(!message.text.includes(key));
+    return {id,code:message.text.match(/Código (\d{8})/)[1]};
+  }
+  return {call,data,owner,challenge,start,tick:ms=>{now+=ms;}};
+}
+
+test("Pix direto só após senha e código, sem troca pelo cliente ou confirmação automática",async()=>{
+  const {call,data,challenge}=securePix();
+  const confirmation=await challenge();
+  assert.ok(!data.shopPixSecurity.loja1.active);
+  await call("confirmDirectPix",{...confirmation,key:"outra@example.invalid"});
+  await assert.rejects(call("confirmDirectPix",confirmation));
+  delete data.shopMercadoPago;
+  const store=await call("getStorefront",{slug:"loja-exemplo"},null);
+  assert.equal(store.paymentMethods[0].provider,"manual");
+  assert.ok(!JSON.stringify(store).includes("pix@example.invalid"));
+  await assert.rejects(call("createOrder",base({paymentMethod:"pix"}),null),/mudou/);
+  const order=await call("createOrder",base({paymentMethod:"pix",pixVersion:confirmation.id}),null);
+  assert.equal(order.paymentFeeCents,0);
+  assert.equal(order.payment.automatic,false);
+  assert.match(order.pix.brCode,/pix@example.invalid/);
+  const report=await call("reportPaid",{code:order.code,phone:customer.phone},null);
+  assert.equal(report.status,"awaiting_confirmation");
+  const paid=await call("confirmPix",{orderId:order.id});
+  assert.equal(paid.status,"confirmed");
+  await call("blockDirectPix",{});
+  assert.ok(!data.shopPixSecurity.loja1.active);
+  assert.equal(data.shopOrders[order.id].pix.brCode,order.pix.brCode);
+});
+
+test("Pix direto bloqueia tentativas, sessão antiga, e-mail trocado e código expirado",async()=>{
+  const {call,owner,challenge,tick,start}=securePix();
+  const first=await challenge();
+  for(let i=0;i<5;i++) await assert.rejects(call("confirmDirectPix",{id:first.id,code:"errado"}));
+  await assert.rejects(call("confirmDirectPix",first));
+  tick(70000);
+  await assert.rejects(start(),/Aguarde/);
+  tick(900000);
+  await assert.rejects(start(),/novamente/);
+  owner.token.auth_time+=970;
+  const second=await challenge();
+  tick(601000);
+  owner.token.auth_time+=601;
+  await assert.rejects(call("confirmDirectPix",second),/expirada/);
+  owner.token.email="other@example.invalid";
+  await assert.rejects(start(),/e-mail/);
+});
+
+test("Pix direto desligado ignora configuração privada e rejeita todas as alterações",async()=>{
+  const {data,shop}=setup();
+  data.shopPixSecurity={loja1:{active:{key:"old@example.invalid",version:"old"}}};
+  for(const action of ["startDirectPix","confirmDirectPix","blockDirectPix"]){
+    await assert.rejects(shop(auth,{action,input:{}}),/indisponível/);
+  }
+  const store=await shop(null,{action:"getStorefront",input:{slug:"loja-exemplo"}});
+  assert.equal(store.paymentMethods.find(m=>m.method==="pix").provider,"mercadopago");
+  await assert.rejects(shop(null,{action:"createOrder",input:base({pixVersion:"old"})}),/mudou/);
+});

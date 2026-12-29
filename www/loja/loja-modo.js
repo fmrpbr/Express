@@ -79,10 +79,10 @@
   /* ---------- Retirada + formas finais de pagamento ----------
    * Dinheiro, Pix pela API do Mercado Pago e cartão online pelo
    * Mercado Pago. Débito/maquininha/Pix manual só em pedido antigo. */
-  const PAYMENT_METHOD_IDS = ["cash", "pix", "credit"];
+  const PAYMENT_METHOD_IDS = ["cash", "pix", "credit", "debito"];
   const PAYMENT_LABELS = {
     pix: "Pix automático", credit: "Cartão de crédito online",
-    cash: "Dinheiro", debit: "Cartão de débito na maquininha",
+    debito: "Débito online Mercado Pago", cash: "Dinheiro", debit: "Cartão de débito na maquininha",
   };
   const paymentLabel = (method) => PAYMENT_LABELS[method] || String(method || "");
   function normalizePickup(cfg) {
@@ -97,7 +97,7 @@
     for (const method of PAYMENT_METHOD_IDS) {
       const raw = cfg?.[method];
       out[method] = {
-        enabled: raw ? raw.enabled === true : method !== "cash",
+        enabled: raw ? raw.enabled === true : !["cash","debito"].includes(method),
         feePercentBps: Math.min(3000,
           Math.max(0, Math.round(Number(raw?.feePercentBps) || 0))),
         feeFixedCents: Math.min(100000,
@@ -158,8 +158,8 @@
         .map((m) => ({
           method: m.method,
           label: m.label || paymentLabel(m.method),
-          enabled: true, automatic: m.method !== "cash",
-          provider: m.method === "cash" ? null : "mercadopago",
+          enabled: true, automatic: m.method !== "cash" && m.provider !== "manual",
+          provider: m.method === "cash" ? null : m.provider || "mercadopago", version:m.version || "",
           onDelivery: m.method === "cash",
           returnPolicy: m.method === "cash"
             ? (["delivery", "store", "automatic"].includes(m.returnPolicy)
@@ -197,7 +197,7 @@
     const parts = [];
     for (const m of enabledPaymentMethods(store)) {
       const short = m.method === "cash" ? "Dinheiro"
-        : m.method === "pix" ? "Pix automático" : "Cartão online";
+        : m.method === "pix" ? (m.provider === "manual" ? "Pix direto" : "Pix automático") : m.method==="debito" ? "Débito online" : "Cartão online";
       if (!parts.includes(short)) parts.push(short);
     }
     return parts.join(" · ");
@@ -207,7 +207,7 @@
     isPickupOrder(order) ? "Retirada no local" : "Entrega";
   function orderPayment(order) {
     const raw = order?.payment || {};
-    const method = ["pix", "credit", "cash", "debit"].includes(raw.method)
+    const method = ["pix", "credit", "cash", "debit", "debito"].includes(raw.method)
       ? raw.method : "pix";
     return {
       method,
@@ -1246,7 +1246,7 @@
     }
   }
   const ORDER_ACTION_LABELS = {
-    confirmPix: "Confirmar Pix antigo recebido",
+    confirmPix: "Confirmar Pix recebido",
     rejectOrder: "Recusar pedido",
     markPreparing: "Começar preparo",
     markReady: "Pronto · chamar motoboy",

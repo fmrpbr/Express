@@ -222,7 +222,11 @@ function createMercadoPago({ fetchImpl = null } = {}) {
       amountCents: 1 };
   }
 
-  return { validateToken, createPixPayment, createCardPayment, getPayment, createTestPayment };
+  async function cardMethods(token) {
+    const list = await api(token,"/v1/payment_methods");
+    return list.filter(m=>m.status==="active");
+  }
+  return { cardMethods, validateToken, createPixPayment, createCardPayment, getPayment, createTestPayment };
 }
 
 module.exports = { createMercadoPago };

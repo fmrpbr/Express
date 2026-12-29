@@ -17,7 +17,7 @@ function captureCost(items, inventory) {
 function summarize(orders, days, period) {
   const totals = {orders:0, gross:0, courier:0, freight:0, fees:0, passed:0, cost:0,
     unknown:0, cardFees:0, pending:0, income:0, expense:0, drawer:0, cancelledPaid:0,
-    methods:{pix:0,cash:0,debit:0,credit:0,other:0}};
+    methods:{pix:0,cash:0,debit:0,debito:0,credit:0,other:0}};
   for (const o of orders) {
     const p = o.payment || {};
     const method = p.method || "pix";
@@ -39,7 +39,7 @@ function summarize(orders, days, period) {
     totals.courier += o.courierFeeCents ?? o.deliveryFeeCents ?? 0;
     totals.freight += o.deliveryFeeCents || 0;
     totals.fees += p.storeFeeCostCents || 0;
-    if (method === "credit" || method === "debit") totals.cardFees += p.storeFeeCostCents || 0;
+    if (method === "credit" || method === "debito" || method === "debit") totals.cardFees += p.storeFeeCostCents || 0;
     totals.passed += o.paymentFeeCents || 0;
     totals.cost += o.productCost?.known || 0;
     if (!o.productCost || o.productCost.missing) totals.unknown++;

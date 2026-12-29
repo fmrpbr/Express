@@ -247,7 +247,7 @@
   /* Retirada/pagamento da loja (contrato do servidor; sem campos =
    * só Pix + entrega, comportamento antigo). */
   const PAYMENT_LABELS = { cash: "Dinheiro", pix: "Pix automático",
-    credit: "Cartão de crédito online" };
+    debito:"Débito online", credit: "Cartão de crédito online" };
   function pickupOf(store) {
     const raw = store?.pickup || {};
     return { enabled: raw.enabled === true,
@@ -307,7 +307,7 @@
     const enabled = new Set(paymentMethodsOf(store).map((m) => m.method));
     const found = /\b(dinheiro|especie)\b/.test(t) ? "cash"
       : /\bpix\b/.test(t) ? "pix"
-      : /\b(credito|cartao)\b/.test(t) ? "credit" : null;
+      : /\bdebito\b/.test(t) ? "debito" : /\b(credito|cartao)\b/.test(t) ? "credit" : null;
     return found && enabled.has(found) ? found : null;
   }
   /* Valor em texto -> centavos ou null. */

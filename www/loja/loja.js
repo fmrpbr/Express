@@ -517,12 +517,12 @@ function syncCheckoutOptions() {
   const box = $("#payment-methods");
   if (box) {
     box.innerHTML = (methods.length ? methods.map((m) => {
-      const fee = window.LojaModo.paymentFeeText(
+      const fee = m.provider === "manual" ? "Sem taxa" : window.LojaModo.paymentFeeText(
         m, money, m.method === "credit" ? selectedInstallments() : 1);
       const when = m.method === "cash"
         ? (isPickup ? "pague na retirada" : "pague na entrega")
         : m.method === "pix"
-          ? "pague agora, direto para a loja, confirmação automática"
+          ? m.provider === "manual" ? "confirmação pela loja" : "pague agora, direto para a loja, confirmação automática"
           : "pague online agora, confirmação automática";
       const installments = m.method === "credit" &&
           checkoutPaymentMethod === "credit" && (m.maxInstallments || 1) > 1
@@ -553,7 +553,7 @@ function syncCheckoutOptions() {
   if (changeRow) changeRow.hidden = checkoutPaymentMethod !== "cash";
   const fine = $("#payment-fine");
   if (fine) fine.textContent = methods.length
-    ? "Dinheiro na entrega/retirada ou Pix/cartão pelo Mercado Pago da loja. Sem débito, maquininha ou Pix manual."
+    ? "Confira o valor e o beneficiário antes de pagar."
     : "";
   const submit = $("#checkout-submit");
   if (submit && !submit.disabled) submit.textContent = "Fazer pedido";
@@ -750,7 +750,7 @@ function renderCart() {
   $("#tot-grand-label").textContent = checkoutPaymentMethod === "credit"
     ? `Total no cartão em ${selectedInstallments()}x`
     : checkoutPaymentMethod === "cash" ? "Total em dinheiro"
-    : "Total no Pix automático";
+    : checkoutPaymentMethod === "debito" ? "Total no débito" : "Total no Pix";
   $("#tot-grand").textContent = money(t.total);
   const note = $("#totals-note");
   if (note) {
@@ -942,7 +942,7 @@ function openSheet(step) {
     : step === "register" ? "Cadastro rápido"
     : step === "checkout" ? "Finalizar pedido"
     : step === "address" ? "Entregar em"
-    : step === "pix" ? "Pagar com Pix automático"
+    : step === "pix" ? "Pagar com Pix"
     : step === "card" ? "Pagar com cartão online" : "Acompanhar pedido";
   $("#checkout").scrollTop = 0;
   if (["cart", "register", "checkout", "address"].includes(step)) { syncCheckoutOptions(); renderCart(); }
@@ -975,7 +975,7 @@ function renderTimeline() {
     ? [["Pedido recebido", "A loja foi avisada."],
        ["Pagamento confirmado",
         trackOrderView?.payment?.provider === "mercadopago" ||
-          payMethod === "pix" || payMethod === "credit"
+          payMethod === "pix" || ["credit","debito"].includes(payMethod)
           ? "Preparo liberado." : "Você paga na retirada."],
        ["Em preparo", "Quase lá."],
        ["Pronto para retirada", "Pode buscar na loja."],
@@ -983,7 +983,7 @@ function renderTimeline() {
     : [["Pedido recebido", "A loja foi avisada."],
        ["Pagamento confirmado",
         trackOrderView?.payment?.provider === "mercadopago" ||
-          payMethod === "pix" || payMethod === "credit"
+          payMethod === "pix" || ["credit","debito"].includes(payMethod)
           ? "Preparo liberado." : "Você paga na entrega."],
        ["Em preparo", "Quase lá."],
        ["Saiu para entrega", "Motoboy Express a caminho, com rastreio."],
@@ -1922,6 +1922,7 @@ function applyMyStore(data) {
     settings: { notifyNewOrder: true, notifyPix: true, notifyDelivery: true, soundAlert: true,
       ...(sf?.settings || {}) },
   };
+  dash.pixSecurity = data?.pix?.securityReady;
   dash.pix = data?.pix?.configured
     ? { configured: true, keyMasked: data.pix.keyMasked || "***",
         receiverName: data.pix.receiverName || "", city: data.pix.city || "" }
@@ -2393,7 +2394,7 @@ function orderPaymentLine(order) {
   const parts = [pickup ? "Retirada no local" : "Entrega",
     pay.automatic
       ? `${pay.label}${pay.method === "credit" ? ` em ${pay.installments}x` : ""}`
-      : pay.method === "pix" ? "Pix (pedido antigo)"
+      : pay.method === "pix" ? "Pix direto à loja"
       : `${pay.label} · pagar ${pickup ? "na retirada" : "na entrega"} (pedido antigo)`];
   if (pay.feeText) parts.push(pay.feeText);
   if (pay.feeCents) parts.push(`taxa de processamento ${centsMoney(pay.feeCents)}`);
@@ -2562,7 +2563,7 @@ function orderCardHtml(order) {
         ${(order.paymentFeeCents ?? Modo.orderPayment(order).feeCents) ? `<div><dt>Taxa de processamento (cliente)</dt><dd>${centsMoney(order.paymentFeeCents ?? Modo.orderPayment(order).feeCents)}</dd></div>` : ""}
         ${Modo.orderPayment(order).storeFeeCostCents ? `<div><dt>Custo estimado de processamento (loja)</dt><dd>${centsMoney(Modo.orderPayment(order).storeFeeCostCents)}</dd></div>` : ""}
         ${Modo.orderPayment(order).method === "cash" && Modo.orderPayment(order).changeForCents ? `<div><dt>Troco para / troco</dt><dd>${centsMoney(Modo.orderPayment(order).changeForCents)} / ${centsMoney(Modo.orderPayment(order).changeCents)}</dd></div>` : ""}
-        <div class="grand"><dt>${Modo.orderPayment(order).method === "pix" ? "Total no Pix automático" : `Total · ${esc(Modo.orderPayment(order).label)}`}</dt><dd>${centsMoney(order.totalCents)}</dd></div>
+        <div class="grand"><dt>${Modo.orderPayment(order).method === "pix" ? "Total no Pix" : `Total · ${esc(Modo.orderPayment(order).label)}`}</dt><dd>${centsMoney(order.totalCents)}</dd></div>
       </dl></div>
     <div class="order-actions">
       ${primary ? `<button type="button" class="btn-primary order-primary" data-action="order-action"
@@ -3200,8 +3201,8 @@ function paymentConfigFormHtml() {
         <small>${method === "cash"
           ? "Cliente paga na entrega ou retirada. Sem taxa de processamento."
           : method === "pix"
-            ? "Cliente paga agora e o pedido confirma sozinho."
-            : "Cliente paga online agora; exige Public Key conectada abaixo."}</small></span>
+            ? dash.pix.configured ? "Em pausa enquanto o Pix direto estiver ativo." : "Cliente paga agora e o pedido confirma sozinho."
+            : method === "debito" && !dash.mercadoPago?.debitReady ? "Débito ainda não identificado no Mercado Pago. Salve a conexão para verificar." : "Cliente paga online agora. Exige Public Key."}</small></span>
         <input type="checkbox" name="${method}-enabled" ${cfg.enabled ? "checked" : ""}>
         <span class="toggle" aria-hidden="true"></span></label>
       ${method === "cash" ? `<div class="form-grid">
@@ -3249,10 +3250,31 @@ function renderPix() {
   const mp = dash.mercadoPago || { connected: false, enabled: false };
   dashPanel("pix").innerHTML = `
     <h2 class="sec-title">Pagamentos</h2>
-    <p class="sec-sub">Dinheiro, Pix pela API do Mercado Pago e cartão online pelo Mercado Pago. Sem débito, maquininha ou Pix manual. A Express não recebe nem segura o valor.</p>
+    <p class="sec-sub">Escolha como receber. Os pagamentos vão diretamente à loja.</p>
+    ${dash.pixSecurity ? `<div class="panel">
+      <div class="panel-head"><h2>Pix direto à loja</h2><span class="order-status">${dash.pix.configured ? "Ativo" : "Desativado"}</span></div>
+      <p class="fine">Substitui o Pix automático. Confira o depósito na sua conta antes de liberar cada pedido.</p>
+      ${dash.pix.configured ? `<p>${esc(dash.pix.receiverName)} · ${esc(dash.pix.keyMasked)}</p>
+        <button class="btn-ghost" type="button" data-action="block-direct">Bloquear Pix direto em emergência</button>` : ""}
+      <details><summary>${dash.pix.configured ? "Alterar ou desativar" : "Configurar com verificação"}</summary>
+        <form class="dash-form" data-form="direct-start">
+          <label>Operação<select name="operation"><option value="enable">Cadastrar nova chave</option>${dash.pix.configured ? '<option value="disable">Desativar Pix direto</option>' : ""}</select></label>
+          <label>Chave Pix<input name="key" autocomplete="off" maxlength="77" placeholder="CPF, CNPJ, e-mail, +55 ou aleatória"></label>
+          <label>Confirme a chave<input name="repeatKey" autocomplete="off" maxlength="77"></label>
+          <label>Beneficiário<input name="receiverName" maxlength="25"></label>
+          <label>Cidade<input name="city" maxlength="15"></label>
+          <label>Senha do proprietário<input type="password" name="password" autocomplete="current-password" required></label>
+          <button class="btn-primary" type="submit">1. Revisar e enviar código</button>
+        </form></details>
+      <form class="dash-form" data-form="direct-confirm" hidden>
+        <p class="fine">Confira o beneficiário no e-mail. O código expira em 10 minutos.</p>
+        <label>Código de segurança<input name="code" required pattern="[0-9]{8}" inputmode="numeric" autocomplete="one-time-code"></label>
+        <button class="btn-primary" type="submit">2. Confirmar alteração</button>
+      </form>
+    </div>` : ""}
     <div class="panel"><div class="panel-head"><h2>Mercado Pago da loja</h2>
       <span class="order-status ${mp.connected && mp.enabled ? "ok" : "warn"}">${mp.connected ? (mp.enabled ? "Conectado e ativo" : "Conectado e pausado") : "Não conectado"}</span></div>
-      <p class="fine">Sem Mercado Pago, só o dinheiro funciona (se ativado abaixo). Pix confirma sozinho; cartão usa formulário seguro do Mercado Pago e também confirma sozinho quando aprovado.</p>
+      <p class="fine">Débito online depende da disponibilidade na conta. Salve a conexão para verificar. Pix confirma sozinho; cartão usa formulário seguro do Mercado Pago e também confirma sozinho quando aprovado.</p>
       <p class="fine"><a href="../lojista/" target="_blank" rel="noopener">Ainda não tem Mercado Pago ou não sabe pegar as credenciais? Abra o passo a passo do lojista</a>.</p>
       ${mp.connected ? `
         <p>Conta: <strong>${esc(mp.nickname || mp.emailMasked || "Mercado Pago")}</strong> · Access Token ${esc(mp.tokenMasked || "***")}</p>
@@ -4585,7 +4607,7 @@ function printOrder(order, format = "80mm") {
     ${Modo.orderPayment(order).storeFeeCostCents ? `<div class="row"><span>Custo estimado de processamento (loja)</span><span>${centsMoney(Modo.orderPayment(order).storeFeeCostCents)}</span></div>` : ""}
     ${Modo.orderPayment(order).method === "cash" && Modo.orderPayment(order).changeForCents ? `<div class="row"><span>Troco para / troco</span><span>${centsMoney(Modo.orderPayment(order).changeForCents)} / ${centsMoney(Modo.orderPayment(order).changeCents)}</span></div>` : ""}
     ${Modo.orderPayment(order).method !== "pix" && !Modo.paymentIsPaid(order) ? `<div class="row"><span>${Modo.orderPayment(order).collectBy === "courier" ? "Motoboy coleta do cliente" : "Receber do cliente"}</span><span>${centsMoney(order.totalCents)}</span></div>` : ""}
-    <div class="row grand"><span>${Modo.orderPayment(order).method === "pix" ? "Total no Pix automático" : `Total · ${esc(Modo.orderPayment(order).label)}`}</span><span>${centsMoney(order.totalCents)}</span></div>
+    <div class="row grand"><span>${Modo.orderPayment(order).method === "pix" ? "Total no Pix" : `Total · ${esc(Modo.orderPayment(order).label)}`}</span><span>${centsMoney(order.totalCents)}</span></div>
     ${order.notes ? `<hr><div><strong>Observação:</strong> ${esc(order.notes)}</div>` : ""}
     <hr><div class="center">Express Delivery · pagamento direto para a loja · entrega pela Express Entregas ou retirada no local</div>
     <script>window.onload = () => window.print();<\/script></body></html>`;
@@ -5145,6 +5167,11 @@ const dashActions = {
     setDashSection(btn.dataset.section);
   },
   "desk-fullscreen": () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(),
+  "block-direct": async () => {
+    if (!confirm("Bloquear o Pix direto para novos pedidos até revisão de segurança?")) return;
+    await callShop("blockDirectPix",{});
+    await loadRealDashboard(initFirebase().auth.currentUser,true);
+  },
   "desk-mode": () => setOperation(!dash.operation),
   "desk-alerts": () => { dash.inboxOpen = !dash.inboxOpen; renderInbox(); },
   "desk-go": (btn) => {
@@ -5594,6 +5621,32 @@ const dashForms = {
     } finally {
       fields.forEach(field => { field.disabled = false; });
     }
+  },
+  "direct-start": async form => {
+    const values = Object.fromEntries(new FormData(form));
+    const {password,...input} = values;
+    form.elements.password.value = "";
+    input.disable = input.operation === "disable";
+    if (!input.disable && (!input.key || input.key !== input.repeatKey)) return toast("Confira as duas chaves.");
+    if (!confirm(input.disable ? "Desativar o Pix direto e voltar às opções configuradas?" :
+      "Confira os dados do Pix direto\n"+input.receiverName+" · "+input.city+"\n"+input.key+"\nEnviar código?")) return;
+    const fb = initFirebase();
+    const owner = fb.auth.currentUser;
+    const login = await fb.signInWithEmailAndPassword(fb.auth,owner.email,password);
+    if (login.user.uid !== owner.uid) throw new Error("Conta alterada.");
+    const {id} = await callShop("startDirectPix",input);
+    const panel = dashPanel("pix");
+    const next = panel.querySelector('[data-form="direct-confirm"]');
+    next.dataset.id = id;
+    next.hidden = false;
+    form.reset();
+    form.closest("details").open = false;
+    next.elements.code.focus();
+  },
+  "direct-confirm": async form => {
+    await callShop("confirmDirectPix",{id:form.dataset.id,code:form.elements.code.value});
+    toast("Alteração confirmada.");
+    await loadRealDashboard(initFirebase().auth.currentUser,true);
   },
   "payment-config": async (form) => {
     const data = new FormData(form);
@@ -7286,6 +7339,7 @@ async function createRealOrder(formEl) {
     }
     sansId.expectedTotalCents = totals.totalCents;
   }
+  if (form.paymentMethod === "pix") sansId.pixVersion = checkoutMethods().find(m=>m.method==="pix")?.version || "";
   lastRequest = Modo.requestIdFor(sansId, lastRequest, newRequestId);
   const input = { ...sansId, requestId: lastRequest.requestId,
     expressToken: storedToken(EXPRESS_TOKEN_KEY),
@@ -7297,7 +7351,7 @@ async function createRealOrder(formEl) {
   try {
     const order = await callShop("createOrder", input);
     const isPix = (order?.payment?.method || form.paymentMethod) === "pix";
-    const isCard = (order?.payment?.method || form.paymentMethod) === "credit";
+    const isCard = ["credit","debito"].includes(order?.payment?.method || form.paymentMethod);
     if (!order?.code || (isPix && !order?.pix?.brCode) ||
         (isCard && !order?.card?.publicKey)) {
       toast(order?.message || "O pedido não pôde ser criado agora. Nada foi cobrado.");
@@ -7337,13 +7391,30 @@ async function createRealOrder(formEl) {
     }
     $("#pix-receiver").textContent = order.pix.receiverName || realStore.name;
     $("#pix-intro").firstChild.textContent = "Pague direto para ";
-    $("#qr-demo").hidden = true; // sem lib de QR no projeto: copia-e-cola, sem CDN
+    $("#qr-demo").hidden = true;
     $("#pix-copy-label").textContent = "Pix copia-e-cola da loja";
     $("#pix-code").value = order.pix.brCode;
     $("#pix-amount").textContent = money((order.pix.amountCents ?? order.totalCents) / 100);
     realPixProvider = order.pix.provider || "mercadopago";
     trackOrderView = order;
-    $("#pix-fine").textContent =
+    const direct = realPixProvider === "manual";
+    $("#paid-btn").textContent = direct ? "Já paguei · avisar loja" : "Já paguei · verificar";
+    $("#pix-local-qr")?.remove();
+    if (window.qrcode) {
+      try {
+        const qr = window.qrcode(0,"M");
+        qr.addData(order.pix.brCode);
+        qr.make();
+        const image = new Image();
+        image.id = "pix-local-qr";
+        image.src = qr.createDataURL(5,20);
+        image.alt = "QR Code Pix deste pedido";
+        image.style.cssText = "display:block;width:min(100%,260px);margin:auto";
+        $("#qr-demo").after(image);
+      } catch { /* O código copia e cola continua disponível. */ }
+    }
+    $("#pix-fine").textContent = direct ?
+      `Confira o beneficiário ${order.pix.receiverName} e o valor no seu banco. Após pagar, avise a loja e aguarde a conferência. Não pague novamente.` :
       `Pedido ${order.code}. Abra o app do seu banco, escolha Pix copia-e-cola, confira o recebedor (${order.pix.receiverName || realStore.name}) e o valor antes de confirmar. Quem recebe é a loja, não a Express. Depois de pagar, não precisa avisar nem enviar comprovante: a confirmação é automática e esta tela mostra "Pagamento confirmado" em segundos, com a página aberta. Se fechar a página, acompanhe depois com o código do pedido e seu telefone.`;
     openSheet("pix");
     // Já verifica aguardando o Pix (5 s com a página visível): quando
@@ -7497,7 +7568,7 @@ function showRealTrack(order) {
   renderTimeline();
   const payCardBtn = $("#track-pay-card");
   if (payCardBtn) {
-    const canPayCard = order.payment?.method === "credit" &&
+    const canPayCard = ["credit","debito"].includes(order.payment?.method) &&
       ["awaiting_payment", "awaiting_confirmation"].includes(order.status) &&
       order.card?.publicKey;
     payCardBtn.hidden = !canPayCard;
@@ -7591,7 +7662,7 @@ async function refreshRealStatus({ background = false } = {}) {
       return;
     }
     if (!$("#step-card").hidden && awaitingPaymentOrder(order) &&
-        order.payment?.method === "credit") {
+        ["credit","debito"].includes(order.payment?.method)) {
       trackOrderView = order;
       const status = $("#card-status");
       if (status && order.status === "awaiting_confirmation") {
@@ -7635,7 +7706,7 @@ async function reportRealPaid() {
     if (order.pix?.provider) realPixProvider = order.pix.provider;
     toast(order.pixStatus === "confirmed"
       ? "Pagamento confirmado ✓ Seu pedido foi aceito pela loja."
-      : "A confirmação é automática e aparece aqui em segundos.");
+      : realPixProvider === "manual" ? "Loja avisada. Aguarde a conferência." : "A confirmação é automática e aparece aqui em segundos.");
     showRealTrack(order);
   } catch (error) {
     console.warn("reportPaid falhou.", error?.code || error);
