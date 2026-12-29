@@ -67,7 +67,7 @@ const allWeek = Object.fromEntries(
   [0, 1, 2, 3, 4, 5, 6].map(day => [String(day), { open: "08:00", close: "22:00" }]));
 const auth = { uid: "loja1", token: {} };
 
-function setup(execute = null) {
+function setup(execute = null, debitOnline = false) {
   const data = {
     profiles: { stores: {
       loja1: { name: "Loja Exemplo", accessStatus: "approved", city: "Aracruz" },
@@ -100,7 +100,7 @@ function setup(execute = null) {
   };
   const mp = fakeMercadoPagoFetch();
   const shop = createShop(fakeDb(data), () => NOW, execute, null,
-    { mercadoPagoFetch: mp.fetchImpl });
+    { mercadoPagoFetch: mp.fetchImpl, debitOnline });
   return { data, shop, mp,
     confirmPaid: orderId => confirmAutomaticPayment(shop, mp, data, orderId) };
 }
@@ -723,7 +723,7 @@ test("acompanhamento usa início real e prazo de retirada salvo no pedido",async
 });
 
 test("débito online exige conta habilitada, cartão de débito e parcela única",async()=>{
-  const {shop,data,mp}=setup();
+  const {shop,data,mp}=setup(null,true);
   data.storefronts.loja1.paymentConfig.debito={enabled:true};
   const create = installments=>shop(null,{action:"createOrder",input:base({paymentMethod:"debito",installments})});
   await assert.rejects(create(1),/Débito/);
@@ -815,4 +815,13 @@ test("Pix direto desligado ignora configuração privada e rejeita todas as alte
   const store=await shop(null,{action:"getStorefront",input:{slug:"loja-exemplo"}});
   assert.equal(store.paymentMethods.find(m=>m.method==="pix").provider,"mercadopago");
   await assert.rejects(shop(null,{action:"createOrder",input:base({pixVersion:"old"})}),/mudou/);
+});
+
+test("produção sem homologação oculta e recusa débito mesmo com configuração anterior",async()=>{
+  const {shop,data}=setup();
+  data.shopMercadoPago.loja1.debitReady=true;
+  data.storefronts.loja1.paymentConfig.debito={enabled:true};
+  const store=await shop(null,{action:"getStorefront",input:{slug:"loja-exemplo"}});
+  assert.deepEqual(store.paymentMethods.map(m=>m.method),["pix","credit"]);
+  await assert.rejects(shop(null,{action:"createOrder",input:base({paymentMethod:"debito"})}),/Débito/);
 });

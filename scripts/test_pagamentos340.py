@@ -40,6 +40,7 @@ with sync_playwright() as pw:
  for w,h in sizes:
   p.set_viewport_size(dict(width=w,height=h))
   assert p.locator('[name=debito-enabled]').is_visible()
+  assert p.locator("[name=debito-enabled]").is_disabled()
   assert p.locator('[data-form=direct-start]').is_visible()
   assert not p.locator('[data-form=direct-confirm]').is_visible()
   assert p.evaluate("document.documentElement.scrollWidth<=innerWidth"),w

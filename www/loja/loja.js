@@ -3202,8 +3202,8 @@ function paymentConfigFormHtml() {
           ? "Cliente paga na entrega ou retirada. Sem taxa de processamento."
           : method === "pix"
             ? dash.pix.configured ? "Em pausa enquanto o Pix direto estiver ativo." : "Cliente paga agora e o pedido confirma sozinho."
-            : method === "debito" && !dash.mercadoPago?.debitReady ? "Débito ainda não identificado no Mercado Pago. Salve a conexão para verificar." : "Cliente paga online agora. Exige Public Key."}</small></span>
-        <input type="checkbox" name="${method}-enabled" ${cfg.enabled ? "checked" : ""}>
+            : method === "debito" && !dash.mercadoPago?.debitOnline ? "Em homologação. Indisponível para cobranças." : method === "debito" && !dash.mercadoPago?.debitReady ? "Débito ainda não identificado no Mercado Pago. Salve a conexão para verificar." : "Cliente paga online agora. Exige Public Key."}</small></span>
+        <input type="checkbox" name="${method}-enabled" ${method==="debito" && !dash.mercadoPago?.debitOnline ? "disabled" : ""} ${cfg.enabled ? "checked" : ""}>
         <span class="toggle" aria-hidden="true"></span></label>
       ${method === "cash" ? `<div class="form-grid">
         <label>Retorno do motoboy no dinheiro<select name="cash-returnPolicy">

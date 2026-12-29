@@ -2,7 +2,7 @@
 
 ## Situação da entrega
 
-Dinheiro, Pix automático e crédito mantêm o fluxo existente. O débito online usa o identificador `debito`. O identificador antigo `debit` continua reservado aos pagamentos presenciais históricos. A loja precisa salvar a conexão com a Public Key e habilitar o débito. A API consulta os métodos ativos da conta. O débito é à vista e depende da disponibilidade do provedor para o cartão, país e conta.
+Dinheiro, Pix automático e crédito mantêm o fluxo existente. O débito online usa o identificador `debito`. O identificador antigo `debit` continua reservado aos pagamentos presenciais históricos. Enquanto SHOP_DEBIT_ONLINE estiver ausente ou diferente de `enabled`, o servidor recusa a ativação e a cobrança de débito. Depois da homologação e liberação, a loja precisa salvar a conexão com a Public Key e habilitar o débito. A API consulta os métodos ativos da conta. O débito é à vista e depende da disponibilidade do provedor para o cartão, país e conta.
 
 O Pix direto permanece desligado por decisão do responsável. Sem a configuração de segurança, o servidor recusa a alteração, ignora chaves diretas e o painel não exibe o formulário. Chaves legadas nunca ativam pagamentos. Não cadastrar segredos ou ativar serviços de e-mail nesta entrega.
 

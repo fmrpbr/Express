@@ -696,8 +696,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   // Pix direto usa somente a configuração autorizada em duas etapas.
   // Chave Pix manual antiga fica preservada no banco, mas não habilita
   // checkout nem pedido novo.
+  const debitOnline = imageOptions.debitOnline === true;
   const mpActiveOf = mp =>
     Boolean(mp?.accessToken && mp.enabled !== false);
+  const availableMethods = (store,mp) => paymentMethodsView(store,mp).filter(m=>debitOnline || m.method !== "debito");
   const activePix = uid => imageOptions.pixSecurity ? read(`shopPixSecurity/${uid}/active`) : null;
   const mpView = mp => mp?.accessToken ? {
     connected: true, enabled: mp.enabled !== false,
@@ -1135,14 +1137,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       loyalty: loyalty.publicConfig(storefront),
       pickup: pickupOf(storefront),
       paymentConfig: paymentConfigOf(storefront),
-      paymentMethods: paymentMethodsView(storefront, mp),
+      paymentMethods: availableMethods(storefront, mp),
       pixConfigured: Boolean(storefront[directPix]) || mpActiveOf(mp),
       pixAutomatic: !storefront[directPix] && mpActiveOf(mp),
       cardAutomatic: mpActiveOf(mp) && Boolean(mp?.publicKey),
       mercadoPagoPublicKey: mpActiveOf(mp) ? (mp?.publicKey || "") : "",
       scheduling: schedulingOf(storefront),
       acceptingOrders: open && !paused && areas.length > 0 &&
-        paymentMethodsView(storefront, mp).length > 0,
+        availableMethods(storefront, mp).length > 0,
       // Média só com avaliações reais; sem avaliação, count 0 e
       // average null (a página mostra "sem avaliações ainda").
       rating, recentReviews,
@@ -1209,7 +1211,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           category: st.category || "Loja", logoUrl: st.logoUrl || "",
           coverUrl: st.coverUrl || "", openNow: open, paused,
           acceptingOrders: open && !paused && areas.length > 0 &&
-            paymentMethodsView(st, mercadoPagoNode?.[uid]).length > 0,
+            availableMethods(st, mercadoPagoNode?.[uid]).length > 0,
           prepMinutes: st.prepMinutes ?? null,
           minOrderCents: st.minOrderCents || 0,
           // Cliente: menor taxa já com desconto quando ele vale sem
@@ -1225,7 +1227,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           loyalty: loyalty.publicConfig(st),
           pickup: pickupOf(st),
           pickupEnabled: pickupOf(st).enabled,
-          paymentMethods: paymentMethodsView(st, mercadoPagoNode?.[uid])
+          paymentMethods: availableMethods(st, mercadoPagoNode?.[uid])
             .map(m => ({ method: m.method, label: m.label, feeText: m.feeText })),
           freeDelivery: (discountConfig.type === "free" ||
               (discountConfig.type === "price" && discountConfig.value === 0)) &&
@@ -1993,7 +1995,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       "failed-precondition");
     const token = text(input.token, 500, true);
     const paymentMethodId = text(input.paymentMethodId, 80, true);
-    if (order.payment.method === "debito" || (mp.debitReady && (await read(`storefronts/${order.storeUid}/paymentConfig/debito/enabled`)) === true)) {
+    fail(order.payment.method !== "debito" || debitOnline, "Débito indisponível.", "failed-precondition");
+    if (order.payment.method === "debito" || (debitOnline && mp.debitReady && (await read(`storefronts/${order.storeUid}/paymentConfig/debito/enabled`)) === true)) {
       const methods = await mercadoPago.cardMethods(mp.accessToken);
       const type = order.payment.method === "debito" ? "debit_card" : "credit_card";
       fail(methods.some(m=>m.id===paymentMethodId && m.payment_type_id===type),
@@ -2216,6 +2219,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       fail(pickupOf(storefront).enabled,
         "Esta loja não oferece retirada no local.", "failed-precondition");
     }
+    fail(paymentMethod !== "debito" || debitOnline, "Débito indisponível.", "failed-precondition");
     const paymentEntry = paymentMethod === "pix" && storefront[directPix]
       ? defaultPaymentEntry(true,"pix") : paymentConfigOf(storefront)[paymentMethod];
     fail(paymentEntry?.enabled,
@@ -2714,7 +2718,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           ? priced.totalCents : 0,
         status: paymentMethod === "cash" ? "pending_on_delivery" : "pending",
       },
-      paymentMethods: paymentMethodsView(storefront, mp),
+      paymentMethods: availableMethods(storefront, mp),
       totalCents: priced.totalCents, scheduledFor,
       minOrderCents, belowMinOrderCents,
       openNow: open, paused, pixConfigured: Boolean(storefront[directPix]) || mpActiveOf(mp),
@@ -2845,7 +2849,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const mpActive = mpActiveOf(mp);
     if (paymentMethod === "pix") fail((manual?.version || "") === (input.pixVersion || ""),
       "O recebimento Pix mudou. Reabra a loja e confira o beneficiário.", "failed-precondition");
-    if (paymentMethod === "debito") fail(mp?.debitReady && (input.installments == null || input.installments === 1),
+    if (paymentMethod === "debito") fail(debitOnline && mp?.debitReady && (input.installments == null || input.installments === 1),
       "Débito indisponível ou parcelado.", "failed-precondition");
     fail(manual || paymentMethod === "cash" || mpActive,
       "A loja ainda não conectou o Mercado Pago para receber " +
@@ -3214,9 +3218,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         loyalty: loyalty.publicConfig(storefront),
         pickup: pickupOf(storefront),
         paymentConfig: paymentConfigOf(storefront),
-        paymentMethods: paymentMethodsView(storefront, mp),
+        paymentMethods: availableMethods(storefront, mp),
       } : null,
-      mercadoPago: mpView(mp),
+      mercadoPago: {...mpView(mp),debitOnline},
       pix: { configured: Boolean(direct), securityReady: !!imageOptions.pixSecurity, automaticOnly: false,
         legacyConfigured: Boolean(pix?.key),
         keyMasked: pix?.key ? maskPixKey(pix.key) : "",
@@ -3279,6 +3283,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       }
       fail(orderMinutes.urgent >= orderMinutes.reminder, "Confira os tempos de alerta.", "invalid-argument");
     }
+    fail(debitOnline || input.paymentConfig?.debito?.enabled !== true, "Débito em homologação.", "failed-precondition");
     const editable = {
       slug, name,
       description: text(input.description ?? existing?.description, 300),
@@ -4165,7 +4170,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       }
     }
     const now = clock();
-    const debitReady = Boolean(publicKey && (await mercadoPago.cardMethods(token).catch(()=>[]))
+    const debitReady = Boolean(debitOnline && publicKey && (await mercadoPago.cardMethods(token).catch(()=>[]))
       .some(m=>m.payment_type_id==="debit_card"));
     const record = { ...(existing || {}), accessToken: token, debitReady,
       publicKey, enabled: true,
