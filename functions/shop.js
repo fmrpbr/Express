@@ -3489,7 +3489,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const snapshot = await db.ref("shopOrders").orderByChild("storeUid").equalTo(uid).once("value");
     const totals = { orders: 0, accepted: 0, pickup: 0, delivery: 0, grossCents: 0 };
     const ops = { at: now, previousGross: 0, measured: 0, late: 0, overdue: 0,
-      waiting: 0, expired: 0, reportedExpired: 0, pendingPix: 0 };
+      waiting: 0, expired: 0, reportedExpired: 0, pendingPix: 0,
+      cardRejected: 0, readyDelivery: 0, dispatched: 0 };
     for (const order of Object.values(snapshot.val() || {})) {
       if (order.storeUid !== uid || !Number.isFinite(order.createdAt) ||
           order.createdAt < since - period || order.createdAt > now) continue;
@@ -3499,6 +3500,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         continue;
       }
       totals.orders++;
+      if (order.status === "awaiting_payment" && order.payment?.status === "rejected_attempt") ops.cardRejected++;
+      if (order.fulfillment !== "pickup") {
+        if (order.status === "ready") ops.readyDelivery++;
+        if (order.status === "dispatched") ops.dispatched++;
+      }
       if (order.status === "expired" && order.pixStatus === "expired") {
         if (order.pixReportedAt) ops.reportedExpired++;
         else ops.expired++;

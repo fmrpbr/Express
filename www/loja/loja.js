@@ -4135,6 +4135,27 @@ async function pollWatches() {
   }
 }
 
+function operationsSummary(shops, reports) {
+  const rows = shops.map(s=>reports.get(s.storeUid)).filter(r=>r?.ops);
+  if (!rows.length) return "";
+  const sum = read=>rows.reduce((n,row)=>n+read(row),0);
+  const count = key=>rows.every(r=>Number.isInteger(r.ops[key])) ? sum(r=>r.ops[key]) : "—";
+  const oldest = rows.reduce((at,r)=>Math.min(at,r.ops.at),Infinity);
+  const failed = shops.filter(s=>dash.opsWatch?.get(s.storeUid)?.failed ||
+    (!reports.has(s.storeUid) && dash.opsFailed?.has(s.storeUid))).length;
+  const metrics = [
+    ["Bruto aceito",centsMoney(sum(r=>r.grossCents))],
+    ["Aceitos / pedidos",sum(r=>r.accepted)+" / "+sum(r=>r.orders)],
+    ["Preparo em atraso",count("overdue")],["Sem iniciar",count("waiting")],
+    ["Pix a conferir",count("pendingPix")],["Cartão recusado",count("cardRejected")],
+    ["Prontos para envio",count("readyDelivery")],["Despachados",count("dispatched")]
+  ];
+  return `<div class="admin-kpis" data-ops-summary>${metrics.map(([label,value])=>
+    `<div style="overflow-wrap:anywhere">${label}<strong>${esc(String(value))}</strong></div>`).join("")}</div>
+    <p class="fine">Consulta mais antiga · ${esc(fmtDateTime(oldest))}. Valores das lojas analisadas, com taxas.</p>
+    ${failed ? `<p class="dash-notice warn">${failed} consulta(s) falharam. Dados anteriores podem aparecer nos totais.</p>` : ""}`;
+}
+
 function operationsHtml() {
   const shops = (dash.adminStores || []).filter(s => s.approvalStatus === "approved");
   if (!shops.length) return dash.watchLog?.length ? `<div class="panel ops-report">${watchHtml()}</div>` : "";
@@ -4144,6 +4165,7 @@ function operationsHtml() {
     const data = reports.get(store.storeUid);
     const o = data.ops;
     const warnings = [];
+    if (o.cardRejected) warnings.push(o.cardRejected + " com cartão recusado");
     if (o.pendingPix) warnings.push(o.pendingPix + " Pix aguardando conferência");
     if (o.overdue) warnings.push("Preparo atrasado · " + o.overdue);
     if (o.waiting) warnings.push("Preparo não iniciado · " + o.waiting);
@@ -4157,6 +4179,7 @@ function operationsHtml() {
       <p>Bruto aceito com taxas <b>${centsMoney(data.grossCents)}</b><br>
         Período anterior ${centsMoney(o.previousGross)} · ${change}</p>
       <p>${o.measured ? "Preparos acima do prazo · " + o.late + " de " + o.measured + " medidos" : "Sem preparos com prazo mensurável"}</p>
+      <p>Prontos para envio · ${o.readyDelivery ?? "—"} &nbsp; Despachados · ${o.dispatched ?? "—"}</p>
       <p>Pix expirados sem aviso de pagamento · ${o.expired}</p>
       <small>Consulta em ${esc(fmtDateTime(o.at))}</small>
       <button type="button" class="btn-soft" data-action="ops-watch" data-id="${esc(store.storeUid)}">${dash.opsWatch?.has(store.storeUid) ? "Parar acompanhamento" : "Acompanhar a cada 5 min"}</button>
@@ -4170,9 +4193,11 @@ function operationsHtml() {
       ${rows.length ? '<button type="button" class="btn-ghost" data-action="ops-reset">Reiniciar análise</button>' : ""}
     </div>
     <p role="status" class="fine"></p>
+    ${operationsSummary(shops,reports)}
     ${watchHtml()}
     ${rows.map(r=>r.html).join("")}
     <details><summary>Como interpretar</summary>
+      <p class="fine">Cartão recusado conta pedidos ainda aguardando pagamento após recusa. Prontos para envio e despachados excluem retiradas. O traço indica dado indisponível. Os indicadores refletem a última consulta de cada loja.</p>
       <p class="fine">Consulta manual dos pedidos criados nos últimos 30 dias, comparados aos 30 anteriores. O bruto inclui taxas. Três ou mais preparos acima do tempo previsto indicam recorrência. Só entram preparos com prazo positivo, início e conclusão registrados.</p>
       <p class="fine">Alertas após 5 minutos sem iniciar o preparo ou conferir um Pix informado. Agendados respeitam o início previsto. Pix expirado sem aviso pode indicar desistência. Sacolas sem pedido ficam fora da análise.</p>
     </details></div>`;
@@ -4195,7 +4220,10 @@ async function runOperations(btn) {
     try {
       const data = await callShop("adminStoreSales", {storeUid:store.storeUid, operations:true});
       if (!data.ops) throw Error("Indicadores indisponíveis");
-      if (session === dash && btn.isConnected) reports.set(store.storeUid,data);
+      if (session === dash && btn.isConnected) {
+        reports.set(store.storeUid,data);
+        session.opsFailed?.delete(store.storeUid);
+      }
     } catch { failed++; (session.opsFailed ||= new Set()).add(store.storeUid); }
   }
   if (session !== dash || !btn.isConnected) return;
