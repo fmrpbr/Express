@@ -8,8 +8,8 @@
   "scope": "./www/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#640253",
-  "theme_color": "#640253",
+  "background_color": "#890207",
+  "theme_color": "#890207",
   "icons": [
     {
       "src": "./www/icons/motoboy-192.png",

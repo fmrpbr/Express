@@ -8,8 +8,8 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#410596",
-  "theme_color": "#410596",
+  "background_color": "#081c3a",
+  "theme_color": "#081c3a",
   "icons": [
     {
       "src": "./icons/parceiros-192.png",
