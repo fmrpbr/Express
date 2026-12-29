@@ -775,8 +775,8 @@ test("identidade Express Delivery com sacola; entregas seguem Express Entregas",
   assert.match(cadastro, /Express Delivery é a loja e os pedidos; Express Entregas é a entrega/);
   assert.match(cadastro, /Sua empresa vende\.<br>Sua cidade compra\.<br><em>O Express conecta\.<\/em>/);
   assert.match(cadastro, /DUAS SOLUÇÕES · UM ECOSSISTEMA/);
-  assert.match(cadastro, /href="\.\.\/\?cadastro=lojista"/);
-  assert.match(cadastro, /href="\.\.\/\?cadastro=motoboy"/);
+  assert.match(cadastro, /href="\.\.\/entregas\/\?cadastro=lojista"/);
+  assert.match(cadastro, /href="\.\.\/entregas\/\?cadastro=motoboy"/);
   assert.match(cadastro, /href="\.\.\/loja\/vitrine\/"/);
   assert.match(cadastro, /href="\.\.\/central\/"/);
   assert.match(cadastro, /\.\.\/login-entrega\.webp/);

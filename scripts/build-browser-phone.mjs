@@ -16,9 +16,21 @@ const central=(await readFile(out+'/central/index.html','utf8'))
   .replaceAll('./central.js','./central/central.js')
   .replaceAll('../','./');
 await writeFile(out+'/index.html',central);
+// Trava (Fabio, 2026-12-29): publicação cirúrgica já sobrescreveu a raiz
+// com o painel e /entregas/ sem reescrever caminhos — assets 404 e login
+// indevido. O build confere o resultado antes de qualquer deploy.
+const painelFinal=await readFile(out+'/entregas/index.html','utf8');
+if(!central.includes('Central do lojista')||central.includes('id="login-screen"'))
+  throw Error('Raiz do Hosting precisa ser a Central do lojista, não o painel Entregas.');
+if(/(?:href|src)="\.\//.test(painelFinal))
+  throw Error('/entregas/index.html com caminho ./ sem reescrever: assets dariam 404.');
+if(!painelFinal.includes('../vendor/firebase.bundle.js')||!painelFinal.includes('../icons/motoboy-192.png'))
+  throw Error('/entregas/index.html sem caminhos ../ para bundle/ícones.');
 // Service worker do painel: shell e clique de push apontam para /entregas/.
 const sw=await readFile(out+'/service-worker.js','utf8');
-await writeFile(out+'/service-worker.js',sw.replaceAll("'./index.html'","'./entregas/index.html'"));
+const swFinal=sw.replaceAll("'./index.html'","'./entregas/index.html'");
+if(swFinal.includes("'./index.html'"))throw Error('Service worker cacheando a raiz (Central) como painel.');
+await writeFile(out+'/service-worker.js',swFinal);
 const config=JSON.parse(await readFile('firebase.json','utf8'));
 const rules=JSON.parse(await readFile('database.rules.json','utf8'));
 const own="auth != null && auth.uid === $uid && root.child('profiles/stores').child(auth.uid).exists() && (!root.child('profiles/stores').child(auth.uid).child('accessStatus').exists() || root.child('profiles/stores').child(auth.uid).child('accessStatus').val() === 'approved')";

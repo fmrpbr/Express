@@ -6641,7 +6641,7 @@ function initDashboard() {
   setTimeout(() => {
     if (!shopAuthChecked && !shopDemoChosen) showShopLogin();
   }, 8000);
-  fb.onAuthStateChanged(fb.auth, (user) => {
+  fb.authReady.then(() => fb.onAuthStateChanged(fb.auth, (user) => {
     shopAuthChecked = true;
     const gate = Modo.loginGate({ user, demoChosen: shopDemoChosen });
     if (gate === "dashboard") {
@@ -6657,7 +6657,7 @@ function initDashboard() {
       hideShopLogin();
       syncCustomerPreview();
     }
-  });
+  }));
 }
 
 /* ---------- Ligações ---------- */

@@ -34,7 +34,7 @@ test("prévias de compartilhamento atrativas em todos os links públicos", () =>
 test("página exclusiva de motoboys interligada e com cadastro direto", () => {
   const pagina = fs.readFileSync(path.join(raiz, "www/motoboys/index.html"), "utf8");
   assert.match(pagina, /Veja o valor\./);
-  assert.match(pagina, /href="\.\.\/\?cadastro=motoboy"/);
+  assert.match(pagina, /href="\.\.\/entregas\/\?cadastro=motoboy"/);
   assert.match(pagina, /Já tenho conta/);
   assert.match(pagina, /quantidade de corridas depende dos pedidos/);
   assert.match(pagina, /rel="canonical" href="https:\/\/www\.expressentregas\.com\.br\/motoboys\/"/);
