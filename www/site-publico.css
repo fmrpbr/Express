@@ -52,3 +52,12 @@ details p{color:var(--muted);margin:12px 0 0}
 .footer-bottom a{color:#e6eef7}
 @media(max-width:860px){.hero-grid{grid-template-columns:1fr}.hero-logo{order:-1}.hero-logo img{width:150px;border-radius:34px}.steps,.cards{grid-template-columns:1fr}}
 @media(max-width:760px){.site-header .wrap{flex-wrap:wrap;padding:10px 0 0;gap:6px}.site-nav{width:100%;overflow-x:auto;gap:18px;padding-bottom:10px;scrollbar-width:none}.site-nav::-webkit-scrollbar{display:none}.wrap{width:calc(100% - 32px)}.hero{padding:34px 0 30px}section.block{padding:32px 0}.cross{padding:24px}}
+.hero-motoboy{background:linear-gradient(160deg,#fff,#fdecec)}
+.eyebrow.red{color:var(--red);background:#fdecec;border-color:#f5c2c6}
+h1 em.red{color:var(--red)}
+.btn.red{background:linear-gradient(92deg,#c40010,#e30613);color:#fff;box-shadow:0 10px 24px rgba(227,6,19,.28)}
+.step .num.red{background:var(--red)}
+.cards.benefits{grid-template-columns:repeat(3,1fr)}
+.notice.warn{background:#fff8e6;border-color:#f2d492}
+.notice.warn p{color:#6b5510}
+@media(max-width:860px){.cards.benefits{grid-template-columns:1fr}}
