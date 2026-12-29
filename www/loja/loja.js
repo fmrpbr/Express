@@ -187,6 +187,39 @@ function productPriceHtml(p) {
   }
   return `<span class="product-price">${hasOptions(p) ? `a partir de ${money(p.price)}` : money(p.price)}${badge}</span>`;
 }
+const storeColors = {berry:["Cereja","#a32043"],ocean:["Oceano","#075781"],forest:["Floresta","#116044"],plum:["Ameixa","#683489"],coffee:["Café","#70412d"]};
+function paintCatalog(key) {
+  const catalog = $("#view-cliente");
+  const color = Object.hasOwn(storeColors,key) && storeColors[key][1];
+  catalog.style.setProperty("--store-accent",color || "");
+  catalog.classList.toggle("store-painted",!!color);
+}
+function productPhotos(p) {
+  return [...new Set([p.photoUrl,...(p.gallery || [])].filter(Boolean))].slice(0,5);
+}
+function showGallery(product) {
+  const photos = productPhotos(product);
+  const box = document.createElement("dialog");
+  box.className = "product-photos";
+  box.setAttribute("aria-label",product.name);
+  box.innerHTML = `<form method="dialog"><strong>${esc(product.name)}</strong><button aria-label="Fechar" class="btn-ghost">×</button></form>
+    <img referrerpolicy="no-referrer" alt=""><div><button class="btn-soft" aria-label="Foto anterior">‹</button>
+    <span aria-live="polite"></span><button class="btn-soft" aria-label="Próxima foto">›</button></div>`;
+  let index = 0;
+  function move(delta) {
+    index = (index + delta + photos.length) % photos.length;
+    const img = box.querySelector("img");
+    img.src = photos[index];
+    img.alt = product.name + " · foto " + (index + 1);
+    box.querySelector("span").textContent = (index+1)+" de "+photos.length;
+  }
+  box.querySelectorAll("div button").forEach((b,i)=>b.onclick=()=>move(i?1:-1));
+  box.onkeydown = e=>{ if (e.key==="ArrowLeft") move(-1); if (e.key==="ArrowRight") move(1); };
+  box.onclose = ()=>box.remove();
+  document.body.append(box);
+  move(0);
+  box.showModal();
+}
 function renderCatalog() {
   const term = norm($("#search").value.trim());
   const visible = products.filter((p) =>
@@ -199,8 +232,13 @@ function renderCatalog() {
       <article class="product ${p.available ? "" : "unavailable"}">
         <div class="product-info"><h3>${esc(p.name)}${p.featured ? ' <span class="badge-featured">destaque</span>' : ""}</h3><p>${esc(p.desc)}</p>
           ${productPriceHtml(p)}${qtyControl(p)}</div>
-        <div class="product-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="" loading="lazy">` : esc(p.initials)}</div>
+        ${productPhotos(p).length ? `<button type="button" class="product-thumb photo-open" data-photos="${esc(String(p.id))}" aria-label="Ampliar fotos de ${esc(p.name)}"><img src="${esc(productPhotos(p)[0])}" referrerpolicy="no-referrer" alt="" loading="lazy">${productPhotos(p).length>1 ? `<span>1 / ${productPhotos(p).length}</span>` : ""}</button>`
+          : `<div class="product-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${esc(p.initials)}</div>`}
       </article>`).join("")}</div>`).join("");
+  $("#catalog").querySelectorAll("[data-photos]").forEach(b=>b.onclick=()=>{
+    const item=visible.find(p=>String(p.id)===b.dataset.photos);
+    if (item) showGallery(item);
+  });
   const empty = $("#catalog-empty");
   empty.hidden = visible.length > 0;
   if (!visible.length) {
@@ -1897,6 +1935,7 @@ function applyMyStore(data) {
   dash.store = {
     name: sf?.name || "", slug: sf?.slug || "",
     description: sf?.description || "", category: sf?.category || "",
+    accent: sf?.accent || "", spotlight:sf?.spotlight === true,
     logoUrl: sf?.logoUrl || "", coverUrl: sf?.coverUrl || "",
     whatsapp: sf?.whatsapp || "", phone: sf?.phone || "",
     pickupAddress: sf?.pickupAddress || "",
@@ -2765,7 +2804,8 @@ function syncDraftsBeforeImageRender(kind) {
   const form = document.querySelector('[data-form="store"]');
   if (!form) return;
   const data = new FormData(form);
-  for (const field of ["name", "slug", "category", "description",
+  dash.store.spotlight = data.has("spotlight");
+  for (const field of ["accent","name", "slug", "category", "description",
       "pickupAddress", "whatsapp", "phone"]) {
     if (data.has(field)) dash.store[field] = String(data.get(field) || "");
   }
@@ -2901,6 +2941,10 @@ function renderLoja() {
             <datalist id="store-categories">${STORE_CATEGORIES.map((c) => `<option value="${esc(c)}">`).join("")}</datalist></label>
           <label>Descrição<textarea name="description" maxlength="300" placeholder="O que você vende, para quem, o diferencial…">${esc(s.description)}</textarea></label>
           ${imageFieldHtml({ name: "logoUrl", label: "Logo", value: s.logoUrl, kind: "logo" })}
+          <label>Cor dos botões do cardápio<select name="accent"><option value="">Laranja Express</option>
+            ${Object.entries(storeColors).map(([id,[name]])=>`<option value="${id}" ${s.accent===id?"selected":""}>${name}</option>`).join("")}</select></label>
+          <label class="toggle-row"><span>Participar do destaque rotativo<small>Durante o piloto, lojas abertas que aceitam pedidos se alternam na vitrine.</small></span>
+            <input type="checkbox" name="spotlight" ${s.spotlight?"checked":""}><span class="toggle"></span></label>
           ${imageFieldHtml({ name: "coverUrl", label: "Foto de capa", value: s.coverUrl, cover: true, kind: "cover" })}
           <label>Endereço de coleta (onde o motoboy retira)
             <input name="pickupAddress" value="${esc(s.pickupAddress)}" placeholder="Rua, número — bairro, Aracruz"></label>
@@ -3039,6 +3083,7 @@ function syncProductDraftFromDom() {
   draft.categoryId = String(data.get("categoryId") || draft.categoryId);
   draft.priceInput = String(data.get("price") || "");
   draft.description = String(data.get("description") || "");
+  draft.gallery = data.getAll("gallery");
   draft.photoUrl = String(data.get("photoUrl") || "");
   draft.available = data.get("available") === "on";
   draft.featured = data.get("featured") === "on";
@@ -3083,6 +3128,10 @@ function productFormHtml() {
           <small>Menor aparece primeiro.</small></label>
       </div>
       <label>Descrição<textarea name="description" maxlength="500" placeholder="Ingredientes, tamanho, serve quantas pessoas…">${esc(d.description)}</textarea></label>
+      <details><summary>Galeria · até 4 fotos extras</summary>
+        <p class="fine">Cole links HTTPS de fotos próprias. Remova um link para retirar a foto da galeria.</p>
+        ${[0,1,2,3].map(i=>`<label>Foto ${i+2}<input type="url" maxlength="500" name="gallery" value="${esc(d.gallery?.[i] || "")}" placeholder="https://"></label>`).join("")}
+      </details>
       ${imageFieldHtml({ name: "photoUrl", label: "Foto do produto", value: d.photoUrl, kind: "product", productId: d.id || "" })}
       <div class="form-grid">
         <label class="toggle-row"><span><strong>Disponível</strong><small>Desligue quando acabar.</small></span>
@@ -4807,7 +4856,7 @@ function openProductDraft(product) {
     id: product.id, categoryId: product.categoryId, name: product.name,
     description: product.description || "",
     priceInput: Modo.centsToInput(product.priceCents),
-    photoUrl: product.photoUrl || "", available: product.available !== false,
+    gallery:product.gallery || [], photoUrl: product.photoUrl || "", available: product.available !== false,
     featured: product.featured === true, order: product.order || 0,
     optionGroups: structuredClone(product.optionGroups || []),
   } : {
@@ -4835,6 +4884,7 @@ async function saveProductFromForm(form) {
   const payload = {
     ...(dash.productDraft.id ? { id: dash.productDraft.id } : {}),
     categoryId, name, description: String(data.get("description") || "").trim(),
+    gallery:data.getAll("gallery").map(v=>v.trim()).filter(Boolean),
     priceCents, photoUrl, available: data.get("available") === "on",
     featured: data.get("featured") === "on",
     order: Math.max(0, parseInt(data.get("order"), 10) || 0),
@@ -5518,7 +5568,7 @@ const dashForms = {
     await dashSaveStore({
       name, slug, category: String(data.get("category") || "").trim(),
       description: String(data.get("description") || "").trim(),
-      logoUrl, coverUrl,
+      logoUrl, coverUrl, accent:String(data.get("accent")||""),spotlight:data.has("spotlight"),
       pickupAddress: String(data.get("pickupAddress") || "").trim(),
       whatsapp, phone: String(data.get("phone") || "").replace(/\D/g, ""),
     }, "Loja salva.");
@@ -6066,7 +6116,7 @@ function setHeroCover(coverUrl) {
   }
 }
 function renderCustomerHero({ name, sub, badge, badgeClosed, logoUrl = "",
-    coverUrl = "", factsHtml, infoHtml, howNote }) {
+    accent = "", coverUrl = "", factsHtml, infoHtml, howNote }) {
   $("#store-name").textContent = name;
   $("#store-sub").textContent = sub;
   const badgeEl = $("#store-status");
@@ -6078,6 +6128,7 @@ function renderCustomerHero({ name, sub, badge, badgeClosed, logoUrl = "",
   } else {
     logo.textContent = String(name || "LO").slice(0, 2).toUpperCase();
   }
+  paintCatalog(accent);
   setHeroCover(coverUrl);
   if (factsHtml) $("#store-facts").innerHTML = factsHtml;
   if (infoHtml !== undefined) setStoreInfo(infoHtml);
@@ -6162,7 +6213,7 @@ function syncCustomerPreview() {
         featured: p.featured === true,
         cat: catName.get(String(p.categoryId)) || "Cardápio",
         name: p.name, desc: p.description || "", price: p.priceCents / 100,
-        available: p.available !== false, photoUrl: (Modo.isHttpsUrl(p.photoUrl) || /^data:image\//.test(p.photoUrl || "")) ? p.photoUrl : "",
+        gallery:p.gallery || [], available: p.available !== false, photoUrl: (Modo.isHttpsUrl(p.photoUrl) || /^data:image\//.test(p.photoUrl || "")) ? p.photoUrl : "",
         hue: [...p.name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 360,
         initials: p.name.slice(0, 2).toUpperCase(),
         optionGroups: (p.optionGroups || []).map((g) => ({
@@ -6180,7 +6231,7 @@ function syncCustomerPreview() {
         "Marmitas e lanches · Centro, Aracruz · loja de exemplo",
       badge: storeOpen ? "Aberta agora" : storeStatusInfo().label,
       badgeClosed: !storeOpen,
-      logoUrl: dash.store.logoUrl, coverUrl: dash.store.coverUrl,
+      accent:dash.store.accent, logoUrl: dash.store.logoUrl, coverUrl: dash.store.coverUrl,
       factsHtml: demoFactsHtml(),
       infoHtml: storeInfoHtml({ store: dash.store, note: "* Taxas vigentes da Express em Aracruz, buscadas do servidor. A loja, os produtos e as formas de pagamento são de exemplo; o valor final aparece antes de fechar, conforme a região e a forma escolhida." }),
       howNote: "Você compra direto da loja. A Express cuida da entrega. Participação gratuita durante a fase de testes em Aracruz.",
@@ -6211,7 +6262,7 @@ function syncCustomerPreview() {
         sub: store.description || "Peça direto da loja, com entrega Express.",
         badge: Modo.acceptingLabel(store),
         badgeClosed: !store.acceptingOrders,
-        logoUrl: store.logoUrl, coverUrl: store.coverUrl,
+        accent:store.accent, logoUrl: store.logoUrl, coverUrl: store.coverUrl,
         factsHtml,
         infoHtml: storeInfoHtml({ areas: store.areas, hours: store.hours, store,
           note: "Prévia do lojista: é assim que o cliente vê a sua loja no link público." }),
@@ -7121,6 +7172,7 @@ function applyRealStore(store) {
   badge.textContent = Modo.acceptingLabel(store);
   badge.classList.toggle("closed", !storeOpen);
   $("#store-sub").textContent = store.description || "Peça direto da loja, com entrega Express.";
+  paintCatalog(store.accent);
   setHeroCover(store.coverUrl);
   const logo = $("#store-logo");
   if (/^https:\/\//.test(store.logoUrl || "")) {

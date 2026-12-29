@@ -25,7 +25,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
     ${c.promoCents != null ? "<span>Oferta de " + brl(c.promoCents) + "/mês até " + date(c.promoEnd) + "</span>" : ""}
     ${c.regularCents !== undefined && c.regularCents !== c.cents ? "<span>Preço mensal após a oferta · " + brl(c.regularCents) + "</span>" : ""}
     ${c.end ? "<span>Fim do período em " + date(c.end) + "</span>" : ""}</div>`;
-  const planned = new Set(["tables","descriptions","spotlight","analysis","colors"]);
+  const planned = new Set(["tables","descriptions","analysis"]);
   const partial = new Set(["recovery","import"]);
   function featureList(entries) {
     return `<ul class="sub-benefits">${entries.map(([id,name])=>{
@@ -83,7 +83,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
           <label>Comparar com<select id="compare-plan">${option("", "Condição atual · " + current.name)}
             ${options.map(p => option(p.id,p.name)).join("")}</select></label>
           <div class="plan-result" role="status"></div>
-          <small>Contamos produtos pausados e o acesso do proprietário. Hoje o catálogo aceita até ${ceiling} produtos e uma foto por produto. Convites só contam após o aceite.</small>
+          <small>Contamos produtos pausados e o acesso do proprietário. Hoje o catálogo aceita até ${ceiling} produtos e até cinco fotos por produto. Convites só contam após o aceite.</small>
           ${grants.features?.length ? "<p>Benefícios extras · " + names(grants.features) + "</p>" : ""}
           ${admin ? `<details><summary>Benefícios individuais</summary>
             <form data-task="adminPlanGrants">
@@ -233,7 +233,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
       <details class="panel"><summary>Últimas alterações</summary>
         ${data.changes.map(e => `<p>${date(e.at)} · <b>${esc(e.label)}</b><br>${esc(e.reason)}</p>`).join("") || "<p>Nenhuma alteração.</p>"}</details>`
         : summary(data.current) + review}
-      <h3>Planos previstos</h3><p>Hoje cada loja pode cadastrar até ${data.ceiling} produtos com uma foto por item. Os limites dos planos são simulados. A recuperação de sacola funciona no aparelho e a importação usa CSV.</p><div class="sub-grid">${Object.values(data.plans).map(planCard).join("")}</div>
+      <h3>Planos previstos</h3><p>Hoje cada loja pode cadastrar até ${data.ceiling} produtos com até cinco fotos por item. Os limites dos planos são simulados. A recuperação de sacola funciona no aparelho e a importação usa CSV.</p><div class="sub-grid">${Object.values(data.plans).map(planCard).join("")}</div>
       <button type="button" class="btn-ghost" data-reload>Atualizar</button>`;
     if (!admin) return bindReview();
     const select = root.querySelector("#sub-select");

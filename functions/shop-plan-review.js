@@ -47,14 +47,17 @@ async function review({read, uid, now, root, benefits, defaults, ceiling}) {
     combos: values(promotions).some(p => active(p) && p.type === "combo"),
     stock: tracked > 0,
     campaigns: campaignEnd > now,
+    colors: Boolean(shop?.accent),
+    spotlight: shop?.spotlight === true,
     roles: accounts.size > 0,
     kitchen: team.some(m => m.role === "kitchen"),
   };
-  const photographed = values(products).filter(p => p.photoUrl).length;
+  const photoCounts = values(products).map(p => new Set([p.photoUrl,...(p.gallery || [])].filter(Boolean)).size);
+  const photographed = photoCounts.filter(Boolean).length;
   const usage = {products:Object.keys(products || {}).length, tracked, photographed,
-    photos: photographed ? 1 : 0, staff: accounts.size + 1,
+    photos: Math.max(0,...photoCounts), staff: accounts.size + 1,
     pending: values(members).filter(m=>m.status==="pending" && m.expires > now).length,
-    configured:Object.keys(configured).filter(id => configured[id])};
+    configured:benefits.map(([id])=>id).filter(id=>configured[id])};
   const plans = catalog || defaults;
   const current = contract?.end && now >= contract.end ? plans.inicial : contract?.plan;
   const grants = exceptions || {};

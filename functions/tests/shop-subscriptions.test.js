@@ -227,3 +227,15 @@ test("50 planos permitem edição e recusam o 51º sem alteração parcial",asyn
   await save(47,"plano_1");
   assert.equal(data.shopSubscriptions.revision,48);
 });
+
+test("galeria mede o máximo por produto e diferencia as propostas com e sem personalização",async()=>{
+  const {data,call}=setup();
+  data.catalogs={store1:{products:{p:{photoUrl:"a",gallery:["b","c","d","e"]},q:{photoUrl:"z"}}}};
+  Object.assign(data.storefronts.store1,{spotlight:true,accent:"forest"});
+  const v=await call("myPlanReview",{},owner);
+  assert.equal(v.usage.photos,5);
+  assert.equal(v.usage.photographed,2);
+  assert.equal(v.options.find(o=>o.id==="profissional").quotas.photos.excess,2);
+  assert.equal(v.options.find(o=>o.id==="premium").compatible,true);
+  assert.deepEqual(v.options.find(o=>o.id==="profissional").missing,["spotlight","colors"]);
+});

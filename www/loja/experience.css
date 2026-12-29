@@ -873,3 +873,13 @@ body:has(dialog.desk-body[open]) {overflow:hidden}
 .subscriptions .sub-benefits li {padding:8px 0;border-bottom:1px solid #eee4dd;margin:0}
 .subscriptions .sub-benefits span {display:inline-block;border-radius:8px;background:#ffedda;color:#893200;padding:2px 6px;font-size:12px}
 .subscriptions .plan-result summary {font-size:14px;padding:8px 0}
+
+#view-cliente.store-painted :is(.add-btn:enabled,.chip.active,.qty button:enabled) {background:var(--store-accent);border-color:var(--store-accent);color:white}
+#view-cliente.store-painted .product-price strong {color:var(--store-accent)}
+.product-thumb.photo-open {padding:0;border:0;cursor:zoom-in}
+.photo-open span {position:absolute;bottom:5px;right:5px;background:#241d19cc;color:white;font-size:12px;border-radius:8px;padding:3px 7px}
+.product-photos {width:min(92vw,600px);max-height:94dvh;border:none;border-radius:18px;padding:16px;color:#2e2119}
+.product-photos::backdrop {background:#1d1614ad}
+.product-photos form,.product-photos div {display:flex;gap:8px;align-items:center;justify-content:space-between;overflow-wrap:anywhere}
+.product-photos img {display:block;width:100%;height:min(60dvh,520px);object-fit:contain;margin:10px auto}
+.product-photos button {font-size:21px;min-width:44px;min-height:44px}

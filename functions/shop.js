@@ -183,6 +183,18 @@ function validSlug(value) {
     "Endereço da loja inválido ou reservado. Use letras, números e hífens.", "invalid-argument");
   return slug;
 }
+function additionalPhotos(value) {
+  if (value === undefined) return [];
+  fail(Array.isArray(value) && value.length <= 4, "Use até quatro fotos extras.", "invalid-argument");
+  const urls = value.map(url => {
+    fail(typeof url === "string" && url.length <= 500 && URL.canParse(url) &&
+      /^https:\/\//i.test(url) && !/\s/.test(url) && !new URL(url).username && !new URL(url).password,
+      "Informe um endereço HTTPS válido para cada foto.", "invalid-argument");
+    return url;
+  });
+  fail(new Set(urls).size === urls.length,"Remova fotos repetidas.","invalid-argument");
+  return urls;
+}
 function httpsUrl(value, label) {
   const url = text(value, 500);
   fail(!url || url.startsWith("https://"), `${label} deve ser um endereço https.`, "invalid-argument");
@@ -887,7 +899,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         ...(!onlyAvailable && catalog.inventory?.items?.[product.id]
           ? {stock:catalog.inventory.items[product.id]} : {}),
         description: product.description || "", priceCents: product.priceCents,
-        photoUrl: product.photoUrl || "", available: product.available !== false,
+        gallery:product.gallery || [], photoUrl: product.photoUrl || "", available: product.available !== false,
         featured: product.featured === true,
         order: product.order || 0,
         optionGroups: optionGroupsView(product.optionGroups, onlyAvailable),
@@ -1127,7 +1139,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       (Number(storefront.pauseUntil) > now);
     return {
       slug, name: storefront.name, description: storefront.description || "",
-      category: storefront.category || "", coverUrl: storefront.coverUrl || "",
+      accent: storefront.accent || "", category: storefront.category || "", coverUrl: storefront.coverUrl || "",
       pickupAddress: storefront.pickupAddress || "", phone: storefront.phone || "",
       logoUrl: storefront.logoUrl || "", whatsapp: storefront.whatsapp || "",
       hours: storefront.hours || null, openNow: open, paused,
@@ -1248,7 +1260,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           rating: reviews.summaryView(ratingSummaries?.[uid]),
           productCount: catalog.products.length,
           categories: catalog.categories.map(c => c.name),
-          featured: st.featured === true,
+          spotlight: st.spotlight === true, featured: st.featured === true,
           updatedAt: Number(st.updatedAt) || 0,
           link: `/loja/?loja=${st.slug}&origem=vitrine`,
         };
@@ -3284,7 +3296,12 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       fail(orderMinutes.urgent >= orderMinutes.reminder, "Confira os tempos de alerta.", "invalid-argument");
     }
     fail(debitOnline || input.paymentConfig?.debito?.enabled !== true, "Débito em homologação.", "failed-precondition");
+    const accent = input.accent ?? existing?.accent ?? "";
+    fail(["","berry","ocean","forest","plum","coffee"].includes(accent),
+      "Escolha uma cor da paleta da loja.", "invalid-argument");
     const editable = {
+      accent,
+      spotlight: input.spotlight === undefined ? existing?.spotlight === true : input.spotlight === true,
       slug, name,
       description: text(input.description ?? existing?.description, 300),
       category: text(input.category ?? existing?.category, 80),
@@ -3652,6 +3669,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         ? intIn(input.priceCents, 1, MAX_TOTAL_CENTS, "Preço")
         : existing?.priceCents,
       photoUrl: httpsUrl(input.photoUrl ?? existing?.photoUrl, "Foto do produto"),
+      gallery:additionalPhotos(input.gallery === undefined ? existing?.gallery : input.gallery),
       photoPath: existing?.photoPath || null,
       available: input.available !== undefined
         ? input.available === true : existing?.available !== false,

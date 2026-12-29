@@ -825,3 +825,34 @@ test("produção sem homologação oculta e recusa débito mesmo com configuraç
   assert.deepEqual(store.paymentMethods.map(m=>m.method),["pix","credit"]);
   await assert.rejects(shop(null,{action:"createOrder",input:base({paymentMethod:"debito"})}),/Débito/);
 });
+
+test("galeria da loja mantém a foto principal e recusa links inseguros ou em excesso",async()=>{
+  const {shop,data}=setup();
+  const photoUrl="https://example.invalid/capa.jpg";
+  const gallery=[1,2,3,4].map(i=>"https://example.invalid/"+i+".jpg");
+  const save=fields=>shop(auth,{action:"saveProduct",input:{id:"prod1",...fields}});
+  await save({photoUrl,gallery});
+  await save({name:"Produto atualizado"});
+  const before=structuredClone(data.catalogs);
+  for(const invalid of [[...gallery,photoUrl],["javascript:void(0)"],[photoUrl,photoUrl],["http://example.invalid"],["https://x:y@example.invalid"]]){
+    await assert.rejects(save({gallery:invalid}),/foto|HTTPS/);
+  }
+  assert.deepEqual(data.catalogs,before);
+  const store=await shop(null,{action:"getStorefront",input:{slug:"loja-exemplo"}});
+  assert.deepEqual(store.products[0].gallery,gallery);
+  assert.equal(store.products[0].photoUrl,photoUrl);
+  assert.equal((await save({gallery:[]})).photoUrl,photoUrl);
+});
+
+test("cores e destaque são opcionais e persistem após edição pelo painel anterior",async()=>{
+  const {shop,data}=setup();
+  const save=input=>shop(auth,{action:"saveStore",input});
+  await assert.rejects(save({accent:"url(abc)"}),/paleta/);
+  await save({accent:"ocean",spotlight:true});
+  await save({description:"Nova descrição"});
+  assert.equal(data.storefronts.loja1.accent,"ocean");
+  const market=await shop(null,{action:"marketplace",input:{}});
+  assert.equal(market.stores[0].spotlight,true);
+  await save({accent:"",spotlight:false});
+  assert.equal(data.storefronts.loja1.spotlight,false);
+});

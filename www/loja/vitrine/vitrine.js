@@ -230,11 +230,17 @@ function render() {
     : ord === "taxa" ? (listedFee(a) ?? 1e9) - (listedFee(b) ?? 1e9)
     : ord === "tempo" ? (a.prepMinutes ?? 999) - (b.prepMinutes ?? 999)
     : Number(b.acceptingOrders) - Number(a.acceptingOrders) || b.productCount - a.productCount);
+  // Uma vaga por intervalo de 15 minutos, respeitando a busca e as ordenações explícitas.
+  const eligible = list.filter(s=>s.spotlight && s.acceptingOrders && s.productCount)
+    .sort((a,b)=>a.slug.localeCompare(b.slug));
+  const featured = ord==="relevancia" && !q && eligible.length
+    ? eligible[Math.floor(Date.now()/900000)%eligible.length] : null;
+  if (featured) list.unshift(...list.splice(list.indexOf(featured),1));
   recommendations(list, q);
   $("lista").innerHTML = list.length
     ? list.map((st) => `<div class="card">${logo(st)}
         <a class="card-main" href="${esc(st.link)}"><span class="card-body"><h3>${esc(st.name)}</h3>
-        <span class="desc">${esc(st.description || st.category)}</span>
+        <span class="desc">${st===featured ? "<b>Destaque · </b>" : ""}${esc(st.description || st.category)}</span>
         <span class="meta">${cardInfo(st)}</span>
         </span><span class="tag" data-kind="${iconKey(st.category)}">${svg(iconFor(st.category))}${esc(st.category)}</span></a>
         <button type="button" class="fav-btn${favoriteSlugs().includes(st.slug) ? " on" : ""}"
