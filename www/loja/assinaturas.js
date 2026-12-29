@@ -25,20 +25,60 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
     ${c.promoCents != null ? "<span>Oferta de " + brl(c.promoCents) + "/mês até " + date(c.promoEnd) + "</span>" : ""}
     ${c.regularCents !== undefined && c.regularCents !== c.cents ? "<span>Preço mensal após a oferta · " + brl(c.regularCents) + "</span>" : ""}
     ${c.end ? "<span>Fim do período em " + date(c.end) + "</span>" : ""}</div>`;
-  const localAI = new Set(["descriptions","analysis"]);
-  const partial = new Set(["recovery","import"]);
+  const notes = new Map([
+    ["descriptions","IA local em português quando disponível. Nos demais aparelhos, sugestões por regras."],
+    ["analysis","Usa indicadores da loja. IA local quando disponível ou sugestões por regras."],
+    ["recovery","Sacola no mesmo aparelho por 24 horas, com autorização. Sem disparos automáticos."],
+    ["import","Importação por CSV com revisão antes de salvar."],
+    ["tables","QR por comanda, até 200 mesas e 80 linhas por comanda. Recebimento presencial."],
+    ["payments","Os meios disponíveis dependem da configuração da loja. Pix manual desativado."],
+    ["campaigns","Exige autorização para ofertas. O envio é feito pelo lojista."],
+  ]);
   function featureList(entries) {
-    return `<ul class="sub-benefits">${entries.map(([id,name])=>{
-      const status = localAI.has(id) ? "IA local em aparelhos compatíveis" : partial.has(id) ? "Parcial" : "";
-      return `<li>${esc(name)}${status ? ` <span>${status}</span>` : ""}</li>`;
-    }).join("")}</ul>`;
+    return `<ul class="sub-benefits">${entries.map(([id,name])=>
+      `<li>${esc(name)}${notes.has(id) ? ` <span>${esc(notes.get(id))}</span>` : ""}</li>`
+    ).join("")}</ul>`;
+  }
+  const limits = p => [
+    p.products ? Math.min(p.products,data.ceiling) : data.ceiling,
+    Math.min(p.photos,5),p.staff
+  ];
+  function bindComparison() {
+    const box = root.querySelector("#sub-compare");
+    if (!box) return;
+    const [from,to] = box.querySelectorAll("select");
+    const result = box.querySelector("[role=status]");
+    to.selectedIndex = 1;
+    const draw = () => {
+      if (from.value===to.value) {
+        result.textContent="Escolha dois planos diferentes.";
+        return;
+      }
+      const a=data.plans[from.value], b=data.plans[to.value];
+      const delta=b.cents-a.cents;
+      const left=limits(a), right=limits(b);
+      const change=(title,items,open)=>items.length ?
+        `<details ${open?"open":""}><summary>${title} (${items.length})</summary>${featureList(items)}</details>` : "";
+      result.innerHTML=`
+        <p><strong>${delta ? brl(Math.abs(delta))+(delta>0?" a mais":" a menos")+" por mês" : "Mesmo preço mensal"}</strong><br>
+        ${brl(a.cents)} → ${brl(b.cents)} · preços de tabela, sem descontos ou isenções.</p>
+        <div class="sub-meters">${["Produtos","Fotos por produto","Acessos"].map((label,i)=>
+          `<div class="sub-meter">${label}<b>${left[i]} → ${right[i]}</b></div>`).join("")}</div>
+        <p>Suporte · ${esc(a.support)} → ${esc(b.support)}<br>IA · ${esc(a.ai)} → ${esc(b.ai)}</p>
+        ${change("Entram",data.benefits.filter(([id])=>!a.features[id] && b.features[id]),true)}
+        ${change("Saem",data.benefits.filter(([id])=>a.features[id] && !b.features[id]),true)}
+        ${change("Em comum",data.benefits.filter(([id])=>a.features[id] && b.features[id]),false)}
+        <small>Os números consideram o teto técnico atual. Benefícios individuais e uso da loja aparecem em Comparar limites e recursos.</small>`;
+    };
+    from.onchange=to.onchange=draw;
+    draw();
   }
   function planCard(p) {
     const features = data.benefits.filter(([id]) => p.features[id]);
     return `<article class="panel"><h3>${esc(p.name)}</h3><strong class="sub-price">${brl(p.cents)}<small> / mês</small></strong>
       <p>${p.products ? p.products + " produtos" : "Produtos sem limite comercial"} · ${p.photos} ${p.photos === 1 ? "foto" : "fotos"} por produto · ${p.staff} ${p.staff === 1 ? "acesso" : "acessos"}</p>
       <p>IA · ${esc(p.ai)}<br>Suporte · ${esc(p.support)}</p>
-      <details><summary>${features.length} recursos previstos</summary>
+      <details><summary>${features.length} recursos no plano</summary>
         ${featureList(features)}</details></article>`;
   }
   function editPlan(id) {
@@ -83,7 +123,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
           <label>Comparar com<select id="compare-plan">${option("", "Condição atual · " + current.name)}
             ${options.map(p => option(p.id,p.name)).join("")}</select></label>
           <div class="plan-result" role="status"></div>
-          <small>Contamos produtos pausados e o acesso do proprietário. Hoje o catálogo aceita até ${ceiling} produtos e até cinco fotos por produto. Convites só contam após o aceite.</small>
+          <small>Contamos produtos pausados e o acesso do proprietário. Hoje o catálogo aceita até ${ceiling} produtos e até cinco fotos por produto. Convites só contam após o aceite. A verificação não mede uso de mesas, IA, importação ou sacolas. Confira esses recursos antes de decidir.</small>
           ${grants.features?.length ? "<p>Benefícios extras · " + names(grants.features) + "</p>" : ""}
           ${admin ? `<details><summary>Benefícios individuais</summary>
             <form data-task="adminPlanGrants">
@@ -112,7 +152,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
           }
           const {products, staff, photos} = p.quotas;
           view.querySelector(".plan-result").innerHTML = `
-            <strong>${p.compatible ? "Uso verificado dentro do previsto" : "Pontos para revisar"}</strong>
+            <strong>${p.compatible && !p.withInvites.excess ? "Uso medido dentro dos limites" : "Pontos para revisar"}</strong>
             <div class="sub-meters">
               ${meter("Produtos",products,p.commercial == null ? "Sem limite comercial" : products.remaining+" vagas disponíveis")}
               ${meter("Acessos",staff,usage.pending+" convite(s) pendente(s)")}
@@ -212,7 +252,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
   function render() {
     root.innerHTML = `<h2>Planos e assinaturas</h2>
       <div class="sub-note"><strong>Cobrança desativada · 0% de comissão</strong>
-      <p>Seu acesso continua integral. Os planos abaixo são propostas. Corridas e taxas de pagamento são separadas.</p></div>
+      <p>Os limites comerciais estão em simulação. O assistente local consulta as permissões do plano. Corridas e taxas de pagamento são separadas.</p></div>
       ${admin ? `<div class="sub-grid">
         <div class="panel">Projeção mensal atual<strong>${brl(data.monthlyCents)}</strong></div>
         <div class="panel">Fundadores<strong>${data.founders} · limite ${founderLimit()}</strong>
@@ -233,8 +273,15 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
       <details class="panel"><summary>Últimas alterações</summary>
         ${data.changes.map(e => `<p>${date(e.at)} · <b>${esc(e.label)}</b><br>${esc(e.reason)}</p>`).join("") || "<p>Nenhuma alteração.</p>"}</details>`
         : summary(data.current) + review}
-      <h3>Planos previstos</h3><p>Hoje cada loja pode cadastrar até ${data.ceiling} produtos com até cinco fotos por item. Os limites dos planos são simulados. A recuperação de sacola funciona no aparelho e a importação usa CSV.</p><div class="sub-grid">${Object.values(data.plans).map(planCard).join("")}</div>
+      <h3>Planos previstos</h3><p>Hoje cada loja pode cadastrar até ${data.ceiling} produtos com até cinco fotos por item. Os limites dos planos são simulados.</p>
+      ${Object.keys(data.plans).length>1 ? `<details class="panel" id="sub-compare">
+        <summary>Comparar dois planos</summary>
+        <div class="sub-fields"><label>De<select>${planOptions()}</select></label>
+          <label>Para<select>${planOptions()}</select></label></div>
+        <div role="status"></div></details>` : ""}
+      <div class="sub-grid">${Object.values(data.plans).map(planCard).join("")}</div>
       <button type="button" class="btn-ghost" data-reload>Atualizar</button>`;
+    bindComparison();
     if (!admin) return bindReview();
     const select = root.querySelector("#sub-select");
     select.value = uid;
