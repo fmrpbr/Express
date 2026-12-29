@@ -406,7 +406,7 @@ test("logo/capa: quadro fixo contido e recorte central no upload", () => {
   assert.match(css, /\.hero-cover\{height:148px;[^}]*overflow:hidden/);
   assert.match(css, /\.hero-cover::before\{[^}]*background-image:var\(--hero-cover-image,none\);background-size:cover;[^}]*filter:blur\(3px\)/);
   assert.match(css, /\.hero-card\{display:grid;grid-template-columns:84px minmax\(0,1fr\)/);
-  assert.ok(js.includes('metric(free ? "Frete" : "Frete desde", free ? "Grátis" : money(fee / 100)'));
+  assert.ok(js.includes('metric(free ? "Entrega" : "Entrega desde", free ? "Grátis" : money(fee / 100)'));
   assert.ok(js.includes('metric("Mínimo", money(store.minOrderCents / 100))'));
   assert.ok(js.includes('metric("Preparo", store.prepMinutes'));
   assert.ok(js.includes('<dt>Formas aceitas</dt><dd>${esc(paySummary)}'));
@@ -973,7 +973,9 @@ test("retirada/pagamento: dinheiro + MP, métodos e taxa clara", () => {
   assert.deepEqual(Modo.enabledPaymentMethods(store).map((m) => m.method),
     ["cash", "pix", "credit"]);
   assert.equal(Modo.paymentSummaryText(store),
-    "Dinheiro · Pix automático · Cartão online");
+    "Dinheiro · Pix · Cartão de crédito");
+  assert.deepEqual(Modo.enabledPaymentMethods(store).map((m) => m.label),
+    ["Dinheiro", "Pix", "Cartão de crédito"]);
   const credit = Modo.enabledPaymentMethods(store)[2];
   const cash = Modo.enabledPaymentMethods(store)[0];
   assert.equal(Modo.paymentFeePreviewCents(cash, 10000), 0);
@@ -1361,7 +1363,7 @@ test("Pix manual é opt-in explícito, preserva taxas automáticas sem aplicá-l
   const pix=Modo.enabledPaymentMethods(store)[0];
   assert.equal(pix.automatic,false);
   assert.equal(pix.provider,"manual");
-  assert.equal(Modo.paymentSummaryText(store),"Pix manual");
+  assert.equal(Modo.paymentSummaryText(store),"Pix");
   assert.equal(Modo.paymentFeePreviewCents(pix,10700),0);
   assert.match(Modo.paymentFeeText(pix),/conferência manual/);
   const order={status:"awaiting_confirmation",payment:{method:"pix",provider:"manual",label:"Pix manual"}};

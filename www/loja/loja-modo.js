@@ -81,7 +81,7 @@
    * Mercado Pago, ou Pix manual por opção explícita da loja. Débito/maquininha só em pedido antigo. */
   const PAYMENT_METHOD_IDS = ["cash", "pix", "credit"];
   const PAYMENT_LABELS = {
-    pix: "Pix automático", credit: "Cartão de crédito online",
+    pix: "Pix", credit: "Cartão de crédito",
     cash: "Dinheiro", debit: "Cartão de débito na maquininha",
   };
   const paymentLabel = (method) => PAYMENT_LABELS[method] || String(method || "");
@@ -161,7 +161,7 @@
         .filter((m) => PAYMENT_METHOD_IDS.includes(m?.method) && m.enabled !== false)
         .map((m) => ({
           method: m.method,
-          label: m.label || paymentLabel(m.method),
+          label: paymentLabel(m.method),
           enabled: true, automatic: m.method !== "cash" && m.provider !== "manual",
           provider: m.method === "cash" ? null : (m.method === "pix" && m.provider === "manual" ? "manual" : "mercadopago"),
           onDelivery: m.method === "cash",
@@ -201,7 +201,7 @@
     const parts = [];
     for (const m of enabledPaymentMethods(store)) {
       const short = m.method === "cash" ? "Dinheiro"
-        : m.method === "pix" ? (m.provider === "manual" ? "Pix manual" : "Pix automático") : "Cartão online";
+        : m.method === "pix" ? "Pix" : "Cartão de crédito";
       if (!parts.includes(short)) parts.push(short);
     }
     return parts.join(" · ");
@@ -215,9 +215,9 @@
       ? raw.method : "pix";
     return {
       method,
-      label: raw.label || (method === "pix" && raw.provider === "manual" ? "Pix manual" : method === "credit" &&
-          raw.provider !== "mercadopago"
-        ? "Cartão de crédito na maquininha" : paymentLabel(method)),
+      label: method === "credit" && raw.provider !== "mercadopago" &&
+          !/online/i.test(String(raw.label || ""))
+        ? "Cartão de crédito na maquininha" : paymentLabel(method),
       provider: raw.provider || "",
       automatic: raw.automatic === true || raw.provider === "mercadopago",
       installments: Math.max(1, Math.round(Number(raw.installments) || 1)),

@@ -245,7 +245,7 @@ function checkoutMethods() {
 function selectedPaymentMethod() {
   const methods = checkoutMethods();
   return methods.find((m) => m.method === checkoutPaymentMethod) ||
-    methods[0] || { method: "pix", label: "Pix automático", feePercentBps: 0,
+    methods[0] || { method: "pix", label: "Pix", feePercentBps: 0,
       feeFixedCents: 0, feePayer: "store", feeText: "" };
 }
 function selectedChangeForCents() {
@@ -755,7 +755,7 @@ function renderCart() {
   $("#tot-grand-label").textContent = checkoutPaymentMethod === "credit"
     ? `Total no cartão em ${selectedInstallments()}x`
     : checkoutPaymentMethod === "cash" ? "Total em dinheiro"
-    : (selectedPaymentMethod().provider === "manual" ? "Total no Pix manual" : "Total no Pix automático");
+    : "Total no Pix";
   $("#tot-grand").textContent = money(t.total);
   const note = $("#totals-note");
   if (note) {
@@ -947,8 +947,8 @@ function openSheet(step) {
     : step === "register" ? "Cadastro rápido"
     : step === "checkout" ? "Finalizar pedido"
     : step === "address" ? "Entregar em"
-    : step === "pix" ? (realPixProvider === "manual" ? "Pagar com Pix manual" : "Pagar com Pix automático")
-    : step === "card" ? "Pagar com cartão online" : "Acompanhar pedido";
+    : step === "pix" ? "Pagar com Pix"
+    : step === "card" ? "Pagar com cartão de crédito" : "Acompanhar pedido";
   $("#checkout").scrollTop = 0;
   if (["cart", "register", "checkout", "address"].includes(step)) { syncCheckoutOptions(); renderCart(); }
   $("#sheet-close").focus();
@@ -1705,21 +1705,21 @@ function demoStats(days) {
     today: { orders: 12, awaitingPix: 2, preparing: 3, delivered: 7, revenueCents: 48650,
       pickupOrders: 4, deliveryOrders: 8,
       paymentMethods: [
-        { method: "pix", label: "Pix automático", orders: 7, revenueCents: 30250, feesChargedCents: 0, storeFeeCostCents: 0 },
-        { method: "credit", label: "Cartão de crédito online", orders: 5, revenueCents: 18400, feesChargedCents: 209, storeFeeCostCents: 0 },
+        { method: "pix", label: "Pix", orders: 7, revenueCents: 30250, feesChargedCents: 0, storeFeeCostCents: 0 },
+        { method: "credit", label: "Cartão de crédito", orders: 5, revenueCents: 18400, feesChargedCents: 209, storeFeeCostCents: 0 },
       ] },
     period: days === 30
       ? { days: 30, orders: 264, revenueCents: 1120840, avgTicketCents: 4245, promotionDiscountCents: 18450, promotionOrders: 41, topProducts,
           pickupOrders: 82, deliveryOrders: 182,
           paymentMethods: [
-            { method: "pix", label: "Pix automático", orders: 170, revenueCents: 720000, feesChargedCents: 0, storeFeeCostCents: 0 },
-            { method: "credit", label: "Cartão de crédito online", orders: 94, revenueCents: 400840, feesChargedCents: 2895, storeFeeCostCents: 0 },
+            { method: "pix", label: "Pix", orders: 170, revenueCents: 720000, feesChargedCents: 0, storeFeeCostCents: 0 },
+            { method: "credit", label: "Cartão de crédito", orders: 94, revenueCents: 400840, feesChargedCents: 2895, storeFeeCostCents: 0 },
           ] }
       : { days: 7, orders: 68, revenueCents: 289430, avgTicketCents: 4256, promotionDiscountCents: 4320, promotionOrders: 9, topProducts,
           pickupOrders: 21, deliveryOrders: 47,
           paymentMethods: [
-            { method: "pix", label: "Pix automático", orders: 44, revenueCents: 186000, feesChargedCents: 0, storeFeeCostCents: 0 },
-            { method: "credit", label: "Cartão de crédito online", orders: 24, revenueCents: 103430, feesChargedCents: 820, storeFeeCostCents: 0 },
+            { method: "pix", label: "Pix", orders: 44, revenueCents: 186000, feesChargedCents: 0, storeFeeCostCents: 0 },
+            { method: "credit", label: "Cartão de crédito", orders: 24, revenueCents: 103430, feesChargedCents: 820, storeFeeCostCents: 0 },
           ] },
   };
   Object.assign(result.today, loyaltyToday);
@@ -1786,7 +1786,7 @@ function demoDashState() {
       itemsTotalCents: 3680, deliveryFeeCents: 700, discountCents: 0, totalCents: 4380,
       origin: "instagram", scheduledFor: now + 3 * 3600000,
       fulfillment: "delivery",
-      payment: { method: "credit", label: "Cartão de crédito online",
+      payment: { method: "credit", label: "Cartão de crédito",
         provider: "mercadopago", automatic: true, installments: 1,
         feeCents: 131, storeFeeCostCents: 0, feePayer: "customer",
         changeForCents: 0, changeCents: 0, collectBy: "mercadopago", status: "confirmed" },
@@ -1801,7 +1801,7 @@ function demoDashState() {
       discountCents: 0, totalCents: 2290, delivery: null,
       fulfillment: "pickup",
       pickupInstructions: "Retire no balcão e informe o código do pedido (exemplo).",
-      payment: { method: "pix", label: "Pix automático", provider: "mercadopago",
+      payment: { method: "pix", label: "Pix", provider: "mercadopago",
         automatic: true, feeCents: 0, storeFeeCostCents: 0, feePayer: "store",
         changeForCents: 0, changeCents: 0, collectBy: "mercadopago", status: "confirmed" },
       paymentFeeCents: 0 },
@@ -1837,9 +1837,9 @@ function demoDashState() {
         { method: "cash", label: "Dinheiro", enabled: true,
           feePercentBps: 0, feeFixedCents: 0, feePayer: "store",
           releaseDays: 0, returnPolicy: "delivery" },
-        { method: "pix", label: "Pix automático", enabled: true,
+        { method: "pix", label: "Pix", enabled: true,
           feePercentBps: 99, feeFixedCents: 0, feePayer: "store", releaseDays: 0 },
-        { method: "credit", label: "Cartão de crédito online", enabled: true,
+        { method: "credit", label: "Cartão de crédito", enabled: true,
           feePercentBps: 399, feeFixedCents: 0, feePayer: "customer",
           releaseDays: 30, maxInstallments: 3, installmentFeePercentBps: 100 },
       ],
@@ -2567,7 +2567,7 @@ function orderCardHtml(order) {
         ${(order.paymentFeeCents ?? Modo.orderPayment(order).feeCents) ? `<div><dt>Taxa de processamento (cliente)</dt><dd>${centsMoney(order.paymentFeeCents ?? Modo.orderPayment(order).feeCents)}</dd></div>` : ""}
         ${Modo.orderPayment(order).storeFeeCostCents ? `<div><dt>Custo estimado de processamento (loja)</dt><dd>${centsMoney(Modo.orderPayment(order).storeFeeCostCents)}</dd></div>` : ""}
         ${Modo.orderPayment(order).method === "cash" && Modo.orderPayment(order).changeForCents ? `<div><dt>Troco para / troco</dt><dd>${centsMoney(Modo.orderPayment(order).changeForCents)} / ${centsMoney(Modo.orderPayment(order).changeCents)}</dd></div>` : ""}
-        <div class="grand"><dt>${Modo.orderPayment(order).method === "pix" && Modo.orderPayment(order).automatic ? "Total no Pix automático" : `Total · ${esc(Modo.orderPayment(order).label)}`}</dt><dd>${centsMoney(order.totalCents)}</dd></div>
+        <div class="grand"><dt>${Modo.orderPayment(order).method === "pix" && Modo.orderPayment(order).automatic ? "Total no Pix" : `Total · ${esc(Modo.orderPayment(order).label)}`}</dt><dd>${centsMoney(order.totalCents)}</dd></div>
       </dl></div>
     <div class="order-actions">
       ${primary ? `<button type="button" class="btn-primary order-primary" data-action="order-action"
@@ -4596,7 +4596,7 @@ function printOrder(order, format = "80mm") {
     ${Modo.orderPayment(order).storeFeeCostCents ? `<div class="row"><span>Custo estimado de processamento (loja)</span><span>${centsMoney(Modo.orderPayment(order).storeFeeCostCents)}</span></div>` : ""}
     ${Modo.orderPayment(order).method === "cash" && Modo.orderPayment(order).changeForCents ? `<div class="row"><span>Troco para / troco</span><span>${centsMoney(Modo.orderPayment(order).changeForCents)} / ${centsMoney(Modo.orderPayment(order).changeCents)}</span></div>` : ""}
     ${Modo.orderPayment(order).method !== "pix" && !Modo.paymentIsPaid(order) ? `<div class="row"><span>${Modo.orderPayment(order).collectBy === "courier" ? "Motoboy coleta do cliente" : "Receber do cliente"}</span><span>${centsMoney(order.totalCents)}</span></div>` : ""}
-    <div class="row grand"><span>${Modo.orderPayment(order).method === "pix" && Modo.orderPayment(order).automatic ? "Total no Pix automático" : `Total · ${esc(Modo.orderPayment(order).label)}`}</span><span>${centsMoney(order.totalCents)}</span></div>
+    <div class="row grand"><span>${Modo.orderPayment(order).method === "pix" && Modo.orderPayment(order).automatic ? "Total no Pix" : `Total · ${esc(Modo.orderPayment(order).label)}`}</span><span>${centsMoney(order.totalCents)}</span></div>
     ${order.notes ? `<hr><div><strong>Observação:</strong> ${esc(order.notes)}</div>` : ""}
     <hr><div class="center">Express Delivery · pagamento direto para a loja · entrega pela Express Entregas ou retirada no local</div>
     <script>window.onload = () => window.print();<\/script></body></html>`;
@@ -6066,7 +6066,7 @@ function storeFactsHtml(store) {
   if (fees.length) {
     const fee = Math.min(...fees);
     const free = fees.every(f => f === 0);
-    facts.push(metric(free ? "Frete" : "Frete desde", free ? "Grátis" : money(fee / 100)));
+    facts.push(metric(free ? "Entrega" : "Entrega desde", free ? "Grátis" : money(fee / 100)));
   }
   if (store.minOrderCents > 0) facts.push(metric("Mínimo", money(store.minOrderCents / 100)));
   const rating = window.LojaAvaliacao?.ratingText(store.rating);

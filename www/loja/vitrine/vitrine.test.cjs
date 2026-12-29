@@ -117,7 +117,7 @@ test("vitrine: selo de retirada e pagamentos resumidos", () => {
   assert.match(js, /Retirada no local/);
   assert.match(js, /pickup-badge/);
   assert.match(js, /paymentSummary/);
-  assert.match(js, /Cartão online/);
+  assert.match(js, /Cartão de crédito/);
   assert.match(css, /\.pickup-badge/);
 });
 
