@@ -4,16 +4,24 @@ const fs = require('node:fs');
 const path = require('node:path');
 const read = file => fs.readFileSync(path.join(__dirname, file), 'utf8');
 
-test('loja e vitrine compartilham o manifesto e o registro do Delivery', () => {
+test('vitrine usa o manifesto Delivery e o painel o manifesto Parceiros', () => {
   const manifest = JSON.parse(read('manifest.webmanifest'));
+  assert.equal(manifest.name, 'Express Delivery');
   assert.equal(manifest.scope, './');
   assert.equal(manifest.start_url, './vitrine/');
   assert.equal(manifest.display, 'standalone');
-  for (const icon of manifest.icons) assert.ok(read(icon.src).length);
-  for (const file of ['index.html', 'vitrine/index.html']) {
+  for (const icon of manifest.icons) assert.ok(fs.statSync(path.join(__dirname, icon.src)).size > 0);
+  const parceiros = JSON.parse(read('../parceiros.webmanifest'));
+  assert.equal(parceiros.name, 'Express Parceiros');
+  for (const icon of parceiros.icons) assert.ok(fs.statSync(path.join(__dirname, '..', icon.src)).size > 0);
+  const motoboy = JSON.parse(read('../manifest.webmanifest'));
+  assert.equal(motoboy.name, 'Express Motoboy');
+  for (const icon of motoboy.icons) assert.ok(fs.statSync(path.join(__dirname, '..', icon.src)).size > 0);
+  const expected = { 'index.html': '../parceiros.webmanifest', 'vitrine/index.html': 'manifest.webmanifest' };
+  for (const [file, manifestPath] of Object.entries(expected)) {
     const html = read(file);
     const resolve = src => path.posix.join(path.posix.dirname(file), src);
-    assert.equal(resolve(html.match(/rel="manifest" href="([^"]+)"/)[1]), 'manifest.webmanifest');
+    assert.equal(resolve(html.match(/rel="manifest" href="([^"]+)"/)[1]), manifestPath);
     assert.equal(resolve(html.match(/src="([^"]*pwa.js)"/)[1]), 'pwa.js');
   }
 });

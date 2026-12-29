@@ -1,5 +1,6 @@
 import { mkdir, copyFile, readFile, writeFile, access, cp } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+const {gerarIconesApps}=await import('./gerar-icones-apps.mjs');await gerarIconesApps();
 const release=JSON.parse(await readFile('release.json','utf8'));
 if(!/^\d+\.\d+\.\d+$/.test(release.version))throw Error('Versão inválida');
 let html=await readFile('www/index.html','utf8');
