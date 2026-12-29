@@ -86,3 +86,12 @@ test('o worker identifica o teste e abre o Delivery para testes e pedidos',async
     assert.equal(opened,scope);
   }
 });
+
+test('topo da loja pública é compacto e usa a logo Delivery', () => {
+  const theme = read('experience.css');
+  assert.match(theme, /Topo compacto da loja pública/);
+  assert.match(theme, /\.topbar\{padding-top:calc\(12px \+ env\(safe-area-inset-top\)\);padding-bottom:clamp\(34px,7vw,52px\)\}/);
+  assert.match(theme, /@media\(max-width:700px\)\{[\s\S]*?\.topbar\{padding-bottom:38px\}/);
+  assert.match(theme, /\.store-hero \.hero-cover\.has-image\{height:68px\}/);
+  assert.match(read('index.html'), /brand-mark[^>]*><img src="\.\/icons\/delivery-192\.png"/);
+});

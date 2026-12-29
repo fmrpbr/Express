@@ -741,3 +741,19 @@ body:has(#merchant-links[open]) {overflow:hidden}
 .order-queues strong {display:block;font-size:1rem}
 .order-results {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:.85rem;margin-bottom:8px}
 .order-results button {background:transparent;border:0;color:var(--action);font-weight:700;min-height:44px}
+
+/* Topo compacto da loja pública (2026-12-29): o cabeçalho laranja, a
+   faixa de capa e a sobreposição do card somavam três respiros vazios.
+   Mantém marca, notificações/perfil e capa, aproximando o card. */
+.topbar{padding-top:calc(12px + env(safe-area-inset-top));padding-bottom:clamp(34px,7vw,52px)}
+.topbar::after{height:18px}
+.topbar .brand-text strong{font-size:clamp(17px,5vw,24px)}
+.store-hero{margin-top:-26px}
+.store-hero .hero-cover.has-image{height:clamp(64px,16vw,120px)}
+.store-hero .hero-cover.has-image+.hero-card{margin-top:-28px}
+@media(max-width:700px){
+  .topbar{padding-bottom:38px}
+  .store-hero{margin-top:-24px}
+  .store-hero .hero-cover.has-image{height:68px}
+  .store-hero .hero-cover.has-image+.hero-card{margin-top:-24px}
+}
