@@ -1,14 +1,14 @@
 import {readFile,writeFile} from "node:fs/promises";
 import assert from "node:assert/strict";
 const dir="android/app/",base=dir+"src/main/",assets=base+"assets/",web=assets+"public/";
-export async function androidShell(id,name){
+export async function androidShell(id,name,{code=5000001,version="5.0.0-beta"}={}){
 const read=p=>readFile(p,"utf8");
 const google=JSON.parse(await read(dir+"google-services.json"));
 assert.equal(google.project_info.project_id,"express-entregas-2-testes");
 assert(google.client.some(c=>c.client_info.android_client_info.package_name===id));
 const config=JSON.parse(await read(assets+"capacitor.config.json"));
 const gradle=(await read(dir+"build.gradle")).replace('applicationId "com.fmrpbr.express.v2"','applicationId "'+id+'"')
- .replace(/versionName "[^"]+"/,'versionName "5.0.0-beta"').replace(/versionCode \d+/,'versionCode 5000001');
+ .replace(/versionName "[^"]+"/,`versionName "${version}"`).replace(/versionCode \d+/,'versionCode '+code);
 assert(gradle.includes('applicationId "'+id+'"'));
 const strings=base+"res/values/strings.xml";
 const labels=(await read(strings)).replaceAll(">Express<",">"+name+"<").replaceAll("com.fmrpbr.express.v2",id);

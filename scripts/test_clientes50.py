@@ -46,16 +46,10 @@ with sync_playwright() as w:
     print("Lojas",page.locator("#lista .card").count(),flush=True)
     if public: page.wait_for_function("Array.from(document.querySelectorAll('#lista img.logo')).slice(0,2).every(i=>i.complete && i.naturalWidth)")
     page.screenshot(path=str(out/"inicio.png"))
-    page.click("#client-dispatch")
-    page.wait_for_selector("#auth-email")
-    widths()
-    assert page.evaluate("window.__expressModuleReady")
-    assert not page.is_visible("#admin-entry-button")
-    page.screenshot(path=str(out/"avulsa.png"))
-    page.click("[data-action=open-password-recovery]")
-    page.wait_for_selector("#recovery-email")
-    page.click("[data-action=recovery-back]")
-    page.click("#login-screen .client-return")
+    assert not (base/"entregas.html").exists()
+    assert not (base/"central/index.html").exists()
+    assert not page.locator('#client-dispatch,a[href*="entregas.html"],a[href*="/central/"]').count()
+    assert "Enviar uma encomenda" not in page.inner_text("body")
     page.locator("#lista .card-main").first.click()
     page.wait_for_function("typeof mode!=='undefined' && mode==='real'")
     widths()
@@ -63,29 +57,6 @@ with sync_playwright() as w:
         page.locator("[data-add]").first.click()
         page.click("#cart-bar")
         page.wait_for_selector("#cart-items li")
-        # Contrato do Firebase substituído exclusivamente no navegador local.
-        fake="""const sdk=window.ExpressFirebase;
-        const testUser={uid:'local'};
-        function snap(path){
-          const store={name:'Conta local',accessStatus:'approved',address:'Rua A',cityId:'aracruz'};
-          const v=path==='profiles/stores/local'?store:null;
-          return {exists:()=>v!==null,val:()=>v,key:'local',forEach:()=>false};
-        }
-        window.ExpressFirebase={...sdk,getAuth:()=>({currentUser:testUser}),
-          getIdTokenResult:async()=>({claims:{}}),getDatabase:()=>({}),
-          onAuthStateChanged:(_,fn)=>setTimeout(()=>fn(testUser),5),
-          ref:(_,p)=>p,get:async p=>snap(p),query:p=>p,
-          onValue:(p,fn)=>{setTimeout(()=>fn(snap(p)),1);return ()=>{}},
-          httpsCallable:()=>async()=>({data:{}})};
-        """
-        page.route("**/vendor/firebase.bundle.js",lambda r:r.fulfill(content_type="application/javascript",
-            body=(base/"vendor/firebase.bundle.js").read_text()+"\n;"+fake))
-        page.goto("https://localhost/entregas.html")
-        page.set_default_timeout(4500)
-        page.locator('[data-open-sheet][data-sheet-mode=delivery]:visible').first.click()
-        assert page.locator("#service-type-select").input_value()=="delivery"
-        page.wait_for_selector("#mobile-order-form")
-        print("Formulário de entrega com sessão local OK")
     assert not errors,errors
-    print("Vitrine, acesso avulso, recuperação, retorno, loja e 6 larguras OK")
+    print("Vitrine sem entrega avulsa, loja e 6 larguras OK")
     browser.close()
