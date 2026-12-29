@@ -594,8 +594,7 @@
     }
     S.step = "payment";
     ask("Como você quer pagar? Confira as formas disponíveis da loja. " +
-      "O Pix manual exige conferência da loja; no Pix automático ou cartão " +
-      "a taxa do Mercado Pago, se houver, aparece no resumo.",
+      "Qualquer taxa aparece no resumo antes de confirmar.",
       [...methods.map((m) => ({
         label: `${m.label}${m.method === "cash" ? "" : " — pagar agora online"} · ${Chat.paymentFeeText(m)}`,
         primary: m.method === S.paymentMethod,
