@@ -856,3 +856,66 @@ test("cores e destaque são opcionais e persistem após edição pelo painel ant
   await save({accent:"",spotlight:false});
   assert.equal(data.storefronts.loja1.spotlight,false);
 });
+
+async function tableFixture(role="kitchen"){
+  const {shop,data}=setup();
+  const {staff,invitation}=await inviteTeam(shop,role);
+  await staff("teamAccept",invitation);
+  const owner=(step,input={})=>shop(auth,{action:"table",input:{step,number:1,...input}});
+  const current=async()=>(await owner("list")).tables[0];
+  await owner("open");
+  const credentials={number:1,slug:"loja-exemplo",token:(await current()).token};
+  const guest=(step,input={})=>shop(null,{action:"table",input:{step,...credentials,...input}});
+  const req={items:[{productId:"prod1",qty:2}],amount:5000,requestId:"a".repeat(32)};
+  return {owner,current,guest,req,staff,data,shop};
+}
+test("mesa · pedido idempotente, estoque no aceite e encerramento preservado",async()=>{
+  const {owner,current,guest,req,staff,data}=await tableFixture();
+  const stock=()=>data.catalogs.loja1.inventory.items.prod1;
+  data.catalogs.loja1.inventory={items:{prod1:{enabled:true,quantity:3,revision:1}}};
+  await assert.rejects(guest("menu",{token:"fake"}),/inválido/);
+  await assert.rejects(guest("send",{...req,amount:1}),/Valor/);
+  await guest("send",req); await guest("send",req);
+  assert.equal(stock().quantity,3);
+  const t=await current();
+  assert.equal(t.items.length,1);
+  assert.equal(t.total,5000);
+  const args={number:1,line:t.items[0].id,revision:t.revision};
+  const kitchen=(await staff("teamDesk")).tables[0];
+  assert.equal(kitchen.token,undefined);
+  assert.equal(kitchen.total,undefined);
+  assert.equal(kitchen.items[0].amount,undefined);
+  await assert.rejects(staff("teamTable",{step:"close",...args}),/caixa/);
+  await assert.rejects(owner("close",args),/pendentes/);
+  await staff("teamTable",{step:"accept",...args});
+  assert.equal(stock().quantity,1);
+  await assert.rejects(owner("accept",args),/alterada/);
+  await staff("teamTable",{...args,step:"ready",revision:(await current()).revision});
+  await owner("serve",{...args,revision:(await current()).revision});
+  await guest("help");await guest("bill");
+  assert.equal((await current()).help,true);
+  await assert.rejects(guest("send",{...req,requestId:"b".repeat(32)}),/fechamento/);
+  await owner("close",{revision:(await current()).revision,method:"cash",amount:5000});
+  await assert.rejects(guest("menu"),/encerrada/);
+  await owner("open",{revision:(await current()).revision});
+  await assert.rejects(guest("menu"),/inválido/);
+  assert.equal((await current()).total,0);
+  const receipt=Object.values(data.shopTableReceipts.loja1["2026-12-23"])[0];
+  assert.equal((await owner("receipts")).total,5000);
+  await assert.rejects(staff("teamTable",{step:"receipts"}),/Sem acesso/);
+  assert.equal(receipt.total,5000);
+  assert.equal(receipt.token,undefined);
+  assert.equal(data.shopOrders,undefined);
+});
+test("mesa · sem saldo não inicia preparo e caixa não recebe itens recusados",async()=>{
+  const {owner,current,guest,req,staff,data}=await tableFixture("cashier");
+  await guest("send",req);
+  const t=await current(),args={line:t.items[0].id,revision:t.revision,number:1};
+  data.catalogs.loja1.inventory={items:{prod1:{enabled:true,quantity:1,revision:1}}};
+  await assert.rejects(staff("teamTable",{step:"accept",...args}),/permitida/);
+  await assert.rejects(owner("accept",args),/Estoque/);
+  await owner("reject",args);
+  assert.equal((await current()).total,0);
+  await staff("teamTable",{step:"close",number:1,amount:0,method:"empty",revision:(await current()).revision});
+  assert.ok((await current()).closed);
+});

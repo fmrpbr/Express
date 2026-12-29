@@ -29,7 +29,7 @@ function buttons(m,o) {
   return actions;
 }
 
-function createTeam({db,read,transact,clock,approvedStore,storefrontBySlug,slugFromInput,
+function createTeam({tables,db,read,transact,clock,approvedStore,storefrontBySlug,slugFromInput,
   fail,key,text,intIn,sha256,lazyExpire,runOrder}) {
   async function owner(auth,action,input) {
     const {uid} = await approvedStore(auth);
@@ -107,6 +107,7 @@ function createTeam({db,read,transact,clock,approvedStore,storefrontBySlug,slugF
     }
     const member = memberFor(await read(path),auth.uid);
     fail(member && member.email === mail(auth.token?.email),"Acesso da equipe indisponível.","permission-denied");
+    if (action === "teamTable") return tables.handle(auth,input,{storeUid,role:member.role});
     if (action === "teamOrder") {
       const id = key(input.orderId,"Pedido");
       const order = await read("shopOrders/"+id);
@@ -151,6 +152,7 @@ function createTeam({db,read,transact,clock,approvedStore,storefrontBySlug,slugF
             options:(i.options || []).map(v=>v.name),components:(i.components || []).map(v=>v.qty+" × "+v.name)}))});
       }
     }
+    if (tables) desk.tables = await tables.list(storeUid,member.role);
     desk.serverAt = clock();
     return desk;
   };

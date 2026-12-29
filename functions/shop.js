@@ -4608,7 +4608,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   const subscription = require("./shop-subscriptions").subscriptions({
     read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock, ceiling: MAX_PRODUCTS,
   });
+  const tables = require("./shop-tables").createTables({read,transact,approvedStore,
+    storefrontBySlug,slugFromInput,catalogView,normalizeRequestedItems,priceItemOptions,fail,clock,intIn,sha256,MAX_TOTAL_CENTS});
   const team = require("./shop-team").createTeam({
+    tables,
     db,read,transact,clock,approvedStore,storefrontBySlug,slugFromInput,
     fail,key,text,intIn,sha256,lazyExpire,
     runOrder: async (storeUid,uid,orderId,step) => {
@@ -4626,6 +4629,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         fail(imageOptions.pixSecurity,"Serviço de segurança indisponível.","failed-precondition");
         return require("./shop-pix-security").security({approvedStore,transact,clock,fail,validPixKey,
           lookup:imageOptions.lookupOwner})(auth,action,input,context);
+      case "table": return tables.handle(auth,input);
+      case "teamTable":
       case "teamList":
       case "teamInvite":
       case "teamRole":

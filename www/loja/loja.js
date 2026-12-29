@@ -1621,7 +1621,7 @@ async function deleteSavedCustomer() {
  * Link público (?loja=) nunca pede login. Taxas sempre do servidor. */
 const DASH_SECTIONS = [
   ["visao", "Visão geral"], ["pedidos", "Pedidos"], ["clientes", "Clientes"], ["loja", "Loja"],
-  ["horarios", "Horários"], ["catalogo", "Cardápio"], ["estoque", "Estoque"], ["financeiro", "Financeiro"], ["equipe", "Equipe"], ["pix", "Pagamentos"],
+  ["horarios", "Horários"], ["catalogo", "Cardápio"], ["estoque", "Estoque"], ["financeiro", "Financeiro"], ["equipe", "Equipe"], ["mesas", "Mesas e comandas"], ["pix", "Pagamentos"],
   ["entrega", "Entrega e retirada"], ["cupons", "Cupons"],
   ["promocoes", "Promoções"], ["fidelidade", "Fidelidade"],
   ["relatorios", "Relatórios"],
@@ -1636,7 +1636,7 @@ function visibleDashSections() {
       ? DASH_SECTIONS.filter(([id]) => ["aprovacoes","assinaturas"].includes(id))
       : DASH_SECTIONS;
   }
-  return DASH_SECTIONS.filter(([id]) => id !== "aprovacoes" && (!["assinaturas","estoque","financeiro","equipe"].includes(id) || dash?.mode === "real"));
+  return DASH_SECTIONS.filter(([id]) => id !== "aprovacoes" && (!["assinaturas","estoque","financeiro","equipe","mesas"].includes(id) || dash?.mode === "real"));
 }
 /* Barra inferior do app (imagem aprovada por Fabio em 2026-12-24):
  * Pedidos primeiro; o conteúdo do antigo botão "Mais" mora dentro do
@@ -1646,7 +1646,7 @@ const DASH_BOTTOM = [
   ["pedidos", "Pedidos"], ["catalogo", "Cardápio"], ["clientes", "Clientes"],
   ["relatorios", "Relatórios"], ["menu", "Menu"],
 ];
-const DASH_MORE = ["visao", "loja", "horarios", "pix", "entrega", "cupons", "estoque", "financeiro", "equipe",
+const DASH_MORE = ["visao", "loja", "horarios", "pix", "entrega", "cupons", "estoque", "financeiro", "equipe", "mesas",
   "promocoes", "fidelidade", "divulgacao", "config", "assinaturas", "aprovacoes"];
 const DASH_ICONS = {
   visao: '<path d="M3 12 12 3l9 9M5 10v11h14V10M10 21v-7h4v7"/>',
@@ -2075,7 +2075,7 @@ function merchantLinks() {
     <button type="button" data-action="sign-out">${dashIcon("clientes")}Sair</button>` : "";
   dialog.querySelector("nav").innerHTML = `
     <h3>Minha loja</h3>
-    ${buttons(["visao","pedidos","catalogo","estoque","clientes","relatorios","financeiro","equipe"])}
+    ${buttons(["visao","pedidos","catalogo","estoque","clientes","relatorios","financeiro","equipe","mesas"])}
     <h3>Configurar loja</h3>
     ${buttons(["loja","horarios","pix","entrega","cupons","promocoes","fidelidade","divulgacao","config","assinaturas","aprovacoes"])}
     ${dash.adminOnly ? "" : `<h3>${dash.mode === "demo" ? "Link da sua loja (exemplo)" : "Link da sua loja"}</h3>
@@ -4316,6 +4316,11 @@ const DASH_RENDERERS = {
   promocoes: renderPromocoes, fidelidade: renderFidelidade,
   relatorios: renderRelatorios,
   divulgacao: renderDivulgacao,
+  mesas: () => {
+    if (dash.mode !== "real" || dash.adminOnly || dash.section !== "mesas") return;
+    const session = dash;
+    window.ShopTables.owner(dashPanel("mesas"),callShop,()=>session===dash && dash.section==="mesas" && dash.mode==="real");
+  },
   equipe: () => {
     if (dash.mode !== "real" || dash.adminOnly || dash.section !== "equipe") return;
     const session = dash;
@@ -4384,6 +4389,7 @@ function syncStoreHelp() {
 }
 
 function renderDashboard() {
+  if (dash.mode !== "real" || dash.adminOnly) dashPanel("mesas").replaceChildren();
   if (dash.mode !== "real" || dash.adminOnly) dashPanel("equipe").replaceChildren();
   if (dash.mode !== "real" || dash.adminOnly) dashPanel("financeiro").replaceChildren();
   if (dash.mode !== "real" || dash.adminOnly) dashPanel("estoque").replaceChildren();

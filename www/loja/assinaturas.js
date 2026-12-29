@@ -25,7 +25,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
     ${c.promoCents != null ? "<span>Oferta de " + brl(c.promoCents) + "/mês até " + date(c.promoEnd) + "</span>" : ""}
     ${c.regularCents !== undefined && c.regularCents !== c.cents ? "<span>Preço mensal após a oferta · " + brl(c.regularCents) + "</span>" : ""}
     ${c.end ? "<span>Fim do período em " + date(c.end) + "</span>" : ""}</div>`;
-  const planned = new Set(["tables","descriptions","analysis"]);
+  const planned = new Set(["descriptions","analysis"]);
   const partial = new Set(["recovery","import"]);
   function featureList(entries) {
     return `<ul class="sub-benefits">${entries.map(([id,name])=>{
