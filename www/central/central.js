@@ -148,7 +148,7 @@
 
   let checked = false;
   setTimeout(() => { if (!checked) show("login"); }, 8000);
-  fb.onAuthStateChanged(auth, (user) => {
+  authReady.then(() => fb.onAuthStateChanged(auth, (user) => {
     checked = true;
     if (user) loadAreas(user).catch(() => {
       show("areas");
@@ -156,5 +156,5 @@
         "Não foi possível reconhecer sua conta agora. Confira a conexão e atualize a página.", "error");
     });
     else show("login");
-  });
+  }));
 })();
