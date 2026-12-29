@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 variant="${EXPRESS_ANDROID_VARIANT:-motoboy}"
-case "$variant" in motoboy|parceiros) ;; *) exit 2 ;; esac
+case "$variant" in motoboy|parceiros|clientes) ;; *) exit 2 ;; esac
 root="$(git rev-parse --show-toplevel)"
 google="$(realpath "${1:?Passe o google-services.json do aplicativo selecionado}")"
 output="$(realpath -m "${2:?Informe o caminho de saída do APK}")"

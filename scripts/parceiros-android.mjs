@@ -1,31 +1,12 @@
 import {readFile,writeFile,copyFile} from "node:fs/promises";
 import assert from "node:assert/strict";
-const dir="android/app/",base=dir+"src/main/",assets=base+"assets/",web=assets+"public/";
-const id="com.fmrpbr.express.parceiros",name="Express Parceiros",site="https://www.expressentregas.com.br";
+import {androidShell} from "./android-shell.mjs";
+const site="https://www.expressentregas.com.br";
+const web=await androidShell("com.fmrpbr.express.parceiros","Express Parceiros");
 const read=p=>readFile(p,"utf8");
 function patch(s,a,b){
   assert.equal(s.split(a).length,2,"Revisar integração Android: "+a.slice(0,50));
   return s.replace(a,()=>b);
-}
-const google=JSON.parse(await read(dir+"google-services.json"));
-assert.equal(google.project_info.project_id,"express-entregas-2-testes");
-assert(google.client.some(c=>c.client_info.android_client_info.package_name===id));
-const config=JSON.parse(await read(assets+"capacitor.config.json"));
-const gradle=(await read(dir+"build.gradle")).replace('applicationId "com.fmrpbr.express.v2"','applicationId "'+id+'"')
- .replace(/versionName "[^"]+"/,'versionName "5.0.0-beta"').replace(/versionCode \d+/,'versionCode 5000001');
-assert(gradle.includes('applicationId "'+id+'"'));
-const strings=base+"res/values/strings.xml";
-const labels=(await read(strings)).replaceAll(">Express<",">"+name+"<").replaceAll("com.fmrpbr.express.v2",id);
-assert(labels.includes('name="app_name">'+name+'<'));
-let manifest=await read(base+"AndroidManifest.xml");
-if(!manifest.includes("<!-- parceiros -->")){
-  manifest=manifest.replace(/<service android:name="\.ExpressCourierOverlayService"[^]*?<\/service>/,"")
-    .replace(/<service android:name="com\.equimaps\.capacitor_background_geolocation\.BackgroundGeolocationService"[^]*?\/>/,"")
-    .replace(/<uses-permission android:name="android.permission.(SYSTEM_ALERT_WINDOW|FOREGROUND_SERVICE[^"]*)"\s*\/>/g,"");
-  const permissions=["SYSTEM_ALERT_WINDOW","FOREGROUND_SERVICE","FOREGROUND_SERVICE_LOCATION","FOREGROUND_SERVICE_SPECIAL_USE","ACCESS_BACKGROUND_LOCATION","ACCESS_FINE_LOCATION","ACCESS_COARSE_LOCATION"];
-  manifest=manifest.replace("</manifest>",'<!-- parceiros -->'+permissions.map(p=>'<uses-permission android:name="android.permission.'+p+'" tools:node="remove"/>').join("\n")+
-    '</manifest>')
-    .replace("</application>",'<service android:name="com.equimaps.capacitor_background_geolocation.BackgroundGeolocationService" tools:node="remove"/></application>');
 }
 let html=(await read("www/loja/index.html"))
   .replace('<head>','<head><base href="/loja/">')
@@ -73,6 +54,5 @@ const nativePartner=partnerAlerts({
 ])js=patch(js,a,b);
 const tables=patch(await read("www/loja/mesas.js"),'new URL("mesas.html",location.href)','new URL("'+site+'/loja/mesas.html")');
 await copyFile("native/partner-alerts.js",web+"loja/partner-alerts.js");
-for(const [file,s] of [[dir+"build.gradle",gradle],[strings,labels],[base+"AndroidManifest.xml",manifest],
- [assets+"capacitor.config.json",JSON.stringify({...config,appId:id,appName:name})],
+for(const [file,s] of [
  [web+"index.html",html],[web+"loja/index.html",html],[web+"loja/loja.js",js],[web+"loja/mesas.js",tables]])await writeFile(file,s);
