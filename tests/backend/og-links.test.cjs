@@ -45,3 +45,18 @@ test("página exclusiva de motoboys interligada e com cadastro direto", () => {
   const sitemap = fs.readFileSync(path.join(raiz, "www/sitemap.xml"), "utf8");
   assert.ok(sitemap.includes("https://www.expressentregas.com.br/motoboys/"));
 });
+
+test("logos padronizadas por contexto e sem subtítulo técnico", () => {
+  const ler = (arquivo) => fs.readFileSync(path.join(raiz, arquivo), "utf8");
+  assert.ok(ler("www/loja/vitrine/index.html").includes('class="brand-logo" src="../icons/delivery-192.png"'));
+  assert.ok(ler("www/loja/index.html").includes('src="./icons/delivery-192.png"'));
+  assert.ok(ler("www/delivery/index.html").includes("../loja/icons/delivery-192.png"));
+  assert.ok(ler("www/lojista/index.html").includes("../icons/parceiros-192.png"));
+  assert.ok(ler("www/loja/equipe/index.html").includes("../../icons/parceiros-192.png"));
+  assert.ok(ler("www/cadastro/index.html").includes("../icons/motoboy-192.png"));
+  assert.ok(!ler("www/cadastro/index.html").includes("assets/express-icon.png"));
+  assert.ok(!ler("www/index.html").includes("login-logo-cinza.png"));
+  for (const arquivo of ["www/loja/index.html", "www/loja/delivery-sw.js", "www/lojista/index.html"])
+    assert.ok(!ler(arquivo).includes("3.0 Experience"), arquivo);
+  assert.ok(!ler("www/lojista/index.html").includes("vitrine da Express Entregas"));
+});

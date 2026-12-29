@@ -581,7 +581,7 @@
 
 <!-- Tela de Login -->
 <section id="session-screen" class="session-screen">
-  <img src="./icons/icon-192.png" width="54" height="54" alt="Express Entregas">
+  <img src="./icons/motoboy-192.png" width="54" height="54" alt="Express Entregas">
   <p id="session-message" role="status">Abrindo o Express…</p>
   <button type="button" id="session-retry" class="btn secondary" hidden>Tentar novamente</button>
 </section>
@@ -594,7 +594,7 @@
   <div class="login-card">
     <div class="login-panel">
     <div class="login-heading">
-      <img class="login-mark" src="./login-logo-cinza.png" width="47" height="47" alt="">
+      <img class="login-mark" src="./icons/motoboy-192.png" width="47" height="47" alt="">
       <div>
         <h2 id="login-heading">Entre na sua conta</h2>
         <p id="login-description">Use o e-mail da sua conta Express.</p>
@@ -919,7 +919,7 @@
   <aside class="side">
     <div class="store-side-inner">
     <div class="brand">
-      <div class="logo"><img src="./icons/icon-192.png" alt=""></div>
+      <div class="logo"><img src="./icons/motoboy-192.png" alt=""></div>
       <div><b>Express Entregas</b><small>Lojista ↔ Motoboy</small></div>
     </div>
     <div>
@@ -996,7 +996,7 @@
     <main id="content" class="content"></main>
   </div>
   <main id="account-status" class="account-status" aria-labelledby="account-status-title" hidden>
-    <header class="account-status-brand"><img src="./icons/icon-192.png" width="42" height="42" alt=""><span>Express Entregas</span></header>
+    <header class="account-status-brand"><img src="./icons/motoboy-192.png" width="42" height="42" alt=""><span>Express Entregas</span></header>
     <div class="account-status-content">
       <div aria-live="polite" aria-atomic="true">
         <p id="account-status-label" class="account-status-label"></p>
@@ -1679,7 +1679,7 @@
     }
     const registration = await withTimeout(navigator.serviceWorker.ready, 4000, 'O serviço de notificações do navegador ainda está iniciando.');
     await registration.showNotification(title, {
-      body, icon: './icons/icon-192.png',
+      body, icon: './icons/motoboy-192.png',
       ...(type === 'test' ? { tag: 'express-system-sound-test', renotify: true } : {}),
       data: { type }
     });
@@ -3077,7 +3077,7 @@
           const mode = await webSound.reserve("reminder");
           if (arrivalMonitor !== monitor || !isPushSession(owner)) return;
           await registration.showNotification(title, {
-            body, icon: "./icons/icon-192.png", tag: "arrival-" + monitor.orderId, data: extra,
+            body, icon: "./icons/motoboy-192.png", tag: "arrival-" + monitor.orderId, data: extra,
             ...(mode === "muted" ? { silent: true } : {})
           });
         }

@@ -14,7 +14,7 @@ self.addEventListener('fetch', event => {
       main{margin:-26px auto;width:min(88%,460px);box-sizing:border-box;padding:24px;border-radius:20px;background:white;box-shadow:0 4px 16px #42200812}
       h1{font-size:22px;margin-top:0}a{display:block;text-align:center;padding:12px;border-radius:25px;background:#cc3900;color:white;font-weight:bold;text-decoration:none}
     </style>
-    <header>Express Delivery<small>3.0 Experience</small></header>
+    <header>Express Delivery</header>
     <main>
     <h1>Não foi possível conectar à loja</h1>
     <p>Confira sua conexão e recarregue a página. Se já enviou um pedido, verifique o status antes de repetir.</p>
