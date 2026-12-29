@@ -765,7 +765,7 @@ test("identidade Express Delivery com sacola; entregas seguem Express Entregas",
   const logo = fs.readFileSync(path.join(__dirname, "express-delivery-logo.svg"), "utf8");
   const cadastro = fs.readFileSync(path.join(__dirname, "..", "..", "marketing", "index.html"), "utf8");
   assert.match(html, /<title>Express Delivery/);
-  assert.match(html, /rel="icon"[^>]*express-delivery-logo\.svg/);
+  assert.match(html, /rel="icon"[^>]*parceiros-32\.png/);
   assert.match(html, /EXPRESS DELIVERY/);
   assert.match(html, /Express <span>Delivery<\/span>/);
   assert.match(html, /Entrega pela <strong>Express Entregas<\/strong>/);

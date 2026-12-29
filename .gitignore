@@ -4,6 +4,8 @@ node_modules/
 android/
 assets/
 www/icons/
+www/loja/icons/
+icons/launcher/foreground-512.png
 www/vendor/firebase.bundle.js
 www/payments.js
 www/tariffs.js
