@@ -183,7 +183,12 @@ test("cadastro antigo reconhecido nao parece deslogado (Fabio 2026-12-26)", () =
 });
 
 test("auditoria 2026-12-26: titulo lojas, estados, rodape legal e SEO", () => {
-  assert.match(html, /<h1 class="discovery-title">Lojas de Aracruz<\/h1>/);
+  // Topo limpo (Fabio, 2026-12-29): so Express Delivery e a pergunta;
+  // "Lojas de Aracruz" fica no <title> SEO, nao duplicado na tela.
+  assert.match(html, /<title>Lojas de Aracruz — Express Delivery/);
+  assert.match(html, /<h1 class="discovery-title">O que você deseja pedir hoje\?<\/h1>/);
+  assert.doesNotMatch(html, /vitrine da Express Entregas<\/small>/);
+  assert.doesNotMatch(html, /Peça pelo link, sem baixar aplicativo/);
   assert.match(html, /rel="canonical" href="https:\/\/www\.expressentregas\.com\.br\/loja\/vitrine\/"/);
   assert.match(html, /property="og:title"/);
   assert.match(html, /<noscript>/);
