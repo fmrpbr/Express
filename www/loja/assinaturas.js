@@ -25,11 +25,11 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
     ${c.promoCents != null ? "<span>Oferta de " + brl(c.promoCents) + "/mês até " + date(c.promoEnd) + "</span>" : ""}
     ${c.regularCents !== undefined && c.regularCents !== c.cents ? "<span>Preço mensal após a oferta · " + brl(c.regularCents) + "</span>" : ""}
     ${c.end ? "<span>Fim do período em " + date(c.end) + "</span>" : ""}</div>`;
-  const planned = new Set(["descriptions","analysis"]);
+  const localAI = new Set(["descriptions","analysis"]);
   const partial = new Set(["recovery","import"]);
   function featureList(entries) {
     return `<ul class="sub-benefits">${entries.map(([id,name])=>{
-      const status = planned.has(id) ? "Previsto" : partial.has(id) ? "Parcial" : "";
+      const status = localAI.has(id) ? "IA local em aparelhos compatíveis" : partial.has(id) ? "Parcial" : "";
       return `<li>${esc(name)}${status ? ` <span>${status}</span>` : ""}</li>`;
     }).join("")}</ul>`;
   }

@@ -3145,6 +3145,7 @@ function productFormHtml() {
           <small>Menor aparece primeiro.</small></label>
       </div>
       <label>Descrição<textarea name="description" maxlength="500" placeholder="Ingredientes, tamanho, serve quantas pessoas…">${esc(d.description)}</textarea></label>
+      ${window.ShopAssistant?.panel("descriptions") || ""}
       <details><summary>Galeria · até 4 fotos extras</summary>
         <p class="fine">Cole links HTTPS de fotos próprias. Remova um link para retirar a foto da galeria.</p>
         ${[0,1,2,3].map(i=>`<label>Foto ${i+2}<input type="url" maxlength="500" name="gallery" value="${esc(d.gallery?.[i] || "")}" placeholder="https://"></label>`).join("")}
@@ -3958,6 +3959,7 @@ function renderRelatorios() {
       </div>
       ${commercialHtml(stats)}
       ${salesInsights(stats)}
+      ${window.ShopAssistant?.panel("analysis") || ""}
       <div class="panel"><div class="panel-head"><h2>Por forma de pagamento · retirada x entrega</h2></div>
         ${paymentReportHtml(stats.period)}</div>
       <div class="panel"><div class="panel-head"><h2>Mais pedidos no período</h2></div>
@@ -7813,4 +7815,11 @@ else if (lojaParam) {
 
 window.DeliverySession.watch(()=>{
   if (mode==="real" && !document.body.classList.contains("dash-open")) location.reload();
+});
+
+window.ShopAssistant?.install({
+  review:async()=>isDemoDash() ? ["analysis","descriptions"] :
+    (await callShop("myPlanReview",{})).current.features,
+  stats:()=>dash.stats,
+  products:()=>dash.products || [],
 });
