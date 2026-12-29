@@ -320,3 +320,6 @@ main{max-width:1090px;padding-inline:3%}
 #history-count{margin:0}
 #pedidos-lista .order-card[hidden], [data-copy-feedback]:empty{display:none}
 #pedidos-lista .order-card{min-width:0;overflow-wrap:anywhere}
+
+/* Blocos sem conteudo nao aparecem: display:grid do .panel nao vence hidden (print Fabio 2026-12-29) */
+#saved-bags[hidden],#personal[hidden],#compare[hidden],.panel[hidden]{display:none!important}
