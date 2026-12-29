@@ -7940,6 +7940,25 @@ export async function gerarIconesApps(raiz = new URL('..', import.meta.url)) {
     const fundo = fundos[nome];
     await gravar(`${pasta}${nome}-maskable-512.png`, comMargem(imagem, 410, fundo));
   }
+
+  // Imagens de prévia de compartilhamento (Open Graph 1200x630) compostas
+  // com as logos aprovadas, para páginas que falam com mais de um público.
+  const composicaoOg = (nomes) => {
+    const largura = 1200, altura = 630, rgba = Buffer.alloc(largura * altura * 4);
+    for (let i = 0; i < largura * altura; i++) rgba.set([8, 28, 58, 255], i * 4);
+    const lado = nomes.length > 3 ? 250 : 330, espaco = 36;
+    const total = nomes.length * lado + (nomes.length - 1) * espaco;
+    let x0 = Math.round((largura - total) / 2); const y0 = Math.round((altura - lado) / 2);
+    for (const nome of nomes) {
+      const img = redimensionar(imagens[nome], lado);
+      for (let y = 0; y < lado; y++) rgba.set(img.rgba.subarray(y * lado * 4, (y + 1) * lado * 4), ((y + y0) * largura + x0) * 4);
+      x0 += lado + espaco;
+    }
+    return { largura, altura, rgba };
+  };
+  await gravar('www/icons/og-cadastro.png', composicaoOg(['parceiros', 'motoboy']));
+  await gravar('www/icons/og-apps.png', composicaoOg(['motoboy', 'parceiros', 'delivery', 'mobi']));
+  await gravar('www/icons/og-ajuda.png', composicaoOg(['parceiros', 'delivery', 'motoboy']));
   // Android (app do motoboy): ícone principal, densidades legadas e
   // primeiro plano adaptativo com margem para a zona segura.
   for (const tamanho of [512, 192]) await gravar(`icons/icon-${tamanho}.png`, redimensionar(imagens.motoboy, tamanho));
