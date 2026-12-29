@@ -4334,10 +4334,13 @@ function syncStoreHelp() {
 }
 
 function renderDashboard() {
-  if (dash.mode !== "real" || dash.adminOnly) dashPanel("equipe").replaceChildren();
-  if (dash.mode !== "real" || dash.adminOnly) dashPanel("financeiro").replaceChildren();
-  if (dash.mode !== "real" || dash.adminOnly) dashPanel("estoque").replaceChildren();
-  if (dash.mode !== "real") dashPanel("assinaturas").replaceChildren();
+  // Painel ausente no HTML (versões desencontradas em publicação) nunca
+  // pode travar a loja em "Carregando…": limpar é opcional, renderizar não.
+  if (dash.mode !== "real" || dash.adminOnly) dashPanel("mesas")?.replaceChildren();
+  if (dash.mode !== "real" || dash.adminOnly) dashPanel("equipe")?.replaceChildren();
+  if (dash.mode !== "real" || dash.adminOnly) dashPanel("financeiro")?.replaceChildren();
+  if (dash.mode !== "real" || dash.adminOnly) dashPanel("estoque")?.replaceChildren();
+  if (dash.mode !== "real") dashPanel("assinaturas")?.replaceChildren();
   syncCustomerPreview();
   syncModeChrome();
   const visible = visibleDashSections().map(([id]) => id);
