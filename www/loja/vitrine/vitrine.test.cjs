@@ -26,7 +26,10 @@ test("card laranja removido", () => {
 test("ícones SVG modernos, sem emoji como ícone principal", () => {
   assert.match(html, /<svg viewBox="0 0 24 24"/);
   assert.match(js, /const ICON = \{/);
-  assert.doesNotMatch(html + js, /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
+  // Emoji só no título de compartilhamento (OG/Twitter), nunca como ícone da tela.
+  assert.match(html, /og:title" content="Express Delivery — Peça das lojas de Aracruz 🛍️"/);
+  const semMetaCompartilhamento = html.replace(/<meta (?:property="og:|name="twitter:)[^>]*>/g, "");
+  assert.doesNotMatch(semMetaCompartilhamento + js, /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
 });
 
 test("cards com logo quadrada sem distorcer e texto contido", () => {
