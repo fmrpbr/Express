@@ -1499,6 +1499,8 @@
     if(hash==='#alerts'&&currentUser){view='alerts';render();}
     if(hash==='#notices'&&currentUser){view='tariffs';render();}
     if(hash==='#platform-orders'&&currentUser&&role==='store'){view='dashboard';storeOrderOrigin='all';render();}
+    if(hash==='#conta-motoboy'&&currentUser&&role==='store'){view='reports';render();
+      setTimeout(()=>document.getElementById('store-report-pending')?.scrollIntoView({block:'start'}),60);}
     if(hash.startsWith('#express-service=')&&currentUser)expressRoutes.openServiceDetails(hash.slice(17));
     if(hash==='#express-routes-offers'&&currentUser&&role==='store')expressRoutes.navigateTab('catalog');
     if((hash==='#express-routes'||hash.startsWith('#express-invite='))&&currentUser){view='express-routes';render();}

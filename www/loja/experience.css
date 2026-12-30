@@ -758,3 +758,25 @@ body:has(#merchant-links[open]) {overflow:hidden}
   .store-hero .hero-cover.has-image{height:68px}
   .store-hero .hero-cover.has-image+.hero-card{margin-top:-24px}
 }
+
+/* Conta do motoboy em Pedidos: alerta proeminente para o lojista não
+   esquecer de pagar as corridas do dia. */
+.courier-account-card{display:flex;align-items:center;gap:14px;justify-content:space-between;
+  border-radius:18px;padding:16px 18px;margin:0 0 14px;border:1.5px solid}
+.courier-account-card.open{background:#FFF7ED;border-color:#FDBA74;color:#7C2D12}
+.courier-account-card.overdue{background:#FEF2F2;border-color:#FCA5A5;color:#7F1D1D}
+.courier-account-card.ok{background:#F0FDF4;border-color:#86EFAC;color:#14532D;padding:12px 16px}
+.courier-account-card.loading,.courier-account-card.error{background:#F8FAFC;border-color:#CBD5E1;color:#334155}
+.courier-account-card strong{display:block;font-size:1.02rem}
+.courier-account-card span{display:block}
+.courier-account-main{display:grid;gap:3px;min-width:0}
+.courier-account-total{font-size:1.55rem;font-weight:900;line-height:1.1}
+.courier-account-total small{font-size:.85rem;font-weight:700}
+.courier-account-detail{font-size:.9rem;font-weight:650}
+.courier-account-note{font-size:.85rem;opacity:.85}
+.courier-account-action{flex:0 0 auto;text-decoration:none;text-align:center}
+.courier-account-card .btn-ghost,.courier-account-card .btn-soft{flex:0 0 auto;text-decoration:none}
+@media (max-width:560px){
+  .courier-account-card{flex-direction:column;align-items:stretch}
+  .courier-account-action{width:100%}
+}

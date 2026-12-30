@@ -2655,6 +2655,7 @@ function renderPedidos() {
     }).join("")}</div>`;
   };
   panel.innerHTML = `
+    ${courierAccountHtml()}
     <div class="orders-top">
       <div class="orders-heading"><h2 class="sec-title">Pedidos</h2>
         <p>Acompanhe e gerencie os pedidos da sua loja em tempo real.</p></div>
@@ -4604,6 +4605,66 @@ function updateSoundAlert() {
     clearInterval(soundTimer); soundTimer = null;
   }
 }
+/* Conta do motoboy no dashboard: leitura pontual das corridas da
+ * própria loja (storeOrders/{uid}) ao abrir e ao atualizar manualmente
+ * — sem polling novo. O pagamento continua no Entregas (Relatório →
+ * Conta do motoboy por dia): lojista informa, motoboy confirma. */
+async function loadCourierAccount() {
+  if (dash?.mode !== "real" || dash.adminOnly || !dash.user?.uid) return;
+  const owner = dash;
+  owner.courierAccount = { state: "loading" };
+  try {
+    const fb = initFirebase();
+    if (!fb?.db || !window.ExpressPayments) throw new Error("indisponível");
+    const snap = await fb.get(fb.ref(fb.db, "storeOrders/" + owner.user.uid));
+    if (dash !== owner) return;
+    const orders = Object.values(snap.val() || {});
+    owner.courierAccount = { state: "ready",
+      summary: OrderDesk.courierAccount(orders, window.ExpressPayments) };
+  } catch {
+    if (dash !== owner) return;
+    owner.courierAccount = { state: "error" };
+  }
+  if (dash.section === "pedidos") renderSection("pedidos");
+  renderDashAlert();
+}
+function courierAccountHtml() {
+  if (dash.mode !== "real" || dash.adminOnly) return "";
+  const link = "/entregas/#conta-motoboy";
+  const account = dash.courierAccount;
+  if (!account || account.state === "loading") {
+    return `<div class="courier-account-card loading" role="status">
+      <strong>Entregas do motoboy</strong><span>Conferindo valores em aberto…</span></div>`;
+  }
+  if (account.state === "error") {
+    return `<div class="courier-account-card error" role="alert">
+      <div><strong>Entregas do motoboy</strong>
+      <span>Não foi possível conferir os valores agora.</span></div>
+      <a class="btn-soft" href="${link}">Ver conta do motoboy</a></div>`;
+  }
+  const s = account.summary;
+  const rides = n => n + (n === 1 ? " corrida" : " corridas");
+  if (!s.openCount && !s.reportedCount) {
+    return `<div class="courier-account-card ok">
+      <div><strong>✓ Entregas do motoboy em dia</strong>
+      <span>Nenhum valor em aberto para pagar.</span></div>
+      <a class="btn-ghost" href="${link}">Ver conta</a></div>`;
+  }
+  const urgent = s.overdueCount > 0;
+  return `<div class="courier-account-card ${urgent ? "overdue" : "open"}" role="alert">
+    <div class="courier-account-main">
+      <strong>${urgent ? "⚠️ Pagamento ao motoboy vencido" : "🏍️ Entregas em aberto para pagar"}</strong>
+      <span class="courier-account-total">${money(s.open)} <small>· ${rides(s.openCount)} em aberto</small></span>
+      <span class="courier-account-detail">
+        Hoje: ${rides(s.todayOpenCount)} · ${money(s.todayOpen)}
+        ${s.overdueCount ? ` · Dias anteriores: ${rides(s.overdueCount)} · ${money(s.overdue)}` : ""}
+        ${s.reportedCount ? ` · Aguardando confirmação do motoboy: ${rides(s.reportedCount)} · ${money(s.reported)}` : ""}
+      </span>
+      <span class="courier-account-note">Pague todas as corridas hoje, via Pix ou dinheiro, e informe no Entregas.</span>
+    </div>
+    <a class="btn-primary courier-account-action" href="${link}">Ver e pagar</a>
+  </div>`;
+}
 function soundBannerHtml() {
   if (!soundEnabled()) return "";
   const count = alertingOrders().length;
@@ -4774,6 +4835,7 @@ async function refreshRealData(poll = false) {
     }).catch(()=>{}).finally(()=>{owner.statsRefreshing=false;});
   }
   if (!poll && statsResult.status === "fulfilled" && statsResult.value.period.days === dash.statsDays) dash.stats = statsResult.value;
+  if (!poll) loadCourierAccount();
   renderDashNav(); renderDashboardStoreButton(); renderSection("pedidos");
   if (!poll) { renderSection("visao"); renderSection("relatorios"); }
   return ordersResult.status === "fulfilled";
@@ -6545,6 +6607,7 @@ async function loadRealDashboard(user, force = false) {
     notifyNewOrders(dash.orders);
     startOrderPolling();
     renderDashboard();
+    loadCourierAccount();
     if (dash.isAdmin) await loadAdminStores();
   } catch (error) {
     if (dash !== session) return;
@@ -7114,6 +7177,10 @@ function initFirebase() {
   const app = fb.initializeApp(config);
   const functions = fb.getFunctions(app, "southamerica-east1");
   const auth = fb.getAuth ? fb.getAuth(app) : null;
+  const db = fb.getDatabase ? fb.getDatabase(app) : null;
+  if (localEmulator && db && fb.connectDatabaseEmulator) {
+    fb.connectDatabaseEmulator(db, "127.0.0.1", 9000);
+  }
   if (localEmulator && fb.connectFunctionsEmulator) {
     fb.connectFunctionsEmulator(functions, "127.0.0.1", 5001);
   }
@@ -7126,7 +7193,7 @@ function initFirebase() {
     ? fb.setPersistence(auth, fb.browserLocalPersistence).catch(() => {})
     : Promise.resolve();
   firebaseCtx = {
-    app, auth, authReady, functions,
+    app, auth, authReady, functions, db, ref: fb.ref, get: fb.get,
     callShop: async (action, input) => (await callable({ action, input })).data,
     signInWithEmailAndPassword: fb.signInWithEmailAndPassword,
     sendPasswordResetEmail: fb.sendPasswordResetEmail,

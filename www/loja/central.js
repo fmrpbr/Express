@@ -105,7 +105,28 @@
       channel: revenueCents && lead ? {origin:lead.origin,share:lead.revenueCents/revenueCents} : null
     };
   }
-  const api = { commercial, reminder, watchChanges, inspect, matches, boardGroup, labels, defaults };
+  // Resumo da conta do motoboy para o card do dashboard: só corridas
+  // concluídas, separando hoje, dias anteriores vencidos (ainda em
+  // aberto) e informado aguardando confirmação do motoboy.
+  function courierAccount(orders, payments, now = Date.now()) {
+    const done = (orders || []).filter(o => o && o.status === "done");
+    const today = payments.dayKey(now);
+    const total = payments.summary(done, now);
+    const todaySummary = payments.summary(
+      done.filter(o => payments.completedDay(o) === today), now);
+    const overdueOpen = done.filter(o =>
+      payments.paymentState(o) === "pending" &&
+      payments.completedDay(o) && payments.completedDay(o) < today);
+    return {
+      openCount: total.openCount, open: total.open,
+      todayOpenCount: todaySummary.openCount, todayOpen: todaySummary.open,
+      overdueCount: overdueOpen.length,
+      overdue: Math.round(overdueOpen.reduce(
+        (sum, o) => sum + Number(o.fee || 0), 0) * 100) / 100,
+      reportedCount: total.reportedCount, reported: total.reported,
+    };
+  }
+  const api = { commercial, reminder, watchChanges, inspect, matches, boardGroup, labels, defaults, courierAccount };
   if (typeof module !== "undefined") module.exports = api;
   else root.OrderDesk = api;
 })(globalThis);
