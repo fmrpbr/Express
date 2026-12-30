@@ -14,7 +14,20 @@ for (const role of ['admin', 'manager', 'client']) {
       const email = role + Date.now() + '@example.org';
       const password = 'local-hub-only';
       const user = await app.auth().createUser({email, password});
-      if (role === 'admin') await app.auth().setCustomUserClaims(user.uid, {admin:true});
+      if (role === 'admin') {
+        await app.auth().setCustomUserClaims(user.uid, {admin:true});
+        const now = Date.now();
+        const period = new Date(now - 10800000).toISOString().slice(0,7);
+        await app.database().ref().update({
+          'storefronts/hubLocal': {name:'Loja emulada'},
+          'shopSubscriptions/stores/hubLocal': {planId:'local',plan:{name:'Plano local',cents:3290},discount:0,trialEnd:1},
+          ['shopSubscriptions/records/'+period+'/hubLocal']: {received:1300,expected:3290,due:1},
+          'profiles/couriers/hubLocal': {name:'Equipe local',accessStatus:'approved'},
+          'courierPresence/hubLocal': {availableForWork:true},
+          'courierConnections/hubLocal/browser': {lastSeen:now},
+          'orders/hubLocal': {created:now,requestedAt:now-1000000,status:'open',storeId:'hubLocal',storeName:'Loja emulada'}
+        });
+      }
       if (role === 'manager') await app.database().ref('cityManagers/'+user.uid+'/aracruz').set(true);
       await context.grantPermissions(['clipboard-read','clipboard-write'], {origin:new URL(base).origin});
       await page.goto(base+'admin/#links');
@@ -46,6 +59,24 @@ for (const role of ['admin', 'manager', 'client']) {
         await page.click('[data-section=visao]');
         await expect(page.locator('.shortcuts')).toContainText('Revisar lojas');
         await expect(page.locator('.cards .card')).toHaveCount(6);
+        await expect(page.locator('.priorities')).toContainText('15 minutos');
+        await expect(page.locator('.priorities .metrics strong').nth(1)).toHaveText('1');
+        await page.locator('.priorities summary').click();
+        await expect(page.locator('.priorities table')).toContainText('Loja emulada');
+        await page.locator('.shortcuts summary').click({timeout:10000});
+        const row = page.locator('.shortcuts tbody tr').filter({hasText:'Plano local'});
+        await expect(row).toContainText('13,00');
+        await expect(row).toContainText('32,90');
+        for (const width of [320,360,390,430,768,1366]) {
+          await page.setViewportSize({width,height:768});
+          expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+          expect(await page.locator('#native details').evaluateAll(nodes =>
+            nodes.every(el => el.scrollWidth <= el.clientWidth + 1))).toBe(true);
+          if (width === 390) await page.screenshot({path:test.info().outputPath("visao-mobile.png"),fullPage:true});
+        }
+        await page.screenshot({path:test.info().outputPath("visao-geral.png"),fullPage:true});
+        await page.locator('.priorities button').first().click();
+        await expect(page.locator('#section-title')).toHaveText('Pedidos e corridas');
       }
     } finally {
       await app.delete();

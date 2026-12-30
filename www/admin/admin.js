@@ -108,19 +108,116 @@
       <small>${esc(label)}</small><b>${esc(value)}</b><span>${esc(hint)}</span></button>`;
   }
 
+  let shop;
+  async function subscriptions() {
+    if (!shop) {
+      const service = fb.getFunctions(app, "southamerica-east1");
+      if (localEmulator) fb.connectFunctionsEmulator(service, "127.0.0.1", 5001);
+      shop = fb.httpsCallable(service, "shop", {timeout: 20000});
+    }
+    const {data: report} = await shop({action:"adminSubscriptions", input:{}});
+    const plans = new Map();
+    let review = 0;
+    for (const store of report.stores) {
+      const name = store.planId ? store.current.name : "Sem adesão";
+      const row = plans.get(name) || {name, count:0, received:0, forecast:0};
+      row.count++;
+      row.received += store.record?.received ?? 0;
+      row.forecast += store.current.cents;
+      if (store.statement?.attention) review++;
+      plans.set(name, row);
+    }
+    return {period:report.period, received:report.received, forecast:report.monthlyCents,
+      plans:[...plans.values()], review};
+  }
+
+  async function management(snapshot) {
+    if (!me?.admin || !snapshot || snapshot.incomplete || snapshot.loading) return;
+    snapshot.loading = true;
+    const update = () => {
+      if (snapshot !== data || !me?.admin || section !== "visao") return;
+      const open = [...document.querySelectorAll("#native details[open]")].map(el => el.querySelector("summary").textContent);
+      render();
+      document.querySelectorAll("#native details").forEach(el => { el.open = open.includes(el.querySelector("summary").textContent); });
+    };
+    subscriptions().then(report => { snapshot.report = report; }, () => {
+      snapshot.report = null;
+    }).then(update);
+    const [presence, connections] = await Promise.all([read("courierPresence"), read("courierConnections")]);
+    if (snapshot !== data) return;
+    if (presence === undefined || connections === undefined) snapshot.staff = null;
+    else {
+      const approved = snapshot.couriers.filter(c => !c.accessStatus || c.accessStatus === "approved");
+      const {roster, online} = window.ExpressAdmin.team(approved, snapshot.orders, entries(presence), connections || {});
+      snapshot.staff = {online, free:roster.filter(c => c.online && c.available && c.slots < 2).length,
+        busy:roster.filter(c => c.slots > 0).length};
+    }
+    update();
+  }
+
+  function financeHtml(report) {
+    if (!report) return report === null ? '<p role="alert">Assinaturas indisponíveis. Use Atualizar dados para tentar novamente.</p>' : '<p>Consultando assinaturas…</p>';
+    return `<div class="metrics">
+      <div>Recebido · ${esc(report.period)}<strong>${money(report.received / 100)}</strong></div>
+      <div>Projeção mensal<strong>${money(report.forecast / 100)}</strong></div>
+      <div>Registros a conferir<strong>${report.review}</strong></div>
+    </div>
+    <p>Recebimentos lançados manualmente, agrupados pelo plano atual. A projeção é uma simulação.</p>
+    ${report.plans.length ? `<details><summary>Conferir valores por plano</summary>
+      <table><thead><tr><th>Plano atual</th><th>Lojas</th><th>Recebido</th><th>Projeção</th></tr></thead>
+      <tbody>${report.plans.map(p => `<tr><td>${esc(p.name)}</td><td>${p.count}</td><td>${money(p.received/100)}</td><td>${money(p.forecast/100)}</td></tr>`).join("")}</tbody></table>
+    </details>` : '<p>Sem lojas para o período.</p>'}`;
+  }
+
+  function operationsHtml(ordersToday) {
+    const issues = new Map();
+    const stores = new Map();
+    for (const order of data.orders) {
+      for (const issue of window.ExpressAdmin.alerts(order)) {
+        const group = issues.get(issue.label) || {...issue, count:0};
+        group.count++;
+        issues.set(issue.label, group);
+      }
+    }
+    for (const order of ordersToday) {
+      if (!order.storeId || order.routeId) continue;
+      const row = stores.get(order.storeId) || {name:order.storeName || "Loja sem nome", total:0, done:0, cancelled:0};
+      row.total++;
+      if (["done","route_done"].includes(order.status)) row.done++;
+      if (window.ExpressAdmin.cancelled(order)) row.cancelled++;
+      stores.set(order.storeId, row);
+    }
+    const staff = data.staff;
+    return `<section class="panel priorities"><h2>Prioridades da operação</h2>
+      ${[...issues.values()].sort((a,b) => a.priority - b.priority).map(i =>
+        `<button data-go="${i.kind === "payment" ? "pagamentos" : "pedidos"}"><b>${i.count}</b> ${esc(i.label)} →</button>`).join("") || '<p>Sem alertas de corridas nesta consulta.</p>'}
+      ${staff ? `<div class="metrics"><div>Online · últimos 90 s<strong>${staff.online}</strong></div>
+        <div>Online com vaga<strong>${staff.free}</strong></div><div>Com corrida<strong>${staff.busy}</strong></div></div>` :
+        staff === null ? '<p>Disponibilidade da equipe indisponível.</p>' : '<p>Consultando equipe…</p>'}
+      <details><summary>Corridas por loja hoje · ${stores.size} lojas</summary>
+      <p>Por data de criação em Brasília. Cada rota conta uma vez, sem suas paradas individuais.</p>
+      ${stores.size ? `<table><thead><tr><th>Loja</th><th>Total</th><th>Concluídas</th><th>Canceladas</th></tr></thead>
+      <tbody>${[...stores.values()].sort((a,b) => b.total-a.total).map(r => `<tr><td>${esc(r.name)}</td><td>${r.total}</td><td>${r.done}</td><td>${r.cancelled}</td></tr>`).join("")}</tbody></table>` : ''}</details>
+    </section>`;
+  }
+
   function overviewHtml() {
     if (!data) return `<div class="panel"><p>Carregando dados…</p></div>`;
     const today = todayKey();
     const ordersToday = data.orders.filter((o) =>
       window.ExpressPayments.dayKey(o.created) === today);
     const open = data.orders.filter((o) =>
-      !["done", "cancelled", "cancelado", "route_done", "route_cancelled"].includes(o.status));
+      window.ExpressAdmin.liveStatuses.includes(o.status));
     const pay = window.ExpressPayments.summary(data.orders);
-    return `<div class="panel shortcuts"><h2>Express Delivery</h2>
+    if (me.admin) management(data);
+    return `<p class="snapshot">Consulta às ${data.at} · até 1.000 corridas recentes · use Atualizar dados para renovar</p>
+      ${me.admin ? operationsHtml(ordersToday) : ""}
+      <div class="panel shortcuts"><h2>Express Delivery</h2>
+      ${me.admin ? financeHtml(data.report) : ""}
       ${me.admin ? '<button data-go="lojas">Revisar lojas e vendas</button><button data-go="planos">Conferir assinaturas</button><button data-go="suporte">Atendimento Delivery</button>' : 'Gestão restrita ao administrador.'}
       <button data-go="links">Hub de links →</button></div>
       <h2>Express Entregas</h2>
-      <p>Atualizado às ${data.at} · até 1.000 corridas recentes</p>
+
       <div class="cards">
       ${card("Lojistas aguardando", pending(data.stores), `${data.stores.length} cadastrados · ${blocked(data.stores)} bloqueados`, "lojistas", pending(data.stores) > 0)}
       ${card("Motoboys aguardando", pending(data.couriers), `${data.couriers.length} cadastrados · ${blocked(data.couriers)} bloqueados`, "motoboys", pending(data.couriers) > 0)}
@@ -129,10 +226,7 @@
       ${card("Em aberto ao motoboy", money(pay.open), `${pay.openCount} corrida(s) sem informar`, "pagamentos")}
       ${card("Aguardando confirmação", money(pay.reported), `${pay.reportedCount} corrida(s) informadas`, "pagamentos")}
     </div>
-    <div class="panel"><h2>Precisa de atenção</h2>
-      <p>${pending(data.stores) + pending(data.couriers)} cadastro(s) aguardando aprovação ·
-      ${pay.overdueCount} pagamento(s) de dias anteriores ·
-      ${open.length} corrida(s) em aberto. Toque num cartão para abrir a área.</p></div>`;
+    `;
   }
 
   function paymentsHtml() {
