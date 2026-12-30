@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0b1f3a">
 <title>Painel do Administrador — Express</title>
 <link rel="icon" href="../icons/parceiros-32.png">
-<link rel="stylesheet" href="./admin.css?v=1">
+<link rel="stylesheet" href="./admin.css?v=2">
 </head>
 <body>
 <div id="gate" class="gate">
@@ -44,13 +44,13 @@
     <section id="native" class="native"></section>
     <section id="embed-wrap" class="embed-wrap" hidden>
       <div id="embed-tabs" class="tabs"></div>
-      <iframe id="embed" title="Área administrativa" loading="lazy"></iframe>
+      <div class="embed-stage"><div id="embed-loading" class="embed-loading" hidden>Carregando área…</div><iframe id="embed" title="Área administrativa"></iframe></div>
     </section>
   </main>
 </div>
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
 <script src="../payments.js"></script>
-<script src="./admin.js?v=1"></script>
+<script src="./admin.js?v=2"></script>
 </body>
 </html>

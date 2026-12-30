@@ -15,8 +15,8 @@
 
   const SECTIONS = [
     { id: "visao", label: "Visão geral", desc: "O que precisa de atenção agora, nas duas plataformas.", native: "overview" },
-    { id: "lojistas", label: "Lojistas", desc: "Cadastros de lojistas do Entregas: aprovar, bloquear, liberar e excluir.", embed: entregas("registry") },
-    { id: "motoboys", label: "Motoboys", desc: "Cadastros de motoboys, disponibilidade e ocupação da equipe.", embed: entregas("registry"), tabs: [["Cadastros", entregas("registry")], ["Equipe agora", entregas("dashboard")]] },
+    { id: "lojistas", label: "Lojistas", desc: "Cadastros de lojistas do Entregas: aprovar, bloquear, liberar e excluir.", embed: entregas("registry-stores") },
+    { id: "motoboys", label: "Motoboys", desc: "Cadastros de motoboys, disponibilidade e ocupação da equipe.", embed: entregas("registry-couriers"), tabs: [["Cadastros", entregas("registry-couriers")], ["Equipe agora", entregas("dashboard")]] },
     { id: "lojas", label: "Lojas Delivery", desc: "Lojas próprias: aprovações, pausa, configuração, vendas e avaliações.", embed: delivery("aprovacoes"), adminOnly: true },
     { id: "pedidos", label: "Pedidos e corridas", desc: "Todas as corridas e pedidos do Entregas, com filtros e detalhe completo.", embed: entregas("all") },
     { id: "pagamentos", label: "Pagamentos ao motoboy", desc: "Conta consolidada por dia, loja e motoboy. Quem informa é a loja; quem confirma é o motoboy.", native: "payments" },
@@ -217,11 +217,29 @@
           && !src.includes("admin=atendimento"));
       $("#embed-tabs").innerHTML = tabs.map(([label, src], i) =>
         `<button type="button" data-src="${esc(src)}" class="${i === 0 ? "active" : ""}">${esc(label)}</button>`).join("");
-      const frame = $("#embed");
-      if (frame.dataset.src !== current.embed) { frame.dataset.src = current.embed; frame.src = current.embed; }
+      showEmbed(current.embed);
     }
   }
 
+  let embedTimer = null;
+  function showEmbed(src, force) {
+    const frame = $("#embed"), overlay = $("#embed-loading");
+    if (!force && frame.dataset.src === src && frame.dataset.ready === "1") return;
+    frame.dataset.src = src; frame.dataset.ready = "";
+    frame.classList.add("loading"); overlay.hidden = false;
+    clearTimeout(embedTimer);
+    embedTimer = setTimeout(() => revealEmbed(), 15000);
+    frame.src = src;
+  }
+  function revealEmbed() {
+    clearTimeout(embedTimer);
+    const frame = $("#embed");
+    frame.dataset.ready = "1"; frame.classList.remove("loading");
+    $("#embed-loading").hidden = true;
+  }
+  addEventListener("message", (e) => {
+    if (e.origin === location.origin && e.data?.type === "express-admin-embed-ready") revealEmbed();
+  });
   function go(id) { section = id; history.replaceState(null, "", `#${id}`); render(); }
   $("#nav").addEventListener("click", (e) => {
     const btn = e.target.closest("[data-section]"); if (btn) go(btn.dataset.section);
@@ -232,13 +250,12 @@
   $("#embed-tabs").addEventListener("click", (e) => {
     const btn = e.target.closest("[data-src]"); if (!btn) return;
     $("#embed-tabs").querySelectorAll("button").forEach((b) => b.classList.toggle("active", b === btn));
-    const frame = $("#embed"); frame.dataset.src = btn.dataset.src; frame.src = btn.dataset.src;
+    showEmbed(btn.dataset.src);
   });
   $("#refresh").addEventListener("click", async () => {
     $("#feedback").textContent = "";
     await loadData(); render();
-    const frame = $("#embed");
-    if (!$("#embed-wrap").hidden && frame.src) frame.src = frame.src;
+    if (!$("#embed-wrap").hidden && $("#embed").dataset.src) showEmbed($("#embed").dataset.src, true);
   });
   $("#sign-out").addEventListener("click", async () => {
     await fb.signOut(auth).catch(() => {});

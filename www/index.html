@@ -370,7 +370,7 @@
 <link rel="stylesheet" href="./ihub.css">
 <link rel="stylesheet" href="./courier-workspace.css">
 <link rel="stylesheet" href="./admin-workspace.css">
-<style>body.admin-embed .side,body.admin-embed .map-hero{display:none!important}body.admin-embed .app{max-width:none!important;width:100%}body.admin-embed .main{padding-bottom:0!important}body.admin-embed .content{max-width:none!important}</style>
+<style>body.admin-embed .side,body.admin-embed .map-hero{display:none!important}body.admin-embed .app{max-width:none!important;width:100%}body.admin-embed .main{padding-bottom:0!important}body.admin-embed .content{max-width:none!important}body.admin-embed .content .head h1,body.admin-embed .content .head p{display:none!important}html.admin-embed-pending:not(.admin-embed-ready) body{visibility:hidden}html.admin-embed-pending:not(.admin-embed-ready)::before{content:"Carregando área…";position:fixed;inset:0;display:grid;place-items:center;font:700 16px system-ui;color:#5b6b82;background:#fff;z-index:9999}</style>
 <script>if(new URLSearchParams(location.search).has("adminEmbed"))document.documentElement.classList.add("admin-embed-pending");addEventListener("DOMContentLoaded",()=>{if(document.documentElement.classList.contains("admin-embed-pending"))document.body.classList.add("admin-embed")});</script>
 <link rel="stylesheet" href="./support.css">
 <link rel="stylesheet" href="./express-routes.css">
@@ -1465,8 +1465,8 @@
   let currentAuthMode = window.__expressAuthMode || "login";
   let currentLoginRole = window.__expressLoginRole || "store";
   const adminEmbedView = new URLSearchParams(location.search).get("adminEmbed");
-  const ADMIN_EMBED_VIEWS = ["dashboard","all","registry","reports","cities","support","quotes","alerts","offers","express-routes","integrations","rates"];
-  let view = ADMIN_EMBED_VIEWS.includes(adminEmbedView) ? adminEmbedView : "dashboard";
+  const ADMIN_EMBED_VIEWS = ["dashboard","all","registry","registry-stores","registry-couriers","reports","cities","support","quotes","alerts","offers","express-routes","integrations","rates"];
+  let view = ADMIN_EMBED_VIEWS.includes(adminEmbedView) ? (adminEmbedView.startsWith("registry-") ? "registry" : adminEmbedView) : "dashboard";
   let storeOrderOrigin = "all";
   let storeRunChangedAt = 0;
   const reportPeriod = { scope: 'current', month: '', day: '' };
@@ -2150,6 +2150,10 @@
     sessionScreen.hidden = surface !== "opening";
     document.getElementById("login-screen").hidden = surface !== "login";
     workspace.inert = surface !== "workspace";
+    if (adminEmbedView && surface !== "opening") {
+      document.documentElement.classList.add("admin-embed-ready");
+      parent.postMessage({ type: "express-admin-embed-ready" }, location.origin);
+    }
   }
 
   async function initializeSession(user) {
@@ -2225,7 +2229,7 @@
       }
       explicitWebLogin = false;
       view = role === "courier" ? "available"
-        : ADMIN_EMBED_VIEWS.includes(adminEmbedView) ? adminEmbedView : "dashboard";
+        : ADMIN_EMBED_VIEWS.includes(adminEmbedView) ? (adminEmbedView.startsWith("registry-") ? "registry" : adminEmbedView) : "dashboard";
       startDataListeners(); render();
       activeSessionUid = user.uid;
       showSessionSurface("workspace");
@@ -6533,7 +6537,8 @@
     }).join('')+'</section>';
     const units=Object.values(cityUnits).map(unit=>'<article class="registry-entry"><b>'+esc(unit.name)+' · '+esc(unit.city)+'</b><span class="tag gray">'+esc(labels[unit.status]||unit.status)+'</span><p>'+esc(unit.address)+'</p>'+
       (unit.status==='pending'?'<div class="buttons">'+[['approved','Aprovar unidade'],['rejected','Reprovar unidade']].map(([status,label])=>'<button type="button" class="btn secondary tiny" data-action="unit-access" data-id="'+esc(unit.id)+'" data-owner="'+esc(unit.owner)+'" data-city="'+esc(unit.cityId)+'" data-status="'+status+'">'+label+'</button>').join('')+'</div>':'')+'</article>').join('');
-    return '<div class="head"><div><h1>Cadastros e aprovação</h1><p>Novos cadastros só podem operar após a aprovação. Bloquear interrompe o acesso, inclusive a corridas em andamento.</p></div></div><div class="grid cols">'+section('Lojistas',data.stores,'store')+section('Motoboys',data.couriers,'courier')+'</div>'+(units?'<section class="panel"><h2>Unidades da loja</h2>'+units+'</section>':'');
+    const only = adminEmbedView === 'registry-stores' ? 'store' : adminEmbedView === 'registry-couriers' ? 'courier' : '';
+    return '<div class="head"><div><h1>Cadastros e aprovação</h1><p>Novos cadastros só podem operar após a aprovação. Bloquear interrompe o acesso, inclusive a corridas em andamento.</p></div></div><div class="grid cols">'+(only !== 'courier' ? section('Lojistas',data.stores,'store') : '')+(only !== 'store' ? section('Motoboys',data.couriers,'courier') : '')+'</div>'+(units && only !== 'courier' ? '<section class="panel"><h2>Unidades da loja</h2>'+units+'</section>':'');
   }
 
   const callOrderContact = httpsCallable(functions, "orderContact");

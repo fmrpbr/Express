@@ -43,3 +43,4 @@ th{color:#5b6b82;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
 #nav{flex-direction:row;overflow-x:auto;padding-bottom:6px}#nav button{white-space:nowrap}
 .side-foot{flex-direction:row;align-items:center;flex-wrap:wrap}.main{padding:14px}
 .topbar h1{font-size:23px}#embed{height:calc(100dvh - 230px);min-height:520px}}
+.embed-stage{position:relative}.embed-loading{position:absolute;inset:0;display:grid;place-items:center;color:#5b6b82;font-weight:700;background:#fff;z-index:2}.embed-loading[hidden]{display:none}#embed.loading{visibility:hidden}

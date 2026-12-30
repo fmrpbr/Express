@@ -31,3 +31,19 @@ test("entradas admin antigas redirecionam para /admin", () => {
   assert.match(central, /\.\.\/admin\//);
   assert.doesNotMatch(central, /\?admin=aprovacoes/);
 });
+
+test("abas embutidas isoladas sem piscar login ou visão do cliente", () => {
+  const admin = read("www/admin/admin.js");
+  assert.match(admin, /registry-stores/);
+  assert.match(admin, /registry-couriers/);
+  assert.match(admin, /express-admin-embed-ready/);
+  assert.match(admin, /embed-loading/);
+  const entregas = read("www/index.html");
+  assert.match(entregas, /admin-embed-pending:not\(\.admin-embed-ready\) body\{visibility:hidden\}/);
+  assert.match(entregas, /only !== 'courier'/);
+  assert.match(entregas, /only !== 'store'/);
+  const lojaHtml = read("www/loja/index.html");
+  assert.match(lojaHtml, /admin-embed-pending:not\(\.admin-embed-ready\) body\{visibility:hidden\}/);
+  const loja = read("www/loja/loja.js");
+  assert.match(loja, /express-admin-embed-ready/);
+});

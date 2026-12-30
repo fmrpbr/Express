@@ -4396,6 +4396,10 @@ function renderDashboard() {
     if (visible.includes(name)) renderSection(name);
   });
   syncStoreHelp();
+  if (adminEmbed && dash.mode === "real" && dash.isAdmin) {
+    document.documentElement.classList.add("admin-embed-ready");
+    parent.postMessage({ type: "express-admin-embed-ready" }, location.origin);
+  }
 }
 function setDashSection(name) {
   if (name === "assinaturas") dash.adminFinance = null;
