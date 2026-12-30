@@ -1,0 +1,283 @@
+"use strict";
+/* Painel do Administrador único (Fabio, 2026-12-29): reúne Entregas,
+ * Delivery e Central numa experiência só. As telas operacionais reais
+ * são reaproveitadas embutidas (adminEmbed=1 esconde a navegação antiga);
+ * visão geral, pagamentos, clientes agregados, links e sistema são
+ * nativos, com leitura pontual — sem polling. */
+(function () {
+  const $ = (s) => document.querySelector(s);
+  const esc = (v) => String(v ?? "").replace(/[&<>\"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const money = (v) => Number(v || 0).toLocaleString("pt-BR",
+    { style: "currency", currency: "BRL" });
+  const entregas = (view) => `../entregas/?adminEmbed=${view}`;
+  const delivery = (area) => `../loja/?admin=${area}&adminEmbed=1`;
+
+  const SECTIONS = [
+    { id: "visao", label: "Visão geral", desc: "O que precisa de atenção agora, nas duas plataformas.", native: "overview" },
+    { id: "lojistas", label: "Lojistas", desc: "Cadastros de lojistas do Entregas: aprovar, bloquear, liberar e excluir.", embed: entregas("registry") },
+    { id: "motoboys", label: "Motoboys", desc: "Cadastros de motoboys, disponibilidade e ocupação da equipe.", embed: entregas("registry"), tabs: [["Cadastros", entregas("registry")], ["Equipe agora", entregas("dashboard")]] },
+    { id: "lojas", label: "Lojas Delivery", desc: "Lojas próprias: aprovações, pausa, configuração, vendas e avaliações.", embed: delivery("aprovacoes"), adminOnly: true },
+    { id: "pedidos", label: "Pedidos e corridas", desc: "Todas as corridas e pedidos do Entregas, com filtros e detalhe completo.", embed: entregas("all") },
+    { id: "pagamentos", label: "Pagamentos ao motoboy", desc: "Conta consolidada por dia, loja e motoboy. Quem informa é a loja; quem confirma é o motoboy.", native: "payments" },
+    { id: "suporte", label: "Suporte", desc: "Atendimento das lojas Delivery e configuração do suporte do Entregas.", embed: delivery("atendimento"), tabs: [["Atendimento Delivery", delivery("atendimento")], ["Suporte Entregas", entregas("support")]] },
+    { id: "planos", label: "Planos e assinaturas", desc: "Catálogo de planos, Fundadores e conferência mensal (sem cobrança automática).", embed: delivery("assinaturas"), adminOnly: true },
+    { id: "cidades", label: "Cidades e tarifas", desc: "Cidades, gestores locais, propostas de tarifa, taxas e chuva.", embed: entregas("cities"), tabs: [["Cidades", entregas("cities")], ["Taxas e chuva", entregas("rates")], ["Ofertas", entregas("offers")], ["Alertas", entregas("alerts")], ["Cotações", entregas("quotes")], ["Express Rotas", entregas("express-routes")]] },
+    { id: "integracoes", label: "Integrações", desc: "iFood/iHub e Anota.ai: vínculos das lojas.", embed: entregas("integrations"), adminOnly: true },
+    { id: "clientes", label: "Clientes", desc: "Somente métricas agregadas — nenhum dado pessoal cruzando lojas.", native: "clients" },
+    { id: "links", label: "Conteúdo e links", desc: "Todas as páginas públicas e áreas da plataforma.", native: "links" },
+    { id: "sistema", label: "Sistema e auditoria", desc: "Saúde das rotas e ações administrativas registradas.", native: "system" },
+  ];
+
+  const config = window.EXPRESS_FIREBASE_CONFIG || {};
+  const fb = window.ExpressFirebase;
+  const localEmulator = config.useEmulators === true &&
+    ["localhost", "127.0.0.1"].includes(location.hostname) &&
+    String(config.projectId || "").startsWith("demo-express-entregas");
+  if (!config.apiKey || !fb?.initializeApp ||
+      (config.projectId !== "express-entregas-2-testes" && !localEmulator)) {
+    $("#gate-loading").innerHTML = "<h1>Painel do Administrador</h1><p>O login não está disponível neste endereço agora.</p>";
+    return;
+  }
+  const app = fb.initializeApp(config);
+  const auth = fb.getAuth(app);
+  const db = fb.getDatabase(app);
+  if (localEmulator) {
+    fb.connectAuthEmulator?.(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+    fb.connectDatabaseEmulator?.(db, "127.0.0.1", 9000);
+  }
+  const authReady = fb.setPersistence && fb.browserLocalPersistence
+    ? fb.setPersistence(auth, fb.browserLocalPersistence).catch(() => {})
+    : Promise.resolve();
+
+  let me = null; // { user, admin, manager }
+  let data = null; // leitura pontual
+  let section = (location.hash || "#visao").slice(1);
+
+  const read = async (path, queryFn) => {
+    try {
+      const snap = await fb.get(queryFn ? queryFn(fb.ref(db, path)) : fb.ref(db, path));
+      return snap.exists() ? snap.val() : null;
+    } catch { return null; }
+  };
+  const entries = (obj) => Object.entries(obj || {}).map(([id, v]) => ({ id, ...(v || {}) }));
+
+  async function loadData() {
+    const [stores, couriers, orders, events] = await Promise.all([
+      read("profiles/stores"),
+      read("profiles/couriers"),
+      read("orders", (r) => fb.query(r, fb.orderByChild("created"), fb.limitToLast(1000))),
+      me.admin ? read("adminEvents", (r) => fb.query(r, fb.orderByChild("at"), fb.limitToLast(50))) : null,
+    ]);
+    data = {
+      stores: entries(stores), couriers: entries(couriers),
+      orders: entries(orders), events: entries(events),
+    };
+  }
+
+  const pending = (list) => list.filter((p) =>
+    p.accessStatus && p.accessStatus !== "approved" && p.accessStatus !== "blocked").length;
+  const blocked = (list) => list.filter((p) => p.accessStatus === "blocked").length;
+  const todayKey = () => window.ExpressPayments.dayKey(Date.now());
+
+  function attention() {
+    if (!data) return {};
+    const pay = window.ExpressPayments.summary(data.orders);
+    return {
+      lojistas: pending(data.stores), motoboys: pending(data.couriers),
+      pagamentos: pay.overdueCount,
+    };
+  }
+
+  function renderNav() {
+    const att = attention();
+    $("#nav").innerHTML = SECTIONS
+      .filter((s) => me.admin || !s.adminOnly)
+      .map((s) => {
+        const badge = att[s.id] ? `<span class="badge">${att[s.id]}</span>` : "";
+        return `<button type="button" data-section="${s.id}" class="${s.id === section ? "active" : ""}">${esc(s.label)}${badge}</button>`;
+      }).join("");
+  }
+
+  function card(label, value, hint, go, attentionFlag) {
+    return `<button type="button" class="card${attentionFlag ? " attention" : ""}" data-go="${go}">
+      <small>${esc(label)}</small><b>${esc(value)}</b><span>${esc(hint)}</span></button>`;
+  }
+
+  function overviewHtml() {
+    if (!data) return `<div class="panel"><p>Carregando dados…</p></div>`;
+    const today = todayKey();
+    const ordersToday = data.orders.filter((o) =>
+      window.ExpressPayments.dayKey(o.created) === today);
+    const open = data.orders.filter((o) =>
+      !["done", "cancelled", "cancelado", "route_done", "route_cancelled"].includes(o.status));
+    const pay = window.ExpressPayments.summary(data.orders);
+    return `<div class="cards">
+      ${card("Lojistas aguardando", pending(data.stores), `${data.stores.length} cadastrados · ${blocked(data.stores)} bloqueados`, "lojistas", pending(data.stores) > 0)}
+      ${card("Motoboys aguardando", pending(data.couriers), `${data.couriers.length} cadastrados · ${blocked(data.couriers)} bloqueados`, "motoboys", pending(data.couriers) > 0)}
+      ${card("Corridas hoje", ordersToday.length, `${open.length} em aberto agora`, "pedidos")}
+      ${card("Pagamento atrasado", money(pay.overdue), `${pay.overdueCount} corrida(s) de dias anteriores`, "pagamentos", pay.overdueCount > 0)}
+      ${card("Em aberto ao motoboy", money(pay.open), `${pay.openCount} corrida(s) sem informar`, "pagamentos")}
+      ${card("Aguardando confirmação", money(pay.reported), `${pay.reportedCount} corrida(s) informadas`, "pagamentos")}
+    </div>
+    <div class="panel"><h2>Precisa de atenção</h2>
+      <p>${pending(data.stores) + pending(data.couriers)} cadastro(s) aguardando aprovação ·
+      ${pay.overdueCount} pagamento(s) de dias anteriores ·
+      ${open.length} corrida(s) em aberto. Toque num cartão para abrir a área.</p></div>`;
+  }
+
+  function paymentsHtml() {
+    if (!data) return `<div class="panel"><p>Carregando dados…</p></div>`;
+    const accounts = window.ExpressPayments.accounts(data.orders).slice(0, 100);
+    const stateTag = (t) => t.openCount ? `<span class="tag open">Em aberto ${money(t.open)}</span>`
+      : t.reportedCount ? `<span class="tag reported">Informado ${money(t.reported)}</span>`
+      : `<span class="tag confirmed">Confirmado ${money(t.confirmed)}</span>`;
+    return `<div class="panel"><h2>Conta do motoboy por dia · loja · motoboy</h2>
+      <p>Leitura consolidada das últimas corridas concluídas. A loja informa o pagamento e o motoboy confirma — o administrador não dá baixa.</p>
+      <table><thead><tr><th>Dia</th><th>Loja</th><th>Motoboy</th><th>Corridas</th><th>Total</th><th>Situação</th></tr></thead>
+      <tbody>${accounts.map((a) => `<tr><td>${esc(a.day)}</td><td>${esc(a.storeName || "—")}</td>
+        <td>${esc(a.courierName || "—")}</td><td>${a.totals.count}</td><td>${money(a.totals.total)}</td>
+        <td>${stateTag(a.totals)}</td></tr>`).join("") || '<tr><td colspan="6">Nenhuma corrida concluída ainda.</td></tr>'}
+      </tbody></table></div>`;
+  }
+
+  function clientsHtml() {
+    if (!data) return `<div class="panel"><p>Carregando dados…</p></div>`;
+    const phones = new Set(data.orders.map((o) => String(o.phone || "").replace(/\D/g, "")).filter(Boolean));
+    const done = data.orders.filter((o) => o.status === "done").length;
+    return `<div class="cards">
+      ${card("Clientes atendidos", phones.size, "telefones distintos nas corridas recentes", "clientes")}
+      ${card("Entregas concluídas", done, "nas corridas recentes lidas", "pedidos")}
+      ${card("Corridas lidas", data.orders.length, "janela de leitura pontual", "pedidos")}
+    </div>
+    <div class="panel"><h2>Regra de privacidade</h2>
+    <p>Não há lista de clientes cruzando lojas. Dados pessoais só aparecem dentro do
+    pedido ou do chamado correspondente, como prometido no aceite do cliente.
+    Aqui ficam apenas números agregados, sem nome, telefone ou endereço.</p></div>`;
+  }
+
+  function linksHtml() {
+    const site = "https://www.expressentregas.com.br";
+    const items = [
+      ["Painel do Administrador", "/admin/"], ["Central do lojista", "/central/"],
+      ["Express Entregas (lojista/motoboy)", "/entregas/"], ["Express Delivery (dashboard)", "/loja/"],
+      ["Vitrine de lojas", "/loja/vitrine/"], ["Cadastro lojistas e motoboys", "/cadastro/"],
+      ["Motoboys", "/motoboys/"], ["Delivery para clientes", "/delivery/"],
+      ["Baixar os aplicativos", "/download/"], ["Lojista · Mercado Pago", "/lojista/"],
+      ["Ajuda", "/ajuda/"], ["Rastreio", "/rastreio/"],
+      ["Termos", "/termos/"], ["Privacidade", "/privacidade/"],
+    ];
+    return `<div class="links">${items.map(([label, path]) =>
+      `<a href="${site}${path}" target="_blank" rel="noopener noreferrer">${esc(label)}<span>${site}${path}</span></a>`).join("")}
+      <a href="https://wa.me/5527997042327" target="_blank" rel="noopener noreferrer">Suporte WhatsApp<span>(27) 99704-2327</span></a></div>`;
+  }
+
+  function systemHtml() {
+    const events = (data?.events || []).slice().sort((a, b) => (b.at || 0) - (a.at || 0));
+    return `<div class="panel"><h2>Auditoria — ações administrativas recentes</h2>
+      <p>As ações administrativas são registradas no servidor (aprovações, tarifas, cidades,
+      avisos). A tela de leitura dessa trilha ainda depende de liberação no backend —
+      lacuna conhecida, sem dado inventado aqui.</p>
+      <table><thead><tr><th>Quando</th><th>Ação</th><th>Alvo</th></tr></thead><tbody>
+      ${events.map((e) => `<tr><td>${e.at ? new Date(e.at).toLocaleString("pt-BR") : "—"}</td>
+        <td>${esc(e.action || "—")}</td><td>${esc(e.targetUid || e.cityId || e.alertId || "—")}</td></tr>`).join("")
+        || '<tr><td colspan="3">Trilha registrada no servidor; leitura em tela pendente de backend.</td></tr>'}
+      </tbody></table></div>
+    <div class="panel"><h2>Saúde da plataforma</h2><p id="health">Conferindo rotas…</p></div>`;
+  }
+
+  async function checkHealth() {
+    const el = $("#health"); if (!el) return;
+    const routes = ["/", "/entregas/", "/loja/", "/loja/vitrine/", "/cadastro/", "/motoboys/", "/download/", "/ajuda/"];
+    const results = await Promise.all(routes.map(async (r) => {
+      try { const res = await fetch(r, { method: "HEAD" }); return `${r} ${res.status}`; }
+      catch { return `${r} sem resposta`; }
+    }));
+    if (el.isConnected) el.textContent = results.join(" · ");
+  }
+
+  const NATIVE = { overview: overviewHtml, payments: paymentsHtml,
+    clients: clientsHtml, links: linksHtml, system: systemHtml };
+
+  function render() {
+    const current = SECTIONS.find((s) => s.id === section && (me.admin || !s.adminOnly)) || SECTIONS[0];
+    section = current.id;
+    $("#section-title").textContent = current.label;
+    $("#section-desc").textContent = current.desc;
+    renderNav();
+    const native = $("#native"), wrap = $("#embed-wrap");
+    if (current.native) {
+      wrap.hidden = true; native.hidden = false;
+      native.innerHTML = NATIVE[current.native]();
+      if (current.native === "system") checkHealth();
+    } else {
+      native.hidden = true; wrap.hidden = false;
+      const tabs = current.tabs || [];
+      $("#embed-tabs").innerHTML = tabs.map(([label, src], i) =>
+        `<button type="button" data-src="${esc(src)}" class="${i === 0 ? "active" : ""}">${esc(label)}</button>`).join("");
+      const frame = $("#embed");
+      if (frame.dataset.src !== current.embed) { frame.dataset.src = current.embed; frame.src = current.embed; }
+    }
+  }
+
+  function go(id) { section = id; history.replaceState(null, "", `#${id}`); render(); }
+  $("#nav").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-section]"); if (btn) go(btn.dataset.section);
+  });
+  $("#native").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-go]"); if (btn) go(btn.dataset.go);
+  });
+  $("#embed-tabs").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-src]"); if (!btn) return;
+    $("#embed-tabs").querySelectorAll("button").forEach((b) => b.classList.toggle("active", b === btn));
+    const frame = $("#embed"); frame.dataset.src = btn.dataset.src; frame.src = btn.dataset.src;
+  });
+  $("#refresh").addEventListener("click", async () => {
+    $("#feedback").textContent = "";
+    await loadData(); render();
+    const frame = $("#embed");
+    if (!$("#embed-wrap").hidden && frame.src) frame.src = frame.src;
+  });
+  $("#sign-out").addEventListener("click", async () => {
+    await fb.signOut(auth).catch(() => {});
+    location.replace("../central/");
+  });
+  $("#login-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    $("#login-feedback").textContent = "";
+    try {
+      await authReady;
+      await fb.signInWithEmailAndPassword(auth, $("#email").value.trim(), $("#password").value);
+      $("#password").value = "";
+    } catch {
+      $("#login-feedback").textContent = "E-mail ou senha incorretos, ou conta sem acesso administrativo.";
+    }
+  });
+
+  fb.onAuthStateChanged(auth, async (user) => {
+    if (!user) {
+      me = null; data = null;
+      $("#app").hidden = true; $("#gate").hidden = false;
+      $("#gate-loading").hidden = true; $("#login-form").hidden = false;
+      return;
+    }
+    const [token, managed] = await Promise.all([
+      fb.getIdTokenResult(user).catch(() => null),
+      read(`cityManagers/${user.uid}`),
+    ]);
+    const admin = token?.claims?.admin === true;
+    const manager = Boolean(managed && Object.values(managed).some((v) => v === true));
+    if (!admin && !manager) {
+      $("#app").hidden = true; $("#gate").hidden = false;
+      $("#gate-loading").hidden = true; $("#login-form").hidden = false;
+      $("#login-feedback").textContent = "Esta conta não possui permissão administrativa.";
+      return;
+    }
+    me = { user, admin, manager };
+    $("#who").textContent = `${user.email || ""} · ${admin ? "Administrador" : "Gestor da cidade"}`;
+    $("#gate").hidden = true; $("#app").hidden = false;
+    render();
+    await loadData();
+    if (me?.user.uid === user.uid) render();
+  });
+})();
