@@ -1,0 +1,13 @@
+name: Publicar Express com web e APK da mesma revisão
+# Mantém a seleção de main em Run workflow. O GitHub usa o arquivo da ref escolhida.
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  orientar:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Preservar a publicação legada
+        run: |
+          echo "::error::Selecione a branch main em Run workflow para executar a publicação legada. Nada foi publicado."
+          exit 1
