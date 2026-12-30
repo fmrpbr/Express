@@ -1189,15 +1189,47 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   // Vitrine pública Express Delivery: só lojas aprovadas, resumo sem
   // Pix/telefone/endereço. Banner editável em config/shopMarketplace
   // (title, subtitle, ctaLabel, ctaUrl); sem config, texto honesto.
+  const highlights = require("./shop-highlights");
+  const benefits = async uid => highlights(await read(`shopSubscriptions/stores/${uid}`), clock(), await read(`shopSubscriptions/grants/${uid}`));
+
+  // Oferta opcional, sem débito automático. Só o administrador libera a veiculação.
+  async function boostOffer() {
+    const offer = await read("config/shopMarketplace/boost");
+    if (offer?.enabled !== true || !Number.isSafeInteger(offer.priceCents) || offer.priceCents < 1 ||
+        !Number.isInteger(offer.days) || offer.days < 1 || offer.days > 30) return null;
+    return {days:offer.days, priceCents:offer.priceCents};
+  }
+  async function manageBoost(auth, input = {}) {
+    const request = input.operation === "request";
+    if (!request) requireAdmin(auth);
+    const uid = request ? (await approvedStore(auth)).uid : key(input.storeUid,"Loja");
+    const now = clock();
+    const offer = request ? await boostOffer() : null;
+    fail((await read(`storefronts/${uid}`))?.approvalStatus === "approved","Loja indisponível.");
+    if (request) fail(offer && offer.days === input.days && offer.priceCents === input.priceCents,
+      "Oferta alterada. Atualize a página.");
+    const result = await transact("shopBoosts/"+uid, current=>{
+      if (request) {
+        fail(!current?.pending && !(current?.until > now),"Já existe uma solicitação ou anúncio ativo.");
+        return {...offer,requestedAt:now,pending:true};
+      }
+      fail(current?.pending && current.requestedAt === input.requestedAt &&
+        ["approve","decline"].includes(input.operation),"Solicitação indisponível.");
+      const approved = input.operation === "approve";
+      return {...current,pending:false,approved,reviewedAt:now,until:approved ? now+current.days*86400000 : 0};
+    });
+    return result.value;
+  }
+
   async function marketplace(input = {}) {
     const now = clock();
     const cityId = input.cityId ? text(input.cityId, 60, true) : City.PILOT;
     const [storefronts, catalogs, promotionsNode, configNode,
-      { rates, config }, ratingSummaries, mercadoPagoNode] = await Promise.all([
+      { rates, config }, ratingSummaries, mercadoPagoNode, memberships, grants, boosts] = await Promise.all([
       read("storefronts"), read("catalogs"), read("shopPromotions"),
       read("config/shopMarketplace"),
       ratesFor(cityId, now), read("shopRatingSummaries"),
-      read("shopMercadoPago"),
+      read("shopMercadoPago"), read("shopSubscriptions/stores"), read("shopSubscriptions/grants"), read("shopBoosts"),
     ]);
     const publicStores = Object.entries(storefronts || {}).filter(([,st])=>st?.approvalStatus==="approved");
     if (imageOptions.pixSecurity) await Promise.all(publicStores.map(async ([uid,st])=>{
@@ -1260,7 +1292,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           rating: reviews.summaryView(ratingSummaries?.[uid]),
           productCount: catalog.products.length,
           categories: catalog.categories.map(c => c.name),
-          spotlight: st.spotlight === true, featured: st.featured === true,
+          spotlight: st.spotlight === true && highlights(memberships?.[uid],now,grants?.[uid]).rotate,
+          sponsored: boosts?.[uid]?.until > now, sponsoredUntil: boosts?.[uid]?.until > now ? boosts[uid].until : 0, featured: st.featured === true,
           updatedAt: Number(st.updatedAt) || 0,
           link: `/loja/?loja=${st.slug}&origem=vitrine`,
         };
@@ -2168,13 +2201,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const visitorSeed = text(input.visitorId, 80) ||
       (typeof context.ip === "string" ? context.ip : "");
     fail(visitorSeed, "Visita inválida.", "invalid-argument");
-    const visitorHash = sha256(`${storeUid}:${day}:${origin}:${visitorSeed}`).slice(0, 32);
+    const metric = ["destaque","patrocinado"].includes(origin) &&
+      ["views","clicks"].includes(input.metric) ? input.metric : "visits";
+    const group = metric === "visits" ? origin : origin + ":" + metric;
+    const visitorHash = sha256(`${storeUid}:${day}:${group}:${visitorSeed}`).slice(0, 32);
     const claim = await transact(
       `shopVisitVisitors/${storeUid}/${day}/${origin}/${visitorHash}`,
       current => (current === null ? now : undefined));
     if (!claim.committed) return { counted: false, origin };
     await transact(`shopStats/${storeUid}/${day}/${origin}`, current => ({
-      visits: (current?.visits || 0) + 1, updatedAt: now,
+      ...current, [metric]: (current?.[metric] || 0) + 1, updatedAt: now,
     }));
     return { counted: true, origin };
   }
@@ -3212,6 +3248,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       storefront?.cityId || City.cityForProfile(profile), now);
     return {
       loyalty: loyalty.publicConfig(storefront),
+      highlights: await benefits(uid),
+      boostOffer: await boostOffer(),
+      boost: await read(`shopBoosts/${uid}`),
       campaign: await read(`shopDeliveryCampaigns/${uid}`),
       loyaltyUsage: await loyalty.usageStats(uid),
       rating: await reviews.publicSummary(uid),
@@ -3246,6 +3285,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const { uid, profile } = await approvedStore(auth);
     const now = clock();
     const existing = await read(`storefronts/${uid}`);
+    if (input.spotlight === true && !existing?.spotlight)
+      fail((await benefits(uid)).rotate, "O destaque rotativo requer Premium.");
     // Valida TUDO antes de reivindicar o slug: erro de formulário não
     // deixa endereço órfão reservado.
     const name = text(input.name ?? existing?.name, 80, true);
@@ -3442,6 +3483,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       ]);
       return {
         storeUid,
+        boost: await read(`shopBoosts/${storeUid}`),
         name: storefront.name || "",
         slug: storefront.slug || "",
         city: storefront.city || "",
@@ -3689,7 +3731,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       createdAt: existing?.createdAt || clock(), updatedAt: clock(),
     };
     fail(Number.isSafeInteger(product.priceCents), "Preço inválido.", "invalid-argument");
-    await db.ref(`catalogs/${uid}/products/${id}`).set(product);
+    const { limit } = await benefits(uid);
+    await transact(`catalogs/${uid}/products`, current => {
+      const products = current || {};
+      fail(!existing || products[id], "Produto removido. Atualize o cardápio.");
+      if (product.featured && !products[id]?.featured)
+        fail(Object.values(products).filter(p => p.featured).length < limit,
+          "Limite de " + limit + " destaques. Retire outra estrela primeiro.");
+      products[id] = product;
+      return products;
+    });
     return { id, ...product };
   }
 
@@ -4513,6 +4564,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       }
     }
     const stats = await read(`shopStats/${uid}`) || {};
+    const showHighlights = (await benefits(uid)).reports;
     const originTotals = new Map();
     const originEntry = origin => {
       if (!originTotals.has(origin)) {
@@ -4523,6 +4575,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     for (const [day, byOrigin] of Object.entries(stats)) {
       if (day < dayKey(periodStart)) continue;
       for (const [origin, value] of Object.entries(byOrigin || {})) {
+        if (showHighlights && ["destaque","patrocinado"].includes(origin)) {
+          const row = originEntry(origin);
+          for (const key of ["views","clicks"]) row[key] = (row[key] || 0) + (value?.[key] || 0);
+        }
         originEntry(origin).visits += value?.visits || 0;
       }
     }
@@ -4657,6 +4713,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "museStore": return getStorefront(input);
       case "quoteCart": return quoteCart(input);
       case "deliveryZones": return deliveryZones(input);
+      case "manageBoost": return manageBoost(auth,input);
       case "marketplace": return marketplace(input);
       case "createOrder": return createOrder(input, context);
       case "customerSupport":
@@ -4677,7 +4734,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "deleteCustomerProfile": return customers.deleteCustomerProfile(input);
       case "exportCustomerData": return customers.exportCustomerData(input);
       case "adminStoreSales": return adminStoreSales(auth, input);
-      case "deliveryCampaign": return customers.campaign(auth, input);
+      case "deliveryCampaign": {
+        if (input.stop !== true) {
+          const { uid } = await approvedStore(auth);
+          fail((await benefits(uid)).campaigns, "Campanhas requerem Premium.");
+        }
+        return customers.campaign(auth, input);
+      }
       case "appOffers": return customers.appOffers(input);
       case "deliveryAccount": return customers.deliveryAccount(auth, input);
       case "customerAccount": return customers.customerAccount(auth, input);

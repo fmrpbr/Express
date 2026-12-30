@@ -1095,3 +1095,52 @@ test("shopPushStatus confere somente o cadastro da própria loja e retorna indic
   request.input.deviceId="other";
   assert.equal((await shop({uid:"loja1"},request)).registered,false);
 });
+
+test("Destaques por plano, exceção, expiração e preservação de estrelas", async()=>{
+  const {data,shop} = setup();
+  const auth = {uid:"loja1"};
+  const benefits = require("../shop-highlights");
+  assert.equal(benefits({planId:"profissional"},NOW).limit,5);
+  assert.equal(benefits({planId:"premium"},NOW).limit,10);
+  assert.equal(benefits({planId:"premium",end:NOW},NOW).limit,2);
+  data.shopSubscriptions={stores:{loja1:{planId:"inicial"}}};
+  data.storefronts.loja1.spotlight=true;
+  const list=async()=> (await shop(null,{action:"marketplace"})).stores.find(s=>s.slug==="loja-exemplo");
+  assert.equal((await list()).spotlight,false);
+  data.shopSubscriptions.grants={loja1:{features:["spotlight"]}};
+  assert.equal((await list()).spotlight,true);
+  const star=(id,featured=true)=>shop(auth,{action:"saveProduct",input:{id,categoryId:"cat1",name:"Item",priceCents:100,featured}});
+  await star("item1"); await star("item2");
+  await assert.rejects(star("item3"),/Limite de 2/);
+  await star("item1"); await star("item2",false); await star("item3");
+  await assert.rejects(shop(auth,{action:"deliveryCampaign",input:{}}),/Premium/);
+});
+
+test("Destaques separam visualização, clique e visita sem duplicação",async()=>{
+  const {shop}=setup();
+  for(const metric of ["views","clicks","visits"]){
+    const track=()=>shop(null,{action:"trackVisit",input:{slug:"loja-exemplo",origin:"destaque",visitorId:"v1",metric}});
+    assert.equal((await track()).counted,true);
+    assert.equal((await track()).counted,false);
+  }
+  const row=(await shop({uid:"loja1"},{action:"dashboard",input:{days:7}})).origins.find(o=>o.origin==="destaque");
+  assert.deepEqual([row.views,row.clicks,row.visits],[1,1,1]);
+});
+
+test("Impulsionamento exige oferta, loja e aprovação única pelo administrador",async()=>{
+  const {shop,data,setNow}=setup();
+  const offer={days:1,priceCents:500};
+  const request=()=>shop({uid:"loja1"},{action:"manageBoost",input:{operation:"request",...offer}});
+  await assert.rejects(request(),/Oferta/);
+  data.config.shopMarketplace={boost:{enabled:true,...offer}};
+  const ad=await request();
+  await assert.rejects(request(),/Já existe/);
+  const approve=token=>shop({uid:"admin",token},{action:"manageBoost",input:{operation:"approve",storeUid:"loja1",requestedAt:ad.requestedAt}});
+  await assert.rejects(approve({}),/administrador/);
+  await approve({admin:true});
+  await assert.rejects(approve({admin:true}),/indisponível/);
+  const active=async()=> (await shop(null,{action:"marketplace"})).stores.find(s=>s.slug==="loja-exemplo").sponsored;
+  assert.equal(await active(),true);
+  setNow(NOW+86400000);
+  assert.equal(await active(),false);
+});
