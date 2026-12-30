@@ -548,7 +548,7 @@ body.dash-open .topbar,body.dash-open .footer{display:none}
 .dash-app-head{max-width:880px;padding:20px clamp(16px,4vw,28px) 4px;display:block}
 .dash-brand-row{display:flex;gap:14px;align-items:flex-start}
 .dash-logo{flex:0 0 auto;width:64px;height:64px;border-radius:18px;overflow:hidden;box-shadow:0 10px 24px rgba(237,23,38,.25)}
-.dash-logo img{display:block;width:64px;height:64px}
+.dash-logo img{display:block;width:64px;height:64px;object-fit:cover}
 .dash-brand-text{flex:1;min-width:0}
 .dash-wordmark{margin:2px 0 0;line-height:1.02;font-size:1.02rem;letter-spacing:.08em;color:var(--navy)}
 .dash-wordmark strong{display:block;font-weight:950}
