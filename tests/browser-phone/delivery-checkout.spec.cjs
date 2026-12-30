@@ -68,7 +68,17 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   const product=page.locator('article.product').filter({hasText:productName});
   await expect(product).toContainText('R$ 25,00');
   await expect(page.locator('article.product').filter({hasText:'Produto esgotado QA'})).toHaveCount(0);
-  await product.getByRole('button',{name:'Adicionar item'}).click();
+  const add=product.getByRole('button',{name:'Adicionar item'});
+  await expect(add).toHaveText('+ Adicionar');
+  for(const width of [320,360,390,430,768,1366]){
+   await page.setViewportSize({width,height:844});
+   expect(await add.evaluate(el=>el.clientHeight>=44 && el.scrollWidth<=el.clientWidth &&
+     el.getBoundingClientRect().right<=el.closest('.product').getBoundingClientRect().right)).toBe(true);
+  }
+  await page.setViewportSize({width:393,height:852});
+  await add.click();
+  await expect(page.locator('#bag-feedback')).toContainText('Item adicionado');
+  await expect(page.locator('#cart-bar-count')).toHaveText('1 item');
   await product.getByRole('button',{name:'Aumentar '+productName}).click();
   await expect(page.locator('#cart-bar-count')).toHaveText('2 itens');
   await page.locator('#cart-bar').click();

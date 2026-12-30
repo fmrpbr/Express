@@ -1057,7 +1057,6 @@ body:has(#shop-dialog[open]) {overflow:hidden}
 #view-cliente .product-thumb {width:clamp(84px,24vw,124px);align-self:center;overflow:hidden;border-radius:18px}
 #view-cliente .item-placeholder,#checkout .cart-thumb:has(.item-icon) {display:grid;place-items:center;color:#b74713;background:linear-gradient(135deg,#fff4e8,#ffe4c6)!important}
 .item-icon {width:51%;height:51%;stroke-width:1.45}
-#view-cliente .add-btn[data-add] {background:#171719;color:white;min-width:44px;width:44px;height:44px;align-self:start;border-radius:50%;font:500 26px/1 system-ui;padding:0;border:none}
 #view-cliente .product-info .qty,#checkout .qty {background:#f4f4f6;border-radius:28px;padding:3px;gap:6px}
 #view-cliente .product-info .qty button,#checkout .qty button {border-radius:50%;border:0;width:36px;height:36px;min-width:36px}
 #view-cliente .product-price {font-size:17px;margin-bottom:8px}
@@ -1129,6 +1128,14 @@ body:has(#shop-dialog[open]) {overflow:hidden}
 #checkout .checkout-options summary {cursor:pointer}
 #checkout .cart-summary>div:last-child {font-size:1.1rem}
 #checkout #change-input[hidden] {display:none}
-#view-cliente .product:has(.add-btn[data-add]) {position:relative;min-height:128px}
-#view-cliente .product:has(.add-btn[data-add]) .product-thumb {margin:0 4px 16px 0}
-#view-cliente .product-info .add-btn[data-add] {position:absolute;bottom:10px;right:0;z-index:1;box-shadow:0 0 0 3px white,0 2px 8px #14141420}
+#view-cliente .product-info .add-btn:enabled {
+  align-self:flex-start;min-height:44px;max-width:100%;margin-top:3px;
+  border:0;border-radius:14px;background:#c73e00;color:white;
+  font:750 15px/1.25 system-ui;padding:10px 14px;overflow-wrap:anywhere;
+}
+#view-cliente .product-info .add-btn:enabled:hover {background:#a33100}
+#view-cliente .product-info .add-btn[data-add] span {font-size:20px;line-height:1;vertical-align:-1px}
+#view-cliente .product-info .add-btn:disabled {color:#414548;background:#e3e6e5}
+@media(prefers-reduced-motion:no-preference){
+  #view-cliente .product-info .qty {animation:delivery-enter .18s ease-out}
+}

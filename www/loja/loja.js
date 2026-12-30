@@ -125,11 +125,11 @@ function qtyControl(p) {
   if (!storeOpen) return `<button class="add-btn" disabled>${esc((mode === "real" || mode === "preview") ? window.LojaModo.acceptingLabel(realStore) : "Loja pausada")}</button>`;
   if (hasOptions(p)) {
     const q = productCartQty(p.id);
-    return `<button class="add-btn" data-build="${p.id}">${q ? `Montar outro (${q} na sacola)` : "Montar"}</button>`;
+    return `<button class="add-btn" data-build="${p.id}">${q ? `Personalizar (${q} na sacola)` : "Personalizar"}</button>`;
   }
   const line = cart.find((l) => String(l.productId) === String(p.id) && !l.options?.length);
   const q = line?.qty || 0;
-  if (q === 0) return `<button class="add-btn" data-add="${p.id}" aria-label="Adicionar item" title="Adicionar item">+</button>`;
+  if (q === 0) return `<button class="add-btn" data-add="${p.id}" aria-label="Adicionar item"><span aria-hidden="true">+</span> Adicionar</button>`;
   return `<span class="qty"><button data-dec="${p.id}" aria-label="Diminuir ${esc(p.name)}">−</button><strong>${q}</strong><button data-add="${p.id}" aria-label="Aumentar ${esc(p.name)}">+</button></span>`;
 }
 
@@ -682,6 +682,8 @@ function renderCartBar() {
   if (count > Number(bar.dataset.count || 0) && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     bar.animate?.([{opacity:.65},{opacity:1}], {duration:260});
   }
+  $("#bag-feedback").textContent = count > Number(bar.dataset.count || 0)
+    ? "Item adicionado. " + count + (count === 1 ? " item" : " itens") + " na sacola." : "";
   bar.dataset.count = count;
   bar.hidden = count === 0 || !$("#view-cliente").offsetParent;
   $("#cart-bar-count").textContent = count === 1 ? "1 item" : `${count} itens`;
