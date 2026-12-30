@@ -212,7 +212,9 @@
       if (current.native === "system") checkHealth();
     } else {
       native.hidden = true; wrap.hidden = false;
-      const tabs = current.tabs || [];
+      const tabs = (current.tabs || []).filter(([, src]) =>
+        me.admin || !/adminEmbed=(rates|offers|alerts|quotes|integrations)/.test(src)
+          && !src.includes("admin=atendimento"));
       $("#embed-tabs").innerHTML = tabs.map(([label, src], i) =>
         `<button type="button" data-src="${esc(src)}" class="${i === 0 ? "active" : ""}">${esc(label)}</button>`).join("");
       const frame = $("#embed");
