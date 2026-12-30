@@ -44,3 +44,18 @@ th{color:#5b6b82;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
 .side-foot{flex-direction:row;align-items:center;flex-wrap:wrap}.main{padding:14px}
 .topbar h1{font-size:23px}#embed{height:calc(100dvh - 230px);min-height:520px}}
 .embed-stage{position:relative}.embed-loading{position:absolute;inset:0;display:grid;place-items:center;color:#5b6b82;font-weight:700;background:#fff;z-index:2}.embed-loading[hidden]{display:none}#embed.loading{visibility:hidden}
+.sidebar,.topbar>div{min-width:0;overflow-wrap:anywhere}
+.topbar{flex-wrap:wrap}
+.main h2{font-size:18px;letter-spacing:-.02em}
+.tools{display:flex;flex-wrap:wrap;gap:10px}
+.tools input,.tools select{min-width:0;max-width:100%;padding:12px;border:1px solid #bac9da;border-radius:12px;background:white;color:#102641;font-size:16px}
+.tools input{flex:1 1 260px}
+.links article{background:white;border-radius:16px;border:1px solid #dce5ef;padding:14px;box-shadow:0 4px 12px #10264106}
+.links article:hover{border-color:#829ab4}
+.links article a{display:block;padding:0;border:none;line-height:1.45}
+.links article a:hover{text-decoration:underline}
+.links button,.shortcuts button{background:#edf4fc;color:#123e6a;font-weight:700;border:none;border-radius:10px;padding:11px 14px;margin:10px 5px 0 0}
+.links button:hover,.shortcuts button:hover{background:#dceafb}
+.shortcuts button:last-child{background:#fff0e6;color:#973509}
+#nav button.active,.login button{background:#b53d11}
+@media(max-width:820px){.app{grid-template-columns:minmax(0,1fr)}.links{grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))}}

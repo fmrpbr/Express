@@ -25,7 +25,7 @@
     { id: "cidades", label: "Cidades e tarifas", desc: "Cidades, gestores locais, propostas de tarifa, taxas e chuva.", embed: entregas("cities"), tabs: [["Cidades", entregas("cities")], ["Taxas e chuva", entregas("rates")], ["Ofertas", entregas("offers")], ["Alertas", entregas("alerts")], ["Cotações", entregas("quotes")], ["Express Rotas", entregas("express-routes")]] },
     { id: "integracoes", label: "Integrações", desc: "iFood/iHub e Anota.ai: vínculos das lojas.", embed: entregas("integrations"), adminOnly: true },
     { id: "clientes", label: "Clientes", desc: "Somente métricas agregadas — nenhum dado pessoal cruzando lojas.", native: "clients" },
-    { id: "links", label: "Conteúdo e links", desc: "Todas as páginas públicas e áreas da plataforma.", native: "links" },
+    { id: "links", label: "Hub de links", desc: "Localize, abra e copie endereços por público. Compartilhe os links de gestão apenas com pessoas autorizadas.", native: "links" },
     { id: "sistema", label: "Sistema e auditoria", desc: "Saúde das rotas e ações administrativas registradas.", native: "system" },
   ];
 
@@ -58,18 +58,22 @@
     try {
       const snap = await fb.get(queryFn ? queryFn(fb.ref(db, path)) : fb.ref(db, path));
       return snap.exists() ? snap.val() : null;
-    } catch { return null; }
+    } catch { return undefined; }
   };
   const entries = (obj) => Object.entries(obj || {}).map(([id, v]) => ({ id, ...(v || {}) }));
 
   async function loadData() {
+    const owner = me;
     const [stores, couriers, orders, events] = await Promise.all([
       read("profiles/stores"),
       read("profiles/couriers"),
       read("orders", (r) => fb.query(r, fb.orderByChild("created"), fb.limitToLast(1000))),
       me.admin ? read("adminEvents", (r) => fb.query(r, fb.orderByChild("at"), fb.limitToLast(50))) : null,
     ]);
+    if (!me || owner !== me) return;
     data = {
+      at: new Date().toLocaleTimeString("pt-BR"),
+      incomplete: [stores, couriers, orders].includes(undefined),
       stores: entries(stores), couriers: entries(couriers),
       orders: entries(orders), events: entries(events),
     };
@@ -81,7 +85,7 @@
   const todayKey = () => window.ExpressPayments.dayKey(Date.now());
 
   function attention() {
-    if (!data) return {};
+    if (!data || data.incomplete) return {};
     const pay = window.ExpressPayments.summary(data.orders);
     return {
       lojistas: pending(data.stores), motoboys: pending(data.couriers),
@@ -112,7 +116,12 @@
     const open = data.orders.filter((o) =>
       !["done", "cancelled", "cancelado", "route_done", "route_cancelled"].includes(o.status));
     const pay = window.ExpressPayments.summary(data.orders);
-    return `<div class="cards">
+    return `<div class="panel shortcuts"><h2>Express Delivery</h2>
+      ${me.admin ? '<button data-go="lojas">Revisar lojas e vendas</button><button data-go="planos">Conferir assinaturas</button><button data-go="suporte">Atendimento Delivery</button>' : 'Gestão restrita ao administrador.'}
+      <button data-go="links">Hub de links →</button></div>
+      <h2>Express Entregas</h2>
+      <p>Atualizado às ${data.at} · até 1.000 corridas recentes</p>
+      <div class="cards">
       ${card("Lojistas aguardando", pending(data.stores), `${data.stores.length} cadastrados · ${blocked(data.stores)} bloqueados`, "lojistas", pending(data.stores) > 0)}
       ${card("Motoboys aguardando", pending(data.couriers), `${data.couriers.length} cadastrados · ${blocked(data.couriers)} bloqueados`, "motoboys", pending(data.couriers) > 0)}
       ${card("Corridas hoje", ordersToday.length, `${open.length} em aberto agora`, "pedidos")}
@@ -156,21 +165,73 @@
     Aqui ficam apenas números agregados, sem nome, telefone ou endereço.</p></div>`;
   }
 
+  const groups = {
+    Clientes: [
+      ["Como comprar", "/delivery/"], ["Encontrar lojas", "/loja/vitrine/"],
+    ],
+    Lojistas: [
+      ["Serviços para lojas", "/cadastro/"], ["Cadastrar loja", "/entregas/?cadastro=lojista"],
+      ["Central do lojista", "/central/"], ["Painel Delivery", "/loja/"],
+      ["Equipe da loja", "/loja/equipe/"], ["Receber com Mercado Pago", "/lojista/"],
+      ["Solicitar motoboy", "/entregas/"],
+    ],
+    Motoboys: [
+      ["Como trabalhar", "/motoboys/"], ["Cadastrar motoboy", "/entregas/?cadastro=motoboy"],
+      ["Acessar corridas", "/entregas/"],
+    ],
+    Suporte: [
+      ["Ajuda", "/ajuda/"], ["Aplicativos", "/download/"], ["Termos de uso", "/termos/"],
+      ["Privacidade", "/privacidade/"], ["Suporte WhatsApp", "https://wa.me/5527997042327"],
+      ["Rastreio · use o link do pedido para acompanhar", "/rastreio/"],
+    ],
+  };
+  const normalize = value => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   function linksHtml() {
-    const site = "https://www.expressentregas.com.br";
-    const items = [
-      ["Painel do Administrador", "/admin/"], ["Central do lojista", "/central/"],
-      ["Express Entregas (lojista/motoboy)", "/entregas/"], ["Express Delivery (dashboard)", "/loja/"],
-      ["Vitrine de lojas", "/loja/vitrine/"], ["Cadastro lojistas e motoboys", "/cadastro/"],
-      ["Motoboys", "/motoboys/"], ["Delivery para clientes", "/delivery/"],
-      ["Baixar os aplicativos", "/download/"], ["Lojista · Mercado Pago", "/lojista/"],
-      ["Ajuda", "/ajuda/"], ["Rastreio", "/rastreio/"],
-      ["Termos", "/termos/"], ["Privacidade", "/privacidade/"],
-    ];
-    return `<div class="links">${items.map(([label, path]) =>
-      `<a href="${site}${path}" target="_blank" rel="noopener noreferrer">${esc(label)}<span>${site}${path}</span></a>`).join("")}
-      <a href="https://wa.me/5527997042327" target="_blank" rel="noopener noreferrer">Suporte WhatsApp<span>(27) 99704-2327</span></a></div>`;
+    const catalog = { ...groups, Gestão: SECTIONS.filter(s => me.admin || !s.adminOnly)
+      .map(s => [s.label, "/admin/#" + s.id]) };
+    return `<div class="tools">
+      <input type="search" id="find-link" aria-label="Buscar link" placeholder="Buscar por nome ou endereço">
+      <select id="audience" aria-label="Filtrar por público"><option value="">Todos os públicos</option>
+        ${Object.keys(catalog).map(g => `<option>${g}</option>`).join("")}</select>
+      </div><p role="status" id="link-status"></p>
+      ${Object.entries(catalog).map(([group, items]) => `
+        <section data-group="${group}"><h2>${group}${group === "Gestão" ? " · acesso restrito" : ""}</h2>
+          <div class="links">${items.map(([label,path]) => {
+            const url = new URL(path, location.origin).href;
+            return `<article><a target="_blank" rel="noopener noreferrer" href="${esc(url)}">${esc(label)} ↗<span>${esc(url)}</span></a>
+              <button type="button" data-copy aria-label="Copiar link de ${esc(label)}">Copiar link</button></article>`;
+          }).join("")}</div></section>`).join("")}`;
   }
+  $("#native").addEventListener("input", event => {
+    if (!event.target.matches("#find-link,#audience")) return;
+    const term = normalize($("#find-link").value.trim());
+    const audience = $("#audience").value;
+    let count = 0;
+    document.querySelectorAll("[data-group]").forEach(group => {
+      const before = count;
+      group.querySelectorAll("article").forEach(row => {
+        row.hidden = Boolean(audience && group.dataset.group !== audience) ||
+          !normalize(group.dataset.group + " " + row.querySelector("a").textContent).includes(term);
+        if (!row.hidden) count++;
+      });
+      group.hidden = count === before;
+    });
+    $("#link-status").textContent = count ? count + " link(s)" : "Nenhum resultado. Mude o público ou a busca.";
+  });
+  $("#native").addEventListener("click", async event => {
+    const button = event.target.closest("[data-copy]");
+    if (!button) return;
+    const status = $("#link-status");
+    const anchor = button.parentElement.querySelector("a");
+    try {
+      await navigator.clipboard.writeText(anchor.href);
+      status.textContent = "Link copiado";
+      button.textContent = "Copiado ✓";
+      setTimeout(() => { button.textContent = "Copiar link"; }, 2000);
+    } catch {
+      window.prompt("Copie o endereço", anchor.href);
+    }
+  });
 
   function systemHtml() {
     const events = (data?.events || []).slice().sort((a, b) => (b.at || 0) - (a.at || 0));
@@ -188,7 +249,7 @@
 
   async function checkHealth() {
     const el = $("#health"); if (!el) return;
-    const routes = ["/", "/entregas/", "/loja/", "/loja/vitrine/", "/cadastro/", "/motoboys/", "/download/", "/ajuda/"];
+    const routes = [...new Set(["/", "/admin/", ...Object.values(groups).flat().map(([,path]) => path).filter(path => path.startsWith("/"))])];
     const results = await Promise.all(routes.map(async (r) => {
       try { const res = await fetch(r, { method: "HEAD" }); return `${r} ${res.status}`; }
       catch { return `${r} sem resposta`; }
@@ -208,7 +269,9 @@
     const native = $("#native"), wrap = $("#embed-wrap");
     if (current.native) {
       wrap.hidden = true; native.hidden = false;
-      native.innerHTML = NATIVE[current.native]();
+      native.innerHTML = data?.incomplete && ["overview","clients","payments"].includes(current.native)
+        ? '<div class="panel" role="alert">Dados incompletos. Confira a conexão e as permissões e use Atualizar.</div><div class="shortcuts"><button data-go="links">Hub de links</button></div>'
+        : NATIVE[current.native]();
       if (current.native === "system") checkHealth();
     } else {
       native.hidden = true; wrap.hidden = false;
@@ -217,7 +280,7 @@
           && !src.includes("admin=atendimento"));
       $("#embed-tabs").innerHTML = tabs.map(([label, src], i) =>
         `<button type="button" data-src="${esc(src)}" class="${i === 0 ? "active" : ""}">${esc(label)}</button>`).join("");
-      showEmbed(current.embed);
+      showEmbed(tabs[0]?.[1] || current.embed);
     }
   }
 
@@ -254,7 +317,7 @@
   });
   $("#refresh").addEventListener("click", async () => {
     $("#feedback").textContent = "";
-    await loadData(); render();
+    await loadData(); if (!me) return; render();
     if (!$("#embed-wrap").hidden && $("#embed").dataset.src) showEmbed($("#embed").dataset.src, true);
   });
   $("#sign-out").addEventListener("click", async () => {
@@ -273,7 +336,18 @@
     }
   });
 
+  let session = 0;
+  addEventListener("hashchange", () => {
+    section = location.hash.slice(1);
+    if (me) render();
+  });
   fb.onAuthStateChanged(auth, async (user) => {
+    const currentSession = ++session;
+    me = null; data = null;
+    $("#app").hidden = true;
+    $("#native").replaceChildren();
+    $("#embed").removeAttribute("src");
+    delete $("#embed").dataset.src;
     if (!user) {
       me = null; data = null;
       $("#app").hidden = true; $("#gate").hidden = false;
@@ -284,6 +358,7 @@
       fb.getIdTokenResult(user).catch(() => null),
       read(`cityManagers/${user.uid}`),
     ]);
+    if (session !== currentSession) return;
     const admin = token?.claims?.admin === true;
     const manager = Boolean(managed && Object.values(managed).some((v) => v === true));
     if (!admin && !manager) {
@@ -297,6 +372,6 @@
     $("#gate").hidden = true; $("#app").hidden = false;
     render();
     await loadData();
-    if (me?.user.uid === user.uid) render();
+    if (currentSession === session && me && ["visao","clientes","pagamentos","sistema"].includes(section)) render();
   });
 })();

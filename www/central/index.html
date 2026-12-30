@@ -65,18 +65,24 @@
   footer{margin-top:26px;color:#465568;font-size:13px;line-height:1.6}
   footer a{color:#9f3609;font-weight:700}
 </style>
+<link rel="stylesheet" href="../portal.css?v=1">
 </head>
-<body>
+<body class="portal">
 <main class="wrap">
   <div class="brand">
     <img src="../icons/parceiros-192.png" alt="" width="48" height="48">
     <h1>Central do <span>lojista</span></h1>
   </div>
-  <p class="sub">Uma conta só para os dois serviços: <strong>Express Entregas</strong> para pedir motoboy e <strong>Express Delivery</strong> para os pedidos da sua loja. Entre uma vez e escolha a área.</p>
+  <p class="sub">Gerencie pedidos no <strong>Express Delivery</strong> e solicite motoboys no <strong>Express Entregas</strong> com a mesma conta.</p>
 
   <p id="central-loading" role="status">Verificando sua conta…</p>
 
   <section class="card" id="central-login" hidden aria-label="Entrar na conta Express">
+    <nav class="role-nav" aria-label="Escolha seu perfil">
+      <a href="../central/" aria-current="page">Lojista<small>Gerir loja</small></a>
+      <a href="../loja/vitrine/">Cliente<small>Ver lojas</small></a>
+      <a href="../motoboys/">Motoboy<small>Ver como entrar</small></a>
+    </nav>
     <form id="central-login-form" novalidate>
       <div class="field">
         <label for="central-email">E-mail</label>
@@ -105,7 +111,8 @@
       <button type="button" class="btn soft" id="central-recovery-back">Voltar para entrar</button>
     </section>
 
-    <p class="sub" style="margin:16px 0 0">Ainda não tem conta? <a href="../entregas/?cadastro=lojista">Cadastrar minha loja</a> · <a href="../motoboys/">Sou motoboy</a> · É cliente? <a href="../loja/vitrine/">Ver as lojas</a></p>
+    <p class="sub" style="margin:16px 0 0"><a href="../entregas/?cadastro=lojista">Cadastrar minha loja</a></p>
+    <nav class="access" aria-label="Informações"><a href="../cadastro/">Serviços para lojas</a><a href="../download/">Aplicativos</a><a href="../ajuda/">Ajuda</a></nav>
   </section>
 
   <section id="central-areas" hidden aria-label="Suas áreas">
