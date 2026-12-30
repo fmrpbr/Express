@@ -82,6 +82,7 @@ let lastQuote = null; // { key, quote }
 let quoteTimer = null;
 let quotePendingKey = "";
 let cardBrickController = null;
+let merchantPreview = false; // prévia isolada do lojista (sem sair para a vitrine)
 let mercadoPagoSdkPromise = null;
 
 
@@ -2004,12 +2005,32 @@ const awaitingCount = () => (dash?.orders || []).filter(needsAttentionOrder).len
 /* Botão de retorno ao dashboard: só conta real logada, sem slug público.
  * Na visão do cliente ele fica visível no topo; o contador mostra pedidos
  * aguardando confirmação, atualizados pela verificação periódica. */
+/* Prévia isolada (Fabio, 2026-12-29): lojista logado em "Ver como
+ * cliente" rola o cardápio, mas não navega para Início/Lojas/Pedidos/
+ * Perfil nem para links externos da vitrine. A única saída é o botão
+ * fixo "Voltar ao dashboard". Loja pública (?loja=) e demonstração
+ * não entram neste modo. */
+function syncMerchantPreview(merchantView) {
+  const merchant = merchantView ?? !$("#view-lojista")?.hidden;
+  merchantPreview = !merchant && dash?.mode === "real" &&
+    !Modo.slugFromUrl(location.search, location.pathname);
+  document.body.classList.toggle("merchant-preview", merchantPreview);
+  const bar = $("#merchant-preview-bar");
+  if (bar) bar.hidden = !merchantPreview;
+  for (const el of document.querySelectorAll(
+    ".customer-nav, .customer-links, #view-switch, .topbar .brand")) {
+    el.toggleAttribute("inert", merchantPreview);
+    if (merchantPreview) el.setAttribute("aria-hidden", "true");
+    else el.removeAttribute("aria-hidden");
+  }
+  return merchantPreview;
+}
 function renderDashboardStoreButton() {
   const btn = $("#dashboard-store-btn");
   if (!btn) return;
   const logged = dash?.mode === "real" &&
     !Modo.slugFromUrl(location.search, location.pathname);
-  btn.hidden = !logged;
+  btn.hidden = !logged || merchantPreview;
   const count = logged ? awaitingCount() : 0;
   const badge = $("#dashboard-store-count");
   if (badge) {
@@ -4412,7 +4433,7 @@ function renderDashboard() {
   if (!visible.includes(dash.section)) {
     dash.section = dash.adminOnly ? "aprovacoes" : "pedidos";
   }
-  renderDashHeader(); renderDashAuth(); renderDashAlert(); renderDashExpressLink(); renderDashNav(); renderDashboardStoreButton();
+  renderDashHeader(); renderDashAuth(); renderDashAlert(); renderDashExpressLink(); renderDashNav(); syncMerchantPreview(); renderDashboardStoreButton();
   DASH_SECTIONS.forEach(([name]) => {
     dashPanel(name).hidden = name !== dash.section || !visible.includes(name);
     if (visible.includes(name)) renderSection(name);
@@ -6234,6 +6255,7 @@ function syncCustomerPreview() {
   // identificada para a demonstração quando o serviço está fora do ar.
   const publicDemoFallback = Boolean(publicSlug && shopDemoChosen &&
     dash.mode === "demo");
+  syncMerchantPreview();
   if (publicSlug && !publicDemoFallback) return;
   const kind = publicDemoFallback ? "demo" : Modo.customerPreviewKind({
     dashMode: dash.mode, demoChosen: shopDemoChosen,
@@ -6810,6 +6832,7 @@ function setView(merchant) {
   $("#tab-cliente").setAttribute("aria-pressed", String(!merchant));
   $("#tab-lojista").setAttribute("aria-pressed", String(merchant));
   $("#cart-bar").hidden = merchant || cartTotals().count === 0;
+  syncMerchantPreview(merchant);
   renderDashboardStoreButton();
   window.scrollTo({ top: 0 });
   if (merchant && dash?.mode === "real") refreshRealData();
@@ -6820,6 +6843,19 @@ $("#dashboard-store-btn")?.addEventListener("click", () => {
   setView(true);
   if (dash?.mode === "real" && !dash.adminOnly) setDashSection("pedidos");
 });
+$("#merchant-preview-back")?.addEventListener("click", () => {
+  closeSheet();
+  setView(true);
+  if (dash?.mode === "real" && !dash.adminOnly) setDashSection("pedidos");
+});
+document.addEventListener("click", (event) => {
+  if (!merchantPreview) return;
+  const anchor = event.target.closest?.("a[href]");
+  if (!anchor) return;
+  event.preventDefault();
+  event.stopPropagation();
+  toast("Prévia isolada: use Voltar ao dashboard para sair.");
+}, true);
 $("#search").addEventListener("input", renderCatalog);
 /* Cadastro rápido (Fabio, 2026-12-26): sem registro, Continuar na
  * sacola abre nome/celular/endereço (só entrega) + termos com um
