@@ -24,8 +24,8 @@
   const btn = (action, title, id = '', primary = false) => '<button type="button" class="btn ' +
     (primary ? 'primary' : 'secondary') + '" data-express-route-action="' + html(action) + '" data-route-id="' + html(id) + '">' + html(title) + '</button>';
   const tutorial = slug => '<a class="store-text-button" href="' +
-    (window.Capacitor?.isNativePlatform?.() ? 'https://www.expressentregas.com.br/' : './') +
-    'ajuda/lojista/' + slug + '/" target="_blank" rel="noopener">Como funciona</a>';
+    (window.Capacitor?.isNativePlatform?.() ? 'https://www.expressentregas.com.br/ajuda/' : '../ajuda/') +
+    '" target="_blank" rel="noopener">Como funciona</a>';
   const text = (name, title, required = true, value = '', type = 'text', extra = '') => '<label>' + html(title) +
     '<input data-preserve-case name="' + name + '" type="' + type + '" value="' + html(value) + '" ' + (required ? 'required ' : '') + extra + '></label>';
   const memo = (name, title, value = '', max = 400) => '<label>' + html(title) +
@@ -135,7 +135,7 @@
   }
 
   function inviteDialog(token) {
-    const url = new URL('https://www.expressentregas.com.br/?cadastro=lojista');
+    const url = new URL('https://www.expressentregas.com.br/entregas/?cadastro=lojista');
     url.hash = 'express-invite=' + token;
     const dialog = showDialog('Convite para a empresa', '<p>Compartilhe este convite somente com a empresa que confirmou o interesse.</p>' +
       '<input readonly class="express-routes-invite" aria-label="Link do convite"><button type="button" class="btn secondary" data-copy-invite>Copiar convite</button>');

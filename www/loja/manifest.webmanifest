@@ -1,14 +1,32 @@
 {
-  "id": "./",
+  "id": "./vitrine/",
   "name": "Express Delivery",
   "short_name": "Delivery",
+  "description": "Peça das lojas de Aracruz e acompanhe seu pedido.",
   "lang": "pt-BR",
   "start_url": "./vitrine/",
   "scope": "./",
   "display": "standalone",
-  "theme_color": "#e74802",
-  "background_color": "#fbf8f6",
+  "theme_color": "#e87b15",
+  "background_color": "#fff3e8",
   "icons": [
-    {"src": "./express-delivery-logo.svg", "sizes": "any", "type": "image/svg+xml"}
+    {
+      "src": "./icons/delivery-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/delivery-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/delivery-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }

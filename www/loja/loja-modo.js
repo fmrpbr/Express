@@ -81,8 +81,8 @@
    * Mercado Pago. Débito/maquininha/Pix manual só em pedido antigo. */
   const PAYMENT_METHOD_IDS = ["cash", "pix", "credit", "debito"];
   const PAYMENT_LABELS = {
-    pix: "Pix automático", credit: "Cartão de crédito online",
-    debito: "Débito online Mercado Pago", cash: "Dinheiro", debit: "Cartão de débito na maquininha",
+    pix: "Pix", credit: "Cartão de crédito",
+    debito: "Cartão de débito", cash: "Dinheiro", debit: "Cartão de débito na maquininha",
   };
   const paymentLabel = (method) => PAYMENT_LABELS[method] || String(method || "");
   function normalizePickup(cfg) {
@@ -130,6 +130,7 @@
     (Number(method?.installmentFeePercentBps) || 0) *
       Math.max(0, (Number(installments) || 1) - 1);
   function paymentFeeText(method, moneyFn, installments = 1) {
+    if (method?.method === "pix" && method.provider === "manual") return "Pix com conferência manual";
     if (method?.method === "cash") {
       return "sem taxa de processamento · pagar em dinheiro na entrega ou retirada";
     }
@@ -157,7 +158,7 @@
         .filter((m) => PAYMENT_METHOD_IDS.includes(m?.method) && m.enabled !== false)
         .map((m) => ({
           method: m.method,
-          label: m.label || paymentLabel(m.method),
+          label: paymentLabel(m.method),
           enabled: true, automatic: m.method !== "cash" && m.provider !== "manual",
           provider: m.method === "cash" ? null : m.provider || "mercadopago", version:m.version || "",
           onDelivery: m.method === "cash",
@@ -184,7 +185,7 @@
   }
   /* Prévia igual ao servidor: repasse usa gross-up do percentual. */
   function paymentFeePreviewCents(method, baseCents, installments = 1) {
-    if (!method || method.method === "cash" ||
+    if (!method || method.method === "cash" || (method.method === "pix" && method.provider === "manual") ||
         method.feePayer === "store") return 0;
     const base = Math.max(0, Math.round(Number(baseCents) || 0));
     const rateBps = processingRateBps(method, installments);
@@ -197,7 +198,7 @@
     const parts = [];
     for (const m of enabledPaymentMethods(store)) {
       const short = m.method === "cash" ? "Dinheiro"
-        : m.method === "pix" ? (m.provider === "manual" ? "Pix direto" : "Pix automático") : m.method==="debito" ? "Débito online" : "Cartão online";
+        : m.method === "pix" ? "Pix" : m.method==="debito" ? "Cartão de débito" : "Cartão de crédito";
       if (!parts.includes(short)) parts.push(short);
     }
     return parts.join(" · ");
@@ -211,9 +212,9 @@
       ? raw.method : "pix";
     return {
       method,
-      label: raw.label || (method === "credit" &&
-          raw.provider !== "mercadopago"
-        ? "Cartão de crédito na maquininha" : paymentLabel(method)),
+      label: method === "credit" && raw.provider !== "mercadopago" &&
+          !/online/i.test(String(raw.label || ""))
+        ? "Cartão de crédito na maquininha" : paymentLabel(method),
       provider: raw.provider || "",
       automatic: raw.automatic === true || raw.provider === "mercadopago",
       installments: Math.max(1, Math.round(Number(raw.installments) || 1)),
@@ -311,7 +312,7 @@
       if (config[method].enabled) enabledCount += 1;
     }
     if (!enabledCount) {
-      return { error: "Ative Dinheiro, Pix automático ou cartão de crédito online." };
+      return { error: "Ative Dinheiro, Pix ou cartão de crédito." };
     }
     return { input: config };
   }

@@ -3,16 +3,29 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#e74802">
+<meta name="theme-color" content="#e87b15">
 <title>Express Delivery — sua loja, seu cliente, seu pagamento</title>
-<link rel="manifest" href="./manifest.webmanifest">
+<link rel="manifest" href="../parceiros.webmanifest">
 <script defer src="./pwa.js"></script>
-<meta name="description" content="Express Delivery: sua loja, seu cliente, seu pagamento. Entrega pela Express Entregas ou retirada no local.">
-<link rel="icon" type="image/svg+xml" href="./express-delivery-logo.svg">
+<meta name="description" content="Peça das lojas de Aracruz ou gerencie a sua: pedidos, Pix e cartão direto para a loja e entrega com motoboy Express.">
+<meta property="og:type" content="website"><meta property="og:locale" content="pt_BR">
+<meta property="og:title" content="Express Delivery — Lojas de Aracruz na palma da mão 🛍️">
+<meta property="og:description" content="Peça das lojas de Aracruz ou gerencie a sua: pedidos, Pix e cartão direto para a loja e entrega com motoboy Express.">
+<meta property="og:url" content="https://www.expressentregas.com.br/loja/">
+<meta property="og:image" content="https://www.expressentregas.com.br/icons/parceiros-512.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Express Delivery — Lojas de Aracruz na palma da mão 🛍️">
+<meta name="twitter:description" content="Peça das lojas de Aracruz ou gerencie a sua: pedidos, Pix e cartão direto para a loja e entrega com motoboy Express.">
+<meta name="twitter:image" content="https://www.expressentregas.com.br/icons/parceiros-512.png">
+<link rel="icon" href="../icons/parceiros-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../icons/parceiros-180.png">
+<meta name="apple-mobile-web-app-title" content="Parceiros">
 <link rel="stylesheet" href="../login.css">
-<link rel="stylesheet" href="./loja.css?v=experience-3.0-alpha3">
+<link rel="stylesheet" href="./loja.css?v=experience-3.0-alpha3-logo-loja1">
 <link rel="stylesheet" href="./mesas.css?v=37">
-<link rel="stylesheet" href="./experience.css?v=18-pedidos-grade-quadro-filas33-compact331-planos35-v36">
+<link rel="stylesheet" href="./experience.css?v=19-topo-compacto-planos35-v36-links1-admin2-conta-motoboy-previa-isolada">
+<style>body.admin-embed .topbar,body.admin-embed #dash-nav,body.admin-embed .merchant-menu-open,body.admin-embed .merchant-head{display:none!important}body.admin-embed .dash-wrap{max-width:none!important}html.admin-embed-pending:not(.admin-embed-ready) body{visibility:hidden}html.admin-embed-pending:not(.admin-embed-ready)::before{content:"Carregando área…";position:fixed;inset:0;display:grid;place-items:center;font:700 16px system-ui;color:#5b6b82;background:#fff;z-index:9999}</style>
+<script>if(new URLSearchParams(location.search).get("adminEmbed")==="1")document.documentElement.classList.add("admin-embed-pending");</script>
 </head>
 <body>
 <div class="demo-banner" id="demo-banner" role="note" hidden>Demonstração · Dados de exemplo. Nada será salvo.</div>
@@ -27,13 +40,12 @@
   <div class="login-layout">
     <aside class="login-visual" aria-label="Express Delivery">
       <h1 class="login-wordmark">Express <span>Delivery</span></h1>
-      <small>3.0 Experience</small>
       <a href="vitrine/" class="back-stores">‹ Ver lojas</a>
     </aside>
     <div class="login-card">
       <div class="login-panel">
         <div class="login-heading" id="shop-login-heading">
-          <img class="login-mark" src="./express-delivery-logo.svg" width="47" height="47" alt="">
+          <img class="login-mark" src="../icons/parceiros-192.png" width="47" height="47" alt="">
           <div>
             <h2>Entre na sua conta</h2>
             <p>Use o e-mail da sua conta Express — a mesma do Entregas. Lojista e administrador entram pela mesma tela.</p>
@@ -109,8 +121,8 @@
 
 <header class="topbar">
   <a class="brand" href="vitrine/" aria-label="Express Delivery — ver todas as lojas">
-    <span class="brand-mark" aria-hidden="true"><img src="./express-delivery-logo.svg" alt="" width="40" height="40"></span>
-    <span class="brand-text"><strong aria-label="EXPRESS DELIVERY">Express Delivery</strong><small>3.0 Experience</small></span>
+    <span class="brand-mark" aria-hidden="true"><img src="./icons/delivery-192.png" alt="" width="40" height="40"></span>
+    <span class="brand-text"><strong aria-label="EXPRESS DELIVERY">Express Delivery</strong></span>
   </a>
   <div class="topbar-actions">
     <div class="customer-links">
@@ -190,7 +202,7 @@
     <h2>Como funciona</h2>
     <ol>
       <li><strong>Monte o pedido</strong><span>Escolha os itens e entrega ou retirada no local (quando a loja oferece).</span></li>
-      <li><strong>Pague para a loja</strong><span>Dinheiro na entrega/retirada, ou Pix/cartão pelo Mercado Pago da loja. Taxa de processamento, se houver, aparece antes de fechar.</span></li>
+      <li><strong>Pague para a loja</strong><span>Dinheiro na entrega/retirada, Pix ou cartão de crédito, conforme a configuração da loja. Taxa de processamento, se houver, aparece antes de fechar.</span></li>
       <li><strong>Acompanhe</strong><span>A loja confirma e prepara; o motoboy Express leva até você ou você retira no local.</span></li>
     </ol>
     <p class="how-note" id="how-note">Você compra direto da loja. A Express cuida da entrega. Participação gratuita durante a fase de testes em Aracruz.</p>
@@ -424,7 +436,7 @@
   </div>
 
   <div id="step-card" hidden>
-    <p class="pix-intro">Pague com cartão direto para <strong id="card-receiver">a loja</strong>, pelo formulário seguro do Mercado Pago.</p>
+    <p class="pix-intro">Pague com cartão de crédito direto para <strong id="card-receiver">a loja</strong>, pelo formulário seguro do Mercado Pago.</p>
     <p class="pix-value">Valor exato: <strong id="card-amount">R$ 0,00</strong> <span id="card-installments"></span></p>
     <p class="fine" id="card-fee"></p>
     <div id="card-payment-brick"></div>
@@ -501,12 +513,12 @@
 <main id="view-lojista" hidden>
   <section class="merchant-head dash-app-head">
     <div class="dash-brand-row">
-      <span class="dash-logo" aria-hidden="true"><img src="./express-delivery-logo.svg" alt="" width="64" height="64"></span>
+      <span class="dash-logo" aria-hidden="true"><img src="../icons/parceiros-192.png" alt="" width="64" height="64"></span>
       <button type="button" class="merchant-menu-open" data-action="merchant-links" aria-label="Abrir menu do lojista" aria-haspopup="dialog" aria-controls="merchant-links" hidden>
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
       </button>
       <div class="dash-brand-text">
-        <p class="dash-wordmark"><strong>Express Delivery</strong><span>3.0 Experience</span></p>
+        <p class="dash-wordmark"><strong>Express Delivery</strong></p>
         <h1 id="dash-title">Sua loja</h1>
         <p class="dash-store-meta">
           <span class="dash-city"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>Aracruz</span>
@@ -569,6 +581,10 @@
   <p>Participação gratuita durante a fase de testes. Quem vende e recebe é a loja; a Express organiza a entrega quando você escolhe entrega.</p>
 </footer>
 
+<div id="merchant-preview-bar" class="merchant-preview-bar" role="region" aria-label="Prévia da loja como cliente" hidden>
+  <span class="merchant-preview-copy"><strong>Prévia da sua loja</strong><small>Você está vendo como cliente. A navegação da vitrine está bloqueada aqui.</small></span>
+  <button id="merchant-preview-back" type="button">Voltar ao dashboard</button>
+</div>
 <nav class="customer-nav" aria-label="Navegação da Express Delivery">
   <a href="vitrine/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 11 8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1Z"/></svg><span>Início</span></a>
   <a href="vitrine/?aba=lojas" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Lojas</span></a>
@@ -582,10 +598,11 @@
      para a demonstração identificada (ver loja.js). -->
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
-<script src="./loja-modo.js?v=marketing-journey-help-1-pay340-v36-bag38"></script>
+<script src="./loja-modo.js?v=marketing-journey-help-1-pay340-v36-bag38-nomes1-unificado1"></script>
 <script src="./qr.js?v=20261225-checkout-essencial"></script>
 <script src="./avaliacao.js?v=20261225-checkout-essencial"></script>
-<script src="./central.js?v=4-pedidos-grade-quadro-filas33-comercial-v42"></script>
+<script src="../payments.js?v=conta-motoboy1"></script>
+<script src="./central.js?v=4-pedidos-grade-quadro-filas33-comercial-v42-conta-motoboy"></script>
 <script src="./equipe/gestao.js?v=1"></script>
 <script src="./financeiro.js?v=2-conferencia33"></script>
 <script src="./estoque.js?v=1"></script>
@@ -596,8 +613,8 @@
 <script src="./qrcode.js?v=1.4.4"></script>
 <script src="./mesas.js?v=37"></script>
 <script src="./assistente-local.js?v=39"></script>
-<script src="./loja.js?v=marketing-admin-ops-push-alertas-journey-help-pedidos-grade-quadro-1-priv32-filas33-comercial-monitor-compact331-pay340-v37-bag38-v39-v42"></script>
-<script src="./chat-loja.js?v=marketing-1-pay340"></script>
-<script src="./chat-loja-ui.js?v=dinheiro-mp-cartao-1-pay340"></script>
+<script src="./loja.js?v=marketing-admin-ops-push-alertas-journey-help-pedidos-grade-quadro-1-priv32-filas33-comercial-monitor-compact331-pay340-v37-bag38-v39-v42-nomes1-auth1-links1-admin2-logo-loja1-conta-motoboy1-previa-isolada1-paineis2"></script>
+<script src="./chat-loja.js?v=marketing-1-pay340-nomes1"></script>
+<script src="./chat-loja-ui.js?v=dinheiro-mp-cartao-1-pay340-nomes1"></script>
 </body>
 </html>

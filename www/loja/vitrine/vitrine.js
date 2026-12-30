@@ -83,9 +83,11 @@ function paymentSummary(st) {
   const methods = Array.isArray(st.paymentMethods) ? st.paymentMethods : [];
   const parts = [];
   for (const m of methods) {
+    if (m.enabled === false) continue;
     const short = m.method === "cash" ? "Dinheiro"
-      : m.method === "pix" ? "Pix automático"
-      : m.method === "credit" ? "Cartão online" : "";
+      : m.method === "pix" ? "Pix"
+      : m.method === "credit" ? "Cartão de crédito"
+      : m.method === "debito" ? "Cartão de débito" : "";
     if (short && !parts.includes(short)) parts.push(short);
   }
   return parts.join(" · ");
@@ -704,7 +706,7 @@ function orderCard({ slug, storeName, order, phone }) {
     <p><span class="status">${esc(order.code)}</span>${order.at || order.createdAt ? ` · ${esc(fmtDate(order.at || order.createdAt))}` : ""}${order.totalCents != null ? ` · ${brl(order.totalCents)}` : ""}</p>
     ${items ? `<p class="repeat-items">${esc(items)}</p>` : ""}
     ${order.fulfillment === "pickup" ? `<p><span class="pickup-badge">Retirada no local</span></p>` : ""}
-    ${order.payment?.label ? `<p class="muted">Pagamento: ${esc(order.payment.label)}</p>` : ""}
+    ${order.payment?.method || order.payment?.label ? `<p class="muted">Pagamento: ${esc({cash:"Dinheiro",pix:"Pix",credit:"Cartão de crédito",debito:"Cartão de débito",debit:"Cartão de débito"}[order.payment.method] || String(order.payment.label).replace("Pix automático","Pix").replace("Cartão online","Cartão de crédito").replace("Cartão de crédito online","Cartão de crédito"))}</p>` : ""}
     <div class="order-status"></div>
     <div class="order-review" hidden></div>
     <div class="btn-row">

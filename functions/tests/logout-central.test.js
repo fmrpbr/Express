@@ -12,7 +12,7 @@ test('logout do Express Entregas na web volta para a Central', () => {
 
 test('login explícito de lojista/admin/gestor cai na Central; motoboy fica', () => {
   assert.match(painel, /explicitWebLogin && !isNativeApp\(\) && role !== "courier"/);
-  assert.match(painel, /explicitWebLogin = true;\s*\n\s*await signInWithEmailAndPassword/);
+  assert.match(painel, /explicitWebLogin = true;\s*\n\s*await authReady;\s*\n\s*await signInWithEmailAndPassword/);
 });
 
 test('logout do Delivery volta para a Central, nunca para a demo', () => {

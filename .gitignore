@@ -4,6 +4,8 @@ node_modules/
 android/
 assets/
 www/icons/
+www/loja/icons/
+icons/launcher/foreground-512.png
 www/vendor/firebase.bundle.js
 www/payments.js
 www/tariffs.js
@@ -50,3 +52,7 @@ functions-ihub/.env*
 *.pfx
 service-account*.json
 *-service-account.json
+
+# Saídas de scripts/prepare-web.mjs
+www/simulacao.html
+www/web-notification-sound.js

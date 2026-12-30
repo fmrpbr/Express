@@ -5,14 +5,25 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#ed1726">
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="icon" href="./icons/icon-192.png" type="image/png">
-<link rel="apple-touch-icon" href="./icons/icon-192.png">
+<link rel="icon" href="./icons/motoboy-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="./icons/motoboy-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="./icons/motoboy-180.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Express">
+<meta name="apple-mobile-web-app-title" content="Motoboy">
 <meta name="application-name" content="Express">
 <title>Express Entregas</title>
+<meta name="description" content="Corridas em Aracruz com destino e valor antes de aceitar, rastreio e conta por dia. Nos testes, sem mensalidade e sem taxa de entrada: receba direto da loja, no mesmo dia.">
+<meta property="og:type" content="website"><meta property="og:locale" content="pt_BR">
+<meta property="og:title" content="Express Motoboy — Veja o valor, aceite e receba direto 🏍️">
+<meta property="og:description" content="Corridas em Aracruz com destino e valor antes de aceitar, rastreio e conta por dia. Nos testes, sem mensalidade e sem taxa de entrada: receba direto da loja, no mesmo dia.">
+<meta property="og:url" content="https://www.expressentregas.com.br/entregas/">
+<meta property="og:image" content="https://www.expressentregas.com.br/icons/motoboy-512.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Express Motoboy — Veja o valor, aceite e receba direto 🏍️">
+<meta name="twitter:description" content="Corridas em Aracruz com destino e valor antes de aceitar, rastreio e conta por dia. Nos testes, sem mensalidade e sem taxa de entrada: receba direto da loja, no mesmo dia.">
+<meta name="twitter:image" content="https://www.expressentregas.com.br/icons/motoboy-512.png">
 <link rel="stylesheet" href="./express-install.css">
 <link rel="stylesheet" href="./legal.css">
 <script defer src="./express-install.js"></script>
@@ -359,6 +370,8 @@
 <link rel="stylesheet" href="./ihub.css">
 <link rel="stylesheet" href="./courier-workspace.css">
 <link rel="stylesheet" href="./admin-workspace.css">
+<style>body.admin-embed .side,body.admin-embed .map-hero{display:none!important}body.admin-embed .app{max-width:none!important;width:100%}body.admin-embed .main{padding-bottom:0!important}body.admin-embed .content{max-width:none!important}body.admin-embed .content .head h1,body.admin-embed .content .head p{display:none!important}html.admin-embed-pending:not(.admin-embed-ready) body{visibility:hidden}html.admin-embed-pending:not(.admin-embed-ready)::before{content:"Carregando área…";position:fixed;inset:0;display:grid;place-items:center;font:700 16px system-ui;color:#5b6b82;background:#fff;z-index:9999}</style>
+<script>if(new URLSearchParams(location.search).has("adminEmbed"))document.documentElement.classList.add("admin-embed-pending");addEventListener("DOMContentLoaded",()=>{if(document.documentElement.classList.contains("admin-embed-pending"))document.body.classList.add("admin-embed")});</script>
 <link rel="stylesheet" href="./support.css">
 <link rel="stylesheet" href="./express-routes.css">
 </head>
@@ -570,7 +583,7 @@
 
 <!-- Tela de Login -->
 <section id="session-screen" class="session-screen">
-  <img src="./icons/icon-192.png" width="54" height="54" alt="Express Entregas">
+  <img src="./icons/motoboy-192.png" width="54" height="54" alt="Express Entregas">
   <p id="session-message" role="status">Abrindo o Express…</p>
   <button type="button" id="session-retry" class="btn secondary" hidden>Tentar novamente</button>
 </section>
@@ -583,7 +596,7 @@
   <div class="login-card">
     <div class="login-panel">
     <div class="login-heading">
-      <img class="login-mark" src="./login-logo-cinza.png" width="47" height="47" alt="">
+      <img class="login-mark" src="./icons/motoboy-192.png" width="47" height="47" alt="">
       <div>
         <h2 id="login-heading">Entre na sua conta</h2>
         <p id="login-description">Use o e-mail da sua conta Express.</p>
@@ -691,7 +704,7 @@
       <details id="login-help">
         <summary><span class="login-tile-icon login-headset-icon" aria-hidden="true"></span>Ajuda e Suporte</summary>
         <div class="login-help-options">
-          <a class="login-link" href="https://www.expressentregas.com.br/ajuda/lojista/cadastro-acesso/">Ajuda para acessar a conta</a>
+          <a class="login-link" href="https://www.expressentregas.com.br/ajuda/">Ajuda para acessar a conta</a>
           <button type="button" class="login-link" data-action="open-first-password">Definir minha primeira senha</button>
           <button type="button" class="login-link" id="admin-entry-button" data-admin-login>Acesso administrativo</button>
           <label class="appearance-control">Aparência
@@ -908,7 +921,7 @@
   <aside class="side">
     <div class="store-side-inner">
     <div class="brand">
-      <div class="logo"><img src="./icons/icon-192.png" alt=""></div>
+      <div class="logo"><img src="./icons/motoboy-192.png" alt=""></div>
       <div><b>Express Entregas</b><small>Lojista ↔ Motoboy</small></div>
     </div>
     <div>
@@ -985,7 +998,7 @@
     <main id="content" class="content"></main>
   </div>
   <main id="account-status" class="account-status" aria-labelledby="account-status-title" hidden>
-    <header class="account-status-brand"><img src="./icons/icon-192.png" width="42" height="42" alt=""><span>Express Entregas</span></header>
+    <header class="account-status-brand"><img src="./icons/motoboy-192.png" width="42" height="42" alt=""><span>Express Entregas</span></header>
     <div class="account-status-content">
       <div aria-live="polite" aria-atomic="true">
         <p id="account-status-label" class="account-status-label"></p>
@@ -1099,7 +1112,7 @@
   const simulationMode = window.ExpressSimulation === true;
   document.querySelectorAll("[data-app-version]").forEach(el=>el.textContent="Versão 2.2 Beta");
   const { initializeApp, getDatabase, ref, set, update, push, get, onValue, query, orderByChild, equalTo, limitToFirst, limitToLast, startAt, endAt, onDisconnect, serverTimestamp,
-    getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, getIdTokenResult, sendPasswordResetEmail,
+    getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, getIdTokenResult, sendPasswordResetEmail, setPersistence, browserLocalPersistence,
     getFunctions, httpsCallable, connectDatabaseEmulator, connectAuthEmulator, connectFunctionsEmulator } = window.ExpressFirebase;
 
 
@@ -1115,6 +1128,12 @@
   const app = initializeApp(firebaseConfig);
   const db = getDatabase(app);
   const auth = getAuth(app);
+  // Mesma persistência da Central e do Delivery (localStorage): sem isto o
+  // painel lia a sessão do IndexedDB e pedia login de novo a quem já estava
+  // logado na Central (Fabio, 2026-12-29).
+  const authReady = setPersistence && browserLocalPersistence
+    ? setPersistence(auth, browserLocalPersistence).catch(() => {})
+    : Promise.resolve();
   const functions = getFunctions(app, "southamerica-east1");
   if(firebaseConfig.useEmulators === true && ["localhost", "127.0.0.1"].includes(location.hostname)) {
     connectDatabaseEmulator(db, "127.0.0.1", 9000);
@@ -1445,7 +1464,9 @@
   let busy = false;
   let currentAuthMode = window.__expressAuthMode || "login";
   let currentLoginRole = window.__expressLoginRole || "store";
-  let view = "dashboard";
+  const adminEmbedView = new URLSearchParams(location.search).get("adminEmbed");
+  const ADMIN_EMBED_VIEWS = ["dashboard","all","registry","registry-stores","registry-couriers","reports","cities","support","quotes","alerts","offers","express-routes","integrations","rates"];
+  let view = ADMIN_EMBED_VIEWS.includes(adminEmbedView) ? (adminEmbedView.startsWith("registry-") ? "registry" : adminEmbedView) : "dashboard";
   let storeOrderOrigin = "all";
   let storeRunChangedAt = 0;
   const reportPeriod = { scope: 'current', month: '', day: '' };
@@ -1478,6 +1499,8 @@
     if(hash==='#alerts'&&currentUser){view='alerts';render();}
     if(hash==='#notices'&&currentUser){view='tariffs';render();}
     if(hash==='#platform-orders'&&currentUser&&role==='store'){view='dashboard';storeOrderOrigin='all';render();}
+    if(hash==='#conta-motoboy'&&currentUser&&role==='store'){reportPeriod.month='all';reportPeriod.day='';view='reports';render();
+      setTimeout(()=>document.getElementById('store-report-pending')?.scrollIntoView({block:'start'}),60);}
     if(hash.startsWith('#express-service=')&&currentUser)expressRoutes.openServiceDetails(hash.slice(17));
     if(hash==='#express-routes-offers'&&currentUser&&role==='store')expressRoutes.navigateTab('catalog');
     if((hash==='#express-routes'||hash.startsWith('#express-invite='))&&currentUser){view='express-routes';render();}
@@ -1668,7 +1691,7 @@
     }
     const registration = await withTimeout(navigator.serviceWorker.ready, 4000, 'O serviço de notificações do navegador ainda está iniciando.');
     await registration.showNotification(title, {
-      body, icon: './icons/icon-192.png',
+      body, icon: './icons/motoboy-192.png',
       ...(type === 'test' ? { tag: 'express-system-sound-test', renotify: true } : {}),
       data: { type }
     });
@@ -1879,6 +1902,7 @@
       setAuthFeedback("Verificando acesso...", "info");
       adminLoginRequested = true;
       explicitWebLogin = true;
+      await authReady;
       await signInWithEmailAndPassword(auth, email, password);
     } catch (err) {
       adminLoginRequested = false;
@@ -2128,6 +2152,10 @@
     sessionScreen.hidden = surface !== "opening";
     document.getElementById("login-screen").hidden = surface !== "login";
     workspace.inert = surface !== "workspace";
+    if (adminEmbedView && surface !== "opening") {
+      document.documentElement.classList.add("admin-embed-ready");
+      parent.postMessage({ type: "express-admin-embed-ready" }, location.origin);
+    }
   }
 
   async function initializeSession(user) {
@@ -2189,6 +2217,12 @@
       // Login explícito na web: lojista/admin/gestor vai para a Central
       // (Entregas + Delivery); motoboy permanece na área dele. Sessão
       // restaurada (link direto /entregas/) não passa por aqui.
+      if (!isNativeApp() && !adminEmbedView && (role === "admin" || role === "manager")) {
+        explicitWebLogin = false;
+        activeSessionUid = user.uid;
+        location.replace("/admin/");
+        return;
+      }
       if (explicitWebLogin && !isNativeApp() && role !== "courier") {
         explicitWebLogin = false;
         activeSessionUid = user.uid;
@@ -2196,7 +2230,8 @@
         return;
       }
       explicitWebLogin = false;
-      view = role === "courier" ? "available" : "dashboard";
+      view = role === "courier" ? "available"
+        : ADMIN_EMBED_VIEWS.includes(adminEmbedView) ? (adminEmbedView.startsWith("registry-") ? "registry" : adminEmbedView) : "dashboard";
       startDataListeners(); render();
       activeSessionUid = user.uid;
       showSessionSurface("workspace");
@@ -2627,6 +2662,7 @@
         setAuthFeedback("Criando sua conta...", "info");
         pendingProfileWrite = new Promise(resolve => { releaseProfileWait = resolve; });
         let credential;
+        await authReady;
         try { credential = await createUserWithEmailAndPassword(auth, email, password); }
         catch(error) {
           if(error.code !== "auth/email-already-in-use") throw error;
@@ -2655,6 +2691,7 @@
         submit.textContent = "Aguarde...";
         setAuthFeedback("Verificando dados...", "info");
         explicitWebLogin = true;
+        await authReady;
         await signInWithEmailAndPassword(auth, email, password);
       }
     } catch (err) {
@@ -2693,7 +2730,9 @@
     if (!sessionScreen.hidden && !openingSession) void resumeSession(auth.currentUser);
   });
 
-  onAuthStateChanged(auth, user => {
+  // Só ouve o estado depois da persistência unificada: senão a primeira
+  // leitura (IndexedDB vazio) mostrava login para quem já estava logado.
+  authReady.then(() => onAuthStateChanged(auth, user => {
     clearTimeout(initialAuthTimer);
     if (user) {
       if (currentUser && currentUser.uid !== user.uid) {
@@ -2715,7 +2754,7 @@
     activeSessionUid = null;
     stopDataListeners();
     showSessionSurface("login");
-  });
+  }));
 
   window.openOrderSheet = function(editId, mode, confirmedOrder) {
     let store = person();
@@ -3066,7 +3105,7 @@
           const mode = await webSound.reserve("reminder");
           if (arrivalMonitor !== monitor || !isPushSession(owner)) return;
           await registration.showNotification(title, {
-            body, icon: "./icons/icon-192.png", tag: "arrival-" + monitor.orderId, data: extra,
+            body, icon: "./icons/motoboy-192.png", tag: "arrival-" + monitor.orderId, data: extra,
             ...(mode === "muted" ? { silent: true } : {})
           });
         }
@@ -3586,8 +3625,10 @@
   }
 
   function helpHref(topic=''){
-    const origin=window.Capacitor?.isNativePlatform?.()?'https://www.expressentregas.com.br/':'./';
-    return origin+'ajuda/lojista/'+(topic ? topic+'/' : '');
+    // A ajuda pública é uma página só (/ajuda/); os tópicos antigos
+    // Os tópicos antigos por tema não existem e davam 404.
+    const origin=window.Capacitor?.isNativePlatform?.()?'https://www.expressentregas.com.br/':'../';
+    return origin+'ajuda/';
   }
 
   function storeHelpTopic(screen){
@@ -6498,7 +6539,8 @@
     }).join('')+'</section>';
     const units=Object.values(cityUnits).map(unit=>'<article class="registry-entry"><b>'+esc(unit.name)+' · '+esc(unit.city)+'</b><span class="tag gray">'+esc(labels[unit.status]||unit.status)+'</span><p>'+esc(unit.address)+'</p>'+
       (unit.status==='pending'?'<div class="buttons">'+[['approved','Aprovar unidade'],['rejected','Reprovar unidade']].map(([status,label])=>'<button type="button" class="btn secondary tiny" data-action="unit-access" data-id="'+esc(unit.id)+'" data-owner="'+esc(unit.owner)+'" data-city="'+esc(unit.cityId)+'" data-status="'+status+'">'+label+'</button>').join('')+'</div>':'')+'</article>').join('');
-    return '<div class="head"><div><h1>Cadastros e aprovação</h1><p>Novos cadastros só podem operar após a aprovação. Bloquear interrompe o acesso, inclusive a corridas em andamento.</p></div></div><div class="grid cols">'+section('Lojistas',data.stores,'store')+section('Motoboys',data.couriers,'courier')+'</div>'+(units?'<section class="panel"><h2>Unidades da loja</h2>'+units+'</section>':'');
+    const only = adminEmbedView === 'registry-stores' ? 'store' : adminEmbedView === 'registry-couriers' ? 'courier' : '';
+    return '<div class="head"><div><h1>Cadastros e aprovação</h1><p>Novos cadastros só podem operar após a aprovação. Bloquear interrompe o acesso, inclusive a corridas em andamento.</p></div></div><div class="grid cols">'+(only !== 'courier' ? section('Lojistas',data.stores,'store') : '')+(only !== 'store' ? section('Motoboys',data.couriers,'courier') : '')+'</div>'+(units && only !== 'courier' ? '<section class="panel"><h2>Unidades da loja</h2>'+units+'</section>':'');
   }
 
   const callOrderContact = httpsCallable(functions, "orderContact");

@@ -406,7 +406,7 @@ test("logo/capa: quadro fixo contido e recorte central no upload", () => {
   assert.match(css, /\.hero-cover\{height:148px;[^}]*overflow:hidden/);
   assert.match(css, /\.hero-cover::before\{[^}]*background-image:var\(--hero-cover-image,none\);background-size:cover;[^}]*filter:blur\(3px\)/);
   assert.match(css, /\.hero-card\{display:grid;grid-template-columns:84px minmax\(0,1fr\)/);
-  assert.ok(js.includes('metric(free ? "Frete" : "Frete desde", free ? "Grátis" : money(fee / 100)'));
+  assert.ok(js.includes('metric(free ? "Entrega" : "Entrega desde", free ? "Grátis" : money(fee / 100)'));
   assert.ok(js.includes('metric("Mínimo", money(store.minOrderCents / 100))'));
   assert.ok(js.includes('metric("Preparo", store.prepMinutes'));
   assert.ok(js.includes('<dt>Formas aceitas</dt><dd>${esc(paySummary)}'));
@@ -765,7 +765,7 @@ test("identidade Express Delivery com sacola; entregas seguem Express Entregas",
   const logo = fs.readFileSync(path.join(__dirname, "express-delivery-logo.svg"), "utf8");
   const cadastro = fs.readFileSync(path.join(__dirname, "..", "..", "marketing", "index.html"), "utf8");
   assert.match(html, /<title>Express Delivery/);
-  assert.match(html, /rel="icon"[^>]*express-delivery-logo\.svg/);
+  assert.match(html, /rel="icon"[^>]*parceiros-32\.png/);
   assert.match(html, /EXPRESS DELIVERY/);
   assert.match(html, /Express <span>Delivery<\/span>/);
   assert.match(html, /Entrega pela <strong>Express Entregas<\/strong>/);
@@ -775,8 +775,8 @@ test("identidade Express Delivery com sacola; entregas seguem Express Entregas",
   assert.match(cadastro, /Express Delivery é a loja e os pedidos; Express Entregas é a entrega/);
   assert.match(cadastro, /Sua empresa vende\.<br>Sua cidade compra\.<br><em>O Express conecta\.<\/em>/);
   assert.match(cadastro, /DUAS SOLUÇÕES · UM ECOSSISTEMA/);
-  assert.match(cadastro, /href="\.\.\/\?cadastro=lojista"/);
-  assert.match(cadastro, /href="\.\.\/\?cadastro=motoboy"/);
+  assert.match(cadastro, /href="\.\.\/entregas\/\?cadastro=lojista"/);
+  assert.match(cadastro, /href="\.\.\/entregas\/\?cadastro=motoboy"/);
   assert.match(cadastro, /href="\.\.\/loja\/vitrine\/"/);
   assert.match(cadastro, /href="\.\.\/central\/"/);
   assert.match(cadastro, /\.\.\/login-entrega\.webp/);
@@ -887,18 +887,36 @@ test("dashboard app: Pedidos primeiro, barra inferior e Mais com link/conta/conf
   const js = fs.readFileSync(path.join(__dirname, "loja.js"), "utf8");
   const css = fs.readFileSync(path.join(__dirname, "loja.css"), "utf8");
   // Topo enxuto aprovado: marca, loja, cidade/status e botões discretos.
-  assert.match(html, /dash-wordmark[\s\S]*?<strong>Express Delivery<\/strong><span>3\.0 Experience<\/span>/);
+  assert.match(html, /dash-wordmark[\s\S]*?<strong>Express Delivery<\/strong><\/p>/); assert.ok(!html.includes("3.0 Experience"));
   assert.match(html, /id="dash-store-status"/);
   assert.match(html, /Ver como cliente/);
   assert.match(js, /"view-customer": \(\) => setView\(false\)/);
+  // Prévia isolada: sem navegação da vitrine, saída só pelo dashboard.
+  const experienceCss = fs.readFileSync(path.join(__dirname, "experience.css"), "utf8");
+  assert.match(html, /id="merchant-preview-bar"[\s\S]*?Voltar ao dashboard/);
+  assert.match(js, /function syncMerchantPreview/);
+  assert.match(js, /merchantPreview = !merchant && dash\?\.mode === "real"/);
+  assert.match(js, /#merchant-preview-back[\s\S]*?setView\(true\)/);
+  assert.match(js, /Prévia isolada: use Voltar ao dashboard para sair/);
+  assert.match(experienceCss, /body\.merchant-preview \.customer-nav/);
+  assert.match(experienceCss, /\.merchant-preview-bar\{position:fixed/);
   // Barra inferior na ordem aprovada; conteúdo do antigo Mais dentro
   // do menu do lojista, no mesmo estilo das páginas úteis e suporte.
   assert.match(js, /\["pedidos", "Pedidos"\], \["catalogo", "Cardápio"\], \["clientes", "Clientes"\]/);
   assert.match(js, /\["relatorios", "Relatórios"\], \["menu", "Menu"\]/);
   assert.match(js, /DASH_MORE = \["visao", "loja", "horarios", "pix", "entrega", "cupons"/);
   assert.doesNotMatch(html, /data-panel="mais"|id="more-menu"|id="more-links"/);
-  assert.match(js, /Páginas úteis e suporte/);
-  assert.match(js, /"cupons","promocoes","fidelidade","divulgacao","config","assinaturas","aprovacoes"/);
+  assert.match(js, /<h3>Todos os links<\/h3>/);
+  assert.match(js, /site \+ "\/entregas\/","Express Entregas"/);
+  assert.doesNotMatch(js, /site \+ "\/","Express Entregas"/);
+  for (const rota of ["/central/", "/loja/", "/loja/vitrine/", "/cadastro/",
+    "/motoboys/", "/delivery/", "/download/", "/lojista/", "/rastreio/",
+    "/ajuda/", "/termos/", "/privacidade/"])
+    assert.ok(js.includes(`site + "${rota}"`), rota);
+  assert.match(js, /"Abrir minha loja"/);
+  // Admin antigo desativado (Fabio, 2026-12-29): só o Painel do Administrador.
+  assert.match(js, /<h3>Administração<\/h3>[\s\S]*?site \+ "\/admin\/","Painel do Administrador"/);
+  assert.doesNotMatch(js, /site \+ "\/loja\/\?admin=/);
   assert.match(js, /data-action="copy-link"/);
   assert.match(js, /data-action="share-link"/);
   assert.match(js, /<h3>Conta<\/h3>[\s\S]*?data-action="sign-out"/);
@@ -965,7 +983,9 @@ test("retirada/pagamento: dinheiro + MP, métodos e taxa clara", () => {
   assert.deepEqual(Modo.enabledPaymentMethods(store).map((m) => m.method),
     ["cash", "pix", "credit"]);
   assert.equal(Modo.paymentSummaryText(store),
-    "Dinheiro · Pix automático · Cartão online");
+    "Dinheiro · Pix · Cartão de crédito");
+  assert.deepEqual(Modo.enabledPaymentMethods(store).map((m) => m.label),
+    ["Dinheiro", "Pix", "Cartão de crédito"]);
   const credit = Modo.enabledPaymentMethods(store)[2];
   const cash = Modo.enabledPaymentMethods(store)[0];
   assert.equal(Modo.paymentFeePreviewCents(cash, 10000), 0);
@@ -1361,4 +1381,20 @@ test("vitrine respeita autorização por sacola, expiração e lojas publicadas"
   assert.equal(db.has(prefix+"loja-c"),false);
   assert.equal(db.has(prefix+"loja-d"),true);
   assert.deepEqual(Modo.savedBags({getItem(){throw Error()}},stores,101),[]);
+});
+test("Pix manual não pode ser ativado no painel e preserva pedidos anteriores",()=>{
+  assert.equal(Modo.normalizePaymentConfig(null).pix.mode,undefined);
+  const {input}=Modo.buildPaymentConfigInput({pix:{enabled:true,mode:"manual",percent:"0,99",feePayer:"customer"}});
+  assert.equal(input.pix.mode,undefined);
+  assert.equal(input.pix.feePercentBps,99);
+  const store={paymentMethods:[{method:"pix",provider:"manual",label:"Pix manual",enabled:true,feePercentBps:99,feePayer:"customer"}]};
+  const pix=Modo.enabledPaymentMethods(store)[0];
+  assert.equal(pix.automatic,false);
+  assert.equal(pix.provider,"manual");
+  assert.equal(Modo.paymentSummaryText(store),"Pix");
+  assert.equal(Modo.paymentFeePreviewCents(pix,10700),0);
+  assert.match(Modo.paymentFeeText(pix),/conferência manual/);
+  const order={status:"awaiting_confirmation",payment:{method:"pix",provider:"manual",label:"Pix manual"}};
+  assert.deepEqual(Modo.orderStatusMeta(order).actions,["confirmPix","rejectOrder"]);
+  assert.equal(Modo.orderActionLabel("confirmPix",order),"Confirmar Pix recebido");
 });

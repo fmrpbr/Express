@@ -124,3 +124,22 @@ test("grade/quadro de pedidos separa Pix, confirmado, preparo, pronto, entrega e
   assert.equal(matches(done,inspect(done,{},now),"active"),false);
   assert.ok(matches(done,inspect(done,{},now),"history"));
 });
+
+test("conta do motoboy separa hoje, vencido e aguardando confirmação", () => {
+  const payments = require("../../functions/payments");
+  const {courierAccount} = require("./central");
+  const at = new Date("2026-12-29T22:00:00-03:00").getTime();
+  const day = 86400000;
+  const orders = [
+    {status:"done", fee:7, completed:at - 3600000},
+    {status:"done", fee:10, completed:at - 7200000, paymentStatus:"reported"},
+    {status:"done", fee:15, completed:at - day},
+    {status:"done", fee:7, completed:at - 2*day, paid:true},
+    {status:"run", fee:7, completed:at},
+  ];
+  assert.deepEqual(courierAccount(orders, payments, at), {
+    openCount:2, open:22, todayOpenCount:1, todayOpen:7,
+    overdueCount:1, overdue:15, reportedCount:1, reported:10,
+  });
+  assert.equal(courierAccount([], payments, at).openCount, 0);
+});

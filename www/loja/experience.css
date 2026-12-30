@@ -401,6 +401,7 @@ body:has(#merchant-links[open]) {overflow:hidden}
 #merchant-links header button {width:42px;height:42px;border:0;border-radius:50%;background:#ffffff24;color:white;font-size:1.55rem}
 #merchant-links nav {padding:0 14px 20px}
 #merchant-links h3 {color:#9d370b;font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;margin:20px 10px 8px}
+#merchant-links h4 {color:#8a6a55;font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;margin:14px 10px 4px}
 #merchant-links nav :is(a,button) {
   box-sizing:border-box;display:flex;gap:12px;align-items:center;width:100%;min-height:46px;padding:9px 10px;
   border:0;border-radius:12px;color:#2e211d;background:transparent;text-decoration:none;font:600 .95rem/1.35 Arial,sans-serif;text-align:left;
@@ -883,3 +884,63 @@ body:has(dialog.desk-body[open]) {overflow:hidden}
 .product-photos form,.product-photos div {display:flex;gap:8px;align-items:center;justify-content:space-between;overflow-wrap:anywhere}
 .product-photos img {display:block;width:100%;height:min(60dvh,520px);object-fit:contain;margin:10px auto}
 .product-photos button {font-size:21px;min-width:44px;min-height:44px}
+
+/* Topo compacto da loja pública (2026-12-29): o cabeçalho laranja, a
+   faixa de capa e a sobreposição do card somavam três respiros vazios.
+   Mantém marca, notificações/perfil e capa, aproximando o card. */
+.topbar{padding-top:calc(12px + env(safe-area-inset-top));padding-bottom:clamp(34px,7vw,52px)}
+.topbar::after{height:18px}
+.topbar .brand-text strong{font-size:clamp(17px,5vw,24px)}
+.store-hero{margin-top:-26px}
+.store-hero .hero-cover.has-image{height:clamp(64px,16vw,120px)}
+.store-hero .hero-cover.has-image+.hero-card{margin-top:-28px}
+@media(max-width:700px){
+  .topbar{padding-bottom:38px}
+  .store-hero{margin-top:-24px}
+  .store-hero .hero-cover.has-image{height:68px}
+  .store-hero .hero-cover.has-image+.hero-card{margin-top:-24px}
+}
+
+/* Conta do motoboy em Pedidos: alerta proeminente para o lojista não
+   esquecer de pagar as corridas do dia. */
+.courier-account-card{display:flex;align-items:center;gap:14px;justify-content:space-between;
+  border-radius:18px;padding:16px 18px;margin:0 0 14px;border:1.5px solid}
+.courier-account-card.open{background:#FFF7ED;border-color:#FDBA74;color:#7C2D12}
+.courier-account-card.overdue{background:#FEF2F2;border-color:#FCA5A5;color:#7F1D1D}
+.courier-account-card.ok{background:#F0FDF4;border-color:#86EFAC;color:#14532D;padding:12px 16px}
+.courier-account-card.loading,.courier-account-card.error{background:#F8FAFC;border-color:#CBD5E1;color:#334155}
+.courier-account-card strong{display:block;font-size:1.02rem}
+.courier-account-card span{display:block}
+.courier-account-main{display:grid;gap:3px;min-width:0}
+.courier-account-total{font-size:1.55rem;font-weight:900;line-height:1.1}
+.courier-account-total small{font-size:.85rem;font-weight:700}
+.courier-account-detail{font-size:.9rem;font-weight:650}
+.courier-account-note{font-size:.85rem;opacity:.85}
+.courier-account-action{flex:0 0 auto;text-decoration:none;text-align:center}
+.courier-account-card .btn-ghost,.courier-account-card .btn-soft{flex:0 0 auto;text-decoration:none}
+@media (max-width:560px){
+  .courier-account-card{flex-direction:column;align-items:stretch}
+  .courier-account-action{width:100%}
+}
+
+/* Prévia isolada do lojista (Fabio, 2026-12-29): "Ver como cliente"
+   não pode levar para a vitrine nem perder o retorno ao dashboard. */
+.merchant-preview-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));z-index:80;width:min(760px,calc(100% - 20px));display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px;border-radius:18px;background:#171618;color:#fff;box-shadow:0 18px 44px rgba(23,22,24,.34);border:1px solid rgba(255,255,255,.16)}
+.merchant-preview-copy{display:grid;gap:2px;min-width:0}
+.merchant-preview-copy strong{font-size:.98rem;line-height:1.2}
+.merchant-preview-copy small{color:#e7e2dc;font-size:.82rem;line-height:1.3}
+#merchant-preview-back{flex:0 0 auto;border:0;border-radius:999px;background:#fff;color:#a63000;font-weight:900;min-height:48px;padding:0 18px;cursor:pointer;box-shadow:none}
+body.merchant-preview{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+body.merchant-preview .customer-nav,body.merchant-preview .customer-links,body.merchant-preview #view-switch,body.merchant-preview #dashboard-store-btn,body.merchant-preview .chat-fab,body.merchant-preview .chat-panel{display:none!important}
+body.merchant-preview .topbar .brand{pointer-events:none}
+body.merchant-preview .cart-bar{bottom:calc(104px + env(safe-area-inset-bottom))}
+body.merchant-preview .sheet{padding-bottom:calc(118px + env(safe-area-inset-bottom))}
+body.merchant-preview .toast{bottom:calc(112px + env(safe-area-inset-bottom))}
+@media(max-width:560px){
+  .merchant-preview-bar{align-items:stretch;flex-direction:column;gap:10px}
+  #merchant-preview-back{width:100%}
+  body.merchant-preview{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
+  body.merchant-preview .cart-bar{bottom:calc(150px + env(safe-area-inset-bottom))}
+  body.merchant-preview .sheet{padding-bottom:calc(164px + env(safe-area-inset-bottom))}
+  body.merchant-preview .toast{bottom:calc(158px + env(safe-area-inset-bottom))}
+}

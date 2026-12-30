@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { areasFor, authErrorMessage } = require("./central-logica.js");
+const { areasFor, linksFor, authErrorMessage } = require("./central-logica.js");
 
 test("lojista aprovado com loja Delivery vê as duas áreas ativas", () => {
   const r = areasFor({ store: { accessStatus: "approved" },
@@ -25,10 +25,10 @@ test("lojista pendente não promete Delivery ativo", () => {
   assert.match(r.cards[1].status, /após a aprovação/);
 });
 
-test("motoboy cai direto na área dele; admin vê as duas áreas", () => {
+test("motoboy cai direto na área dele; admin vê só o Painel do Administrador", () => {
   assert.equal(areasFor({ courier: {} }).redirect, "../entregas/");
-  assert.deepEqual(areasFor({ admin: true }).cards.map((c) => c.id),
-    ["entregas", "delivery"]);
+  assert.deepEqual(areasFor({ admin: true }).cards.map((c) => [c.id, c.href]),
+    [["admin", "../admin/"]]);
   assert.equal(areasFor({}).kind, "none");
 });
 
@@ -43,6 +43,11 @@ test("página central: login único, sem seletor de perfil, noindex", () => {
   assert.match(html, /name="robots" content="noindex, nofollow"/);
   assert.doesNotMatch(html, /data-login-role|btn-login-store|btn-login-courier/);
   assert.match(html, /Dimension Solutions LTDA · CNPJ 67\.731\.179\/0001-28/);
+  assert.match(html, /og:title" content="Express Parceiros — Sua loja vendendo e entregando em Aracruz 🏪"/);
+  assert.match(html, /og:description" content="Loja própria, pedidos, Pix e cartão direto para você e motoboy no mesmo sistema\. Nos testes, participar é grátis: você paga só a corrida, direto ao motoboy\. Cadastre sua loja!"/);
+  assert.match(html, /og:image" content="https:\/\/www\.expressentregas\.com\.br\/icons\/parceiros-512\.png"/);
+  assert.match(html, /twitter:title" content="Express Parceiros — Sua loja vendendo e entregando em Aracruz 🏪"/);
+  assert.match(html, /twitter:image" content="https:\/\/www\.expressentregas\.com\.br\/icons\/parceiros-512\.png"/);
 });
 
 test("raiz do site abre a central e painel Entregas fica em /entregas/", () => {
@@ -50,4 +55,23 @@ test("raiz do site abre a central e painel Entregas fica em /entregas/", () => {
   assert.ok(build.includes("out+'/entregas'"));
   assert.match(build, /central\/index\.html/);
   assert.match(build, /canonical/);
+});
+
+test("todos os links: grupos completos e minha loja só com slug real", () => {
+  const sem = linksFor({});
+  assert.deepEqual(sem.map((g) => g.title), ["Áreas", "Páginas públicas", "Suporte"]);
+  const hrefs = sem.flatMap((g) => g.links.map((l) => l.href));
+  for (const h of ["../central/", "../entregas/", "../loja/", "../loja/vitrine/",
+    "../cadastro/", "../motoboys/", "../delivery/", "../download/", "../lojista/",
+    "../rastreio/", "../ajuda/", "../termos/", "../privacidade/"])
+    assert.ok(hrefs.includes(h), h);
+  assert.ok(!hrefs.some((h) => h.includes("?loja=")));
+  const adm = linksFor({ admin: true });
+  assert.equal(adm[0].title, "Administração");
+  assert.deepEqual(adm[0].links.map((l) => l.href), ["../admin/"]);
+  const com = linksFor({ storefront: { slug: "rephone" } });
+  assert.ok(com[0].links.some((l) => l.label === "Abrir minha loja" &&
+    l.href === "../loja/?loja=rephone"));
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(html, /id="central-all-links"/);
 });

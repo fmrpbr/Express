@@ -3,11 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#e74802">
+<meta name="theme-color" content="#081c3a">
 <meta name="robots" content="noindex, nofollow">
 <title>Central do lojista — Express Entregas e Express Delivery</title>
-<meta name="description" content="Uma conta só para o lojista: Express Entregas para pedir motoboy e Express Delivery para os pedidos da sua loja.">
-<link rel="icon" type="image/svg+xml" href="../loja/express-delivery-logo.svg">
+<meta name="description" content="Loja própria, pedidos, Pix e cartão direto para você e motoboy no mesmo sistema. Nos testes, participar é grátis: você paga só a corrida, direto ao motoboy. Cadastre sua loja!">
+<meta property="og:type" content="website"><meta property="og:locale" content="pt_BR">
+<meta property="og:title" content="Express Parceiros — Sua loja vendendo e entregando em Aracruz 🏪">
+<meta property="og:description" content="Loja própria, pedidos, Pix e cartão direto para você e motoboy no mesmo sistema. Nos testes, participar é grátis: você paga só a corrida, direto ao motoboy. Cadastre sua loja!">
+<meta property="og:url" content="https://www.expressentregas.com.br/">
+<meta property="og:image" content="https://www.expressentregas.com.br/icons/parceiros-512.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Express Parceiros — Sua loja vendendo e entregando em Aracruz 🏪">
+<meta name="twitter:description" content="Loja própria, pedidos, Pix e cartão direto para você e motoboy no mesmo sistema. Nos testes, participar é grátis: você paga só a corrida, direto ao motoboy. Cadastre sua loja!">
+<meta name="twitter:image" content="https://www.expressentregas.com.br/icons/parceiros-512.png">
+<link rel="manifest" href="../parceiros.webmanifest">
+<link rel="icon" href="../icons/parceiros-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="../icons/parceiros-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="../icons/parceiros-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Parceiros">
 <style>
   *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#fff4e9;color:#152335}
   [hidden]{display:none!important}
@@ -38,6 +53,13 @@
   .area p{margin:0 0 10px;color:#465568;line-height:1.5}
   .area .status{display:inline-block;background:#fff6ed;border:1px solid #e9ddd3;color:#9f3609;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:800}
   .area .cta{display:block;margin-top:14px;background:#e74802;color:#fff;border-radius:14px;padding:14px;text-align:center;font-weight:800}
+  .all-links{margin-top:22px;background:#fffdfb;border:1px solid #e9ddd3;border-radius:20px;padding:20px 22px;box-shadow:0 12px 40px #63381214}
+  .all-links h2{margin:0 0 4px;font-size:19px;letter-spacing:-.02em}
+  .all-links h3{color:#9f3609;font-size:12px;text-transform:uppercase;letter-spacing:.06em;margin:16px 0 6px}
+  .all-links ul{list-style:none;margin:0;padding:0}
+  .all-links a{display:flex;align-items:center;min-height:44px;padding:8px 10px;border-radius:12px;color:#152335;text-decoration:none;font-weight:600}
+  .all-links a:hover,.all-links a:focus-visible{background:#fff6ed;outline:3px solid #e7480255;outline-offset:1px}
+  .all-links .out{margin-left:auto;color:#9f3609;font-size:13px}
   .who{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap}
   .who strong{overflow-wrap:anywhere}
   footer{margin-top:26px;color:#465568;font-size:13px;line-height:1.6}
@@ -47,7 +69,7 @@
 <body>
 <main class="wrap">
   <div class="brand">
-    <img src="../loja/express-delivery-logo.svg" alt="" width="48" height="48">
+    <img src="../icons/parceiros-192.png" alt="" width="48" height="48">
     <h1>Central do <span>lojista</span></h1>
   </div>
   <p class="sub">Uma conta só para os dois serviços: <strong>Express Entregas</strong> para pedir motoboy e <strong>Express Delivery</strong> para os pedidos da sua loja. Entre uma vez e escolha a área.</p>
@@ -83,7 +105,7 @@
       <button type="button" class="btn soft" id="central-recovery-back">Voltar para entrar</button>
     </section>
 
-    <p class="sub" style="margin:16px 0 0">Ainda não tem conta? <a href="../cadastro/">Cadastrar minha loja</a> · É cliente? <a href="../loja/vitrine/">Ver as lojas</a></p>
+    <p class="sub" style="margin:16px 0 0">Ainda não tem conta? <a href="../entregas/?cadastro=lojista">Cadastrar minha loja</a> · <a href="../motoboys/">Sou motoboy</a> · É cliente? <a href="../loja/vitrine/">Ver as lojas</a></p>
   </section>
 
   <section id="central-areas" hidden aria-label="Suas áreas">
@@ -93,6 +115,7 @@
     </div>
     <div class="areas" id="central-cards"></div>
     <div class="feedback" id="central-areas-feedback" role="status" aria-live="polite" hidden></div>
+    <section class="all-links" id="central-all-links" aria-label="Todos os links" hidden></section>
   </section>
 
   <footer>
@@ -103,7 +126,7 @@
 </main>
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
-<script src="./central-logica.js?v=1"></script>
-<script src="./central.js?v=1"></script>
+<script src="./central-logica.js?v=4-admin-unico"></script>
+<script src="./central.js?v=4-admin-links"></script>
 </body>
 </html>

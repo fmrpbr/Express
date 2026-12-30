@@ -1,4 +1,4 @@
-const CACHE_NAME = 'express-beta-7661113eebbd';
+const CACHE_NAME = 'express-beta-177be0368331';
 const APP_SHELL = ["./index.html","./www/index.html","./www/brand.css","./www/store-dashboard.css","./www/courier-workspace.css","./www/admin-workspace.css","./www/phone-customers.js","./www/order-by-phone.js","./www/notice-policy.js","./www/web-notification-sound.js","./www/notification-policy.js","./www/payments.js","./www/tariffs.js","./www/admin-dashboard.js","./www/manifest.webmanifest","./www/icons/icon-192.png","./www/icons/icon-512.png","./www/vendor/firebase.bundle.js","./www/vendor/native-push.bundle.js","./www/login.css","./www/login-motoboy.webp","./www/login-logo-cinza.png","./www/express_bell.mp3","./www/support.css","./www/support.js","./www/express-routes.css","./www/express-routes-ui.js","./www/web-push-environment.js","./www/legal.css","./www/legal-registration.js","./www/registration-review.js","./www/legal-release.json","./www/termos/index.html","./www/privacidade/index.html","./www/privacidade/v1.0.html","./www/simulacao.html","./www/vendor/simulation.bundle.js"];
 importScripts(APP_SHELL.find(path => path.endsWith('/web-notification-sound.js')));
 const webNotificationSound = self.ExpressWebNotificationSound;
@@ -53,7 +53,7 @@ self.addEventListener('push', event => {
     const playedInWindow = mode !== 'muted' && mode !== 'system' &&
       await playSoundInOpenWindow(mode).catch(() => false);
     await self.registration.showNotification(payload.title || 'Express Entregas', {
-      body: payload.body || 'Há uma nova solicitação disponível.', icon: './icons/icon-192.png', badge: './icons/icon-192.png',
+      body: payload.body || 'Há uma nova solicitação disponível.', icon: './icons/motoboy-192.png', badge: './icons/motoboy-192.png',
       tag: payload.tag || 'express-push', ...(mode === 'muted' || playedInWindow ? { silent: true } : {}),
       renotify: false, data: { orderId: payload.orderId, type: payload.type, noticeId: payload.noticeId,
         alertId: payload.alertId }

@@ -82,6 +82,7 @@ let lastQuote = null; // { key, quote }
 let quoteTimer = null;
 let quotePendingKey = "";
 let cardBrickController = null;
+let merchantPreview = false; // prévia isolada do lojista (sem sair para a vitrine)
 let mercadoPagoSdkPromise = null;
 
 
@@ -283,7 +284,7 @@ function checkoutMethods() {
 function selectedPaymentMethod() {
   const methods = checkoutMethods();
   return methods.find((m) => m.method === checkoutPaymentMethod) ||
-    methods[0] || { method: "pix", label: "Pix automático", feePercentBps: 0,
+    methods[0] || { method: "pix", label: "Pix", feePercentBps: 0,
       feeFixedCents: 0, feePayer: "store", feeText: "" };
 }
 function selectedChangeForCents() {
@@ -998,7 +999,7 @@ function openSheet(step) {
     : step === "checkout" ? "Finalizar pedido"
     : step === "address" ? "Entregar em"
     : step === "pix" ? "Pagar com Pix"
-    : step === "card" ? "Pagar com cartão online" : "Acompanhar pedido";
+    : step === "card" ? "Pagar com cartão de crédito" : "Acompanhar pedido";
   $("#checkout").scrollTop = 0;
   if (["cart", "register", "checkout", "address"].includes(step)) { syncCheckoutOptions(); renderCart(); }
   $("#sheet-close").focus();
@@ -1755,21 +1756,21 @@ function demoStats(days) {
     today: { orders: 12, awaitingPix: 2, preparing: 3, delivered: 7, revenueCents: 48650,
       pickupOrders: 4, deliveryOrders: 8,
       paymentMethods: [
-        { method: "pix", label: "Pix automático", orders: 7, revenueCents: 30250, feesChargedCents: 0, storeFeeCostCents: 0 },
-        { method: "credit", label: "Cartão de crédito online", orders: 5, revenueCents: 18400, feesChargedCents: 209, storeFeeCostCents: 0 },
+        { method: "pix", label: "Pix", orders: 7, revenueCents: 30250, feesChargedCents: 0, storeFeeCostCents: 0 },
+        { method: "credit", label: "Cartão de crédito", orders: 5, revenueCents: 18400, feesChargedCents: 209, storeFeeCostCents: 0 },
       ] },
     period: days === 30
       ? { days: 30, orders: 264, revenueCents: 1120840, avgTicketCents: 4245, promotionDiscountCents: 18450, promotionOrders: 41, topProducts,
           pickupOrders: 82, deliveryOrders: 182,
           paymentMethods: [
-            { method: "pix", label: "Pix automático", orders: 170, revenueCents: 720000, feesChargedCents: 0, storeFeeCostCents: 0 },
-            { method: "credit", label: "Cartão de crédito online", orders: 94, revenueCents: 400840, feesChargedCents: 2895, storeFeeCostCents: 0 },
+            { method: "pix", label: "Pix", orders: 170, revenueCents: 720000, feesChargedCents: 0, storeFeeCostCents: 0 },
+            { method: "credit", label: "Cartão de crédito", orders: 94, revenueCents: 400840, feesChargedCents: 2895, storeFeeCostCents: 0 },
           ] }
       : { days: 7, orders: 68, revenueCents: 289430, avgTicketCents: 4256, promotionDiscountCents: 4320, promotionOrders: 9, topProducts,
           pickupOrders: 21, deliveryOrders: 47,
           paymentMethods: [
-            { method: "pix", label: "Pix automático", orders: 44, revenueCents: 186000, feesChargedCents: 0, storeFeeCostCents: 0 },
-            { method: "credit", label: "Cartão de crédito online", orders: 24, revenueCents: 103430, feesChargedCents: 820, storeFeeCostCents: 0 },
+            { method: "pix", label: "Pix", orders: 44, revenueCents: 186000, feesChargedCents: 0, storeFeeCostCents: 0 },
+            { method: "credit", label: "Cartão de crédito", orders: 24, revenueCents: 103430, feesChargedCents: 820, storeFeeCostCents: 0 },
           ] },
   };
   Object.assign(result.today, loyaltyToday);
@@ -1836,7 +1837,7 @@ function demoDashState() {
       itemsTotalCents: 3680, deliveryFeeCents: 700, discountCents: 0, totalCents: 4380,
       origin: "instagram", scheduledFor: now + 3 * 3600000,
       fulfillment: "delivery",
-      payment: { method: "credit", label: "Cartão de crédito online",
+      payment: { method: "credit", label: "Cartão de crédito",
         provider: "mercadopago", automatic: true, installments: 1,
         feeCents: 131, storeFeeCostCents: 0, feePayer: "customer",
         changeForCents: 0, changeCents: 0, collectBy: "mercadopago", status: "confirmed" },
@@ -1851,7 +1852,7 @@ function demoDashState() {
       discountCents: 0, totalCents: 2290, delivery: null,
       fulfillment: "pickup",
       pickupInstructions: "Retire no balcão e informe o código do pedido (exemplo).",
-      payment: { method: "pix", label: "Pix automático", provider: "mercadopago",
+      payment: { method: "pix", label: "Pix", provider: "mercadopago",
         automatic: true, feeCents: 0, storeFeeCostCents: 0, feePayer: "store",
         changeForCents: 0, changeCents: 0, collectBy: "mercadopago", status: "confirmed" },
       paymentFeeCents: 0 },
@@ -1887,9 +1888,9 @@ function demoDashState() {
         { method: "cash", label: "Dinheiro", enabled: true,
           feePercentBps: 0, feeFixedCents: 0, feePayer: "store",
           releaseDays: 0, returnPolicy: "delivery" },
-        { method: "pix", label: "Pix automático", enabled: true,
+        { method: "pix", label: "Pix", enabled: true,
           feePercentBps: 99, feeFixedCents: 0, feePayer: "store", releaseDays: 0 },
-        { method: "credit", label: "Cartão de crédito online", enabled: true,
+        { method: "credit", label: "Cartão de crédito", enabled: true,
           feePercentBps: 399, feeFixedCents: 0, feePayer: "customer",
           releaseDays: 30, maxInstallments: 3, installmentFeePercentBps: 100 },
       ],
@@ -2056,12 +2057,32 @@ const awaitingCount = () => (dash?.orders || []).filter(needsAttentionOrder).len
 /* Botão de retorno ao dashboard: só conta real logada, sem slug público.
  * Na visão do cliente ele fica visível no topo; o contador mostra pedidos
  * aguardando confirmação, atualizados pela verificação periódica. */
+/* Prévia isolada (Fabio, 2026-12-29): lojista logado em "Ver como
+ * cliente" rola o cardápio, mas não navega para Início/Lojas/Pedidos/
+ * Perfil nem para links externos da vitrine. A única saída é o botão
+ * fixo "Voltar ao dashboard". Loja pública (?loja=) e demonstração
+ * não entram neste modo. */
+function syncMerchantPreview(merchantView) {
+  const merchant = merchantView ?? !$("#view-lojista")?.hidden;
+  merchantPreview = !merchant && dash?.mode === "real" &&
+    !Modo.slugFromUrl(location.search, location.pathname);
+  document.body.classList.toggle("merchant-preview", merchantPreview);
+  const bar = $("#merchant-preview-bar");
+  if (bar) bar.hidden = !merchantPreview;
+  for (const el of document.querySelectorAll(
+    ".customer-nav, .customer-links, #view-switch, .topbar .brand")) {
+    el.toggleAttribute("inert", merchantPreview);
+    if (merchantPreview) el.setAttribute("aria-hidden", "true");
+    else el.removeAttribute("aria-hidden");
+  }
+  return merchantPreview;
+}
 function renderDashboardStoreButton() {
   const btn = $("#dashboard-store-btn");
   if (!btn) return;
   const logged = dash?.mode === "real" &&
     !Modo.slugFromUrl(location.search, location.pathname);
-  btn.hidden = !logged;
+  btn.hidden = !logged || merchantPreview;
   const count = logged ? awaitingCount() : 0;
   const badge = $("#dashboard-store-count");
   if (badge) {
@@ -2090,21 +2111,39 @@ function merchantLinks() {
     <h3>Conta</h3>
     <p class="menu-account">${esc(dash.user?.email || "")}</p>
     <button type="button" data-action="sign-out">${dashIcon("clientes")}Sair</button>` : "";
+  const isAdmin = dash.mode === "real" && dash.isAdmin;
+  const adminButtons = isAdmin ? `
+    <h3>Administração</h3>
+    ${link(site + "/admin/","Painel do Administrador","aprovacoes",true)}` : "";
   dialog.querySelector("nav").innerHTML = `
-    <h3>Minha loja</h3>
+    ${dash.adminOnly ? "" : `<h3>Minha loja</h3>
     ${buttons(["visao","pedidos","catalogo","estoque","clientes","relatorios","financeiro","equipe","mesas"])}
     <h3>Configurar loja</h3>
-    ${buttons(["loja","horarios","pix","entrega","cupons","promocoes","fidelidade","divulgacao","config","assinaturas","aprovacoes"])}
+    ${buttons(["loja","horarios","pix","entrega","cupons","promocoes","fidelidade","divulgacao","config"])}`}
+    ${adminButtons}
     ${dash.adminOnly ? "" : `<h3>${dash.mode === "demo" ? "Link da sua loja (exemplo)" : "Link da sua loja"}</h3>
     <p class="menu-link-text">${esc(storeLink ? storeLink.replace(/^https?:\/\//, "") : "Defina o endereço da loja em Menu › Loja")}</p>
     <button type="button" data-action="copy-link">${dashIcon("divulgacao")}Copiar link</button>
     <button type="button" data-action="share-link">${dashIcon("divulgacao")}Compartilhar</button>`}
     ${account}
-    <h3>Páginas úteis e suporte</h3>
+    <h3>Todos os links</h3>
+    ${isAdmin ? `<h4>Administração</h4>
+    ${link(site + "/admin/","Painel do Administrador","aprovacoes",true)}` : ""}
+    <h4>Áreas</h4>
     ${link(site + "/central/","Central do lojista","config",true)}
-    ${link(site + "/","Express Entregas","entrega",true)}
+    ${link(site + "/entregas/","Express Entregas","entrega",true)}
+    ${link(site + "/loja/","Express Delivery (dashboard)","loja",true)}
+    ${storeLink ? link(storeLink,"Abrir minha loja","loja") : ""}
+    <h4>Páginas públicas</h4>
     ${link(site + "/loja/vitrine/","Vitrine de lojas","loja")}
-    ${link(site + "/download/","Baixar aplicativo","divulgacao")}
+    ${link(site + "/cadastro/","Cadastro (lojistas e motoboys)","clientes")}
+    ${link(site + "/motoboys/","Motoboys","entrega")}
+    ${link(site + "/delivery/","Delivery para clientes","retirada")}
+    ${link(site + "/download/","Baixar os aplicativos","divulgacao")}
+    ${link(site + "/lojista/","Lojista · Mercado Pago","pix")}
+    ${link(site + "/rastreio/","Rastreio de entrega","entrega")}
+    <h4>Suporte</h4>
+    ${link(site + "/ajuda/","Central de Ajuda","config")}
     ${link("https://wa.me/5527997042327","Suporte por WhatsApp","clientes")}
     ${link(site + "/termos/","Termos de utilização","config")}
     ${link(site + "/privacidade/","Política de privacidade","config")}`;
@@ -2130,6 +2169,23 @@ function renderDashHeader() {
     ? "Lojas da Express"
     : blocked ? "Painel da loja"
     : dash.store.name || "Sua loja";
+  /* Cabeçalho do dashboard mostra a logo própria da loja; a marca da
+   * plataforma (Parceiros) é só reserva para loja sem logo, conta
+   * só-admin ou estado bloqueado. */
+  const dashLogo = $(".dash-logo img");
+  if (dashLogo) {
+    const storeLogo = (!blocked && !dash.adminOnly
+      && (Modo.isHttpsUrl(dash.store.logoUrl)
+        || /^data:image\//.test(dash.store.logoUrl || "")))
+      ? dash.store.logoUrl : "";
+    const nextSrc = storeLogo || "../icons/parceiros-192.png";
+    if (dashLogo.getAttribute("src") !== nextSrc) dashLogo.src = nextSrc;
+    dashLogo.alt = storeLogo ? `Logo de ${dash.store.name || "sua loja"}` : "";
+    dashLogo.onerror = () => {
+      dashLogo.onerror = null;
+      dashLogo.src = "../icons/parceiros-192.png";
+    };
+  }
   const status = (!blocked && !dash.adminOnly) ? storeStatusInfo() : null;
   const pill = $("#dash-store-status");
   if (pill) {
@@ -2677,6 +2733,7 @@ function renderPedidos() {
     }).join("")}</div>`;
   };
   panel.innerHTML = `
+    ${courierAccountHtml()}
     <div class="orders-top">
       <div class="orders-heading"><h2 class="sec-title">Pedidos</h2>
         <p>Acompanhe e gerencie os pedidos da sua loja em tempo real.</p></div>
@@ -2853,6 +2910,7 @@ async function handleImageUpload(input) {
         dash.store[kind === "logo" ? "logoUrl" : "coverUrl"] = dataUrl;
       }
       syncCustomerPreview();
+      if (kind === "logo") renderDashHeader();
       renderSection(kind === "product" ? "catalogo" : "loja");
       demoToast("Imagem aplicada na demonstração. Na loja real ela fica salva no servidor.");
       return;
@@ -2872,6 +2930,7 @@ async function handleImageUpload(input) {
       renderSection("loja");
     }
     syncCustomerPreview();
+    if (kind === "logo") renderDashHeader();
     toast("Imagem salva na loja.");
   } catch (error) {
     console.warn("Upload de imagem:", error?.code || error);
@@ -2893,6 +2952,7 @@ async function handleImageRemove(el) {
       if (product) product.photoUrl = "";
     } else dash.store[kind === "logo" ? "logoUrl" : "coverUrl"] = "";
     syncCustomerPreview();
+    if (kind === "logo") renderDashHeader();
     renderSection(kind === "product" ? "catalogo" : "loja");
     demoToast("Imagem removida.");
     return;
@@ -2908,6 +2968,7 @@ async function handleImageRemove(el) {
     renderSection("loja");
   }
   syncCustomerPreview();
+  if (kind === "logo") renderDashHeader();
   toast("Imagem removida.");
 }
 
@@ -4436,23 +4497,52 @@ function syncStoreHelp() {
 }
 
 function renderDashboard() {
-  if (dash.mode !== "real" || dash.adminOnly) dashPanel("mesas").replaceChildren();
-  if (dash.mode !== "real" || dash.adminOnly) dashPanel("equipe").replaceChildren();
-  if (dash.mode !== "real" || dash.adminOnly) dashPanel("financeiro").replaceChildren();
-  if (dash.mode !== "real" || dash.adminOnly) dashPanel("estoque").replaceChildren();
-  if (dash.mode !== "real") dashPanel("assinaturas").replaceChildren();
+  if (dash.mode !== "real" || dash.adminOnly) dashPanel("mesas")?.replaceChildren();
+  if (dash.mode !== "real" || dash.adminOnly) dashPanel("equipe")?.replaceChildren();
+  if (dash.mode !== "real" || dash.adminOnly) dashPanel("financeiro")?.replaceChildren();
+  if (dash.mode !== "real" || dash.adminOnly) dashPanel("estoque")?.replaceChildren();
+  if (dash.mode !== "real") dashPanel("assinaturas")?.replaceChildren();
   syncCustomerPreview();
   syncModeChrome();
   const visible = visibleDashSections().map(([id]) => id);
+  const adminParams = new URLSearchParams(location.search);
+  const adminDeep = adminParams.get("admin");
+  const adminEmbed = adminParams.get("adminEmbed") === "1";
+  if (adminEmbed) document.body.classList.add("admin-embed");
+  if (dash.mode === "real" && dash.isAdmin && !adminEmbed &&
+      window.self === window.top && !window.Capacitor?.isNativePlatform?.() &&
+      (dash.adminOnly ||
+       ["aprovacoes","assinaturas","operacao","atendimento"].includes(adminDeep))) {
+    location.replace("/admin/#" + (adminDeep === "assinaturas" ? "planos"
+      : adminDeep === "atendimento" ? "suporte" : "lojas"));
+    return;
+  }
+  if (dash.mode === "real" && dash.isAdmin && !dash.adminDeepApplied &&
+      ["aprovacoes","assinaturas","operacao","atendimento"].includes(adminDeep)) {
+    dash.adminDeepApplied = true;
+    dash.section = adminDeep === "assinaturas" ? "assinaturas" : "aprovacoes";
+    if (adminDeep === "operacao" || adminDeep === "atendimento") {
+      setTimeout(() => {
+        const target = adminDeep === "operacao"
+          ? dashPanel("aprovacoes")?.querySelector(".ops-report")
+          : dashPanel("aprovacoes")?.querySelector("#admin-store-list");
+        target?.scrollIntoView({ block: "start" });
+      }, 600);
+    }
+  }
   if (!visible.includes(dash.section)) {
     dash.section = dash.adminOnly ? "aprovacoes" : "pedidos";
   }
-  renderDashHeader(); renderDashAuth(); renderDashAlert(); renderDashExpressLink(); renderDashNav(); renderDashboardStoreButton();
+  renderDashHeader(); renderDashAuth(); renderDashAlert(); renderDashExpressLink(); renderDashNav(); syncMerchantPreview(); renderDashboardStoreButton();
   DASH_SECTIONS.forEach(([name]) => {
     dashPanel(name).hidden = name !== dash.section || !visible.includes(name);
     if (visible.includes(name)) renderSection(name);
   });
   syncStoreHelp();
+  if (adminEmbed && dash.mode === "real" && dash.isAdmin) {
+    document.documentElement.classList.add("admin-embed-ready");
+    parent.postMessage({ type: "express-admin-embed-ready" }, location.origin);
+  }
 }
 function setDashSection(name) {
   if (name === "assinaturas") dash.adminFinance = null;
@@ -4646,6 +4736,66 @@ function updateSoundAlert() {
     clearInterval(soundTimer); soundTimer = null;
   }
 }
+/* Conta do motoboy no dashboard: leitura pontual das corridas da
+ * própria loja (storeOrders/{uid}) ao abrir e ao atualizar manualmente
+ * — sem polling novo. O pagamento continua no Entregas (Relatório →
+ * Conta do motoboy por dia): lojista informa, motoboy confirma. */
+async function loadCourierAccount() {
+  if (dash?.mode !== "real" || dash.adminOnly || !dash.user?.uid) return;
+  const owner = dash;
+  owner.courierAccount = { state: "loading" };
+  try {
+    const fb = initFirebase();
+    if (!fb?.db || !window.ExpressPayments) throw new Error("indisponível");
+    const snap = await fb.get(fb.ref(fb.db, "storeOrders/" + owner.user.uid));
+    if (dash !== owner) return;
+    const orders = Object.values(snap.val() || {});
+    owner.courierAccount = { state: "ready",
+      summary: OrderDesk.courierAccount(orders, window.ExpressPayments) };
+  } catch {
+    if (dash !== owner) return;
+    owner.courierAccount = { state: "error" };
+  }
+  if (dash.section === "pedidos") renderSection("pedidos");
+  renderDashAlert();
+}
+function courierAccountHtml() {
+  if (dash.mode !== "real" || dash.adminOnly) return "";
+  const link = "/entregas/#conta-motoboy";
+  const account = dash.courierAccount;
+  if (!account || account.state === "loading") {
+    return `<div class="courier-account-card loading" role="status">
+      <strong>Entregas do motoboy</strong><span>Conferindo valores em aberto…</span></div>`;
+  }
+  if (account.state === "error") {
+    return `<div class="courier-account-card error" role="alert">
+      <div><strong>Entregas do motoboy</strong>
+      <span>Não foi possível conferir os valores agora.</span></div>
+      <a class="btn-soft" href="${link}">Ver conta do motoboy</a></div>`;
+  }
+  const s = account.summary;
+  const rides = n => n + (n === 1 ? " corrida" : " corridas");
+  if (!s.openCount && !s.reportedCount) {
+    return `<div class="courier-account-card ok">
+      <div><strong>✓ Entregas do motoboy em dia</strong>
+      <span>Nenhum valor em aberto para pagar.</span></div>
+      <a class="btn-ghost" href="${link}">Ver conta</a></div>`;
+  }
+  const urgent = s.overdueCount > 0;
+  return `<div class="courier-account-card ${urgent ? "overdue" : "open"}" role="alert">
+    <div class="courier-account-main">
+      <strong>${urgent ? "⚠️ Pagamento ao motoboy vencido" : "🏍️ Entregas em aberto para pagar"}</strong>
+      <span class="courier-account-total">${money(s.open)} <small>· ${rides(s.openCount)} em aberto</small></span>
+      <span class="courier-account-detail">
+        Hoje: ${rides(s.todayOpenCount)} · ${money(s.todayOpen)}
+        ${s.overdueCount ? ` · Dias anteriores: ${rides(s.overdueCount)} · ${money(s.overdue)}` : ""}
+        ${s.reportedCount ? ` · Aguardando confirmação do motoboy: ${rides(s.reportedCount)} · ${money(s.reported)}` : ""}
+      </span>
+      <span class="courier-account-note">Pague todas as corridas hoje, via Pix ou dinheiro, e informe no Entregas.</span>
+    </div>
+    <a class="btn-primary courier-account-action" href="${link}">Ver e pagar</a>
+  </div>`;
+}
 function soundBannerHtml() {
   if (!soundEnabled()) return "";
   const count = alertingOrders().length;
@@ -4816,6 +4966,7 @@ async function refreshRealData(poll = false) {
     }).catch(()=>{}).finally(()=>{owner.statsRefreshing=false;});
   }
   if (!poll && statsResult.status === "fulfilled" && statsResult.value.period.days === dash.statsDays) dash.stats = statsResult.value;
+  if (!poll) loadCourierAccount();
   renderDashNav(); renderDashboardStoreButton(); renderSection("pedidos");
   if (!poll) { renderSection("visao"); renderSection("relatorios"); }
   return ordersResult.status === "fulfilled";
@@ -5268,6 +5419,14 @@ const dashActions = {
   "merchant-section": btn => {
     $("#merchant-links").close();
     setDashSection(btn.dataset.section);
+  },
+  "merchant-admin-anchor": btn => {
+    $("#merchant-links").close();
+    setDashSection("aprovacoes");
+    const target = btn.dataset.anchor === "operacao"
+      ? dashPanel("aprovacoes")?.querySelector(".ops-report")
+      : dashPanel("aprovacoes")?.querySelector("#admin-store-list");
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
   },
   "desk-fullscreen": () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(),
   "block-direct": async () => {
@@ -6208,7 +6367,7 @@ function storeFactsHtml(store) {
   if (fees.length) {
     const fee = Math.min(...fees);
     const free = fees.every(f => f === 0);
-    facts.push(metric(free ? "Frete" : "Frete desde", free ? "Grátis" : money(fee / 100)));
+    facts.push(metric(free ? "Entrega" : "Entrega desde", free ? "Grátis" : money(fee / 100)));
   }
   if (store.minOrderCents > 0) facts.push(metric("Mínimo", money(store.minOrderCents / 100)));
   const rating = window.LojaAvaliacao?.ratingText(store.rating);
@@ -6235,6 +6394,7 @@ function syncCustomerPreview() {
   // identificada para a demonstração quando o serviço está fora do ar.
   const publicDemoFallback = Boolean(publicSlug && shopDemoChosen &&
     dash.mode === "demo");
+  syncMerchantPreview();
   if (publicSlug && !publicDemoFallback) return;
   const kind = publicDemoFallback ? "demo" : Modo.customerPreviewKind({
     dashMode: dash.mode, demoChosen: shopDemoChosen,
@@ -6608,6 +6768,7 @@ async function loadRealDashboard(user, force = false) {
     notifyNewOrders(dash.orders);
     startOrderPolling();
     renderDashboard();
+    loadCourierAccount();
     if (dash.isAdmin) await loadAdminStores();
   } catch (error) {
     if (dash !== session) return;
@@ -6780,7 +6941,7 @@ function initDashboard() {
   setTimeout(() => {
     if (!shopAuthChecked && !shopDemoChosen) showShopLogin();
   }, 8000);
-  fb.onAuthStateChanged(fb.auth, (user) => {
+  fb.authReady.then(() => fb.onAuthStateChanged(fb.auth, (user) => {
     shopAuthChecked = true;
     const gate = Modo.loginGate({ user, demoChosen: shopDemoChosen });
     if (gate === "dashboard") {
@@ -6796,7 +6957,7 @@ function initDashboard() {
       hideShopLogin();
       syncCustomerPreview();
     }
-  });
+  }));
 }
 
 /* ---------- Ligações ---------- */
@@ -6810,6 +6971,7 @@ function setView(merchant) {
   $("#tab-cliente").setAttribute("aria-pressed", String(!merchant));
   $("#tab-lojista").setAttribute("aria-pressed", String(merchant));
   $("#cart-bar").hidden = merchant || cartTotals().count === 0;
+  syncMerchantPreview(merchant);
   renderDashboardStoreButton();
   window.scrollTo({ top: 0 });
   if (merchant && dash?.mode === "real") refreshRealData();
@@ -6820,6 +6982,19 @@ $("#dashboard-store-btn")?.addEventListener("click", () => {
   setView(true);
   if (dash?.mode === "real" && !dash.adminOnly) setDashSection("pedidos");
 });
+$("#merchant-preview-back")?.addEventListener("click", () => {
+  closeSheet();
+  setView(true);
+  if (dash?.mode === "real" && !dash.adminOnly) setDashSection("pedidos");
+});
+document.addEventListener("click", (event) => {
+  if (!merchantPreview) return;
+  const anchor = event.target.closest?.("a[href]");
+  if (!anchor) return;
+  event.preventDefault();
+  event.stopPropagation();
+  toast("Prévia isolada: use Voltar ao dashboard para sair.");
+}, true);
 $("#search").addEventListener("input", renderCatalog);
 /* Cadastro rápido (Fabio, 2026-12-26): sem registro, Continuar na
  * sacola abre nome/celular/endereço (só entrega) + termos com um
@@ -7177,6 +7352,10 @@ function initFirebase() {
   const app = fb.initializeApp(config);
   const functions = fb.getFunctions(app, "southamerica-east1");
   const auth = fb.getAuth ? fb.getAuth(app) : null;
+  const db = fb.getDatabase ? fb.getDatabase(app) : null;
+  if (localEmulator && db && fb.connectDatabaseEmulator) {
+    fb.connectDatabaseEmulator(db, "127.0.0.1", 9000);
+  }
   if (localEmulator && fb.connectFunctionsEmulator) {
     fb.connectFunctionsEmulator(functions, "127.0.0.1", 5001);
   }
@@ -7189,7 +7368,7 @@ function initFirebase() {
     ? fb.setPersistence(auth, fb.browserLocalPersistence).catch(() => {})
     : Promise.resolve();
   firebaseCtx = {
-    app, auth, authReady, functions,
+    app, auth, authReady, functions, db, ref: fb.ref, get: fb.get,
     callShop: async (action, input) => (await callable({ action, input })).data,
     signInWithEmailAndPassword: fb.signInWithEmailAndPassword,
     sendPasswordResetEmail: fb.sendPasswordResetEmail,

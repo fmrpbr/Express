@@ -606,7 +606,7 @@
           else askConsents();
         },
       })), ...abortChips()],
-      "Dinheiro, Pix ou cartão online…");
+      "Dinheiro, Pix ou cartão de crédito…");
   }
   function askChange() {
     S.step = "change";

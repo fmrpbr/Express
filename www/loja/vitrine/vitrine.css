@@ -182,7 +182,7 @@ body{background:var(--paper);font-family:Arial,sans-serif;padding-bottom:calc(80
 .brand{gap:2vw;overflow:visible}
 .brand strong{display:block;font-size:clamp(17px,5.4vw,32px);letter-spacing:-.035em}
 .brand small{display:block;font-size:clamp(11px,2.8vw,16px);margin-top:1px}
-.speed{width:clamp(33px,11vw,62px)}
+.brand-logo{width:clamp(40px,11vw,54px);height:auto;border-radius:22%}
 .brand button,#voz,#todas{border:0;background:none;color:inherit;padding:0}
 .brand button{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;align-self:start}
 .brand button:first-of-type{margin-left:auto}
@@ -193,7 +193,7 @@ body{background:var(--paper);font-family:Arial,sans-serif;padding-bottom:calc(80
 .loc svg{width:16px;height:16px}
 main{max-width:1090px;padding-inline:3%}
 .hero{position:relative;margin:-17px 0 0;padding:0 1%;background:none}
-.discovery-title{font-size:clamp(13px,4.25vw,27px);letter-spacing:-.032em;margin:0 0 8px;max-width:68%}
+.discovery-title{font-size:clamp(19px,5.2vw,28px);line-height:1.15;letter-spacing:-.032em;margin:16px 0 10px;max-width:86%}
 .search{gap:8px;min-height:38px;padding:5px 14px;border:1px solid var(--line);box-shadow:0 3px 9px #44220e13}
 .search input{padding:0;color:var(--ink)}
 .search input::placeholder{font-size:clamp(11px,3vw,15px);color:#54545a}
@@ -320,3 +320,6 @@ main{max-width:1090px;padding-inline:3%}
 #history-count{margin:0}
 #pedidos-lista .order-card[hidden], [data-copy-feedback]:empty{display:none}
 #pedidos-lista .order-card{min-width:0;overflow-wrap:anywhere}
+
+/* Blocos sem conteudo nao aparecem: display:grid do .panel nao vence hidden (print Fabio 2026-12-29) */
+#saved-bags[hidden],#personal[hidden],#compare[hidden],.panel[hidden]{display:none!important}

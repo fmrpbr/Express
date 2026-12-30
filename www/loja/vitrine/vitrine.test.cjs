@@ -26,7 +26,10 @@ test("card laranja removido", () => {
 test("ícones SVG modernos, sem emoji como ícone principal", () => {
   assert.match(html, /<svg viewBox="0 0 24 24"/);
   assert.match(js, /const ICON = \{/);
-  assert.doesNotMatch(html + js, /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
+  // Emoji só no título de compartilhamento (OG/Twitter), nunca como ícone da tela.
+  assert.match(html, /og:title" content="Express Delivery — Peça das lojas de Aracruz 🛍️"/);
+  const semMetaCompartilhamento = html.replace(/<meta (?:property="og:|name="twitter:)[^>]*>/g, "");
+  assert.doesNotMatch(semMetaCompartilhamento + js, /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
 });
 
 test("cards com logo quadrada sem distorcer e texto contido", () => {
@@ -114,7 +117,7 @@ test("vitrine: selo de retirada e pagamentos resumidos", () => {
   assert.match(js, /Retirada no local/);
   assert.match(js, /pickup-badge/);
   assert.match(js, /paymentSummary/);
-  assert.match(js, /Cartão online/);
+  assert.match(js, /Cartão de crédito/);
   assert.match(css, /\.pickup-badge/);
 });
 
@@ -180,7 +183,12 @@ test("cadastro antigo reconhecido nao parece deslogado (Fabio 2026-12-26)", () =
 });
 
 test("auditoria 2026-12-26: titulo lojas, estados, rodape legal e SEO", () => {
-  assert.match(html, /<h1 class="discovery-title">Lojas de Aracruz<\/h1>/);
+  // Topo limpo (Fabio, 2026-12-29): so Express Delivery e a pergunta;
+  // "Lojas de Aracruz" fica no <title> SEO, nao duplicado na tela.
+  assert.match(html, /<title>Lojas de Aracruz — Express Delivery/);
+  assert.match(html, /<h1 class="discovery-title">O que você deseja pedir hoje\?<\/h1>/);
+  assert.doesNotMatch(html, /vitrine da Express Entregas<\/small>/);
+  assert.doesNotMatch(html, /Peça pelo link, sem baixar aplicativo/);
   assert.match(html, /rel="canonical" href="https:\/\/www\.expressentregas\.com\.br\/loja\/vitrine\/"/);
   assert.match(html, /property="og:title"/);
   assert.match(html, /<noscript>/);
@@ -194,6 +202,9 @@ test("auditoria 2026-12-26: titulo lojas, estados, rodape legal e SEO", () => {
   assert.match(js, /data-retry-vitrine/);
   assert.match(js, /Carregando lojas de Aracruz/);
   assert.match(css, /\.view\[hidden\]\{display:none!important\}/);
+  assert.match(css, /#saved-bags\[hidden\],#personal\[hidden\],#compare\[hidden\],\.panel\[hidden\]\{display:none!important\}/);
+  assert.match(html, /id="personal" hidden/);
+  assert.match(html, /id="compare" class="panel" aria-live="polite" hidden/);
   assert.match(css, /@media\(max-width:380px\)/);
   const robots = fs.readFileSync(path.join(__dirname, "..", "..", "robots.txt"), "utf8");
   assert.match(robots, /Allow: \/loja\/vitrine\//);

@@ -246,8 +246,8 @@
 
   /* Retirada/pagamento da loja (contrato do servidor; sem campos =
    * só Pix + entrega, comportamento antigo). */
-  const PAYMENT_LABELS = { cash: "Dinheiro", pix: "Pix automático",
-    debito:"Débito online", credit: "Cartão de crédito online" };
+  const PAYMENT_LABELS = { cash: "Dinheiro", pix: "Pix",
+    debito:"Cartão de débito", credit: "Cartão de crédito" };
   function pickupOf(store) {
     const raw = store?.pickup || {};
     return { enabled: raw.enabled === true,
@@ -259,7 +259,7 @@
     return store.paymentMethods
       .filter((m) => PAYMENT_LABELS[m?.method] && m.enabled !== false)
       .map((m) => ({ method: m.method,
-        label: m.label || PAYMENT_LABELS[m.method],
+        label: PAYMENT_LABELS[m.method],
         feePercentBps: Math.max(0, Math.round(Number(m.feePercentBps) || 0)),
         installmentFeePercentBps: Math.max(0,
           Math.round(Number(m.installmentFeePercentBps) || 0)),

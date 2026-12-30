@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0b1f3a">
+<title>Painel do Administrador — Express</title>
+<link rel="icon" href="../icons/parceiros-32.png">
+<link rel="stylesheet" href="./admin.css?v=2">
+</head>
+<body>
+<div id="gate" class="gate">
+  <form id="login-form" class="login" hidden>
+    <img src="../icons/parceiros-192.png" alt="Express Parceiros" width="72" height="72">
+    <h1>Painel do Administrador</h1>
+    <p>Express Entregas · Express Delivery · Aracruz</p>
+    <label>E-mail<input id="email" type="email" autocomplete="username" required></label>
+    <label>Senha<input id="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit">Entrar</button>
+    <p id="login-feedback" class="feedback" role="alert"></p>
+    <a href="../central/">Voltar para a Central</a>
+  </form>
+  <div id="gate-loading" class="login"><h1>Painel do Administrador</h1><p>Verificando sua conta…</p></div>
+</div>
+
+<div id="app" class="app" hidden>
+  <aside class="sidebar">
+    <div class="brand"><img src="../icons/parceiros-192.png" alt="" width="44" height="44">
+      <div><strong>Express</strong><span>Administrador</span></div></div>
+    <nav id="nav" aria-label="Áreas da administração"></nav>
+    <div class="side-foot">
+      <span id="who"></span>
+      <a href="../central/">Central do lojista</a>
+      <button id="sign-out" type="button">Sair</button>
+    </div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <div><h1 id="section-title">Visão geral</h1><p id="section-desc"></p></div>
+      <button id="refresh" type="button">Atualizar dados</button>
+    </header>
+    <p id="feedback" class="feedback" role="alert"></p>
+    <section id="native" class="native"></section>
+    <section id="embed-wrap" class="embed-wrap" hidden>
+      <div id="embed-tabs" class="tabs"></div>
+      <div class="embed-stage"><div id="embed-loading" class="embed-loading" hidden>Carregando área…</div><iframe id="embed" title="Área administrativa"></iframe></div>
+    </section>
+  </main>
+</div>
+<script src="../firebase-config.js"></script>
+<script src="../vendor/firebase.bundle.js"></script>
+<script src="../payments.js"></script>
+<script src="./admin.js?v=2"></script>
+</body>
+</html>
