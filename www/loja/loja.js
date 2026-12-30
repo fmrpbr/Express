@@ -556,7 +556,8 @@ function syncCheckoutOptions() {
   const box = $("#payment-methods");
   if (box) {
     box.innerHTML = (methods.length ? methods.map((m) => {
-      const fee = m.provider === "manual" ? "Sem taxa" : window.LojaModo.paymentFeeText(
+      const fee = m.method === "cash" ? "sem taxa de processamento"
+        : m.provider === "manual" ? "Sem taxa" : window.LojaModo.paymentFeeText(
         m, money, m.method === "credit" ? selectedInstallments() : 1);
       const when = m.method === "cash"
         ? (isPickup ? "pague na retirada" : "pague na entrega")

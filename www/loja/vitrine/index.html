@@ -26,9 +26,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Delivery">
 <link rel="stylesheet" href="vitrine.css?v=auditoria-vitrine-1-cliente33-sem-cards-vazios1-topo-texto1-logos1">
-<link rel="stylesheet" href="../experience.css?v=7-central-min-journey-help">
+<link rel="stylesheet" href="../experience.css?v=7-central-min-journey-help-app41">
 </head>
-<body>
+<body class="delivery-market">
 <header class="top">
   <div class="brand">
     <img class="brand-logo" src="../icons/delivery-192.png" alt="" width="192" height="192">
@@ -67,9 +67,9 @@
     <section id="lojas" aria-labelledby="titulo-lojas">
       <div class="chips" role="group" aria-label="Filtrar lojas">
         <button type="button" data-filter="" aria-pressed="true">Todas</button>
-        <button type="button" data-filter="abertas" aria-pressed="false">Abertas agora</button>
-        <button type="button" data-filter="ofertas" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 14 14 3h7v7L10 21Z"/><circle cx="17" cy="7" r="1"/></svg>Com promoção</button>
-        <label class="sort"><svg viewBox="0 0 24 24"><path d="M2 6h20M2 12h20M2 18h20"/><g fill="white"><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="6" cy="18" r="2"/></g></svg>Ordenar ﹀
+        <button type="button" data-filter="abertas" aria-pressed="false" aria-label="Abertas agora">Abertas</button>
+        <button type="button" data-filter="ofertas" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 14 14 3h7v7L10 21Z"/><circle cx="17" cy="7" r="1"/></svg>Ofertas</button>
+        <label class="sort"><svg viewBox="0 0 24 24"><path d="M2 6h20M2 12h20M2 18h20"/><g fill="white"><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="6" cy="18" r="2"/></g></svg><span id="sort-label">Ordenar</span> ﹀
         <select id="ordenar" aria-label="Ordenar lojas">
           <option value="relevancia">Relevância</option>
           <option value="abertas">Abertas primeiro</option>
@@ -84,6 +84,7 @@
         <h2 id="titulo-lojas">Lojas em Aracruz</h2>
         <button id="todas">Ver todas <span>›</span></button>
       </div>
+      <div id="active-search" hidden><span></span><button type="button" id="clear-search">Limpar filtros</button></div>
       <div id="lista" class="list" aria-live="polite"><p class="muted" role="status">Carregando lojas de Aracruz…</p></div>
       <noscript><div class="state-box"><strong>Lojas de Aracruz na Express Delivery</strong><p>Para ver as lojas aprovadas e fazer seu pedido, ative o JavaScript neste navegador. Tem uma loja em Aracruz? <a href="/cadastro/">Cadastre sua loja</a>.</p></div></noscript>
     </section>
@@ -246,6 +247,6 @@
 <script src="../atendimento.js?v=2"></script>
 <script src="../acompanhamento.js?v=2"></script>
 <script src="../sessao-cliente.js?v=1"></script>
-<script src="vitrine.js?v=dinheiro-mp-cartao-journey-help-1-priv32-cliente33-nomes1-bag38"></script>
+<script src="vitrine.js?v=dinheiro-mp-cartao-journey-help-1-priv32-cliente33-nomes1-bag38-app41"></script>
 </body>
 </html>

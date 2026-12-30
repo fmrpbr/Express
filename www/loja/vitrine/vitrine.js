@@ -131,7 +131,7 @@ function rail(el, list) {
 
 const FAV_KEY = "express-delivery-favoritas";
 function favoriteSlugs() {
-  try { return JSON.parse(localStorage.getItem(FAV_KEY) || "[]"); }
+  try { const list = JSON.parse(localStorage.getItem(FAV_KEY) || "[]"); return Array.isArray(list) ? list : []; }
   catch { return []; }
 }
 function toggleFavorite(slug) {
@@ -273,6 +273,12 @@ function render() {
     (filter !== "abertas" || st.acceptingOrders) &&
     (filter !== "ofertas" || st.hasPromotion || st.freeDelivery));
   const ord = $("ordenar").value;
+  const sort = $("ordenar");
+  sort.closest(".chips").classList.toggle("sorted", ord !== "relevancia");
+  $("sort-label").textContent = ord === "relevancia" ? "Ordenar" : sort.selectedOptions[0].textContent;
+  const summary = $("active-search");
+  summary.hidden = !(q || filter || category || ord !== "relevancia");
+  summary.querySelector("span").textContent = [list.length === 1 ? "1 loja" : list.length + " lojas", category].filter(Boolean).join(" · ");
   const free = st => listedFee(st) === 0 || (st.freeDelivery && ($("bairro").selectedIndex <= 0 || Boolean(deliveryArea(st))));
   list.sort((a, b) => ord === "gratis" ? Number(free(b)) - Number(free(a))
     : ord === "nome" ? a.name.localeCompare(b.name)
@@ -1092,7 +1098,13 @@ async function renderPerfil() {
 }
 
 /* ---------- Navegação ---------- */
-function showView(name) {
+function showView(name, navigate = true) {
+  if (navigate) {
+    const next = new URL(location.href);
+    if (name === "inicio") next.searchParams.delete("aba");
+    else next.searchParams.set("aba", name);
+    if (next.href !== location.href) history.pushState(null, "", next);
+  }
   const target = name === "lojas" ? "inicio" : name;
   for (const view of ["inicio", "pedidos", "perfil"]) {
     $(`view-${view}`).hidden = view !== target;
@@ -1110,6 +1122,15 @@ function showView(name) {
   if (name === "perfil") renderPerfil();
 }
 
+async function loadZones(city) {
+  try {
+    const z = await callShop("deliveryZones", {});
+    $("bairro").innerHTML = "<option>" + esc(city) + "</option>" +
+      (z.areas || []).map((a) => `<option>${esc(a.zone)}</option>`).join("");
+    fillAccountZones(z.areas || []);
+  } catch { /* localização continua Aracruz */ }
+}
+
 async function load() {
   $("lista").innerHTML = '<p class="muted" role="status">Carregando lojas de Aracruz…</p>';
   try {
@@ -1122,12 +1143,7 @@ async function load() {
     render();
     const queue = [...stores];
     Promise.all([loadDetails(queue), loadDetails(queue)]).then(render);
-    try {
-      const z = await callShop("deliveryZones", {});
-      $("bairro").innerHTML = "<option>" + esc(city) + "</option>" +
-        (z.areas || []).map((a) => `<option>${esc(a.zone)}</option>`).join("");
-      fillAccountZones(z.areas || []);
-    } catch { /* localização continua Aracruz */ }
+    loadZones(city);
     rail($("top"), stores.slice(0, 10));
     let last = [];
     try { last = JSON.parse(localStorage.getItem("express-delivery-ultimas") || "[]"); } catch { last = []; }
@@ -1302,7 +1318,7 @@ document.addEventListener("click", async (e) => {
 });
 
 $("bairro").addEventListener("change", render);
-$("todas").onclick = () => {
+$("clear-search").onclick = $("todas").onclick = () => {
   $("busca").value = category = filter = "";
   $("ordenar").selectedIndex = 0;
   render();
@@ -1649,8 +1665,12 @@ $("account-register-form")?.addEventListener("input", (e) => {
   }
 });
 
-const aba = new URLSearchParams(location.search).get("aba");
-if (aba === "perfil" || aba === "pedidos" || aba === "lojas") showView(aba);
+function restoreView() {
+  const aba = new URLSearchParams(location.search).get("aba");
+  showView((aba === "perfil" || aba === "pedidos" || aba === "lojas") ? aba : "inicio", false);
+}
+window.addEventListener("popstate", restoreView);
+if (new URLSearchParams(location.search).has("aba")) restoreView();
 load();
 
 window.DeliverySession.watch(()=>location.replace("./?aba=perfil"));

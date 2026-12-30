@@ -944,3 +944,94 @@ body.merchant-preview .toast{bottom:calc(112px + env(safe-area-inset-bottom))}
   body.merchant-preview .sheet{padding-bottom:calc(164px + env(safe-area-inset-bottom))}
   body.merchant-preview .toast{bottom:calc(158px + env(safe-area-inset-bottom))}
 }
+
+/* Jornada de compra: painel branco, listas contínuas e ação principal em destaque. */
+body.delivery-market, #view-cliente, #checkout, .customer-nav, #cart-bar {
+  font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+  --choice:#171719;
+  --highlight:#ffba27;
+}
+body.delivery-market {--paper:#f6f6f7;--ink:#161619;--muted:#56565f}
+.delivery-market .top {padding-bottom:52px}
+.delivery-market .wave {display:none}
+.delivery-market main {position:relative;margin-top:-34px;background:var(--paper);border-radius:30px 30px 0 0;padding-top:16px}
+.delivery-market .hero {margin:0;padding:0}
+.delivery-market .discovery-title {max-width:none;margin:0 0 12px;font-size:clamp(19px,5vw,28px)}
+.delivery-market .search {border-radius:16px;background:white;box-shadow:none;border-color:#e1e1e5;min-height:48px}
+.delivery-market .search:focus-within,.delivery-market .sort:focus-within {outline:2px solid #b53b00}
+.delivery-market .search input {font:500 14px system-ui;min-width:0}
+.delivery-market #atalhos {gap:4px;padding-block:12px}
+.delivery-market #atalhos button {background:none;border:0;box-shadow:none;gap:6px;font:600 clamp(10px,2.7vw,14px) system-ui;white-space:normal;letter-spacing:-.04em;overflow-wrap:anywhere}
+.delivery-market #atalhos svg {background:white;border-radius:18px;padding:10px;width:48px;height:48px}
+.delivery-market #atalhos [aria-pressed=true] svg {background:#ffecd3;outline:2px solid #df4b00}
+.delivery-market #lojas .chips {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.delivery-market #lojas .chips :is(button,.sort) {min-height:38px;font-size:13px;white-space:normal;padding:5px 8px;line-height:1.2}
+.delivery-market #lojas .chips button[aria-pressed=true] {background:var(--choice);color:white}
+#active-search:not([hidden]) {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 4px 10px;font-size:14px;overflow-wrap:anywhere}
+#clear-search {color:#a93700;font-weight:700;background:none;border:none;flex:none;min-height:36px}
+.delivery-market .row {margin:18px 0 10px}
+.delivery-market .row h2 {font-size:20px}
+.delivery-market #lista {background:white;border-radius:22px;gap:0;padding:0 14px}
+.delivery-market #lista .card {padding:16px 26px 16px 0;gap:12px;box-shadow:none;border:0;border-bottom:1px solid #eeeef1;border-radius:0;align-items:flex-start}
+.delivery-market #lista .card:last-child {border-bottom:0}
+.delivery-market #lista :is(.avatar,.logo) {width:clamp(48px,15vw,76px);margin-top:2px;border-radius:16px}
+.delivery-market #lista h3 {font-size:17px;line-height:1.3}
+.delivery-market #lista .card-body {gap:4px}
+.delivery-market #lista .card-main {display:grid;gap:6px}
+.delivery-market #lista .tag {justify-self:start;max-width:100%;font-size:11px;padding:4px 8px}
+.delivery-market #lista .desc,.delivery-market #lista .meta {font-size:13px;line-height:1.45;color:#62626b}
+.delivery-market #lista .fee {color:#17171a;font-weight:700;margin-top:3px}
+.delivery-market #lista .status.open {color:#00694e}
+.delivery-market #lista .fav-btn {top:6px;right:-10px;width:42px;height:42px;z-index:1}
+.delivery-market #lista .chev {right:0;top:62%;color:#252529}
+.delivery-market .bottom,.customer-nav {border-radius:22px 22px 0 0;box-shadow:0 -5px 22px #13141b0a}
+.delivery-market .bottom button[aria-current=page],.customer-nav a[aria-current] {background:#ffefd8;color:#982e00}
+.delivery-market .panel,#view-cliente .hero-card {box-shadow:none;border-radius:22px;border-color:#eeeef1}
+#view-cliente .product-grid {background:#fff;border-radius:20px;gap:0;padding:0 14px}
+#view-cliente .product {border:none;border-bottom:1px solid #eeeef1;border-radius:0;padding:16px 0;box-shadow:none}
+#view-cliente .product:last-child {border-bottom:0}
+#view-cliente .product-info h3 {font-size:17px;line-height:1.3;letter-spacing:-.025em}
+#view-cliente .product-price {color:#171719;font-weight:750}
+#view-cliente .add-btn {border-radius:14px;min-height:42px}
+#checkout {border-radius:26px 26px 0 0}
+#checkout .sheet-head {background:white;color:#171719;border-bottom:1px solid #eeeef1}
+#checkout .sheet-head .icon-btn {background:#f2f2f4;color:#171719;border-radius:50%}
+#checkout #payment-methods .payment-row {display:flex;flex-direction:row;gap:12px;border:0;border-bottom:1px solid #eeeef1;border-radius:0;padding:15px 6px;cursor:pointer;align-items:center}
+#checkout .payment-row input {order:2;margin-left:auto;accent-color:#171719}
+#checkout .payment-row:has(input:checked) {background:white;outline:none}
+#checkout .payment-row:has(input:checked) strong {color:#a23800}
+#checkout .payment-row small {line-height:1.45}
+#checkout .sheet-foot .btn-primary:enabled,#cart-bar:enabled {
+  background:var(--highlight);color:var(--choice);border:none;border-radius:18px;
+  box-shadow:none;font-weight:800;min-height:54px
+}
+#checkout .sheet-foot .btn-primary:enabled:hover,#cart-bar:enabled:hover {background:#ffad0b}
+#cart-bar #cart-bar-count {background:#171719;color:white;border-radius:12px;padding:6px 8px}
+@media(max-width:360px){
+  .delivery-market #lista {padding-inline:10px}
+  .delivery-market #lista .card {gap:8px}
+  .delivery-market #atalhos button {font-size:9px}
+  .delivery-market .search input {font-size:12px}
+}
+@media(min-width:560px){
+  .delivery-market #lojas .chips {display:flex;flex-wrap:wrap;gap:9px}
+  .delivery-market #lojas .chips :is(button,.sort) {flex:none;padding-inline:16px}
+}
+@media(min-width:720px){
+  .delivery-market #lista,#view-cliente .product-grid {column-gap:24px}
+  .delivery-market #lista .card-main {display:flex}
+  .delivery-market #lista .tag {max-width:32%}
+  .delivery-market main {padding:24px}
+}
+
+@media(min-width:360px) and (max-width:559px){
+  .delivery-market #lojas .chips:not(.sorted) {grid-template-columns:auto auto auto auto;gap:4px}
+  .delivery-market #lojas .chips:not(.sorted) :is(button,.sort) {font-size:12px;padding-inline:5px}
+  .delivery-market #lojas .chips:not(.sorted) .sort svg {display:none}
+}
+@media(max-width:719px){
+  .delivery-market #lista .card {padding-block:13px}
+  .delivery-market #lista .card-body {gap:2px}
+  .delivery-market #lista .tag {padding:3px 7px}
+  .delivery-market #lista .desc {line-height:1.3}
+}

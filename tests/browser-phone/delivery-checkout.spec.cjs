@@ -81,6 +81,8 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   await expect.poll(()=>page.evaluate(()=>cartTotals().quoted)).toBe(true);
   await expect(page.locator('#tot-grand')).toHaveText('R$ 50,00');
   expect(await orders()).toHaveLength(0);
+  await expect(page.locator("#toast")).toBeHidden();
+  await page.screenshot({path:test.info().outputPath("checkout.png")});
   await page.locator('#checkout-submit').click();
   await expect(page.locator('#step-track')).toBeVisible();
   await expect(page.locator('#order-code')).toHaveText(/^[A-Z0-9]{8}$/);
@@ -132,4 +134,45 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   await merchant?.close();
   await app.delete();
  }
+});
+
+test('Delivery: navegação, ordenação, histórico, favoritos e filtros da vitrine', async ({browser}) => {
+ const context=await isolatedContext(browser);
+ try {
+  const page=await context.newPage();
+  await page.route('https://*.cloudfunctions.net/shop',route=>{
+   const {action}=route.request().postDataJSON().data;
+   const result={
+    marketplace:{stores:[{slug:'teste',name:'Loja local',category:'Farmácia',productCount:1,link:'/loja/?loja=teste'}]},
+    deliveryZones:{areas:[]},getStorefront:{products:[{name:'Água'}]}
+   }[action];
+   if(!result) return route.abort();
+   return route.fulfill({json:{result},headers:{'Access-Control-Allow-Origin':'*'}});
+  });
+  await page.goto(base+'loja/vitrine/');
+  const card=page.locator('#lista .card-main');
+  await expect(card).toHaveText(/Loja local/);
+  await page.click('#lista [data-fav]');
+  await expect(page.locator('#lista [data-fav]')).toHaveAttribute('aria-pressed','true');
+  await page.fill('#busca','agua');
+  await expect(card).toBeVisible();
+  await page.selectOption('#ordenar','gratis');
+  await expect(page.locator('#sort-label')).toHaveText('Entrega grátis primeiro');
+  for(const width of [320,360,390,430,768,1366]){
+   await page.setViewportSize({width,height:844});
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  }
+  await page.click('[data-filter=abertas]');
+  await expect(card).toHaveCount(0);
+  await page.click('#clear-search');
+  await expect(card).toBeVisible();
+  await expect(page.locator('#ordenar')).toHaveValue('relevancia');
+  await page.click('.bottom [data-view=pedidos]');
+  await page.click('.bottom [data-view=perfil]');
+  await expect(page).toHaveURL(/aba=perfil/);
+  await page.goBack();
+  await expect(page.locator('#view-pedidos')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('#view-pedidos')).toBeVisible();
+ } finally {await context.close();}
 });
