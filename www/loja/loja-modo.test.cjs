@@ -891,6 +891,15 @@ test("dashboard app: Pedidos primeiro, barra inferior e Mais com link/conta/conf
   assert.match(html, /id="dash-store-status"/);
   assert.match(html, /Ver como cliente/);
   assert.match(js, /"view-customer": \(\) => setView\(false\)/);
+  // Prévia isolada: sem navegação da vitrine, saída só pelo dashboard.
+  const experienceCss = fs.readFileSync(path.join(__dirname, "experience.css"), "utf8");
+  assert.match(html, /id="merchant-preview-bar"[\s\S]*?Voltar ao dashboard/);
+  assert.match(js, /function syncMerchantPreview/);
+  assert.match(js, /merchantPreview = !merchant && dash\?\.mode === "real"/);
+  assert.match(js, /#merchant-preview-back[\s\S]*?setView\(true\)/);
+  assert.match(js, /Prévia isolada: use Voltar ao dashboard para sair/);
+  assert.match(experienceCss, /body\.merchant-preview \.customer-nav/);
+  assert.match(experienceCss, /\.merchant-preview-bar\{position:fixed/);
   // Barra inferior na ordem aprovada; conteúdo do antigo Mais dentro
   // do menu do lojista, no mesmo estilo das páginas úteis e suporte.
   assert.match(js, /\["pedidos", "Pedidos"\], \["catalogo", "Cardápio"\], \["clientes", "Clientes"\]/);
