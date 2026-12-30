@@ -2038,17 +2038,29 @@ function merchantLinks() {
     <h3>Conta</h3>
     <p class="menu-account">${esc(dash.user?.email || "")}</p>
     <button type="button" data-action="sign-out">${dashIcon("clientes")}Sair</button>` : "";
+  const isAdmin = dash.mode === "real" && dash.isAdmin;
+  const adminButtons = isAdmin ? `
+    <h3>Administração</h3>
+    ${buttons(["aprovacoes","assinaturas"])}
+    <button type="button" data-action="merchant-admin-anchor" data-anchor="operacao">${dashIcon("relatorios")}Operação · 30 dias</button>
+    <button type="button" data-action="merchant-admin-anchor" data-anchor="atendimento">${dashIcon("clientes")}Atendimento das lojas</button>` : "";
   dialog.querySelector("nav").innerHTML = `
-    <h3>Minha loja</h3>
+    ${dash.adminOnly ? "" : `<h3>Minha loja</h3>
     ${buttons(["visao","pedidos","catalogo","estoque","clientes","relatorios","financeiro","equipe"])}
     <h3>Configurar loja</h3>
-    ${buttons(["loja","horarios","pix","entrega","cupons","promocoes","fidelidade","divulgacao","config","assinaturas","aprovacoes"])}
+    ${buttons(["loja","horarios","pix","entrega","cupons","promocoes","fidelidade","divulgacao","config"])}`}
+    ${adminButtons}
     ${dash.adminOnly ? "" : `<h3>${dash.mode === "demo" ? "Link da sua loja (exemplo)" : "Link da sua loja"}</h3>
     <p class="menu-link-text">${esc(storeLink ? storeLink.replace(/^https?:\/\//, "") : "Defina o endereço da loja em Menu › Loja")}</p>
     <button type="button" data-action="copy-link">${dashIcon("divulgacao")}Copiar link</button>
     <button type="button" data-action="share-link">${dashIcon("divulgacao")}Compartilhar</button>`}
     ${account}
     <h3>Todos os links</h3>
+    ${isAdmin ? `<h4>Administração</h4>
+    ${link(site + "/loja/?admin=aprovacoes","Lojas e aprovações","aprovacoes",true)}
+    ${link(site + "/loja/?admin=assinaturas","Planos e assinaturas","assinaturas",true)}
+    ${link(site + "/loja/?admin=operacao","Operação · 30 dias","relatorios",true)}
+    ${link(site + "/loja/?admin=atendimento","Atendimento das lojas","clientes",true)}` : ""}
     <h4>Áreas</h4>
     ${link(site + "/central/","Central do lojista","config",true)}
     ${link(site + "/entregas/","Express Entregas","entrega",true)}
@@ -4355,6 +4367,20 @@ function renderDashboard() {
   syncCustomerPreview();
   syncModeChrome();
   const visible = visibleDashSections().map(([id]) => id);
+  const adminDeep = new URLSearchParams(location.search).get("admin");
+  if (dash.mode === "real" && dash.isAdmin && !dash.adminDeepApplied &&
+      ["aprovacoes","assinaturas","operacao","atendimento"].includes(adminDeep)) {
+    dash.adminDeepApplied = true;
+    dash.section = adminDeep === "assinaturas" ? "assinaturas" : "aprovacoes";
+    if (adminDeep === "operacao" || adminDeep === "atendimento") {
+      setTimeout(() => {
+        const target = adminDeep === "operacao"
+          ? dashPanel("aprovacoes")?.querySelector(".ops-report")
+          : dashPanel("aprovacoes")?.querySelector("#admin-store-list");
+        target?.scrollIntoView({ block: "start" });
+      }, 600);
+    }
+  }
   if (!visible.includes(dash.section)) {
     dash.section = dash.adminOnly ? "aprovacoes" : "pedidos";
   }
@@ -5168,6 +5194,14 @@ const dashActions = {
   "merchant-section": btn => {
     $("#merchant-links").close();
     setDashSection(btn.dataset.section);
+  },
+  "merchant-admin-anchor": btn => {
+    $("#merchant-links").close();
+    setDashSection("aprovacoes");
+    const target = btn.dataset.anchor === "operacao"
+      ? dashPanel("aprovacoes")?.querySelector(".ops-report")
+      : dashPanel("aprovacoes")?.querySelector("#admin-store-list");
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
   },
   "desk-mode": () => setOperation(!dash.operation),
   "desk-alerts": () => { dash.inboxOpen = !dash.inboxOpen; renderInbox(); },

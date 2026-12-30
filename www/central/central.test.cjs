@@ -66,6 +66,11 @@ test("todos os links: grupos completos e minha loja só com slug real", () => {
     "../rastreio/", "../ajuda/", "../termos/", "../privacidade/"])
     assert.ok(hrefs.includes(h), h);
   assert.ok(!hrefs.some((h) => h.includes("?loja=")));
+  const adm = linksFor({ admin: true });
+  assert.equal(adm[0].title, "Administração");
+  assert.deepEqual(adm[0].links.map((l) => l.href),
+    ["../loja/?admin=aprovacoes", "../loja/?admin=assinaturas",
+     "../loja/?admin=operacao", "../loja/?admin=atendimento"]);
   const com = linksFor({ storefront: { slug: "rephone" } });
   assert.ok(com[0].links.some((l) => l.label === "Abrir minha loja" &&
     l.href === "../loja/?loja=rephone"));

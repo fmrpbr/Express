@@ -905,7 +905,9 @@ test("dashboard app: Pedidos primeiro, barra inferior e Mais com link/conta/conf
     "/ajuda/", "/termos/", "/privacidade/"])
     assert.ok(js.includes(`site + "${rota}"`), rota);
   assert.match(js, /"Abrir minha loja"/);
-  assert.match(js, /"cupons","promocoes","fidelidade","divulgacao","config","assinaturas","aprovacoes"/);
+  assert.match(js, /<h3>Administração<\/h3>[\s\S]*?buttons\(\["aprovacoes","assinaturas"\]\)/);
+  assert.match(js, /merchant-admin-anchor" data-anchor="operacao"/);
+  assert.match(js, /merchant-admin-anchor" data-anchor="atendimento"/);
   assert.match(js, /data-action="copy-link"/);
   assert.match(js, /data-action="share-link"/);
   assert.match(js, /<h3>Conta<\/h3>[\s\S]*?data-action="sign-out"/);
