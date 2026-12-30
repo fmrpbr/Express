@@ -23,14 +23,10 @@
       manager = false, storefront = null } = input;
     if (admin || manager) {
       return { kind: "admin", redirect: null, cards: [
-        { id: "entregas", title: "Express Entregas",
-          desc: "Painel de corridas, motoboys, lojas e tarifas.",
+        { id: "admin", title: "Painel do Administrador",
+          desc: "Lojistas, motoboys, lojas, pedidos, pagamentos, suporte e planos num lugar só.",
           status: admin ? "Administrador" : "Gestor da cidade",
-          href: "../entregas/", cta: "Abrir o Entregas" },
-        { id: "delivery", title: "Express Delivery",
-          desc: "Lojas próprias, aprovações, pedidos e cardápios.",
-          status: admin ? "Administrador" : "Gestor da cidade",
-          href: "../loja/", cta: "Abrir o Delivery" },
+          href: "../admin/", cta: "Abrir o Painel do Administrador" },
       ] };
     }
     if (store) {
@@ -77,10 +73,7 @@
       .replace(/[^a-z0-9-]/g, "");
     return [
       ...(input.admin ? [{ title: "Administração", links: [
-        { label: "Lojas e aprovações", href: "../loja/?admin=aprovacoes" },
-        { label: "Planos e assinaturas", href: "../loja/?admin=assinaturas" },
-        { label: "Operação · 30 dias", href: "../loja/?admin=operacao" },
-        { label: "Atendimento das lojas", href: "../loja/?admin=atendimento" },
+        { label: "Painel do Administrador", href: "../admin/" },
       ] }] : []),
       { title: "Áreas", links: [
         { label: "Central do lojista", href: "../central/" },

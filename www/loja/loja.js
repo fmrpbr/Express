@@ -2041,9 +2041,7 @@ function merchantLinks() {
   const isAdmin = dash.mode === "real" && dash.isAdmin;
   const adminButtons = isAdmin ? `
     <h3>Administração</h3>
-    ${buttons(["aprovacoes","assinaturas"])}
-    <button type="button" data-action="merchant-admin-anchor" data-anchor="operacao">${dashIcon("relatorios")}Operação · 30 dias</button>
-    <button type="button" data-action="merchant-admin-anchor" data-anchor="atendimento">${dashIcon("clientes")}Atendimento das lojas</button>` : "";
+    ${link(site + "/admin/","Painel do Administrador","aprovacoes",true)}` : "";
   dialog.querySelector("nav").innerHTML = `
     ${dash.adminOnly ? "" : `<h3>Minha loja</h3>
     ${buttons(["visao","pedidos","catalogo","estoque","clientes","relatorios","financeiro","equipe"])}
@@ -2057,10 +2055,7 @@ function merchantLinks() {
     ${account}
     <h3>Todos os links</h3>
     ${isAdmin ? `<h4>Administração</h4>
-    ${link(site + "/loja/?admin=aprovacoes","Lojas e aprovações","aprovacoes",true)}
-    ${link(site + "/loja/?admin=assinaturas","Planos e assinaturas","assinaturas",true)}
-    ${link(site + "/loja/?admin=operacao","Operação · 30 dias","relatorios",true)}
-    ${link(site + "/loja/?admin=atendimento","Atendimento das lojas","clientes",true)}` : ""}
+    ${link(site + "/admin/","Painel do Administrador","aprovacoes",true)}` : ""}
     <h4>Áreas</h4>
     ${link(site + "/central/","Central do lojista","config",true)}
     ${link(site + "/entregas/","Express Entregas","entrega",true)}
@@ -4367,7 +4362,16 @@ function renderDashboard() {
   syncCustomerPreview();
   syncModeChrome();
   const visible = visibleDashSections().map(([id]) => id);
-  const adminDeep = new URLSearchParams(location.search).get("admin");
+  const adminParams = new URLSearchParams(location.search);
+  const adminDeep = adminParams.get("admin");
+  const adminEmbed = adminParams.get("adminEmbed") === "1";
+  if (adminEmbed) document.body.classList.add("admin-embed");
+  if (dash.mode === "real" && dash.isAdmin && !adminEmbed &&
+      ["aprovacoes","assinaturas","operacao","atendimento"].includes(adminDeep)) {
+    location.replace("/admin/#" + (adminDeep === "assinaturas" ? "planos"
+      : adminDeep === "atendimento" ? "suporte" : "lojas"));
+    return;
+  }
   if (dash.mode === "real" && dash.isAdmin && !dash.adminDeepApplied &&
       ["aprovacoes","assinaturas","operacao","atendimento"].includes(adminDeep)) {
     dash.adminDeepApplied = true;

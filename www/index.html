@@ -370,6 +370,8 @@
 <link rel="stylesheet" href="./ihub.css">
 <link rel="stylesheet" href="./courier-workspace.css">
 <link rel="stylesheet" href="./admin-workspace.css">
+<style>body.admin-embed .side,body.admin-embed .map-hero{display:none!important}body.admin-embed .app{grid-template-columns:1fr!important}</style>
+<script>if(new URLSearchParams(location.search).has("adminEmbed"))document.documentElement.classList.add("admin-embed-pending");addEventListener("DOMContentLoaded",()=>{if(document.documentElement.classList.contains("admin-embed-pending"))document.body.classList.add("admin-embed")});</script>
 <link rel="stylesheet" href="./support.css">
 <link rel="stylesheet" href="./express-routes.css">
 </head>
@@ -1462,7 +1464,9 @@
   let busy = false;
   let currentAuthMode = window.__expressAuthMode || "login";
   let currentLoginRole = window.__expressLoginRole || "store";
-  let view = "dashboard";
+  const adminEmbedView = new URLSearchParams(location.search).get("adminEmbed");
+  const ADMIN_EMBED_VIEWS = ["dashboard","all","registry","reports","cities","support","quotes","alerts","offers","express-routes","integrations","rates"];
+  let view = ADMIN_EMBED_VIEWS.includes(adminEmbedView) ? adminEmbedView : "dashboard";
   let storeOrderOrigin = "all";
   let storeRunChangedAt = 0;
   const reportPeriod = { scope: 'current', month: '', day: '' };
@@ -2207,6 +2211,12 @@
       // Login explícito na web: lojista/admin/gestor vai para a Central
       // (Entregas + Delivery); motoboy permanece na área dele. Sessão
       // restaurada (link direto /entregas/) não passa por aqui.
+      if (!isNativeApp() && !adminEmbedView && (role === "admin" || role === "manager")) {
+        explicitWebLogin = false;
+        activeSessionUid = user.uid;
+        location.replace("/admin/");
+        return;
+      }
       if (explicitWebLogin && !isNativeApp() && role !== "courier") {
         explicitWebLogin = false;
         activeSessionUid = user.uid;
@@ -2214,7 +2224,8 @@
         return;
       }
       explicitWebLogin = false;
-      view = role === "courier" ? "available" : "dashboard";
+      view = role === "courier" ? "available"
+        : ADMIN_EMBED_VIEWS.includes(adminEmbedView) ? adminEmbedView : "dashboard";
       startDataListeners(); render();
       activeSessionUid = user.uid;
       showSessionSurface("workspace");

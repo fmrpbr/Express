@@ -25,10 +25,10 @@ test("lojista pendente não promete Delivery ativo", () => {
   assert.match(r.cards[1].status, /após a aprovação/);
 });
 
-test("motoboy cai direto na área dele; admin vê as duas áreas", () => {
+test("motoboy cai direto na área dele; admin vê só o Painel do Administrador", () => {
   assert.equal(areasFor({ courier: {} }).redirect, "../entregas/");
-  assert.deepEqual(areasFor({ admin: true }).cards.map((c) => c.id),
-    ["entregas", "delivery"]);
+  assert.deepEqual(areasFor({ admin: true }).cards.map((c) => [c.id, c.href]),
+    [["admin", "../admin/"]]);
   assert.equal(areasFor({}).kind, "none");
 });
 
@@ -68,9 +68,7 @@ test("todos os links: grupos completos e minha loja só com slug real", () => {
   assert.ok(!hrefs.some((h) => h.includes("?loja=")));
   const adm = linksFor({ admin: true });
   assert.equal(adm[0].title, "Administração");
-  assert.deepEqual(adm[0].links.map((l) => l.href),
-    ["../loja/?admin=aprovacoes", "../loja/?admin=assinaturas",
-     "../loja/?admin=operacao", "../loja/?admin=atendimento"]);
+  assert.deepEqual(adm[0].links.map((l) => l.href), ["../admin/"]);
   const com = linksFor({ storefront: { slug: "rephone" } });
   assert.ok(com[0].links.some((l) => l.label === "Abrir minha loja" &&
     l.href === "../loja/?loja=rephone"));
