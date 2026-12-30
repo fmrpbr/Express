@@ -65,9 +65,6 @@ const iconKey = (category) => {
 const iconFor = category => ICON[iconKey(category)];
 const svg = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 
-const CATEGORIES = ["Restaurantes", "Farmácias", "Pets", "Bebidas", "Mercados",
-  "Açaí", "Hambúrguer", "Pizzas", "Doces", "Assistência Técnica"];
-
 let stores = [];
 let filter = "";
 let category = "";
@@ -197,6 +194,30 @@ function matchesCategory(st) {
   return !category || tags.some(t => aliases[norm(category)]?.test(t) || t.includes(norm(category)));
 }
 
+const recentKey = "express-delivery-ultimas";
+function recentSlugs() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(recentKey));
+    if (Array.isArray(saved)) return [...new Set(saved.filter(s=>typeof s==="string"))].slice(0,8);
+  } catch { /* Navegação privada. */ }
+  return [];
+}
+function recentStores() {
+  const box = $("ultimas-sec");
+  const recent = recentSlugs().map(slug=>stores.find(s=>s.slug===slug)).filter(Boolean);
+  box.hidden = !recent.length || !$("active-search").hidden;
+  if (box.hidden) box.open = false;
+  $("recent-count").textContent = recent.length;
+  $("ultimas").innerHTML = recent.map(st=>`<a href="${esc(st.link)}">
+    ${logo(st)}<span><strong>${esc(st.name)}</strong><small>${st.acceptingOrders?"Aberta agora":"Não aceita pedidos agora"}</small></span>
+    <span aria-hidden="true">›</span></a>`).join("");
+}
+$("clear-recent").onclick = ()=>{
+  if (!confirm("Limpar as lojas visitadas neste aparelho? Seus pedidos e favoritos serão mantidos.")) return;
+  try { localStorage.removeItem(recentKey); recentStores(); }
+  catch { alert("Não foi possível limpar o histórico neste aparelho."); }
+};
+window.addEventListener("pageshow",event=>{if(event.persisted) recentStores();});
 function recommendations(list, query) {
   const favs = favoriteSlugs();
   const chosen = list.filter(st => favs.includes(st.slug));
@@ -320,8 +341,12 @@ function render() {
   const summary = $("active-search");
   summary.hidden = !(q || filter || category || ord !== "relevancia");
   summary.querySelector("span").textContent = [list.length === 1 ? "1 loja" : list.length + " lojas", category].filter(Boolean).join(" · ");
+  recentStores();
+  $("merchant-invite").hidden = !summary.hidden || !stores.length;
+  const score = st => st.rating?.count > 0 && Number.isFinite(st.rating.average) ? st.rating.average : -1;
   const free = st => listedFee(st) === 0 || (st.freeDelivery && ($("bairro").selectedIndex <= 0 || Boolean(deliveryArea(st))));
   list.sort((a, b) => ord === "gratis" ? Number(free(b)) - Number(free(a))
+    : ord === "avaliacao" ? score(b)-score(a) || (b.rating?.count||0)-(a.rating?.count||0) || a.name.localeCompare(b.name,"pt-BR")
     : ord === "nome" ? a.name.localeCompare(b.name)
     : ord === "taxa" ? (listedFee(a) ?? 1e9) - (listedFee(b) ?? 1e9)
     : ord === "tempo" ? (a.prepMinutes ?? 999) - (b.prepMinutes ?? 999)
@@ -1187,24 +1212,12 @@ async function load() {
     const queue = [...stores];
     Promise.all([loadDetails(queue), loadDetails(queue)]).then(render);
     loadZones(city);
-    rail($("top"), stores.slice(0, 10));
-    let last = [];
-    try { last = JSON.parse(localStorage.getItem("express-delivery-ultimas") || "[]"); } catch { last = []; }
-    const ultimas = stores.filter((st) => last.includes(st.slug));
-    if (ultimas.length) {
-      $("ultimas-sec").hidden = false;
-      rail($("ultimas"), ultimas);
-    }
-    const cats = [...new Set([...CATEGORIES, ...(d.categories || [])])];
     $("atalhos").innerHTML = ["Restaurantes", "Farmácias", "Pets", "Eletrônicos", "Mercado"]
       .map((c) => `<button type="button" data-cat="${esc(c)}" aria-pressed="false">${svg(c === "Restaurantes" ? ICON.hamburguer : iconFor(c))}${esc(c)}</button>`).join("");
-    $("categorias").innerHTML = cats.map((c) =>
-      `<button type="button" class="cat" data-cat="${esc(c)}" aria-pressed="false">
-         <span class="icon">${svg(iconFor(c))}</span>${esc(c)}</button>`).join("");
     render();
   } catch {
     $("lista").innerHTML = `<div class="state-box" role="alert"><strong>Não foi possível carregar as lojas agora</strong><p>Confira sua conexão e tente novamente.</p><button type="button" class="btn state-cta" data-retry-vitrine>Tentar novamente</button></div>`;
-    rail($("top"), []);
+    $("ultimas-sec").hidden = true;
   }
 }
 
@@ -1352,10 +1365,7 @@ document.addEventListener("click", async (e) => {
   if (storeLink) {
     try {
       const slug = new URL(storeLink.href).searchParams.get("loja");
-      const last = [slug, ...JSON.parse(
-        localStorage.getItem("express-delivery-ultimas") || "[]")
-        .filter((x) => x !== slug)].slice(0, 8);
-      localStorage.setItem("express-delivery-ultimas", JSON.stringify(last));
+      if (slug) localStorage.setItem(recentKey,JSON.stringify([slug,...recentSlugs().filter(s=>s!==slug)].slice(0,8)));
     } catch { /* ok */ }
   }
 });

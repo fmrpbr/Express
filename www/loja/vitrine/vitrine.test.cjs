@@ -131,9 +131,10 @@ test("vitrine: Meu perfil mostra fidelidade com progresso e código", () => {
 });
 
 test("navegação simples: lojas primeiro, secundário recolhido, cliente nunca preso", () => {
-  // Vitrine: lista de lojas antes de categorias/top/últimas (recolhidos)
-  assert.ok(html.indexOf('id="lista"') < html.indexOf('id="categorias"'));
-  assert.match(html, /<details class="more-info">\s*<summary>Categorias, top lojas/);
+  assert.doesNotMatch(html, /id="(?:categorias|top)"|Categorias, top lojas/);
+  assert.ok(html.indexOf('id="lista"') < html.indexOf('id="ultimas-sec"'));
+  assert.match(html, /<details id="ultimas-sec" class="more-info" hidden>/);
+  assert.match(html, /value="avaliacao">Mais bem avaliadas/);
   assert.match(html, /Sobre a Express Delivery e área do lojista/);
   assert.match(js, /aba === "lojas"/);
   // Loja: marca volta à vitrine, barra do cliente, saídas no acompanhamento

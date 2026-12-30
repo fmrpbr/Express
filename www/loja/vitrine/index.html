@@ -25,8 +25,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Delivery">
-<link rel="stylesheet" href="vitrine.css?v=auditoria-vitrine-1-cliente33-sem-cards-vazios1-topo-texto1-logos1-city45">
-<link rel="stylesheet" href="../experience.css?v=7-central-min-journey-help-app46">
+<link rel="stylesheet" href="vitrine.css?v=auditoria-vitrine-1-cliente33-sem-cards-vazios1-topo-texto1-logos1-city47">
+<link rel="stylesheet" href="../experience.css?v=7-central-min-journey-help-app47">
 </head>
 <body class="delivery-market">
 <header class="top">
@@ -76,6 +76,7 @@
           <option value="gratis">Entrega grátis primeiro</option>
           <option value="taxa">Menor taxa</option>
           <option value="tempo">Menor preparo</option>
+          <option value="avaliacao">Mais bem avaliadas</option>
           <option value="nome">Nome</option>
         </select>
         </label>
@@ -93,21 +94,16 @@
       <noscript><div class="state-box"><strong>Lojas de Aracruz na Express Delivery</strong><p>Para ver as lojas aprovadas e fazer seu pedido, ative o JavaScript neste navegador. Tem uma loja em Aracruz? <a href="/cadastro/">Cadastre sua loja</a>.</p></div></noscript>
     </section>
 
-    <details class="more-info">
-      <summary>Categorias, top lojas e suas últimas lojas</summary>
-    <section aria-labelledby="titulo-categorias">
-      <h2 id="titulo-categorias">Categorias</h2>
-      <div id="categorias" class="cats"></div>
-    </section>
-    <section aria-labelledby="titulo-top">
-      <h2 id="titulo-top">Top lojas</h2>
-      <div id="top" class="rail"></div>
-    </section>
-    <section id="ultimas-sec" hidden aria-labelledby="titulo-ultimas">
-      <h2 id="titulo-ultimas">Suas últimas lojas</h2>
-      <div id="ultimas" class="rail"></div>
-    </section>
+    <details id="ultimas-sec" class="more-info" hidden>
+      <summary>Suas últimas lojas <span id="recent-count"></span></summary>
+      <div id="ultimas"></div>
+      <button id="clear-recent" type="button">Limpar histórico deste aparelho</button>
     </details>
+    <aside id="merchant-invite" aria-label="Para lojistas">
+      <div><strong>Venda no Express</strong><small>Receba pedidos e divulgue sua loja.</small></div>
+      <div><a href="/cadastro/">Cadastrar minha loja</a>
+      <a href="https://wa.me/5527997042327?text=Quero%20saber%20como%20anunciar%20minha%20loja%20no%20Express%20Delivery" target="_blank" rel="noopener noreferrer">Anunciar no Express</a></div>
+    </aside>
 
   </section>
 
@@ -210,19 +206,20 @@
       <p id="account-status" role="status" aria-live="polite"></p>
     </section>
     <div id="perfil-conteudo"></div>
-    <details class="more-info">
-      <summary>Sobre a Express Delivery e área do lojista</summary>
-      <p class="note">Vitrine em fase de testes: aparecem somente lojas reais aprovadas. A loja de demonstração fica separada e identificada.</p>
-      <p class="links"><a href="../../central/">Entrar como lojista</a> · <a href="/cadastro/">Cadastrar minha loja</a></p>
-    </details>
   </section>
 </main>
 
 <footer class="site-footer">
-  <p><strong>Express Delivery</strong> reúne as lojas de Aracruz, com entrega pela <strong>Express Entregas</strong>, em fase de testes. Aparecem somente lojas reais aprovadas; a loja de demonstração fica separada e identificada.</p>
-  <p class="links"><a href="../../central/">Entrar como lojista</a> · <a href="/cadastro/">Cadastrar minha loja</a> · <a href="../../lojista/">Pix e cartão automáticos para lojistas</a> · <a href="../../termos/">Termos de uso</a> · <a href="../../privacidade/">Privacidade</a> · <a href="https://wa.me/5527997042327" target="_blank" rel="noopener">Contato no WhatsApp (27) 99704-2327</a></p>
-  <p>Dimension Solutions LTDA · CNPJ 67.731.179/0001-28 · Aracruz/ES</p>
-  <p>Sua conta guarda nome, celular e endereço para finalizar pedidos. Veja como tratamos esses dados na <a href="../../privacidade/">Política de Privacidade</a> e nos <a href="../../termos/">Termos de uso</a>.</p>
+  <nav aria-label="Ajuda e informações legais">
+    <a href="../../ajuda/">Ajuda</a><a href="../../termos/">Termos de uso</a><a href="../../privacidade/">Privacidade</a>
+  </nav>
+  <details>
+    <summary>Sobre a Express Delivery e área do lojista</summary>
+    <p>Express Delivery está em fase de testes em Aracruz. A loja vende e recebe o pagamento. Express Entregas realiza as entregas solicitadas pela loja.</p>
+    <p>Dimension Solutions LTDA · CNPJ 67.731.179/0001-28 · Aracruz/ES</p>
+    <p><a href="https://wa.me/5527997042327" target="_blank" rel="noopener noreferrer">WhatsApp (27) 99704-2327</a></p>
+    <p><a href="../../central/">Entrar como lojista</a> · <a href="/cadastro/">Cadastrar minha loja</a> · <a href="../../lojista/">Pix e cartão para lojistas</a></p>
+  </details>
 </footer>
 
 <nav class="bottom" aria-label="Navegação da Express Delivery">
@@ -251,6 +248,6 @@
 <script src="../atendimento.js?v=2"></script>
 <script src="../acompanhamento.js?v=3"></script>
 <script src="../sessao-cliente.js?v=1"></script>
-<script src="vitrine.js?v=dinheiro-mp-cartao-journey-help-1-priv32-cliente33-nomes1-bag38-app45"></script>
+<script src="vitrine.js?v=dinheiro-mp-cartao-journey-help-1-priv32-cliente33-nomes1-bag38-app47"></script>
 </body>
 </html>

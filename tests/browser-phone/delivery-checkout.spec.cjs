@@ -298,3 +298,36 @@ test('Delivery: mapa acompanha GPS, respeita a fila e encerra no destino',async(
     expect(errors).toEqual([]);
   }finally{await ctx.close();await app.delete();}
 });
+
+test('Vitrine: histórico recente, classificação por nota e rodapé compacto',async({browser})=>{
+ const context=await isolatedContext(browser);
+ try{
+  const page=await context.newPage();
+  await page.addInitScript(()=>localStorage.setItem('express-delivery-ultimas','["b","a","b","inativa"]'));
+  await page.route('https://*.cloudfunctions.net/shop',route=>{
+   const {action}=route.request().postDataJSON().data;
+   const stores=['a','b','c'].map((slug,i)=>({slug,name:'Loja '+slug,link:'/loja/?loja='+slug,
+    productCount:1,rating:i?{count:i,average:4.8}:null}));
+   const result=action==='marketplace'?{stores}:action==='getStorefront'?{products:[]}:{areas:[]};
+   return route.fulfill({json:{result},headers:{'Access-Control-Allow-Origin':'*'}});
+  });
+  await page.goto(base+'loja/vitrine/');
+  await expect(page.locator('#ultimas-sec')).toBeVisible();
+  await expect(page.locator('#ultimas')).toBeHidden();
+  await page.click('#ultimas-sec summary');
+  await expect(page.locator('#ultimas strong')).toHaveText(['Loja b','Loja a']);
+  await expect(page.locator('#categorias,#top')).toHaveCount(0);
+  await expect(page.locator('.site-footer details p').first()).toBeHidden();
+  await expect(page.locator('#merchant-invite')).toBeVisible();
+  for(const width of [320,360,390,430,768,1366]){
+   await page.setViewportSize({width,height:844});
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  }
+  page.once('dialog',d=>d.accept());
+  await page.click('#clear-recent');
+  await expect(page.locator('#ultimas-sec')).toBeHidden();
+  await page.selectOption('#ordenar','avaliacao');
+  await expect(page.locator('#lista h3')).toHaveText(['Loja c','Loja b','Loja a']);
+  await expect(page.locator('#merchant-invite')).toBeHidden();
+ }finally{await context.close();}
+});

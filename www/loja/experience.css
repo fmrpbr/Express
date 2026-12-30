@@ -1186,3 +1186,9 @@ body:has(#shop-dialog[open]) {overflow:hidden}
 .trip-live>small {display:block;padding:9px 12px;color:#56504c;font-size:13px}
 .trip-live .leaflet-tooltip {font-weight:700;border-radius:8px}
 :is(#checkout,.delivery-market) .journey .journey-head :is(small,strong) {color:#532305}
+
+footer:is(.site-footer,.footer) {font-size:13px;line-height:1.5;text-align:center;padding-top:8px;margin-top:18px;gap:0}
+footer:is(.site-footer,.footer) nav {display:flex;align-items:center;justify-content:center;gap:0 18px;flex-wrap:wrap}
+footer:is(.site-footer,.footer) nav a {display:inline-flex;align-items:center;min-height:42px;color:#703519;font-weight:650;text-decoration:none}
+footer:is(.site-footer,.footer) summary {padding:10px 0;cursor:pointer;color:#65554d}
+footer:is(.site-footer,.footer) details p {margin:6px auto 10px;max-width:58ch;overflow-wrap:anywhere}

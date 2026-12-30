@@ -23,7 +23,7 @@
 <link rel="stylesheet" href="../login.css">
 <link rel="stylesheet" href="./loja.css?v=experience-3.0-alpha3-logo-loja1">
 <link rel="stylesheet" href="./mesas.css?v=37">
-<link rel="stylesheet" href="./experience.css?v=19-topo-compacto-planos35-v36-links1-admin2-conta-motoboy-previa-isolada-app46">
+<link rel="stylesheet" href="./experience.css?v=19-topo-compacto-planos35-v36-links1-admin2-conta-motoboy-previa-isolada-app47">
 <style>body.admin-embed .topbar,body.admin-embed #dash-nav,body.admin-embed .merchant-menu-open,body.admin-embed .merchant-head{display:none!important}body.admin-embed .dash-wrap{max-width:none!important}html.admin-embed-pending:not(.admin-embed-ready) body{visibility:hidden}html.admin-embed-pending:not(.admin-embed-ready)::before{content:"Carregando área…";position:fixed;inset:0;display:grid;place-items:center;font:700 16px system-ui;color:#5b6b82;background:#fff;z-index:9999}</style>
 <script>if(new URLSearchParams(location.search).get("adminEmbed")==="1")document.documentElement.classList.add("admin-embed-pending");</script>
 </head>
@@ -594,8 +594,12 @@
 </main>
 
 <footer class="footer">
-  <p id="footer-line"><strong>Express Delivery</strong> · Aracruz, ES · sua loja, seu cliente, seu pagamento. Entrega pela <strong>Express Entregas</strong> ou retirada no local.</p>
-  <p>Participação gratuita durante a fase de testes. Quem vende e recebe é a loja; a Express organiza a entrega quando você escolhe entrega.</p>
+  <nav aria-label="Ajuda e informações legais"><a href="../ajuda/">Ajuda</a><a href="../termos/">Termos de uso</a><a href="../privacidade/">Privacidade</a></nav>
+  <details>
+    <summary>Sobre a loja e a entrega</summary>
+    <p id="footer-line">Express Delivery · Aracruz, ES · Entrega pela <strong>Express Entregas</strong>.</p>
+    <p>A loja é responsável pela venda e pelo recebimento do pagamento.</p>
+  </details>
 </footer>
 
 <div id="merchant-preview-bar" class="merchant-preview-bar" role="region" aria-label="Prévia da loja como cliente" hidden>

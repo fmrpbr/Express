@@ -334,3 +334,16 @@ main{max-width:1090px;padding-inline:3%}
 .city-name {display:flex;align-items:center;gap:10px;padding:10px 14px 4px}
 .city-name :is(.logo,.avatar) {width:38px;height:38px;flex:none;border-radius:12px;object-fit:cover}
 .city-card .meta {display:block;white-space:normal;padding:4px 14px 14px;font-size:13px}
+
+#ultimas-sec {padding:0 14px;margin:18px 0}
+#recent-count {margin-left:auto;border-radius:20px;padding:3px 9px;font-size:12px;background:#fff0e6;color:#943500}
+#ultimas a {display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line);text-decoration:none;color:inherit;overflow-wrap:anywhere}
+#ultimas :is(.logo,.avatar) {width:42px;height:42px;border-radius:12px;object-fit:cover}
+#ultimas small,#merchant-invite small {display:block;color:#625853;font-size:13px;margin-top:3px}
+#clear-recent {border:0;background:none;min-height:44px;font-size:13px;color:#953600;cursor:pointer}
+#merchant-invite:not([hidden]) {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-top:22px;padding:16px;background:#fff3e8;border:1px solid #f6dfc9;border-radius:18px}
+#merchant-invite strong {font-size:17px;letter-spacing:-.4px}
+#merchant-invite div+div {display:flex;gap:4px 14px;flex-wrap:wrap;align-items:center}
+#merchant-invite a {display:inline-flex;align-items:center;min-height:42px;color:#903000;font-weight:700;font-size:13px}
+#merchant-invite a:first-child {background:#ab3900;color:white;padding:0 14px;border-radius:13px;text-decoration:none}
+.delivery-market .site-footer {margin-bottom:14px}
