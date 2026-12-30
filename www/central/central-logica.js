@@ -76,6 +76,12 @@
     const slug = String(input.storefront?.slug || "").toLowerCase()
       .replace(/[^a-z0-9-]/g, "");
     return [
+      ...(input.admin ? [{ title: "Administração", links: [
+        { label: "Lojas e aprovações", href: "../loja/?admin=aprovacoes" },
+        { label: "Planos e assinaturas", href: "../loja/?admin=assinaturas" },
+        { label: "Operação · 30 dias", href: "../loja/?admin=operacao" },
+        { label: "Atendimento das lojas", href: "../loja/?admin=atendimento" },
+      ] }] : []),
       { title: "Áreas", links: [
         { label: "Central do lojista", href: "../central/" },
         { label: "Express Entregas", href: "../entregas/" },

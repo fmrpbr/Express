@@ -83,7 +83,7 @@
     const allLinks = $("#central-all-links");
     if (allLinks && window.CentralLogica.linksFor) {
       allLinks.innerHTML = "<h2>Todos os links</h2>" +
-        window.CentralLogica.linksFor({ storefront }).map((group) => `
+        window.CentralLogica.linksFor({ storefront, admin }).map((group) => `
         <h3>${esc(group.title)}</h3>
         <ul>${group.links.map((item) => `
           <li><a href="${esc(item.href)}"${item.external
