@@ -897,7 +897,14 @@ test("dashboard app: Pedidos primeiro, barra inferior e Mais com link/conta/conf
   assert.match(js, /\["relatorios", "Relatórios"\], \["menu", "Menu"\]/);
   assert.match(js, /DASH_MORE = \["visao", "loja", "horarios", "pix", "entrega", "cupons"/);
   assert.doesNotMatch(html, /data-panel="mais"|id="more-menu"|id="more-links"/);
-  assert.match(js, /Páginas úteis e suporte/);
+  assert.match(js, /<h3>Todos os links<\/h3>/);
+  assert.match(js, /site \+ "\/entregas\/","Express Entregas"/);
+  assert.doesNotMatch(js, /site \+ "\/","Express Entregas"/);
+  for (const rota of ["/central/", "/loja/", "/loja/vitrine/", "/cadastro/",
+    "/motoboys/", "/delivery/", "/download/", "/lojista/", "/rastreio/",
+    "/ajuda/", "/termos/", "/privacidade/"])
+    assert.ok(js.includes(`site + "${rota}"`), rota);
+  assert.match(js, /"Abrir minha loja"/);
   assert.match(js, /"cupons","promocoes","fidelidade","divulgacao","config","assinaturas","aprovacoes"/);
   assert.match(js, /data-action="copy-link"/);
   assert.match(js, /data-action="share-link"/);

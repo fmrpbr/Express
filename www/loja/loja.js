@@ -2048,11 +2048,22 @@ function merchantLinks() {
     <button type="button" data-action="copy-link">${dashIcon("divulgacao")}Copiar link</button>
     <button type="button" data-action="share-link">${dashIcon("divulgacao")}Compartilhar</button>`}
     ${account}
-    <h3>Páginas úteis e suporte</h3>
+    <h3>Todos os links</h3>
+    <h4>Áreas</h4>
     ${link(site + "/central/","Central do lojista","config",true)}
-    ${link(site + "/","Express Entregas","entrega",true)}
+    ${link(site + "/entregas/","Express Entregas","entrega",true)}
+    ${link(site + "/loja/","Express Delivery (dashboard)","loja",true)}
+    ${storeLink ? link(storeLink,"Abrir minha loja","loja") : ""}
+    <h4>Páginas públicas</h4>
     ${link(site + "/loja/vitrine/","Vitrine de lojas","loja")}
-    ${link(site + "/download/","Baixar aplicativo","divulgacao")}
+    ${link(site + "/cadastro/","Cadastro (lojistas e motoboys)","clientes")}
+    ${link(site + "/motoboys/","Motoboys","entrega")}
+    ${link(site + "/delivery/","Delivery para clientes","retirada")}
+    ${link(site + "/download/","Baixar os aplicativos","divulgacao")}
+    ${link(site + "/lojista/","Lojista · Mercado Pago","pix")}
+    ${link(site + "/rastreio/","Rastreio de entrega","entrega")}
+    <h4>Suporte</h4>
+    ${link(site + "/ajuda/","Central de Ajuda","config")}
     ${link("https://wa.me/5527997042327","Suporte por WhatsApp","clientes")}
     ${link(site + "/termos/","Termos de utilização","config")}
     ${link(site + "/privacidade/","Política de privacidade","config")}`;

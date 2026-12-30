@@ -401,6 +401,7 @@ body:has(#merchant-links[open]) {overflow:hidden}
 #merchant-links header button {width:42px;height:42px;border:0;border-radius:50%;background:#ffffff24;color:white;font-size:1.55rem}
 #merchant-links nav {padding:0 14px 20px}
 #merchant-links h3 {color:#9d370b;font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;margin:20px 10px 8px}
+#merchant-links h4 {color:#8a6a55;font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;margin:14px 10px 4px}
 #merchant-links nav :is(a,button) {
   box-sizing:border-box;display:flex;gap:12px;align-items:center;width:100%;min-height:46px;padding:9px 10px;
   border:0;border-radius:12px;color:#2e211d;background:transparent;text-decoration:none;font:600 .95rem/1.35 Arial,sans-serif;text-align:left;
