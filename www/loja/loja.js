@@ -2096,6 +2096,23 @@ function renderDashHeader() {
     ? "Lojas da Express"
     : blocked ? "Painel da loja"
     : dash.store.name || "Sua loja";
+  /* Cabeçalho do dashboard mostra a logo própria da loja; a marca da
+   * plataforma (Parceiros) é só reserva para loja sem logo, conta
+   * só-admin ou estado bloqueado. */
+  const dashLogo = $(".dash-logo img");
+  if (dashLogo) {
+    const storeLogo = (!blocked && !dash.adminOnly
+      && (Modo.isHttpsUrl(dash.store.logoUrl)
+        || /^data:image\//.test(dash.store.logoUrl || "")))
+      ? dash.store.logoUrl : "";
+    const nextSrc = storeLogo || "../icons/parceiros-192.png";
+    if (dashLogo.getAttribute("src") !== nextSrc) dashLogo.src = nextSrc;
+    dashLogo.alt = storeLogo ? `Logo de ${dash.store.name || "sua loja"}` : "";
+    dashLogo.onerror = () => {
+      dashLogo.onerror = null;
+      dashLogo.src = "../icons/parceiros-192.png";
+    };
+  }
   const status = (!blocked && !dash.adminOnly) ? storeStatusInfo() : null;
   const pill = $("#dash-store-status");
   if (pill) {
@@ -2806,6 +2823,7 @@ async function handleImageUpload(input) {
         dash.store[kind === "logo" ? "logoUrl" : "coverUrl"] = dataUrl;
       }
       syncCustomerPreview();
+      if (kind === "logo") renderDashHeader();
       renderSection(kind === "product" ? "catalogo" : "loja");
       demoToast("Imagem aplicada na demonstração. Na loja real ela fica salva no servidor.");
       return;
@@ -2825,6 +2843,7 @@ async function handleImageUpload(input) {
       renderSection("loja");
     }
     syncCustomerPreview();
+    if (kind === "logo") renderDashHeader();
     toast("Imagem salva na loja.");
   } catch (error) {
     console.warn("Upload de imagem:", error?.code || error);
@@ -2846,6 +2865,7 @@ async function handleImageRemove(el) {
       if (product) product.photoUrl = "";
     } else dash.store[kind === "logo" ? "logoUrl" : "coverUrl"] = "";
     syncCustomerPreview();
+    if (kind === "logo") renderDashHeader();
     renderSection(kind === "product" ? "catalogo" : "loja");
     demoToast("Imagem removida.");
     return;
@@ -2861,6 +2881,7 @@ async function handleImageRemove(el) {
     renderSection("loja");
   }
   syncCustomerPreview();
+  if (kind === "logo") renderDashHeader();
   toast("Imagem removida.");
 }
 
