@@ -4367,7 +4367,9 @@ function renderDashboard() {
   const adminEmbed = adminParams.get("adminEmbed") === "1";
   if (adminEmbed) document.body.classList.add("admin-embed");
   if (dash.mode === "real" && dash.isAdmin && !adminEmbed &&
-      ["aprovacoes","assinaturas","operacao","atendimento"].includes(adminDeep)) {
+      window.self === window.top && !window.Capacitor?.isNativePlatform?.() &&
+      (dash.adminOnly ||
+       ["aprovacoes","assinaturas","operacao","atendimento"].includes(adminDeep))) {
     location.replace("/admin/#" + (adminDeep === "assinaturas" ? "planos"
       : adminDeep === "atendimento" ? "suporte" : "lojas"));
     return;
