@@ -53,6 +53,13 @@
   .area p{margin:0 0 10px;color:#465568;line-height:1.5}
   .area .status{display:inline-block;background:#fff6ed;border:1px solid #e9ddd3;color:#9f3609;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:800}
   .area .cta{display:block;margin-top:14px;background:#e74802;color:#fff;border-radius:14px;padding:14px;text-align:center;font-weight:800}
+  .all-links{margin-top:22px;background:#fffdfb;border:1px solid #e9ddd3;border-radius:20px;padding:20px 22px;box-shadow:0 12px 40px #63381214}
+  .all-links h2{margin:0 0 4px;font-size:19px;letter-spacing:-.02em}
+  .all-links h3{color:#9f3609;font-size:12px;text-transform:uppercase;letter-spacing:.06em;margin:16px 0 6px}
+  .all-links ul{list-style:none;margin:0;padding:0}
+  .all-links a{display:flex;align-items:center;min-height:44px;padding:8px 10px;border-radius:12px;color:#152335;text-decoration:none;font-weight:600}
+  .all-links a:hover,.all-links a:focus-visible{background:#fff6ed;outline:3px solid #e7480255;outline-offset:1px}
+  .all-links .out{margin-left:auto;color:#9f3609;font-size:13px}
   .who{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap}
   .who strong{overflow-wrap:anywhere}
   footer{margin-top:26px;color:#465568;font-size:13px;line-height:1.6}
@@ -108,6 +115,7 @@
     </div>
     <div class="areas" id="central-cards"></div>
     <div class="feedback" id="central-areas-feedback" role="status" aria-live="polite" hidden></div>
+    <section class="all-links" id="central-all-links" aria-label="Todos os links" hidden></section>
   </section>
 
   <footer>
@@ -118,7 +126,7 @@
 </main>
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
-<script src="./central-logica.js?v=1"></script>
-<script src="./central.js?v=2"></script>
+<script src="./central-logica.js?v=2"></script>
+<script src="./central.js?v=3"></script>
 </body>
 </html>

@@ -80,6 +80,18 @@
         <span class="status">${esc(card.status)}</span>
         <span class="cta">${esc(card.cta)}</span>
       </a>`).join("");
+    const allLinks = $("#central-all-links");
+    if (allLinks && window.CentralLogica.linksFor) {
+      allLinks.innerHTML = "<h2>Todos os links</h2>" +
+        window.CentralLogica.linksFor({ storefront }).map((group) => `
+        <h3>${esc(group.title)}</h3>
+        <ul>${group.links.map((item) => `
+          <li><a href="${esc(item.href)}"${item.external
+            ? ' target="_blank" rel="noopener noreferrer"' : ""}>${esc(item.label)}${item.external
+            ? '<span class="out" aria-hidden="true">↗</span>' : ""}</a></li>`).join("")}
+        </ul>`).join("");
+      allLinks.hidden = false;
+    }
     feedback("#central-areas-feedback", result.kind === "none"
       ? "Esta conta ainda não tem cadastro de lojista nem de motoboy. Complete o cadastro com os mesmos dados ou fale com a Express."
       : "", result.kind === "none" ? "error" : "");

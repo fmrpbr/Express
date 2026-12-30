@@ -69,6 +69,38 @@
     return { kind: "none", redirect: null, cards: [] };
   }
 
+  /* Todos os links (Fabio, 2026-12-29): mesma lista agrupada do menu
+   * do dashboard. Caminhos relativos a /central/; o build da raiz
+   * reescreve ../ para ./. "Abrir minha loja" só com slug real. */
+  function linksFor(input = {}) {
+    const slug = String(input.storefront?.slug || "").toLowerCase()
+      .replace(/[^a-z0-9-]/g, "");
+    return [
+      { title: "Áreas", links: [
+        { label: "Central do lojista", href: "../central/" },
+        { label: "Express Entregas", href: "../entregas/" },
+        { label: "Express Delivery (dashboard)", href: "../loja/" },
+        ...(slug ? [{ label: "Abrir minha loja",
+          href: `../loja/?loja=${slug}`, external: true }] : []),
+      ] },
+      { title: "Páginas públicas", links: [
+        { label: "Vitrine de lojas", href: "../loja/vitrine/", external: true },
+        { label: "Cadastro (lojistas e motoboys)", href: "../cadastro/", external: true },
+        { label: "Motoboys", href: "../motoboys/", external: true },
+        { label: "Delivery para clientes", href: "../delivery/", external: true },
+        { label: "Baixar os aplicativos", href: "../download/", external: true },
+        { label: "Lojista · Mercado Pago", href: "../lojista/", external: true },
+        { label: "Rastreio de entrega", href: "../rastreio/", external: true },
+      ] },
+      { title: "Suporte", links: [
+        { label: "Central de Ajuda", href: "../ajuda/", external: true },
+        { label: "Suporte por WhatsApp", href: "https://wa.me/5527997042327", external: true },
+        { label: "Termos de utilização", href: "../termos/", external: true },
+        { label: "Política de privacidade", href: "../privacidade/", external: true },
+      ] },
+    ];
+  }
+
   function authErrorMessage(error) {
     const code = String(error?.code || "").replace(/^auth\//, "");
     if (["invalid-credential", "wrong-password", "user-not-found",
@@ -82,5 +114,5 @@
     return "Não foi possível entrar agora. Confira a conexão e tente de novo.";
   }
 
-  return { areasFor, authErrorMessage };
+  return { areasFor, linksFor, authErrorMessage };
 });

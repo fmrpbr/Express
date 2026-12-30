@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { areasFor, authErrorMessage } = require("./central-logica.js");
+const { areasFor, linksFor, authErrorMessage } = require("./central-logica.js");
 
 test("lojista aprovado com loja Delivery vê as duas áreas ativas", () => {
   const r = areasFor({ store: { accessStatus: "approved" },
@@ -55,4 +55,20 @@ test("raiz do site abre a central e painel Entregas fica em /entregas/", () => {
   assert.ok(build.includes("out+'/entregas'"));
   assert.match(build, /central\/index\.html/);
   assert.match(build, /canonical/);
+});
+
+test("todos os links: grupos completos e minha loja só com slug real", () => {
+  const sem = linksFor({});
+  assert.deepEqual(sem.map((g) => g.title), ["Áreas", "Páginas públicas", "Suporte"]);
+  const hrefs = sem.flatMap((g) => g.links.map((l) => l.href));
+  for (const h of ["../central/", "../entregas/", "../loja/", "../loja/vitrine/",
+    "../cadastro/", "../motoboys/", "../delivery/", "../download/", "../lojista/",
+    "../rastreio/", "../ajuda/", "../termos/", "../privacidade/"])
+    assert.ok(hrefs.includes(h), h);
+  assert.ok(!hrefs.some((h) => h.includes("?loja=")));
+  const com = linksFor({ storefront: { slug: "rephone" } });
+  assert.ok(com[0].links.some((l) => l.label === "Abrir minha loja" &&
+    l.href === "../loja/?loja=rephone"));
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(html, /id="central-all-links"/);
 });
