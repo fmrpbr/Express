@@ -23,7 +23,7 @@
 <link rel="stylesheet" href="../login.css">
 <link rel="stylesheet" href="./loja.css?v=experience-3.0-alpha3-logo-loja1">
 <link rel="stylesheet" href="./mesas.css?v=37">
-<link rel="stylesheet" href="./experience.css?v=19-topo-compacto-planos35-v36-links1-admin2-conta-motoboy-previa-isolada-app41">
+<link rel="stylesheet" href="./experience.css?v=19-topo-compacto-planos35-v36-links1-admin2-conta-motoboy-previa-isolada-app42">
 <style>body.admin-embed .topbar,body.admin-embed #dash-nav,body.admin-embed .merchant-menu-open,body.admin-embed .merchant-head{display:none!important}body.admin-embed .dash-wrap{max-width:none!important}html.admin-embed-pending:not(.admin-embed-ready) body{visibility:hidden}html.admin-embed-pending:not(.admin-embed-ready)::before{content:"Carregando área…";position:fixed;inset:0;display:grid;place-items:center;font:700 16px system-ui;color:#5b6b82;background:#fff;z-index:9999}</style>
 <script>if(new URLSearchParams(location.search).get("adminEmbed")==="1")document.documentElement.classList.add("admin-embed-pending");</script>
 </head>
@@ -159,6 +159,11 @@
 <main id="view-cliente">
   <section class="store-hero">
     <div class="hero-cover" aria-hidden="true"><span class="hero-pattern"></span></div>
+    <div id="shop-actions" hidden>
+      <a href="vitrine/" aria-label="Voltar às lojas"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></a>
+      <button type="button" id="shop-favorite" aria-label="Favoritar loja" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 21 3 12C-2 5 7 0 12 6 17 0 26 5 21 12Z"/></svg></button>
+      <button type="button" id="shop-share" aria-label="Compartilhar loja"><svg viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M5 12H3v9h18v-9h-2"/></svg></button>
+    </div>
     <div class="hero-card">
       <div class="store-logo" id="store-logo" aria-hidden="true"></div>
       <div class="store-meta">
@@ -194,6 +199,9 @@
     <p class="empty" id="catalog-empty" hidden>Nenhum item encontrado. Tente outra busca.</p>
   </section>
 
+  <dialog id="shop-dialog" aria-labelledby="shop-dialog-title">
+    <form method="dialog"><h2 id="shop-dialog-title">Informações da loja</h2><button aria-label="Fechar informações">×</button></form>
+  </dialog>
   <details class="more-info">
     <summary>Como funciona, avaliações e pedir pelo Muse</summary>
   <section class="store-reviews" id="store-reviews" hidden></section>
@@ -232,12 +240,13 @@
 
   <div id="step-cart">
     <div class="fulfillment-switch" role="group" aria-label="Entrega ou retirada">
-      <button type="button" data-cart-fulfillment="delivery" aria-pressed="true">Entrega</button>
-      <button type="button" data-cart-fulfillment="pickup" aria-pressed="false">Retirada</button>
+      <button type="button" data-cart-fulfillment="delivery" aria-pressed="true"><svg class="bag-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17h10V6H3z M13 10h5l3 4v3h-8 M8 18a2 2 0 1 1-4 0 M20 18a2 2 0 1 1-4 0"/></svg>Entrega</button>
+      <button type="button" data-cart-fulfillment="pickup" aria-pressed="false"><svg class="bag-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16l1 13H3z M8 10V7a4 4 0 0 1 8 0v3"/></svg>Retirada</button>
     </div>
     <p class="fine fulfillment-switch-note" id="cart-fulfillment-note"></p>
-    <p class="cart-store" id="cart-store-name"></p>
+    <div class="bag-brand"><span id="bag-logo" aria-hidden="true"></span><p class="cart-store" id="cart-store-name"></p></div>
     <ul class="cart-items" id="cart-items"></ul>
+    <details id="cart-suggestions" hidden><summary>Mais opções da loja</summary><div></div></details>
     <label id="save-bag" hidden><input id="remember-items" type="checkbox">
       <span>Guardar sacola neste aparelho por 24 horas<small>Mostrar lembrete na vitrine. Só itens e opções, sem observações. Evite em aparelhos compartilhados.</small></span>
     </label>
@@ -250,7 +259,7 @@
     <section class="flow-section" aria-label="Preferências">
       <h3>Preferências</h3>
       <button class="flow-row" type="button" id="cart-message-row" aria-expanded="false">
-        <span>Mensagem para a loja</span><span class="flow-row-value" id="cart-message-value">Opcional</span><span class="flow-chev" aria-hidden="true">›</span>
+        <span><svg class="bag-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v13H9l-5 4z M8 9h8 M8 13h5"/></svg>Mensagem para a loja</span><span class="flow-row-value" id="cart-message-value">Opcional</span><span class="flow-chev" aria-hidden="true">›</span>
       </button>
       <label id="cart-message-wrap" hidden><span class="sr-only">Mensagem para a loja (opcional)</span>
         <input id="cart-message" placeholder="Ex.: sem cebola, ponto da carne…" autocomplete="off"></label>
@@ -258,7 +267,7 @@
     <section class="flow-section" aria-label="Cupons">
       <h3>Cupons</h3>
       <button class="flow-row" type="button" id="cart-coupon-row" aria-expanded="false">
-        <span>Adicionar cupom</span><span class="flow-row-value" id="cart-coupon-value"></span><span class="flow-chev" aria-hidden="true">›</span>
+        <span><svg class="bag-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13 13 3h8v8L11 21z M16 8h1"/></svg>Adicionar cupom</span><span class="flow-row-value" id="cart-coupon-value"></span><span class="flow-chev" aria-hidden="true">›</span>
       </button>
       <label id="cart-coupon-wrap" hidden><span class="sr-only">Cupom de desconto</span>
         <input id="cart-coupon" placeholder="Ex.: BEMVINDO10" autocomplete="off" style="text-transform:uppercase"></label>
@@ -355,9 +364,12 @@
       <fieldset class="schedule-box" id="payment-box">
         <legend>Forma de pagamento</legend>
         <div id="payment-methods" class="payment-methods"></div>
-        <label id="change-row" hidden>Troco para quanto? (opcional)
+        <div id="change-row" hidden>
+          <label class="toggle-row"><span>Precisa de troco?</span><input type="checkbox" id="needs-change"><span class="toggle" aria-hidden="true"></span></label>
+          <label id="change-input" hidden>Troco para quanto?
           <input id="change-for" name="trocoPara" inputmode="decimal" placeholder="Ex.: 50,00">
-        </label>
+          </label>
+        </div>
         <p class="fine" id="payment-fine"></p>
       </fieldset>
       <!-- Cupom fica só no carrinho; aqui só o valor sincronizado. -->
@@ -613,7 +625,7 @@
 <script src="./qrcode.js?v=1.4.4"></script>
 <script src="./mesas.js?v=37"></script>
 <script src="./assistente-local.js?v=39"></script>
-<script src="./loja.js?v=marketing-admin-ops-push-alertas-journey-help-pedidos-grade-quadro-1-priv32-filas33-comercial-monitor-compact331-pay340-v37-bag38-v39-v42-nomes1-auth1-links1-admin2-logo-loja1-conta-motoboy1-previa-isolada1-paineis2-app41"></script>
+<script src="./loja.js?v=marketing-admin-ops-push-alertas-journey-help-pedidos-grade-quadro-1-priv32-filas33-comercial-monitor-compact331-pay340-v37-bag38-v39-v42-nomes1-auth1-links1-admin2-logo-loja1-conta-motoboy1-previa-isolada1-paineis2-app42"></script>
 <script src="./chat-loja.js?v=marketing-1-pay340-nomes1"></script>
 <script src="./chat-loja-ui.js?v=dinheiro-mp-cartao-1-pay340-nomes1"></script>
 </body>

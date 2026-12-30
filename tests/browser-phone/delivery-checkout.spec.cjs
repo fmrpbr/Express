@@ -41,7 +41,7 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
    ['profiles/stores/'+uid]:{name,email,phone:'5527900000000',cityId:'aracruz',city:'Aracruz',accessStatus:'approved',cityMemberships:{aracruz:'approved'},created:now,address:'RUA DE TESTE, 1, CENTRO'},
    ['storefronts/'+uid]:{slug,name,description:'Catálogo exclusivo do emulador',category:'Hambúrguer',cityId:'aracruz',city:'Aracruz',approvalStatus:'approved',paused:false,prepMinutes:20,minOrderCents:1000,areas:[SEDE],pickupAddress:'Rua de Teste, 1',pickup:{enabled:true,instructions:'Balcão de teste',minutes:20},paymentConfig:{cash:{enabled:true},pix:{enabled:false},credit:{enabled:false}},createdAt:now,updatedAt:now},
    ['shopSlugs/'+slug]:uid,
-   ['catalogs/'+uid]:{categories:{cat1:{name:'Lanches',order:1,active:true}},products:{prod1:{categoryId:'cat1',name:productName,description:'Produto fictício',priceCents:2500,photoUrl:'',available:true,order:1},prod2:{categoryId:'cat1',name:'Produto esgotado QA',description:'',priceCents:1000,photoUrl:'',available:false,order:2}}},
+   ['catalogs/'+uid]:{categories:{cat1:{name:'Lanches',order:1,active:true}},products:{prod1:{categoryId:'cat1',name:productName,description:'Produto fictício',priceCents:2500,photoUrl:'',available:true,order:1},prod2:{categoryId:'cat1',name:'Produto esgotado QA',description:'',priceCents:1000,photoUrl:'',available:false,order:2},prod3:{categoryId:'cat1',name:'Complemento QA',priceCents:500,available:true,order:3}}},
   });
   expect((await db.ref('shopMercadoPago/'+uid).get()).exists()).toBe(false);
   const orders=async()=>Object.values((await db.ref('shopOrders').orderByChild('storeUid').equalTo(uid).get()).val()||{});
@@ -51,6 +51,20 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   await page.goto(base+'loja/?loja='+slug);
   await expect(page.locator('#store-name')).toHaveText(name);
   await expect(page.locator('#demo-banner')).toBeHidden();
+  await page.click('#shop-favorite');
+  await expect(page.locator('#shop-favorite')).toHaveAttribute('aria-pressed','true');
+  await page.click('#store-info summary');
+  await expect(page.locator('#shop-dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#shop-dialog')).toBeHidden();
+  async function checkWidths(){
+   for(const width of [320,360,390,430,768,1366]){
+    await page.setViewportSize({width,height:844});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    expect(await page.locator('#checkout').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+   }
+   await page.setViewportSize({width:393,height:852});
+  }
   const product=page.locator('article.product').filter({hasText:productName});
   await expect(product).toContainText('R$ 25,00');
   await expect(page.locator('article.product').filter({hasText:'Produto esgotado QA'})).toHaveCount(0);
@@ -59,11 +73,21 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   await expect(page.locator('#cart-bar-count')).toHaveText('2 itens');
   await page.locator('#cart-bar').click();
   await expect(page.locator('#cart-items')).toContainText(productName);
+  await page.click('#cart-suggestions summary');
+  await expect(page.locator('[data-extra]')).toHaveCount(1);
+  await page.click('[data-extra]');
+  await expect(page.locator('#sum-products')).toHaveText('R$ 55,00');
+  await page.getByRole('button',{name:'Remover Complemento QA'}).click();
+  await expect(page.locator('#cart-items')).not.toContainText('Complemento QA');
+  await page.click('#cart-suggestions summary');
   await expect(page.locator('#sum-products')).toHaveText('R$ 50,00');
   await page.locator('[data-cart-fulfillment=pickup]').click();
   await expect(page.locator('#sum-delivery')).toHaveText('Grátis');
   await expect(page.locator('#sum-total')).toHaveText('R$ 50,00');
 
+  await expect(page.locator('#toast')).toBeHidden();
+  await checkWidths();
+  await page.screenshot({path:test.info().outputPath('sacola.png')});
   await page.locator('#cart-continue').click();
   await expect(page.locator('#step-register')).toBeVisible();
   await expect(page.locator('#register-address')).toBeHidden();
@@ -76,12 +100,19 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   await expect(page.locator('#payment-methods input[name=paymentMethod]')).toHaveCount(1);
   await expect(page.locator('#payment-methods input[value=cash]')).toBeChecked();
   await expect(page.locator('#payment-methods')).toContainText('Dinheiro');
+  await expect(page.locator('#change-for')).toBeHidden();
+  await page.locator('#change-row .toggle').click();
+  await page.locator('#change-for').fill('70,00');
+  await page.locator('#change-row .toggle').click();
+  await expect(page.locator('#change-for')).toHaveValue('');
+  await page.locator('#change-row .toggle').click();
   await page.locator('#change-for').fill('60,00');
   // Não usar só a prévia visual: a cotação real precisa ter chegado.
   await expect.poll(()=>page.evaluate(()=>cartTotals().quoted)).toBe(true);
   await expect(page.locator('#tot-grand')).toHaveText('R$ 50,00');
   expect(await orders()).toHaveLength(0);
   await expect(page.locator("#toast")).toBeHidden();
+  await checkWidths();
   await page.screenshot({path:test.info().outputPath("checkout.png")});
   await page.locator('#checkout-submit').click();
   await expect(page.locator('#step-track')).toBeVisible();

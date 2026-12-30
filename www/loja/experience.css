@@ -1035,3 +1035,100 @@ body.delivery-market {--paper:#f6f6f7;--ink:#161619;--muted:#56565f}
   .delivery-market #lista .tag {padding:3px 7px}
   .delivery-market #lista .desc {line-height:1.3}
 }
+
+/* Experience 4 · loja e jornada do cliente */
+#view-cliente .hero-cover {display:block;height:clamp(146px,28vw,245px);border-radius:22px 22px 0 0}
+#view-cliente .hero-cover:not(.has-image) {background:linear-gradient(125deg,#992703,#ef5706 52%,#ffa428)}
+#view-cliente .hero-card {margin:-34px 0 0;position:relative;padding:14px 16px 5px;row-gap:10px}
+#view-cliente .store-logo {border:3px solid white;box-shadow:0 3px 12px #2815081a;align-self:start;margin-top:-27px;background-color:white;color:#ac3900}
+#shop-actions:not([hidden]) {display:flex;position:absolute;inset:12px 12px auto;gap:9px;z-index:2}
+#shop-actions :is(a,button),#shop-dialog button {display:grid;place-items:center;width:42px;height:42px;border:0;border-radius:50%;background:white;color:#202027;box-shadow:0 2px 8px #14141424;cursor:pointer}
+#shop-actions a {margin-right:auto}
+#shop-actions svg,.cart-remove svg,.item-icon {width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#shop-favorite[aria-pressed=true] svg {fill:#d42d17;color:#d42d17}
+#shop-dialog {margin:auto auto 0;box-sizing:border-box;border:0;border-radius:26px 26px 0 0;width:min(100%,560px);max-width:100%;max-height:85dvh;padding:0 20px calc(24px + env(safe-area-inset-bottom));color:#19191e;overscroll-behavior:contain}
+#shop-dialog::backdrop {background:#10151f80}
+#shop-dialog form {position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;background:white;padding-block:12px}
+#shop-dialog h2 {font-size:19px;margin:0}
+#shop-dialog button {font-size:24px;box-shadow:none;background:#f4f4f5}
+body:has(#shop-dialog[open]) {overflow:hidden}
+#view-cliente #chips {position:sticky;top:0;z-index:3;background:var(--paper);max-height:26dvh;overflow:auto;padding:8px 0;margin:0;scrollbar-width:thin}
+#view-cliente .cat-title {scroll-margin-top:28dvh}
+#view-cliente .product-thumb {width:clamp(84px,24vw,124px);align-self:center;overflow:hidden;border-radius:18px}
+#view-cliente .item-placeholder,#checkout .cart-thumb:has(.item-icon) {display:grid;place-items:center;color:#b74713;background:linear-gradient(135deg,#fff4e8,#ffe4c6)!important}
+.item-icon {width:51%;height:51%;stroke-width:1.45}
+#view-cliente .add-btn[data-add] {background:#171719;color:white;min-width:44px;width:44px;height:44px;align-self:start;border-radius:50%;font:500 26px/1 system-ui;padding:0;border:none}
+#view-cliente .product-info .qty,#checkout .qty {background:#f4f4f6;border-radius:28px;padding:3px;gap:6px}
+#view-cliente .product-info .qty button,#checkout .qty button {border-radius:50%;border:0;width:36px;height:36px;min-width:36px}
+#view-cliente .product-price {font-size:17px;margin-bottom:8px}
+#checkout .bag-brand {display:flex;align-items:center;gap:10px}
+#bag-logo:empty {display:none}
+#bag-logo img {display:block;width:36px;height:36px;border-radius:11px;object-fit:cover}
+#checkout .cart-line-actions {justify-content:flex-start;gap:8px;align-items:center}
+#checkout .cart-remove {margin-left:auto;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:#f7f7f8;color:#55555e;padding:0}
+#checkout .cart-remove:hover {background:#ffeded;color:#ab1919}
+#checkout .cart-line {padding-block:11px}
+#checkout .cart-line-head {gap:10px;flex-wrap:wrap}
+#checkout .cart-line-head span {flex:1 1 110px;overflow-wrap:anywhere}
+#checkout .cart-line-head strong {white-space:nowrap}
+#checkout .fulfillment-switch {border:0;padding:5px;background:#f1f1f3;border-radius:17px}
+#checkout .fulfillment-switch button {border:0;min-height:43px;border-radius:13px}
+#checkout .fulfillment-switch [aria-pressed=true] {background:#171719;color:white}
+#checkout .flow-section {margin-block:7px;padding-block:0;border:0}
+#step-cart .flow-section:has(#cart-message-row,#cart-coupon-row) h3 {display:none}
+#checkout .flow-row {padding:13px;background:#f7f7f8;border:0;border-radius:14px;min-height:48px}
+#checkout #cart-add-more {min-height:42px;margin:0}
+#checkout #save-bag {padding:10px 0}
+#checkout .totals {background:#f8f8fa;border:none;border-radius:18px;padding:14px}
+#checkout #cart-minimum {border-radius:16px;background:#fff5e7}
+#cart-suggestions {padding:10px 0;border-bottom:1px solid var(--line)}
+#cart-suggestions summary {cursor:pointer;font-size:14px;font-weight:650;padding:5px 0}
+#cart-suggestions button {display:flex;width:100%;justify-content:space-between;text-align:left;gap:8px;border:0;border-radius:12px;padding:10px;margin-top:6px;align-items:center;background:#fff6ec;color:#212127}
+#cart-suggestions button>span:first-child {flex:1}
+#cart-suggestions .product-price {margin:0}
+#cart-suggestions b {font-size:22px}
+#checkout .form label.toggle-row {flex-direction:row;align-items:center;gap:12px;padding-block:12px}
+#checkout .toggle-row .toggle {flex:none}
+#checkout .toggle-row input {width:1px;height:1px;min-height:0;padding:0}
+#checkout #payment-box,#checkout #fulfillment-box {padding:8px 0;border:0;min-width:0}
+#checkout legend {font-size:17px;padding:0}
+#checkout #payment-methods .payment-row {gap:12px;padding:14px 12px;border:1px solid #e4e4e8;border-radius:16px}
+#checkout #payment-methods .payment-row:has(:checked) {background:#fff9ee;border-color:#e8a431}
+#checkout #payment-methods .payment-row input {width:21px;height:21px;min-height:0;flex:none}
+#checkout #payment-methods .payment-row small {font-weight:450}
+#checkout :is(#step-register,#step-address) input:not([type=checkbox],[type=radio]),.delivery-market .account-form input:not([type=checkbox],[type=radio]) {background:#f8f8fa;border:1px solid #dedee4;border-radius:14px;padding:12px;font-size:16px}
+#checkout .address-choice,.delivery-market .order-card,.delivery-market .profile-card {border:1px solid #ececf0;box-shadow:none;border-radius:18px;background:white;padding:16px}
+.delivery-market .account-tabs {padding:4px;background:#f0f0f3;border-radius:16px}
+.delivery-market .account-tabs [aria-selected=true] {background:#171719;color:white;border-radius:13px}
+.delivery-market .view-title {font-size:24px;letter-spacing:-.04em}
+.delivery-market .order-card h3 {font-size:17px;margin-top:0}
+.delivery-market .order-card .status {border-radius:8px;background:#fff0df;padding:4px 7px;color:#9b3500}
+#checkout .journey-head,.delivery-market .journey-head {border-radius:18px;background:#fff3e2;color:#312119;padding:15px}
+#checkout .journey-list,.delivery-market .journey-list {line-height:1.45}
+@media(prefers-reduced-motion:no-preference){
+  #shop-dialog[open],#checkout:not([hidden]),#step-track:not([hidden]) .journey-head {animation:delivery-enter .23s ease-out}
+  .delivery-market #lista>.muted[role=status] {height:160px;padding-top:60px;text-align:center;background:linear-gradient(100deg,#fafafa 20%,#eee 50%,#fafafa 80%) 0 0/200% 100%;animation:delivery-loading 1.4s infinite}
+  @keyframes delivery-enter {from{opacity:.5;transform:translateY(14px)}}
+  @keyframes delivery-loading {to{background-position:200% 0}}
+}
+@media(max-width:360px){
+  #checkout .cart-thumb {width:42px;height:42px}
+  #checkout .cart-line {gap:8px}
+  #view-cliente .hero-card {padding-inline:10px}
+}
+#view-cliente #shop-actions {inset-inline:calc(clamp(14px,4vw,40px) + 10px)}
+#shop-dialog .info-rows dt {min-width:5.5em}
+#shop-dialog .info-rows dd {max-width:65%}
+#checkout .bag-icon {width:18px;height:18px;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;margin-right:6px}
+#checkout .flow-row .bag-icon {color:#b93c00}
+#checkout #cart-minimum.reached {background:#ebf8f0;padding:8px 12px}
+#checkout #cart-minimum.reached #minimum-hint,#payment-fine:empty {display:none}
+#checkout .sheet-foot {z-index:2}
+#checkout .sheet-foot button {width:100%}
+#checkout .sheet-foot .btn-primary:disabled {cursor:not-allowed}
+#checkout .checkout-options summary {cursor:pointer}
+#checkout .cart-summary>div:last-child {font-size:1.1rem}
+#checkout #change-input[hidden] {display:none}
+#view-cliente .product:has(.add-btn[data-add]) {position:relative;min-height:128px}
+#view-cliente .product:has(.add-btn[data-add]) .product-thumb {margin:0 4px 16px 0}
+#view-cliente .product-info .add-btn[data-add] {position:absolute;bottom:10px;right:0;z-index:1;box-shadow:0 0 0 3px white,0 2px 8px #14141420}

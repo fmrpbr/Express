@@ -129,7 +129,7 @@ function qtyControl(p) {
   }
   const line = cart.find((l) => String(l.productId) === String(p.id) && !l.options?.length);
   const q = line?.qty || 0;
-  if (q === 0) return `<button class="add-btn" data-add="${p.id}">Adicionar item</button>`;
+  if (q === 0) return `<button class="add-btn" data-add="${p.id}" aria-label="Adicionar item" title="Adicionar item">+</button>`;
   return `<span class="qty"><button data-dec="${p.id}" aria-label="Diminuir ${esc(p.name)}">−</button><strong>${q}</strong><button data-add="${p.id}" aria-label="Aumentar ${esc(p.name)}">+</button></span>`;
 }
 
@@ -234,7 +234,7 @@ function renderCatalog() {
         <div class="product-info"><h3>${esc(p.name)}${p.featured ? ' <span class="badge-featured">destaque</span>' : ""}</h3><p>${esc(p.desc)}</p>
           ${productPriceHtml(p)}${qtyControl(p)}</div>
         ${productPhotos(p).length ? `<button type="button" class="product-thumb photo-open" data-photos="${esc(String(p.id))}" aria-label="Ampliar fotos de ${esc(p.name)}"><img src="${esc(productPhotos(p)[0])}" referrerpolicy="no-referrer" alt="" loading="lazy">${productPhotos(p).length>1 ? `<span>1 / ${productPhotos(p).length}</span>` : ""}</button>`
-          : `<div class="product-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${esc(p.initials)}</div>`}
+          : `<div class="product-thumb item-placeholder" aria-hidden="true">${itemIcon(p)}</div>`}
       </article>`).join("")}</div>`).join("");
   $("#catalog").querySelectorAll("[data-photos]").forEach(b=>b.onclick=()=>{
     const item=visible.find(p=>String(p.id)===b.dataset.photos);
@@ -533,7 +533,7 @@ function syncCheckoutOptions() {
   const pickupNote = $("#fulfillment-pickup-note");
   if (pickupNote) {
     pickupNote.textContent = pickup.enabled
-      ? `· sem taxa de entrega${pickup.minutes
+      ? `Sem taxa de entrega${pickup.minutes
           ? ` · pronto em ~${pickup.minutes} min` : ""}` : "";
   }
   const instructions = $("#pickup-instructions");
@@ -590,10 +590,17 @@ function syncCheckoutOptions() {
     });
   }
   const changeRow = $("#change-row");
-  if (changeRow) changeRow.hidden = checkoutPaymentMethod !== "cash";
+  if (changeRow) {
+    changeRow.hidden = checkoutPaymentMethod !== "cash";
+    if (changeRow.hidden) {
+      $("#needs-change").checked = false;
+      $("#change-input").hidden = true;
+      $("#change-for").value = "";
+    }
+  }
   const fine = $("#payment-fine");
   if (fine) fine.textContent = methods.length
-    ? "Confira o valor e o beneficiário antes de pagar."
+    ? checkoutPaymentMethod === "cash" ? "" : "Confira o valor e o beneficiário antes de pagar."
     : "";
   const submit = $("#checkout-submit");
   if (submit && !submit.disabled) submit.textContent = "Fazer pedido";
@@ -672,6 +679,10 @@ function renderCartBar() {
   const { count, subtotalCents, promotionDiscountCents } = cartTotals();
   const subtotal = (subtotalCents - (promotionDiscountCents || 0)) / 100;
   const bar = $("#cart-bar");
+  if (count > Number(bar.dataset.count || 0) && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    bar.animate?.([{opacity:.65},{opacity:1}], {duration:260});
+  }
+  bar.dataset.count = count;
   bar.hidden = count === 0 || !$("#view-cliente").offsetParent;
   $("#cart-bar-count").textContent = count === 1 ? "1 item" : `${count} itens`;
   $("#cart-bar-total").textContent = money(subtotal);
@@ -732,14 +743,19 @@ function renderMinimum(totals) {
 function renderCart() {
   $("#save-bag").hidden = mode !== "real" || !bagKey || !cart.length;
   const storeLine = $("#cart-store-name");
+  const shopImage = $("#store-logo img");
+  const bagLogo = $("#bag-logo");
+  if (shopImage && bagLogo.firstChild?.src !== shopImage.src) bagLogo.replaceChildren(shopImage.cloneNode());
+  if (!shopImage) bagLogo.replaceChildren();
   if (storeLine) storeLine.textContent = $("#store-name")?.textContent || "";
   syncCartFlowFields(); renderDeliverTo();
   const items = cart.map((line) => ({ line, p: productById(line.productId) })).filter((x) => x.p);
+  suggestProducts(items);
   $("#cart-items").innerHTML = items.length
     ? items.map(({ line, p }) => {
         const choices = lineOptionsDetail(line)
           .map((o) => `${esc(o.name)}${o.price ? ` (+${money(o.price)})` : ""}`).join(", ");
-        const thumb = `<span class="cart-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="">` : esc(p.initials || "")}</span>`;
+        const thumb = `<span class="cart-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="">` : itemIcon(p)}</span>`;
         const detail = [choices, line.note ? `Obs.: ${esc(line.note)}` : ""].filter(Boolean).join(" · ");
         return `<li class="cart-line">
           ${thumb}
@@ -752,7 +768,7 @@ function renderCart() {
             <div class="cart-line-actions">
               <span class="qty"><button type="button" data-line-dec="${line.lineId}" aria-label="Diminuir">−</button><strong>${line.qty}</strong><button type="button" data-line-inc="${line.lineId}" aria-label="Aumentar">+</button></span>
               ${hasOptions(p) ? `<button type="button" class="link-btn" data-line-edit="${line.lineId}">Editar</button>` : ""}
-              <button type="button" class="link-btn cart-remove" data-line-remove="${line.lineId}">Remover</button>
+              <button type="button" class="link-btn cart-remove" data-line-remove="${line.lineId}" aria-label="Remover ${esc(p.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg></button>
             </div>
           </div></li>`;
       }).join("")
@@ -7384,10 +7400,102 @@ function initShopCallable() {
   return initFirebase()?.callShop || null;
 }
 
+function shopActions(store) {
+  const key = "express-delivery-favoritas";
+  const favorite = $("#shop-favorite");
+  const list = () => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) || "[]");
+      return Array.isArray(saved) ? saved : [];
+    } catch { return []; }
+  };
+  const mark = active => {
+    favorite.setAttribute("aria-pressed", String(active));
+    favorite.setAttribute("aria-label", active ? "Remover dos favoritos" : "Favoritar loja");
+  };
+  $("#shop-actions").hidden = !store.slug;
+  mark(list().includes(store.slug));
+  favorite.onclick = () => {
+    const saved = list();
+    const remove = saved.includes(store.slug);
+    const next = remove ? saved.filter(s => s !== store.slug) : [store.slug, ...saved].slice(0,30);
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+      mark(!remove);
+      toast(remove ? "Loja removida dos favoritos" : "Loja salva nos favoritos deste aparelho");
+    } catch { toast("Não foi possível salvar neste aparelho."); }
+  };
+  $("#shop-share").onclick = async () => {
+    const url = "https://www.expressentregas.com.br/loja/?loja=" + encodeURIComponent(store.slug);
+    try {
+      if (navigator.share) await navigator.share({title:store.name, url});
+      else {
+        await navigator.clipboard.writeText(url);
+        toast("Link da loja copiado");
+      }
+    } catch (error) {
+      if (error.name !== "AbortError") window.prompt("Copie o link da loja", url);
+    }
+  };
+}
+
+function itemIcon(p) {
+  const type = String(p.cat || "") + " " + p.name;
+  const path = /tela|placa|celular|iphone|bateria/i.test(type)
+    ? "M7 2h10v20H7z M10 5h4 M11 19h2"
+    : /sorvete|açaí|picolé/i.test(type)
+      ? "M5 10h14l-7 12z M6 10a6 6 0 0 1 12 0"
+      : /pizza|lanche|hambúrguer|burger/i.test(type)
+        ? "M3 10a9 7 0 0 1 18 0z M3 14h18 M4 17h16v3H4z"
+        : "M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10";
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" class="item-icon"><path d="${path}"/></svg>`;
+}
+
+function suggestProducts(items) {
+  const box = $("#cart-suggestions");
+  const candidates = storeOpen && items.length && mode === "real"
+    ? products.filter(p => p.available && !hasOptions(p) && !items.some(i => i.p === p))
+    : [];
+  const related = p => items.some(i => i.p.cat === p.cat);
+  const picks = candidates.sort((a,b) => Number(related(b))-Number(related(a))).slice(0,2);
+  box.hidden = !picks.length;
+  box.querySelector("div").innerHTML = picks.map(p =>
+    `<button type="button" data-extra="${esc(p.id)}"><span>${esc(p.name)}</span>${productPriceHtml(p)}<b aria-hidden="true">+</b></button>`).join("");
+}
+
+$("#cart-suggestions").addEventListener("click", e => {
+  const extra = e.target.closest("[data-extra]");
+  if (!extra) return;
+  const p = productById(extra.dataset.extra);
+  if (storeOpen && p?.available && !hasOptions(p)) changeQty(p.id, 1);
+});
+
+const shopDialog = $("#shop-dialog");
+$("#store-info summary").addEventListener("click", event => {
+  if (!shopDialog.showModal) return;
+  event.preventDefault();
+  shopDialog.append($("#store-info-body"));
+  shopDialog.showModal();
+});
+shopDialog.addEventListener("close", () => $("#store-info").append($("#store-info-body")));
+shopDialog.addEventListener("click", e => {
+  if (e.target === shopDialog && e.clientY < shopDialog.getBoundingClientRect().top) shopDialog.close();
+});
+$("#needs-change").addEventListener("change", event => {
+  const field = $("#change-for");
+  $("#change-input").hidden = !event.target.checked;
+  if (event.target.checked) field.focus();
+  else {
+    field.value = "";
+    field.dispatchEvent(new Event("input", {bubbles:true}));
+  }
+});
+
 function applyRealStore(store) {
   previewIdentity = `public:${store.slug || ""}`;
   mode = "real";
   realStore = store;
+  shopActions(store);
   storeOpen = store.acceptingOrders === true;
   products = Modo.mapCatalog(store);
   cart = [];
@@ -7586,6 +7694,7 @@ function newRequestId() {
 }
 
 async function createRealOrder(formEl) {
+  if ($("#checkout-submit").dataset.sending) return;
   const data = new FormData(formEl);
   const form = {
     nome: String(data.get("nome") || ""), telefone: String(data.get("telefone") || ""),
