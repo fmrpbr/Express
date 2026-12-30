@@ -1177,3 +1177,12 @@ body:has(#shop-dialog[open]) {overflow:hidden}
  .balance>.balance-actions {grid-row:1/3;grid-column:2}
  #account-details {grid-column:1/-1}
 }
+
+.trip-live {margin:12px 0;border:1px solid #eee3da;border-radius:16px;background:#fff;overflow:hidden;isolation:isolate}
+.trip-live>div:first-child {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding:6px 12px}
+.trip-live button:not(.leaflet-control button) {color:#a83400;background:#fff2e8;border:0;font-weight:700;border-radius:20px;min-height:40px;padding:5px 12px;cursor:pointer}
+.trip-live .trip-canvas {height:clamp(230px,36vh,360px);width:100%;z-index:0}
+.trip-live .trip-canvas[hidden],.trip-live:has(.trip-canvas[hidden]) button {display:none}
+.trip-live>small {display:block;padding:9px 12px;color:#56504c;font-size:13px}
+.trip-live .leaflet-tooltip {font-weight:700;border-radius:8px}
+:is(#checkout,.delivery-market) .journey .journey-head :is(small,strong) {color:#532305}

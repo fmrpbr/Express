@@ -254,3 +254,47 @@ test('Delivery: navegação, ordenação, histórico, favoritos e filtros da vit
   await expect(page.locator('#view-pedidos')).toBeVisible();
  } finally {await context.close();}
 });
+
+test('Delivery: mapa acompanha GPS, respeita a fila e encerra no destino',async({browser})=>{
+  expect(process.env.FIREBASE_DATABASE_EMULATOR_HOST).toMatch(/^127\.0\.0\.1:/);
+  const app=admin.initializeApp({projectId,databaseURL:'https://'+projectId+'-default-rtdb.firebaseio.com'},'map-test');
+  const ctx=await isolatedContext(browser);
+  try{
+    const token='c'.repeat(64),expiresAt=Date.now()+120000;
+    const ref=app.database().ref('publicTracking/'+token);
+    const point={lat:-19.82,lng:-40.27,updatedAt:Date.now()};
+    await ref.set({status:'run',orderCode:'TEST',phase:'to-delivery',location:point,revoked:false,expiresAt});
+    const page=await ctx.newPage();
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(base+'loja/vitrine/');
+    const order={code:'A',delivery:{status:'run',picked:true,orderCode:'TEST',trackingExpiresAt:expiresAt,
+      trackingUrl:'https://www.expressentregas.com.br/rastreio/#track='+token}};
+    await page.evaluate(()=>{
+      const el=document.createElement('section');
+      el.className='journey'; el.id='test-trip';
+      document.body.prepend(el);
+    });
+    const render=()=>page.evaluate(o=>window.DeliveryJourney.render(document.querySelector('#test-trip'),o),order);
+    await render();
+    const canvas=page.locator('#test-trip .trip-canvas');
+    await expect(canvas).toBeVisible();
+    await expect(canvas).toContainText('Motoboy');
+    await ref.update({location:{...point,lng:-40.271,updatedAt:Date.now()+1}});
+    const path=canvas.locator('path[stroke="#d94600"]');
+    await expect(path).toHaveAttribute('d',/L/);
+    await render();
+    await expect(path).toHaveAttribute('d',/L/);
+    for(const width of [320,360,390,430,768,1366]){
+      await page.setViewportSize({width,height:820});
+      expect(await canvas.evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1)).toBe(true);
+    }
+    await ref.update({phase:'queued',location:null});
+    await expect(canvas).toBeHidden();
+    await ref.update({phase:'to-delivery',location:point});
+    await expect(canvas).toBeVisible();
+    await ref.update({status:'done',phase:'done',location:null});
+    await expect(page.locator('.trip-live')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  }finally{await ctx.close();await app.delete();}
+});
