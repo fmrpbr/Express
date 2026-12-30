@@ -224,9 +224,9 @@
     "region": "southamerica-east1"
   },
   "shop": {
-    "commit": "38d80de91e34ae66959e94fd57f34179b2e288c8",
-    "count": 60,
-    "digest": "a42cbc50bec5d74aee733cef2ca14d34a9c7ab3b96b991394b31da52375f864b",
+    "commit": "d200defafcd1234ad2e12c1ac0d6a6c8c733ee6e",
+    "count": 61,
+    "digest": "6c57e08389d0c53d0969ff9b2642e2ba1e3c394c1b34bc997ec392e2433fc161",
     "folder": "functions",
     "region": "southamerica-east1"
   },

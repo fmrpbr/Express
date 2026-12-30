@@ -13,7 +13,7 @@ const EXPRESS_TOKEN_KEY = "express-delivery-cliente-express";
 
 async function callShop(action, input = {}) {
   const r = await fetch(SHOP_URL, {
-    method: "POST",
+    method: "POST", keepalive: action === "trackVisit",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ data: { action, input } }),
     ...(action==="customerAccount" && input.operation==="logout" && window.AbortSignal?.timeout
@@ -265,6 +265,47 @@ window.addEventListener("storage",e=>{
   if (!e.key || e.key.startsWith("express.delivery.bag.v1.")) renderSavedBags();
 });
 
+const eventsSent = new Set();
+function measure(card, metric) {
+  const {slug, origin} = card.dataset;
+  const key = [slug,origin,metric,Math.floor((Date.now()-10800000)/86400000)].join("/");
+  if (eventsSent.has(key)) return;
+  try {
+    let visitorId = localStorage.getItem("express-loja-visitante");
+    if (!visitorId) {
+      visitorId = crypto.randomUUID();
+      localStorage.setItem("express-loja-visitante",visitorId);
+    }
+    eventsSent.add(key);
+    callShop("trackVisit",{slug,origin,visitorId,metric}).catch(()=>eventsSent.delete(key));
+  } catch { /* A navegação funciona mesmo sem armazenamento. */ }
+}
+const visibleHighlight = typeof IntersectionObserver === "function" && new IntersectionObserver(entries=>{
+  for (const entry of entries) if (entry.isIntersecting && entry.intersectionRatio >= .5 && !document.hidden)
+    measure(entry.target,"views");
+},{threshold:.5});
+function cityHighlights(list, featured, enabled) {
+  const rail = $("city-rail");
+  visibleHighlight?.disconnect?.();
+  const ads = enabled ? list.filter(st=>st.sponsoredUntil > Date.now() && st.acceptingOrders && st.productCount) : [];
+  if (ads.length) ads.push(...ads.splice(0,Math.floor(Date.now()/900000)%ads.length));
+  const cards = featured && !ads.includes(featured) ? [featured,...ads] : ads;
+  $("city-highlights").hidden = !cards.length;
+  rail.innerHTML = cards.map(st=>{
+    const origin = ads.includes(st) ? "patrocinado" : "destaque";
+    return `<a class="city-card" data-slug="${esc(st.slug)}" data-origin="${origin}"
+      href="/loja/?loja=${encodeURIComponent(st.slug)}&amp;origem=${origin}">
+      <span class="city-photo">${st.coverUrl ? `<img alt="" src="${esc(st.coverUrl)}" loading="lazy">` : ""}
+        <b>${ads.includes(st) ? "Patrocinado" : "Destaque"}${st.hasPromotion ? " · Com oferta" : ""}</b></span>
+      <span class="city-name">${logo(st)}<strong>${esc(st.name)}</strong></span>
+      <span class="meta">${cardInfo(st)}</span></a>`;
+  }).join("");
+  for (const card of rail.children) {
+    visibleHighlight?.observe?.(card);
+    card.onclick = ()=>measure(card,"clicks");
+  }
+}
+let rotationSlot = -1;
 function render() {
   const q = norm($("busca").value.trim());
   const list = stores.filter((st) =>
@@ -291,6 +332,8 @@ function render() {
   const featured = ord==="relevancia" && !q && eligible.length
     ? eligible[Math.floor(Date.now()/900000)%eligible.length] : null;
   if (featured) list.unshift(...list.splice(list.indexOf(featured),1));
+  rotationSlot = Math.floor(Date.now()/900000);
+  cityHighlights(list,featured,ord==="relevancia" && !q);
   recommendations(list, q);
   $("lista").innerHTML = list.length
     ? list.map((st) => `<div class="card">${logo(st)}
@@ -1674,3 +1717,13 @@ if (new URLSearchParams(location.search).has("aba")) restoreView();
 load();
 
 window.DeliverySession.watch(()=>location.replace("./?aba=perfil"));
+
+function rotateHighlights() {
+  if (document.hidden || !stores.length) return;
+  const now = Date.now();
+  const expired = stores.filter(s=>s.sponsoredUntil && s.sponsoredUntil <= now);
+  for (const store of expired) store.sponsoredUntil = 0;
+  if (expired.length || rotationSlot !== Math.floor(now/900000)) render();
+}
+document.addEventListener("visibilitychange",rotateHighlights);
+setInterval(rotateHighlights,30000);

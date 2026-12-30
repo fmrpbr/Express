@@ -323,3 +323,14 @@ main{max-width:1090px;padding-inline:3%}
 
 /* Blocos sem conteudo nao aparecem: display:grid do .panel nao vence hidden (print Fabio 2026-12-29) */
 #saved-bags[hidden],#personal[hidden],#compare[hidden],.panel[hidden]{display:none!important}
+
+#city-highlights {min-width:0;margin:12px 0 20px}
+#city-rail {display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x proximity;padding:6px 1px}
+.city-card {flex:0 0 min(88%,340px);min-width:0;color:#231c1a;text-decoration:none;scroll-snap-align:start;background:white;border-radius:18px;border:1px solid #efe6df;overflow:hidden;overflow-wrap:anywhere}
+.city-card:only-child {flex-basis:100%}
+.city-photo {display:block;position:relative;height:clamp(90px,22vw,155px);background:linear-gradient(120deg,#ac3700,#ff921d)}
+.city-photo img {width:100%;height:100%;object-fit:cover}
+.city-photo b {position:absolute;top:10px;left:10px;background:#281a14ed;color:white;font-size:12px;padding:5px 10px;border-radius:20px}
+.city-name {display:flex;align-items:center;gap:10px;padding:10px 14px 4px}
+.city-name :is(.logo,.avatar) {width:38px;height:38px;flex:none;border-radius:12px;object-fit:cover}
+.city-card .meta {display:block;white-space:normal;padding:4px 14px 14px;font-size:13px}

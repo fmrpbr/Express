@@ -1968,6 +1968,9 @@ function demoDashState() {
 /* Estado da loja a partir do myStore do servidor (campos novos podem não
  * vir enquanto o backend não é publicado: tudo tem padrão seguro). */
 function applyMyStore(data) {
+  dash.highlights = data?.highlights;
+  dash.boost = data?.boost;
+  dash.boostOffer = data?.boostOffer;
   const sf = data?.storefront || null;
   dash.store = {
     name: sf?.name || "", slug: sf?.slug || "",
@@ -3079,8 +3082,8 @@ function renderLoja() {
           ${imageFieldHtml({ name: "logoUrl", label: "Logo", value: s.logoUrl, kind: "logo" })}
           <label>Cor dos botões do cardápio<select name="accent"><option value="">Laranja Express</option>
             ${Object.entries(storeColors).map(([id,[name]])=>`<option value="${id}" ${s.accent===id?"selected":""}>${name}</option>`).join("")}</select></label>
-          <label class="toggle-row"><span>Participar do destaque rotativo<small>Durante o piloto, lojas abertas que aceitam pedidos se alternam na vitrine.</small></span>
-            <input type="checkbox" name="spotlight" ${s.spotlight?"checked":""}><span class="toggle"></span></label>
+          <label class="toggle-row"><span>Participar do destaque rotativo<small>${dash.highlights?.rotate === false ? "Disponível no Premium. A preferência fica guardada." : "Sua capa e suas ofertas aparecem em Destaques da cidade. Rodízio a cada 15 minutos entre lojas abertas com produtos e pedidos ativos."}</small></span>
+            <input type="checkbox" name="spotlight" ${dash.highlights?.rotate === false ? "disabled" : ""} ${s.spotlight?"checked":""}><span class="toggle"></span></label>
           ${imageFieldHtml({ name: "coverUrl", label: "Foto de capa", value: s.coverUrl, cover: true, kind: "cover" })}
           <label>Endereço de coleta (onde o motoboy retira)
             <input name="pickupAddress" value="${esc(s.pickupAddress)}" placeholder="Rua, número — bairro, Aracruz"></label>
@@ -3371,6 +3374,7 @@ function renderCatalogo() {
     <div class="panel">
       <div class="panel-head"><h2>Produtos</h2>
         <button class="btn-ghost" type="button" data-action="product-new">+ Novo produto</button></div>
+      ${dash.highlights ? `<p class="fine">★ ${dash.products.filter(p=>p.featured).length} de ${dash.highlights.limit} destaques. Toque na estrela para colocar o produto no início da categoria ou retirar o destaque.</p>` : ""}
       ${importHtml()}
       <label class="search-box"><span class="sr-only">Buscar produto</span>
         <input type="search" placeholder="Buscar no catálogo…" value="${esc(dash.productSearch)}" data-input="product-search"></label>
@@ -3883,6 +3887,16 @@ const campaignSegments = {
   new: "Novos em 30 dias", second: "Uma compra", regular: "Três compras ou mais",
   inactive30: "Inativos há 30 dias", inactive60: "Inativos há 60 dias", inactive90: "Inativos há 90 dias",
 };
+function boostHtml() {
+  const {boost,boostOffer:offer} = dash;
+  if (dash.mode !== "real") return "";
+  const status = boost?.pending ? "Solicitação em análise. Aguarde o contato da equipe." :
+    boost?.until > Date.now() ? "Patrocinado até " + fmtDateTime(boost.until) : "";
+  if (!offer && !status) return "";
+  return `<section class="panel"><h3>Impulsionar na cidade</h3>
+    ${status || `<p>Card patrocinado por ${offer.days} dia(s) · ${money(offer.priceCents/100)}. Aparece enquanto a loja aceita pedidos. O prazo é corrido e começa na aprovação.</p>
+    <button type="button" class="btn-soft" data-action="boost-request">Solicitar sem débito automático</button>`}</section>`;
+}
 function campaignHtml() {
   const current = dash.campaign;
   const coupons = dash.coupons.filter(c => c.active !== false && !c.firstOrderOnly);
@@ -3890,6 +3904,7 @@ function campaignHtml() {
     <p class="fine">Destaque um cupom por até sete dias para clientes que autorizaram ofertas no aplicativo. O público usa o histórico de pedidos guardados. O cupom continua público. Sem disparos externos.</p>
     ${current?.end > Date.now() ? `<p><strong>${esc(current.code)}</strong> · ${esc(campaignSegments[current.segment])} · até ${fmtDate(current.end)}</p>
       <button type="button" class="btn-ghost" data-action="campaign-stop">Encerrar campanha</button>`
+      : dash.highlights?.campaigns === false ? "Campanhas disponíveis no Premium."
       : coupons.length ? `<form class="dash-form" data-form="campaign">
       <label>Público<select name="segment">${Object.entries(campaignSegments).map(([key,label]) =>
         `<option value="${key}">${label}</option>`).join("")}</select></label>
@@ -3925,6 +3940,7 @@ function renderDivulgacao() {
   dashPanel("divulgacao").innerHTML = `
     <h2 class="sec-title">Marketing e divulgação</h2>
     ${marketingHtml()}
+    ${boostHtml()}
     ${campaignHtml()}
     <p class="sec-sub">QR Code e links com origem: você mede visitas, pedidos e valor de cada canal nos Relatórios.</p>
     ${slug ? `<div class="dash-cols">
@@ -4087,6 +4103,12 @@ function renderRelatorios() {
       <div class="panel"><div class="panel-head"><h2>Mais pedidos no período</h2></div>
         ${topProductsHtml(stats.period.topProducts)}</div>
       <div class="panel"><div class="panel-head"><h2>De onde vêm os clientes</h2></div>
+        ${dash.highlights?.reports ? `<h3>Destaques da cidade</h3>
+        ${["destaque","patrocinado"].map(key=>{
+          const row = stats.origins?.find(o=>o.origin===key);
+          return `<p><strong>${key==="destaque"?"Rotativo":"Patrocinado"}</strong> · ${row?.views||0} visualizações · ${row?.clicks||0} cliques · ${row?.orders||0} pedidos</p>`;
+        }).join("")}
+        <p class="fine">Visualizações e cliques contam uma vez por aparelho e dia, por tipo de destaque. Pedidos usam a origem do link.</p>` : ""}
         ${originsHtml(stats.origins)}</div>`
       : `<div class="dash-notice warn"><p>Relatórios indisponíveis agora. Tente de novo em instantes.</p>
          <div class="btn-row"><button class="btn-soft" type="button" data-action="refresh-orders">Atualizar</button></div></div>`}
@@ -4394,6 +4416,10 @@ function adminStoreListHtml() {
     if (status !== "approved") actions.push(
       `<button class="btn-soft" type="button" data-action="admin-review"
         data-id="${esc(store.storeUid)}" data-status="approved">Aprovar</button>`);
+    if (status === "approved" && store.boost?.pending) {
+      for (const op of ["approve","decline"]) actions.push(`<button class="btn-soft" type="button"
+        data-action="boost-review" data-id="${esc(store.storeUid)}" data-op="${op}">${op==="approve"?"Liberar":"Recusar"} anúncio</button>`);
+    }
     if (status === "approved") actions.push(store.paused
       ? `<button class="btn-soft" type="button" data-action="admin-pause"
           data-id="${esc(store.storeUid)}" data-paused="false">Reabrir loja</button>`
@@ -5384,6 +5410,20 @@ const dashActions = {
     toast(ok ? "Lista de aprovações atualizada." : "Não foi possível atualizar agora.");
   },
   "admin-filter": (btn) => { dash.adminFilter = btn.dataset.filter; renderSection("aprovacoes"); },
+  "boost-request": async () => {
+    const offer = dash.boostOffer;
+    if (!offer || !confirm(`Solicitar anúncio por ${money(offer.priceCents/100)} durante ${offer.days} dia(s)? O pagamento será combinado com a equipe.`)) return;
+    dash.boost = await callShop("manageBoost",{operation:"request",...offer});
+    renderSection("divulgacao");
+  },
+  "boost-review": async btn => {
+    const store = dash.adminStores.find(s=>s.storeUid===btn.dataset.id);
+    const {days,priceCents,requestedAt} = store.boost;
+    const operation = btn.dataset.op;
+    if (!confirm(`${store.name} · ${days} dia(s) · ${money(priceCents/100)}. ${operation==="approve"?"Pagamento conferido? Iniciar agora?":"Recusar anúncio?"}`)) return;
+    await callShop("manageBoost",{operation,storeUid:store.storeUid,requestedAt});
+    await loadAdminStores();
+  },
   "admin-pause": async (btn) => {
     const store = (dash.adminStores || []).find((s) => String(s.storeUid) === btn.dataset.id);
     const paused = btn.dataset.paused === "true";
@@ -5896,7 +5936,7 @@ const dashForms = {
     await dashSaveStore({
       name, slug, category: String(data.get("category") || "").trim(),
       description: String(data.get("description") || "").trim(),
-      logoUrl, coverUrl, accent:String(data.get("accent")||""),spotlight:data.has("spotlight"),
+      logoUrl, coverUrl, accent:String(data.get("accent")||""),spotlight:dash.highlights?.rotate === false ? undefined : data.has("spotlight"),
       pickupAddress: String(data.get("pickupAddress") || "").trim(),
       whatsapp, phone: String(data.get("phone") || "").replace(/\D/g, ""),
     }, "Loja salva.");
