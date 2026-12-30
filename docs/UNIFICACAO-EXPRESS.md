@@ -42,3 +42,7 @@ A versão consolidada preserva a Central na raiz e o painel em /entregas/. Corri
 - Não publicar todas as funções em bloco. Comparar os módulos usados por cada função e validar em homologação as diferenças. Preservar os destinos do iFood e do rastreio e verificar as permissões antes de qualquer promoção.
 
 Os testes locais de interface não substituem pedidos, cobranças, notificações e entregas reais. A consolidação não alterou o ambiente publicado.
+
+## Reconciliação posterior
+
+Consulte [a conferência das 36 funções e do Storage](RECONCILIACAO.md) e o mapa de revisões recuperáveis.

@@ -1,0 +1,37 @@
+funcao,regiao,commit,pasta,arquivos,comparacao,modulos_divergentes
+anotaIntegration,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
+chatBridge,southamerica-east1,cd49b2fcaa9e24ab80d1f69951bdab2fa291fdbe,functions,42,dependências alteradas,domain.js payments.js
+courierArrivalPoint,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
+courierProfilePhoto,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
+declineAndroidOffer,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
+expireShopOrders,southamerica-east1,22d79938e843e5e1ff7cef4778ab79653d61aa1e,functions,57,dependências alteradas,index.js shop-customers.js shop-finance.js shop-mercadopago.js shop-pix-security.js shop-plan-review.js shop-subscriptions.js shop-support.js shop-tables.js shop-team.js shop.js
+expressRouteEstimate,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
+ihubCourier,southamerica-east1,2d661efa01a448aa78c4470de4e4d26a2c776118,functions,42,dependências alteradas,domain.js payments.js
+ihubIntegration,southamerica-east1,38d80de91e34ae66959e94fd57f34179b2e288c8,functions-ihub,5,pacote igual,
+ihubWebhook,southamerica-east1,38d80de91e34ae66959e94fd57f34179b2e288c8,functions-ihub,5,pacote igual,
+mercadoPagoWebhook,southamerica-east1,802b914aa9b8b8617fa21056f359da870abfd07a,functions,59,dependências alteradas,shop-plan-review.js shop-subscriptions.js shop-tables.js shop-team.js shop.js
+notificationTools,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
+onAlertCreated,us-central1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
+onCourierAvailabilityChanged,us-central1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,sem diferença no recorte,
+onDeliveryShopAlert,us-central1,59da56f8d13c838fc45e3aa4bf700edd714f7a9e,functions,50,sem diferença no recorte,
+onDeliveryTripAlert,us-central1,59da56f8d13c838fc45e3aa4bf700edd714f7a9e,functions,50,sem diferença no recorte,
+onFavoriteOfferCreated,us-central1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
+onIhubDeliveryUpdated,us-central1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js ihub-courier.js payments.js
+onIhubOrderNotification,us-central1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,sem diferença no recorte,
+onOfferRoundCreated,us-central1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js notifications.js payments.js
+onOrderPickedIhubDispatch,us-central1,2d661efa01a448aa78c4470de4e4d26a2c776118,functions,42,dependências alteradas,domain.js payments.js
+onOrderUpdateCreated,us-central1,b1d0fed3804593116a6c276b04cd02b29d9ceca0,functions,54,sem diferença no recorte,
+onPushJobCreated,us-central1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js notifications.js payments.js
+onPushJobRenewed,us-central1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js notifications.js payments.js
+orderCommand,southamerica-east1,b1d0fed3804593116a6c276b04cd02b29d9ceca0,functions,54,sem diferença no recorte,
+orderContact,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
+orderRouteEstimate,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
+pollAnotaOrders,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
+processPushReminders,southamerica-east1,b1d0fed3804593116a6c276b04cd02b29d9ceca0,functions,54,sem diferença no recorte,
+publicArrivalPreference,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
+publicDeliveryRoute,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,sem diferença no recorte,
+publicStoreLogo,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
+shop,southamerica-east1,38d80de91e34ae66959e94fd57f34179b2e288c8,functions,60,pacote igual,
+shopImage,southamerica-east1,baa77ac767d0072c17a9788edbdea412dbecde7d,functions,45,dependências alteradas,domain.js index.js payments.js shop-customers.js shop-finance.js shop-loyalty.js shop-mercadopago.js shop-pix-security.js shop-plan-review.js shop-promotions.js shop-reviews.js shop-stock.js shop-subscriptions.js shop-support.js shop-tables.js shop-team.js shop.js
+storeTrackingLogo,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
+supportSettings,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
