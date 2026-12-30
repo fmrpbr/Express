@@ -2113,6 +2113,18 @@ function renderDashboardStoreButton() {
     : "Dashboard da loja");
 }
 
+const merchantHints = {
+  visao:"Resumo do dia e pendências", pedidos:"Aceitar, preparar e chamar motoboy",
+  catalogo:"Editar produtos, preços, fotos e categorias", estoque:"Conferir saldo e reposição",
+  clientes:"Consultar clientes e consentimentos", relatorios:"Acompanhar vendas por período",
+  financeiro:"Conferir recebimentos e taxas", equipe:"Gerenciar acessos de funcionários",
+  mesas:"Atender mesas e fechar comandas", loja:"Nome, endereço, logotipo e capa",
+  horarios:"Abrir, fechar e ajustar tempo de preparo", pix:"Dinheiro, Pix, cartão e Mercado Pago",
+  entrega:"Retirada, taxas e regiões atendidas", cupons:"Criar códigos de desconto",
+  promocoes:"Ofertas por produto e horário", fidelidade:"Recompensas e benefícios",
+  divulgacao:"Compartilhar a loja e campanhas", config:"Som, notificações e alertas de pedidos",
+  assinaturas:"Ver planos, limites e benefícios", aprovacoes:"Revisar lojas"
+};
 function merchantLinks() {
   const dialog = $("#merchant-links");
   const visible = new Map(visibleDashSections());
@@ -2120,7 +2132,7 @@ function merchantLinks() {
     const count = id === "aprovacoes" ? pendingApprovalsCount()
       : id === "pedidos" ? awaitingCount() : 0;
     const active = dash.section === id;
-    return `<button type="button" class="${active ? "active" : ""}" data-action="merchant-section" data-section="${id}"${active ? ' aria-current="page"' : ""}>${dashIcon(id)}${esc(visible.get(id))}${count ? `<span class="count">${count}</span>` : ""}</button>`;
+    return `<button type="button" class="${active ? "active" : ""}" data-action="merchant-section" data-section="${id}"${active ? ' aria-current="page"' : ""}>${dashIcon(id)}<span>${esc(visible.get(id))}<small>${esc(merchantHints[id])}</small></span>${count ? `<span class="count">${count}</span>` : ""}</button>`;
   }).join("");
   const link = (href,label,icon,sameTab = false) =>
     `<a href="${esc(href)}"${sameTab ? "" : ' target="_blank" rel="noopener noreferrer"'}>${dashIcon(icon)}${esc(label)}${sameTab ? "" : '<svg class="outbound" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg>'}</a>`;
@@ -2136,9 +2148,10 @@ function merchantLinks() {
     ${link(site + "/admin/","Painel do Administrador","aprovacoes",true)}` : "";
   dialog.querySelector("nav").innerHTML = `
     ${dash.adminOnly ? "" : `<h3>Minha loja</h3>
+    ${dash.mode === "real" ? '<button type="button" data-action="account-jump">'+dashIcon("entrega")+'<span>Conta dos motoboys<small>Pagamento de corridas, Pix e lembretes</small></span></button>' : ""}
     ${buttons(["visao","pedidos","catalogo","estoque","clientes","relatorios","financeiro","equipe","mesas"])}
     <h3>Configurar loja</h3>
-    ${buttons(["loja","horarios","pix","entrega","cupons","promocoes","fidelidade","divulgacao","config"])}`}
+    ${buttons(["loja","horarios","pix","entrega","cupons","promocoes","fidelidade","divulgacao","config","assinaturas"])}`}
     ${adminButtons}
     ${dash.adminOnly ? "" : `<h3>${dash.mode === "demo" ? "Link da sua loja (exemplo)" : "Link da sua loja"}</h3>
     <p class="menu-link-text">${esc(storeLink ? storeLink.replace(/^https?:\/\//, "") : "Defina o endereço da loja em Menu › Loja")}</p>
@@ -2166,6 +2179,32 @@ function merchantLinks() {
     ${link("https://wa.me/5527997042327","Suporte por WhatsApp","clientes")}
     ${link(site + "/termos/","Termos de utilização","config")}
     ${link(site + "/privacidade/","Política de privacidade","config")}`;
+  const search = $("#merchant-search");
+  const nav = dialog.querySelector("nav");
+  search.value = "";
+  $("#merchant-empty").hidden = true;
+  search.oninput = () => {
+    const terms = norm(search.value.trim()).split(/\s+/);
+    let found = 0;
+    let sectionVisible = false, groupVisible = false;
+    for (const row of [...nav.children].reverse()) {
+      if (row.matches("h3")) {
+        row.hidden = !sectionVisible;
+        sectionVisible = groupVisible = false;
+      } else if (row.matches("h4")) {
+        row.hidden = !groupVisible;
+        groupVisible = false;
+      } else {
+        const label = norm(row.textContent);
+        row.hidden = !terms.every(term => label.includes(term));
+        if (!row.hidden) {
+          groupVisible = sectionVisible = true;
+          found++;
+        }
+      }
+    }
+    $("#merchant-empty").hidden = found > 0;
+  };
   dialog.showModal();
   dialog.scrollTop = 0;
 }
@@ -2752,7 +2791,7 @@ function renderPedidos() {
     }).join("")}</div>`;
   };
   panel.innerHTML = `
-    ${courierAccountHtml()}
+    <div data-account-slot>${courierAccountHtml()}</div>
     <div class="orders-top">
       <div class="orders-heading"><h2 class="sec-title">Pedidos</h2>
         <p>Acompanhe e gerencie os pedidos da sua loja em tempo real.</p></div>
@@ -3058,6 +3097,9 @@ function renderHorarios() {
   const rows = Modo.hoursToRows(dash.store.hours);
   dashPanel("horarios").innerHTML = `
     <h2 class="sec-title">Horários</h2>
+    ${dash.mode === "real" ? `<details class="hours-guide"><summary>Avisos de pagamento ao motoboy</summary>
+      <p>O fechamento salvo abaixo define os lembretes de cada dia. Alterar esse horário também muda quando os clientes podem pedir.</p>
+      <button type="button" class="btn-soft" data-action="account-jump">Conferir conta e avisos</button></details>` : ""}
     <p class="sec-sub">Fora do horário o cliente vê a loja fechada e não consegue pedir. Fecha menor que abre vira a madrugada (ex.: 18:00–02:00).</p>
     <div class="panel">
       <form class="dash-form" data-form="hours">
@@ -4564,6 +4606,8 @@ function renderDashboard() {
   }
 }
 function setDashSection(name) {
+  if (name === "pedidos" && dash.courierAccount?.state !== "loading" &&
+      Date.now() - (dash.courierAccount?.at || 0) > 30000) loadCourierAccount();
   if (name === "assinaturas") dash.adminFinance = null;
   if (dash.operation && name !== "pedidos") setOperation(false);
   dash.section = name;
@@ -4762,58 +4806,89 @@ function updateSoundAlert() {
 async function loadCourierAccount() {
   if (dash?.mode !== "real" || dash.adminOnly || !dash.user?.uid) return;
   const owner = dash;
-  owner.courierAccount = { state: "loading" };
+  const request = {};
+  owner.accountRequest = request;
+  owner.courierAccount = {state:"loading"};
+  const paint = () => {
+    const slot = dashPanel("pedidos").querySelector("[data-account-slot]");
+    if (slot) slot.innerHTML = courierAccountHtml();
+  };
+  paint();
   try {
     const fb = initFirebase();
-    if (!fb?.db || !window.ExpressPayments) throw new Error("indisponível");
-    const snap = await fb.get(fb.ref(fb.db, "storeOrders/" + owner.user.uid));
-    if (dash !== owner) return;
-    const orders = Object.values(snap.val() || {});
-    owner.courierAccount = { state: "ready",
-      summary: OrderDesk.courierAccount(orders, window.ExpressPayments) };
+    const payments = window.ExpressPayments;
+    if (!fb?.db || !payments || !navigator.onLine) throw new Error("indisponível");
+    const [snap, prefs] = await Promise.all([
+      fb.get(fb.ref(fb.db, "storeOrders/" + owner.user.uid)),
+      fb.get(fb.ref(fb.db, "pushPreferences/" + owner.user.uid + "/alerts")).catch(() => null)
+    ]);
+    if (dash !== owner || owner.accountRequest !== request) return;
+    const orders = Object.values(snap.val() || {}).filter(Boolean);
+    const at = Date.now();
+    const groups = payments.accounts(orders,at)
+      .filter(g => g.totals.openCount || g.totals.reportedCount)
+      .map(({day,courierName,totals}) => ({day,courierName,totals}));
+    owner.courierAccount = {state:"ready", at, groups,
+      alerts:prefs ? prefs.val() !== false : null,
+      summary:OrderDesk.courierAccount(orders, payments, at)};
   } catch {
-    if (dash !== owner) return;
-    owner.courierAccount = { state: "error" };
+    if (dash !== owner || owner.accountRequest !== request) return;
+    owner.courierAccount = {state:"error"};
   }
-  if (dash.section === "pedidos") renderSection("pedidos");
-  renderDashAlert();
+  paint();
 }
 function courierAccountHtml() {
   if (dash.mode !== "real" || dash.adminOnly) return "";
   const link = "/entregas/#conta-motoboy";
   const account = dash.courierAccount;
+  const refresh = '<button type="button" class="btn-ghost" data-action="account-refresh">Atualizar conta</button>';
   if (!account || account.state === "loading") {
-    return `<div class="courier-account-card loading" role="status">
-      <strong>Entregas do motoboy</strong><span>Conferindo valores em aberto…</span></div>`;
+    return '<div class="balance loading" role="status">Conferindo a conta dos motoboys…</div>';
   }
-  if (account.state === "error") {
-    return `<div class="courier-account-card error" role="alert">
-      <div><strong>Entregas do motoboy</strong>
-      <span>Não foi possível conferir os valores agora.</span></div>
-      <a class="btn-soft" href="${link}">Ver conta do motoboy</a></div>`;
+  if (account.state === "error" || !navigator.onLine) {
+    return `<div class="balance" role="alert">Conta indisponível. Antes de pagar, confira os registros no Entregas.
+      <div class="balance-actions">${refresh}<a href="${link}">Abrir conta</a></div></div>`;
   }
   const s = account.summary;
+  const waiting = s.reportedCount > 0;
+  const open = s.openCount > 0;
+  const hours = dash.store?.hours;
+  const left = window.ExpressPayments.minutesToClose(hours);
+  const level = window.ExpressPayments.reminderLevel(hours);
+  const timing = left == null ? "Sem fechamento previsto neste turno"
+    : level && left <= 0 ? "Horário de fechamento atingido"
+    : level ? "Fechamento em " + left + " min" : "Fora da janela de lembretes";
+  const title = open ? "Motoboys · falta informar" : waiting ? "Aguardando confirmação do motoboy" : "Motoboys · conta em dia";
+  const status = open && (s.overdueCount || level) ? "urgent" : open ? "pending" : waiting ? "waiting" : "clear";
   const rides = n => n + (n === 1 ? " corrida" : " corridas");
-  if (!s.openCount && !s.reportedCount) {
-    return `<div class="courier-account-card ok">
-      <div><strong>✓ Entregas do motoboy em dia</strong>
-      <span>Nenhum valor em aberto para pagar.</span></div>
-      <a class="btn-ghost" href="${link}">Ver conta</a></div>`;
-  }
-  const urgent = s.overdueCount > 0;
-  return `<div class="courier-account-card ${urgent ? "overdue" : "open"}" role="alert">
-    <div class="courier-account-main">
-      <strong>${urgent ? "⚠️ Pagamento ao motoboy vencido" : "🏍️ Entregas em aberto para pagar"}</strong>
-      <span class="courier-account-total">${money(s.open)} <small>· ${rides(s.openCount)} em aberto</small></span>
-      <span class="courier-account-detail">
-        Hoje: ${rides(s.todayOpenCount)} · ${money(s.todayOpen)}
-        ${s.overdueCount ? ` · Dias anteriores: ${rides(s.overdueCount)} · ${money(s.overdue)}` : ""}
-        ${s.reportedCount ? ` · Aguardando confirmação do motoboy: ${rides(s.reportedCount)} · ${money(s.reported)}` : ""}
-      </span>
-      <span class="courier-account-note">Pague todas as corridas hoje, via Pix ou dinheiro, e informe no Entregas.</span>
+  const stamp = new Date(account.at).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",timeZone:"America/Sao_Paulo"});
+  return `<section class="balance ${status}" aria-label="Conta dos motoboys">
+    <div class="balance-head"><strong>${title}</strong>
+      ${open ? `<b>${money(s.open)}</b>` : waiting ? `<b>${money(s.reported)}</b>` : ""}</div>
+    ${open ? `<p>${rides(s.openCount)} sem registro de pagamento${s.overdueCount ? " · " + money(s.overdue) + " de dias anteriores" : ""}${level ? " · " + timing : ""}</p>` : ""}
+    ${waiting ? `<p>${open ? money(s.reported) + " em " : ""}${rides(s.reportedCount)} com pagamento informado. Aguarde a confirmação, sem pagar de novo.</p>` : ""}
+    <div class="balance-actions">
+      ${open ? `<a class="balance-review" href="${link}">Conferir e informar</a>` : ""}
+      <button type="button" data-action="account-details" aria-expanded="${!!dash.accountOpen}" aria-controls="account-details">${dash.accountOpen ? "Recolher" : "Detalhes e avisos"} ${dash.accountOpen ? "−" : "+"}</button>
     </div>
-    <a class="btn-primary courier-account-action" href="${link}">Ver e pagar</a>
-  </div>`;
+    <div id="account-details" ${dash.accountOpen ? "" : "hidden"}>
+      <p>Consulta às ${stamp} (Brasília). Apenas entregas concluídas. Confira antes de transferir.</p>
+      ${account.groups.map(g => `<div class="balance-line"><strong>${esc(g.courierName || "Motoboy")} · ${esc(g.day ? g.day.split("-").reverse().join("/") : "Sem data")}</strong>
+        ${g.totals.openCount ? `<span>Sem registro · ${rides(g.totals.openCount)} · ${money(g.totals.open)}</span>` : ""}
+        ${g.totals.reportedCount ? `<span>Informado · ${rides(g.totals.reportedCount)} · ${money(g.totals.reported)}</span>` : ""}</div>`).join("")}
+      <p>Se já pagou por Pix ou dinheiro, registre no Express Entregas. Só o motoboy confirma o recebimento. Abrir a conta não transfere dinheiro.</p>
+      <div class="balance-actions">${refresh}<a href="${link}">Ver conta no Entregas</a></div>
+      ${reminderGuide(hours,timing,account.alerts)}
+    </div></section>`;
+}
+function reminderGuide(hours,timing,alerts) {
+  const configured = Object.values(hours || {}).some(h => h?.open && h.close);
+  return `<div class="reminder-guide"><strong>Lembretes de pagamento</strong>
+    <p>${configured ? esc(timing) : "Defina o horário de fechamento para programar os avisos."}</p>
+    <p>O sistema verifica a cada 5 minutos se há entregas sem pagamento informado. As janelas começam 60, 30 e 15 minutos antes de fechar, no fechamento e depois, em intervalos de uma hora por até 6 horas. Horário de Brasília.</p>
+    <p>${alerts === false ? "Alertas operacionais desativados na conta." : alerts === null ? "Não foi possível consultar a preferência de alertas." : "O recebimento depende da permissão e do dispositivo cadastrado."} Após informar o pagamento, a corrida sai dos próximos lembretes.</p>
+    <div class="balance-actions"><button type="button" data-action="section" data-section="horarios">Editar horários</button>
+      <a href="/entregas/#push-test">Notificações e som</a></div></div>`;
 }
 function soundBannerHtml() {
   if (!soundEnabled()) return "";
@@ -4941,6 +5016,14 @@ function startOrderPolling() {
     }
   });
   window.addEventListener("focus", tick);
+  const checkAccount = () => {
+    if (!document.hidden && dash?.section === "pedidos" && dash.courierAccount?.state !== "loading" &&
+        Date.now() - (dash.courierAccount?.at || 0) > 10000) loadCourierAccount();
+  };
+  window.addEventListener("pageshow", checkAccount);
+  window.addEventListener("online", checkAccount);
+  window.addEventListener("focus", checkAccount);
+  document.addEventListener("visibilitychange", checkAccount);
 }
 let refreshSequence = 0;
 async function refreshRealData(poll = false) {
@@ -5433,6 +5516,20 @@ const dashActions = {
     btn.disabled = true;
     const ok = await refreshRealData();
     toast(ok ? "Pedidos atualizados." : "Não foi possível atualizar agora.");
+  },
+  "account-refresh": () => loadCourierAccount(),
+  "account-jump": () => {
+    $("#merchant-links").close();
+    dash.accountOpen = true;
+    setDashSection("pedidos");
+    if (dash.courierAccount?.state !== "loading") loadCourierAccount();
+    dashPanel("pedidos").querySelector("[data-account-slot]")?.scrollIntoView({block:"center"});
+  },
+  "account-details": btn => {
+    dash.accountOpen = !dash.accountOpen;
+    const slot = btn.closest("[data-account-slot]");
+    slot.innerHTML = courierAccountHtml();
+    slot.querySelector("[data-action=account-details]")?.focus({preventScroll:true});
   },
   "merchant-links": merchantLinks,
   "merchant-section": btn => {

@@ -1139,3 +1139,41 @@ body:has(#shop-dialog[open]) {overflow:hidden}
 @media(prefers-reduced-motion:no-preference){
   #view-cliente .product-info .qty {animation:delivery-enter .18s ease-out}
 }
+
+/* Navegação do lojista e conferência de corridas */
+#merchant-links {background:white;width:min(94vw,390px)}
+#merchant-links header {z-index:2}
+.merchant-finder {padding:14px 16px 0}
+#merchant-search {width:100%;min-height:46px;padding:10px 14px;border-radius:14px;border:1px solid #d8dce2;background:#f7f8fa;font:16px system-ui}
+#merchant-links nav [hidden] {display:none!important}
+#merchant-links nav button span {min-width:0;overflow-wrap:anywhere}
+#merchant-links nav small {display:block;font-weight:400;color:#545961;font-size:13px;margin-top:2px}
+#merchant-links nav [data-action=account-jump] {background:#fff2e6}
+#merchant-links nav button.active {border-left:3px solid #bf4408}
+#merchant-links nav button:not([hidden]) {min-height:51px}
+#merchant-links nav :is(a,button):focus-visible {outline:2px solid #9f3609}
+[data-account-slot] {min-width:0}
+.balance,.hours-guide {border-radius:16px;background:white;padding:14px;margin-bottom:14px;border:1px solid #e1e5ea;color:#1c2839;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.balance.urgent {border-color:#ecad97;background:#fff5f1}
+.balance.pending {background:#fff9ec;border-color:#efd59d}
+.balance.waiting {background:#eff6ff;border-color:#c1daf8}
+.balance.clear {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:6px 12px;color:#166242}
+.balance-head,.balance-actions {display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
+.balance-head {justify-content:space-between}
+.balance-head b {font-size:1.2rem;font-variant-numeric:tabular-nums}
+.balance.urgent .balance-head {color:#a52f0e}
+.balance p {margin:6px 0;color:#465060}
+.balance-actions :is(button,a) {display:inline-flex;justify-content:center;align-items:center;background:transparent;color:#8c330b;border:none;font-weight:700;min-height:40px;padding:6px 0;font-size:14px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.balance-actions .balance-review {text-decoration:none;background:#a93706;color:white;padding:10px 15px;border-radius:12px}
+#account-details {width:100%;color:#1c2839}
+.balance-line,.reminder-guide {display:grid;gap:3px;border-top:1px solid #1c283921;padding:10px 0}
+.balance-line span {font-variant-numeric:tabular-nums}
+.reminder-guide {padding-bottom:0}
+.hours-guide summary {font-weight:700;cursor:pointer}
+@media(min-width:900px){
+ .balance:not(.clear,.loading) {display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:20px}
+ .balance-head {justify-content:start}
+ .balance p {grid-column:1}
+ .balance>.balance-actions {grid-row:1/3;grid-column:2}
+ #account-details {grid-column:1/-1}
+}

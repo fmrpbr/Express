@@ -170,6 +170,43 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   await expect(ticket).toContainText(customerName);
   await expect(ticket).toContainText('Retirada no local');
   await expect(ticket).toContainText('R$ 60,00 / R$ 10,00');
+
+  await ticket.locator(".desk-close").click();
+  const account=dash.locator('[data-account-slot]');
+  await expect(account).toContainText('conta em dia');
+  const rides=db.ref('storeOrders/'+uid);
+  const ride={status:'done',storeId:uid,courierId:'local',courierName:'Motoboy QA',completed:Date.now(),fee:7};
+  await rides.set({a:ride,b:{...ride,fee:10,paymentStatus:'reported'},c:{...ride,paid:true}});
+  await db.ref('pushPreferences/'+uid+'/alerts').set(false);
+  await dash.locator('#dash-nav [data-action=merchant-links]').click({timeout:5000});
+  const menu=dash.locator('#merchant-links');
+  await expect(menu.locator('[data-section=assinaturas]')).toBeVisible();
+  await menu.screenshot({path:test.info().outputPath('menu.png')});
+  await dash.fill('#merchant-search','preco');
+  await expect(menu.locator('[data-section=catalogo]')).toBeVisible();
+  await expect(menu.locator('[data-section=pedidos]')).toBeHidden();
+  await dash.fill('#merchant-search','pagamento motoboy');
+  await menu.locator('[data-action=account-jump]').click();
+  await expect(account.locator('.balance-head b')).toHaveText('R$ 7,00');
+  await expect(account).toContainText('Alertas operacionais desativados');
+  await expect(account).toContainText('R$ 10,00');
+  await expect(account.locator('.balance-review')).toHaveAttribute('href','/entregas/#conta-motoboy');
+  for(const width of [320,360,390,430,768,1366]){
+    await dash.setViewportSize({width,height:850});
+    expect(await account.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  }
+  await dash.setViewportSize({width:390,height:850});
+  await account.screenshot({path:test.info().outputPath('conta.png')});
+  await rides.child('a/paymentStatus').set('reported');
+  await account.locator('[data-action=account-refresh]').click();
+  await expect(account).toContainText('Aguardando confirmação');
+  await expect(account.locator('.balance-review')).toHaveCount(0);
+  await expect(account).not.toContainText('R$ 0,00');
+  await rides.update({'a/paid':true,'b/paid':true});
+  await account.locator('[data-action=account-refresh]').click();
+  await expect(account).toContainText('conta em dia');
+  await account.locator('[data-section=horarios]').click();
+  await expect(dash.locator('.hours-guide')).toBeVisible();
  }finally{
   await buyer?.close();
   await merchant?.close();
