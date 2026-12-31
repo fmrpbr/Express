@@ -1,0 +1,29 @@
+# Express 4.0
+
+## Ponto de retomada
+
+O pacote 4.0.0 prepara a cópia de desenvolvimento. A referência de produção copiada foi `0d0b7f9`. A branch `backup/express-pre-4.0` conserva o código dessa revisão. O backup de banco antes da publicação final é uma etapa distinta.
+
+O desenvolvimento acontece em `develop/express-4.0`. A branch `staging/express-4.0` identifica o último pacote homologado. Consulte a ponta dessas branches e este arquivo ao retomar. Registre mudanças, evidências de teste e pendências em cada pacote. A preparação usa a Cloud e as dependências existentes.
+
+## Executar localmente
+
+Use Node 24 e Java 21. Em um clone novo, instale as dependências com `npm ci`, `npm ci --prefix functions`, `npm ci --prefix tests/firebase-rules` e `npm ci --prefix tests/security`. Para os testes de interface, instale o Chromium do Playwright ou configure `EXPRESS_CHROMIUM` com o executável disponível.
+
+Execute `npm run dev:4.0` a partir da raiz. A Central abre em `http://127.0.0.1:8080/`. As rotas locais de Entregas, Delivery, vitrine e administração são `/entregas/`, `/loja/`, `/loja/vitrine/` e `/admin/`. Encerre com Ctrl+C. Cada execução inicia uma base de teste temporária. Os testes automatizados criam suas próprias lojas e pedidos no emulador.
+
+Auth usa a porta 9099, Realtime Database usa 9000 e o servidor local de funções usa 5001. As operações servidas são shop, orderCommand e notificationTools. O navegador verifica o projeto demo e os emuladores locais antes de carregar o backend. A política de conexão das páginas restringe fetch e WebSocket ao ambiente local. Pagamentos externos, notificações reais e outros serviços de nuvem exigem homologação específica.
+
+A homologação completa existente roda com `bash scripts/homologar-unificado.sh`. Para alterações exclusivas no navegador, rode `npm run build:browser` e `node scripts/test-browser-phone.mjs`. Os workflows de push com publicação não selecionam as branches da 4.0.
+
+## Próximo pacote
+
+4.0.1 organiza os pontos de entrada independentes de Delivery, Entregas, Central e Administração. As fontes atuais ficam em www/loja, www/index.html, www/central e www/admin. A montagem das rotas está em scripts/build-browser-phone.mjs. Preserve URLs, autenticação compartilhada e o contrato de solicitação de motoboy na separação dos builds.
+
+Em seguida, implemente a autorização dos planos no servidor. Dois casos de regressão prioritários são o cadastro do 31º produto ativo e a criação de cupom no Inicial. O teste de 30 dias começa na aprovação com o Profissional, mensalidade e taxa de entrega isentas. No vencimento, a loja escolhe um plano ou pausa novos pedidos do Delivery. Para reduzir ao Inicial, o lojista seleciona até 30 produtos ativos e o restante fica arquivado. Preserve o histórico, pedidos em curso e acesso ao Entregas.
+
+As próximas etapas abrangem assinaturas, taxa semanal seletiva, painel comercial, benefícios dos planos, equipe e migração gradual. A publicação final requer ensaio da migração sobre dados de teste, conferência da produção vigente, backup com restauração validada e ativação seletiva.
+
+## Validação do pacote 4.0.0
+
+633 testes aprovados na Cloud (558 de lógica, 62 de regras e integração, 2 de regras do cliente e 11 de navegador). A reconciliação comparou 25 contratos. A primeira execução identificou duas dependências do endereço público na vitrine de teste. Após a correção, os 11 testes de navegador passaram. A prévia respondeu HTTP 200 nas cinco rotas principais, na configuração demo e no script da vitrine. A consulta real à função local retornou uma lista vazia no banco descartável. O verificador aceitou o projeto demo local e recusou quatro configurações incompatíveis.

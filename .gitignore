@@ -56,3 +56,7 @@ service-account*.json
 # Saídas de scripts/prepare-web.mjs
 www/simulacao.html
 www/web-notification-sound.js
+
+# Dependências locais compartilhadas entre worktrees
+node_modules
+firebase.preview-test.json

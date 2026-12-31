@@ -6,8 +6,8 @@ const projectId='demo-express-entregas-browser';
 const password='test-password-123';
 
 // O checkout usa o callable "shop" real servido localmente e dados descartáveis.
-// A vitrine agregadora usa uma URL externa fixa; testar pelo link público
-// próprio da loja evita qualquer requisição ao backend implantado.
+// A vitrine e as lojas usam a função shop local. O link público
+// da loja permite testar catálogo e checkout na mesma sessão.
 async function isolatedContext(browser){
  const context=await browser.newContext({viewport:{width:393,height:852},serviceWorkers:'block'});
  await context.route('**/*',route=>{
@@ -264,7 +264,7 @@ test('Delivery: navegação, ordenação, histórico, favoritos e filtros da vit
  const context=await isolatedContext(browser);
  try {
   const page=await context.newPage();
-  await page.route('https://*.cloudfunctions.net/shop',route=>{
+  await page.route('http://127.0.0.1:5001/demo-express-entregas-browser/southamerica-east1/shop',route=>{
    const {action}=route.request().postDataJSON().data;
    const result={
     marketplace:{stores:[{slug:'teste',name:'Loja local',category:'Farmácia',productCount:1,link:'/loja/?loja=teste'}]},
@@ -350,7 +350,7 @@ test('Vitrine: histórico recente, classificação por nota e rodapé compacto',
  try{
   const page=await context.newPage();
   await page.addInitScript(()=>localStorage.setItem('express-delivery-ultimas','["b","a","b","inativa"]'));
-  await page.route('https://*.cloudfunctions.net/shop',route=>{
+  await page.route('http://127.0.0.1:5001/demo-express-entregas-browser/southamerica-east1/shop',route=>{
    const {action}=route.request().postDataJSON().data;
    const stores=['a','b','c'].map((slug,i)=>({slug,name:'Loja '+slug,link:'/loja/?loja='+slug,
     productCount:1,rating:i?{count:i,average:4.8}:null}));
