@@ -1355,6 +1355,148 @@ test("escolha retoma após falha entre arquivamento e contrato e preserva outras
   assert.equal(Object.keys(data.shopSubscriptions.history).length,1);
 });
 
+
+test("troca para plano menor arquiva excedentes escolhidos e preserva contrato e pedido",async()=>{
+  const {shop,data}=setup(null,{commercialPlans:true});
+  const {defaults}=require("../shop-subscriptions");
+  const owner=(action,input={})=>shop({uid:"loja1"},{action,input});
+  const start=NOW-40*86400000, trialEnd=NOW-10*86400000;
+  data.storefronts.loja1.commercialTrial={trialEnd};
+  data.storefronts.loja1.paymentConfig={cash:{enabled:true}};
+  data.storefronts.loja1.pickup={enabled:true,minutes:30};
+  data.storefronts.loja1.pickupAddress="Rua de teste 1";
+  const products=data.catalogs.loja1.products;
+  for(let i=0;i<32;i++) products["troca"+i]={...products.prod1,name:"Troca "+i,available:true,
+    photoUrl:"https://example.invalid/"+i+".jpg",gallery:["https://example.invalid/g"+i+".jpg"]};
+  data.shopTeam={loja1:{members:{u1:{uid:"u1",id:"u1",role:"kitchen",status:"active",email:"u1@example.invalid",name:"u1"}},revision:0}};
+  data.shopSubscriptions={revision:7,stores:{loja1:{choiceId:"origem",planId:"profissional",
+    plan:defaults.profissional,start,trialEnd,discount:10,exempt:false,terms:"express-demo-v1",acceptedBy:"loja1"}},
+    records:{"2026-12":{loja1:{received:123,expected:2691}}}};
+  const weeklyBefore=structuredClone(data.shopSubscriptions.records);
+  const order=await shop(null,{action:"createOrder",input:orderInput({paymentMethod:"cash",fulfillment:"pickup"})});
+  assert.equal((await owner("mySubscription")).current.canChange,true);
+  const offer=await owner("previewPlanChoice");
+  assert.equal(offer.mode,"change");
+  assert.equal(offer.current.name,"Profissional");
+  assert.ok(!offer.plans.some(p=>p.id==="profissional"));
+  const plan=offer.plans.find(p=>p.id==="inicial");
+  assert.equal(plan.limit,30);
+  const ids=offer.items.map(p=>p.id).slice(0,30);
+  const input={planId:"inicial",version:plan.version,activeIds:ids,terms:offer.terms,accepted:true};
+  await assert.rejects(owner("choosePlan",{...input,version:"vencida"}),/mudou/);
+  await assert.rejects(shop({uid:"u1",token:{email:"u1@example.invalid"}},{action:"choosePlan",input}),/./);
+  await assert.rejects(shop({uid:"loja2"},{action:"previewPlanChoice",input:{}}),/./);
+  const saved=await owner("choosePlan",input);
+  assert.deepEqual(await owner("choosePlan",input),saved);
+  const contract=data.shopSubscriptions.stores.loja1;
+  assert.equal(contract.planId,"inicial");
+  assert.equal(contract.start,start);
+  assert.equal(contract.trialEnd,trialEnd);
+  assert.equal(contract.discount,10);
+  assert.equal(contract.choiceId,"origem");
+  assert.deepEqual(data.shopSubscriptions.records,weeklyBefore);
+  const history=Object.values(data.shopSubscriptions.history);
+  assert.equal(history.length,1);
+  assert.equal(history[0].fromPlanId,"profissional");
+  assert.equal(history[0].toPlanId,"inicial");
+  const finalProducts=data.catalogs.loja1.products;
+  for(const item of offer.items){
+    assert.equal(finalProducts[item.id].available!==false,ids.includes(item.id));
+    if(item.id.startsWith("troca")) assert.ok(finalProducts[item.id].gallery.length);
+  }
+  assert.equal(data.shopTeam.loja1.members.u1.status,"active");
+  await owner("markPreparing",{orderId:order.id});
+  await owner("markReady",{orderId:order.id});
+  await owner("markPickedUp",{orderId:order.id});
+  assert.equal(data.shopOrders[order.id].status,"completed");
+  // Upgrade restaura limites sem reativar arquivados automaticamente.
+  const up=await owner("previewPlanChoice");
+  const premium=up.plans.find(p=>p.id==="premium");
+  assert.equal(premium.cents,4491);
+  const active=up.items.map(p=>p.id);
+  await owner("choosePlan",{planId:"premium",version:premium.version,activeIds:active,terms:up.terms,accepted:true});
+  assert.equal(data.shopSubscriptions.stores.loja1.planId,"premium");
+  assert.equal(Object.values(data.catalogs.loja1.products).filter(p=>p.available!==false).length,30);
+  const archivedId=offer.items.find(p=>!ids.includes(p.id)).id;
+  await owner("saveProduct",{id:archivedId,available:true});
+  assert.equal(data.catalogs.loja1.products[archivedId].available,true);
+});
+
+test("troca preserva isenção, desconto e Fundador com preço simulado da loja",async()=>{
+  const {defaults}=require("../shop-subscriptions");
+  for(const special of [{exempt:true,discount:0},{exempt:false,discount:50},
+      {exempt:false,discount:0,founder:true}]){
+    const {shop,data}=setup(null,{commercialPlans:true});
+    const owner=(action,input={})=>shop({uid:"loja1"},{action,input});
+    const trialEnd=NOW-86400000;
+    data.storefronts.loja1.commercialTrial={trialEnd};
+    data.shopSubscriptions={stores:{loja1:{planId:"premium",plan:defaults.premium,
+      start:NOW-90*86400000,trialEnd,...special}}};
+    const offer=await owner("previewPlanChoice");
+    assert.ok(offer.notes.length);
+    const pro=offer.plans.find(p=>p.id==="profissional");
+    assert.equal(pro.cents,special.exempt?0:special.discount?1495:2990);
+    await owner("choosePlan",{planId:"profissional",version:pro.version,
+      activeIds:offer.items.map(p=>p.id),terms:offer.terms,accepted:true});
+    const contract=data.shopSubscriptions.stores.loja1;
+    assert.equal(contract.exempt,special.exempt);
+    assert.equal(contract.discount,special.discount);
+    assert.equal(Boolean(contract.founder),Boolean(special.founder));
+    assert.equal(contract.trialEnd,trialEnd);
+    if(special.founder){
+      const back=await owner("previewPlanChoice");
+      assert.equal(back.plans.find(p=>p.id==="premium").cents,2990);
+    }
+  }
+});
+
+test("troca retoma após interrupção sem duplicar e admin concorrente é bloqueado",async()=>{
+  const {data}=setup();
+  const {defaults}=require("../shop-subscriptions");
+  const db=fakeDb(data);
+  const choices=require("../shop-plan-choice");
+  const uid="loja1";
+  data.storefronts[uid].commercialTrial={trialEnd:NOW-86400000};
+  data.shopSubscriptions={revision:3,stores:{loja1:{planId:"profissional",plan:defaults.profissional,
+    start:NOW-40*86400000,trialEnd:NOW-86400000,discount:0}}};
+  const items=data.catalogs[uid].products;
+  for(let i=0;i<32;i++) items["qa"+i]={name:"QA "+i,available:true};
+  let interrupt=true;
+  const choose=choices({approvedStore:async auth=>({uid:auth.uid}),enabled:true,clock:()=>NOW,
+    read:async path=>(await db.ref(path).once("value")).val(),
+    fail:(condition,message,code)=>{if(!condition) throw Object.assign(new Error(message),{code});},
+    transact:async(path,apply)=>{
+      const value=(await db.ref(path).once("value")).val();
+      const next=apply(value);
+      if(interrupt && path==="shopSubscriptions" && next?.stores?.[uid]?.planId==="inicial") {
+        interrupt=false;
+        throw Error("interrupção simulada");
+      }
+      await db.ref(path).set(next);
+    }});
+  const owner={uid};
+  const view=await choose(owner,{},true);
+  const plan=view.plans.find(p=>p.id==="inicial");
+  const input={planId:"inicial",version:plan.version,terms:view.terms,accepted:true,
+    activeIds:view.items.slice(0,30).map(p=>p.id)};
+  await assert.rejects(choose(owner,input,false),/interrupção simulada/);
+  assert.ok(data.shopSubscriptions.pendingChoices[uid]);
+  const {resume}=await choose(owner,{},true);
+  assert.ok(resume);
+  await assert.rejects(choose({uid:"loja2"},{choiceId:resume},false));
+  await choose(owner,{choiceId:resume},false);
+  await choose(owner,{choiceId:resume},false);
+  assert.equal(data.shopSubscriptions.stores[uid].planId,"inicial");
+  assert.equal(Object.keys(data.shopSubscriptions.history).length,1);
+  assert.equal(data.shopSubscriptions.revision,4);
+  // Com troca pendente, atribuição administrativa concorrente é recusada.
+  data.shopSubscriptions.pendingChoices={loja1:{choiceId:"pendente"}};
+  const shop=createShop(fakeDb(data),()=>NOW,null,null,{commercialPlans:true});
+  await assert.rejects(shop({uid:"admin1",token:{admin:true}},{action:"adminAssignSubscription",
+    input:{uid:"loja1",planId:"premium",founder:false,exempt:false,discount:0,days:0,duration:0,
+      revision:data.shopSubscriptions.revision,reason:"concorrência"}}),/Aguarde/);
+});
+
 test("redução preserva fotos, exibe principal e restaura galeria no upgrade",async()=>{
   const {shop,data}=setup(null,{commercialPlans:true});
   const {defaults}=require("../shop-subscriptions");
