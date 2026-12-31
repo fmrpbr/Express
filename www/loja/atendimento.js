@@ -45,6 +45,7 @@ window.DeliverySupport = (() => {
         (escalate ? button("escalated","Pedir ajuda à administração") : "");
     }
     function listView(data) {
+      if (box.id === "store-help") details.classList.toggle("no-pending", data.pending === 0 && !data.escalated);
       rows = data.tickets;
       next = data.next;
       details.querySelector("summary").textContent = title + " · " + data.pending + " em aberto" +

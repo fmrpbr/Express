@@ -45,7 +45,8 @@ beforeEach(async () => {
     await set(ref(db, "courierPresence/courierB"), {
       registered: true, online: true, busy: false, lastSeen: Date.now()
     });
-    await set(ref(db, "publicTracking/fake-random-token"), {
+    await set(ref(db, "publicTracking/fake-random-token"), { status: "run", expiresAt: Date.now()+600000, revoked: false });
+    await set(ref(db, "publicTracking/" + "a".repeat(64)), {
       status: "run", updatedAt: Date.now(), expiresAt: Date.now()+600000, revoked: false
     });
     await set(ref(db, "fcmTokens/storeA/tokenA"), {
@@ -88,8 +89,10 @@ test("conta sem perfil não consulta presença global", async () => {
   await assertFails(get(ref(anonymous(), "courierPresence")));
 });
 
-test("rastreamento público é legível sem autenticação quando o token existe", async () => {
-  await assertSucceeds(get(ref(anonymous(), "publicTracking/fake-random-token")));
+test("rastreamento público exige token existente em formato válido", async () => {
+  await assertFails(get(ref(anonymous(), "publicTracking/fake-random-token")));
+  await assertFails(get(ref(anonymous(), "publicTracking/" + "b".repeat(64))));
+  await assertSucceeds(get(ref(anonymous(), "publicTracking/" + "a".repeat(64))));
   await assertFails(get(ref(anonymous(), "publicTracking/token-inexistente")));
 });
 

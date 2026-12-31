@@ -1,0 +1,38 @@
+dialog.wf-modal[open] {
+  position:fixed; inset:0; margin:auto; padding:0; border:none; border-radius:22px;
+  width:min(600px,94vw); max-height:88dvh; background:white; color:#202833;
+  display:grid; grid-template-rows:auto minmax(0,1fr) auto; overflow:hidden;
+  font:15px/1.5 system-ui,sans-serif; overflow-wrap:anywhere;
+}
+.wf-modal::backdrop {background:#16233799}
+.wf-modal>* {min-width:0; padding:14px clamp(12px,3vw,24px)}
+.wf-modal>header,.wf-modal>footer,.wf-line,.wf-tools {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+}
+.wf-tools {flex-wrap:wrap;margin:12px 0}
+.wf-modal>header,.wf-modal>footer {position:static;background:#fff;border-block:1px solid #eee;color:#273445;text-align:left}
+.wf-modal h2 {font-size:19px;margin:0}
+.wf-modal h3 {font-size:17px;margin:12px 0}
+.wf-body {overflow-y:auto;overscroll-behavior:contain}
+.wf-modal p {margin:8px 0;font-size:14px}
+.wf-modal :is(button,select,input:not([type=checkbox])) {
+  box-sizing:border-box; padding:9px 12px;min-height:44px;max-width:100%;width:auto;
+  border:1px solid #ddd;border-radius:12px;background:white;color:#273445;font:600 14px system-ui;
+}
+.wf-modal button,.wf-modal summary {cursor:pointer}
+.wf-modal button.wf-primary {background:#ba3900;color:white;border-color:transparent}
+.wf-modal button:disabled {opacity:.6}
+.wf-modal label {display:block;margin:12px 0}
+.wf-modal label :is(select,input:not([type=checkbox])) {display:block;width:100%;font-size:16px}
+.wf-info,.wf-pix,.wf-bill,.wf-stats>div {border-radius:14px;padding:12px;background:#fff6ed;margin:10px 0}
+.wf-bill,.wf-pix {background:#f6f8fa}
+.wf-modal summary {font-weight:650;padding:8px 0}
+.wf-overdue,.wf-due {color:#a22d00}
+.wf-paid {color:#006745}
+.wf-stats {display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px}
+.wf-stats>div {font-size:13px;background:#f6f8fa;margin:0}
+.wf-stats strong,.wf-line small,.wf-pix code {display:block;font-size:14px}
+.wf-pix code {white-space:normal;margin:10px 0}
+.wf-qr svg {display:block;margin:auto;max-width:100%;height:auto}
+.wf-line {padding:9px 0;border-bottom:1px solid #ddd}
+.wf-line b {white-space:nowrap}

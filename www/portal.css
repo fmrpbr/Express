@@ -1,0 +1,41 @@
+/* Páginas de apresentação e entrada. Os painéis operacionais têm estilos próprios. */
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+body :focus-visible{outline:3px solid #0789bb;outline-offset:4px}
+body header nav[aria-label="Navegação principal"] a{font-size:14px;font-weight:650;letter-spacing:0}
+body main h1{font-size:clamp(32px,4.6vw,54px);line-height:1.09;letter-spacing:-.038em;text-wrap:balance}
+body main h2{text-wrap:balance;line-height:1.18}
+body main p{line-height:1.6}
+body .hero{padding-block:clamp(28px,5vw,60px)}
+body .hero .eyebrow{letter-spacing:.09em;font-weight:750}
+body .site-header{box-shadow:0 3px 18px #081c3a15}
+body .site-nav a[aria-current]{box-shadow:inset 0 -3px #ff9642}
+body .hero h1 em:not(.red){color:#b74408}
+body .role-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 22px}
+.role-nav a{display:grid;gap:4px;align-content:start;padding:14px;border-radius:14px;text-decoration:none;color:#102742;background:white;border:1px solid #d8e2ed;font-size:15px;font-weight:750}
+.role-nav small{font-size:13px;font-weight:500;line-height:1.4}
+.role-nav a:hover,.role-nav a[aria-current]{background:#102742;color:white;border-color:#102742}
+body.portal{background:linear-gradient(165deg,#e8f0fa,#f8fafc 65%);min-height:100dvh}
+.portal .brand h1{font-size:26px}
+.portal .brand h1 span{color:#b64009}
+.portal .card{background:white;border-color:#dbe4ee;box-shadow:0 14px 36px #1027420c}
+.portal .btn.primary{background:#b83e08;color:white}
+.portal .access{display:flex;flex-wrap:wrap;justify-content:space-between;gap:14px;margin-top:20px;font-size:14px}
+.portal .access a{color:#154269;font-weight:650}
+@media(max-width:480px){
+  .role-nav a{padding:12px 5px;font-size:13px;text-align:center}
+  .role-nav small{font-size:12px}
+  body .role-nav{gap:5px}
+  body header nav[aria-label="Navegação principal"] a{font-size:13px}
+}
+body .hero#inicio h1 em{color:#ff995f}
+@media(max-width:960px){
+  body .site-header .wrap,body .wrap>header{flex-wrap:wrap;gap:8px;padding-block:12px}
+  body header nav[aria-label="Navegação principal"]:not(#navigation){
+    display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;gap:4px;
+    text-align:center;padding:0;overflow:visible
+  }
+  body header nav[aria-label="Navegação principal"]:not(#navigation) a{
+    display:grid;align-items:center;white-space:normal;min-height:40px;
+    font-size:clamp(12px,3.4vw,14px);padding:4px;line-height:1.2;border-radius:8px;background:#ffffff0d
+  }
+}

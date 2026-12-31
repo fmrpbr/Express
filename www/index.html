@@ -1147,6 +1147,7 @@
 <script src="./firebase-config.js"></script>
 <script src="./notification-policy.js"></script>
 <script src="./web-notification-sound.js"></script>
+<script src="./loja/qr.js"></script><link rel="stylesheet" href="./loja/taxas.css?v=1"><script src="./loja/taxas.js?v=1"></script>
 <script src="./payments.js"></script>
 <script src="./tariffs.js"></script>
 <script src="./admin-dashboard.js"></script>
@@ -1191,6 +1192,7 @@
     ? setPersistence(auth, browserLocalPersistence).catch(() => {})
     : Promise.resolve();
   const functions = getFunctions(app, "southamerica-east1");
+  window.ExpressWeekly?.connect(async input=>(await httpsCallable(functions,"shop")({action:"weeklyFees",input})).data);
   if(firebaseConfig.useEmulators === true && ["localhost", "127.0.0.1"].includes(location.hostname)) {
     connectDatabaseEmulator(db, "127.0.0.1", 9000);
     connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
@@ -2794,6 +2796,7 @@
   // Só ouve o estado depois da persistência unificada: senão a primeira
   // leitura (IndexedDB vazio) mostrava login para quem já estava logado.
   authReady.then(() => onAuthStateChanged(auth, user => {
+    window.ExpressWeekly?.close();
     clearTimeout(initialAuthTimer);
     if (user) {
       if (currentUser && currentUser.uid !== user.uid) {
@@ -4871,6 +4874,8 @@
       if (role === "store" && openOrders.length) actions =
         '<div class="buttons" style="margin:8px 0"><button type="button" class="btn primary tiny" data-action="report-courier-payments" data-method="pix" data-ids="' + esc(ids(openOrders)) + '" data-amount="' + group.totals.open + '" data-name="' + esc(name) + '">Paguei via Pix · informar ' + cash(group.totals.open) + '</button>' +
         '<button type="button" class="btn secondary tiny" data-action="report-courier-payments" data-method="cash" data-ids="' + esc(ids(openOrders)) + '" data-amount="' + group.totals.open + '" data-name="' + esc(name) + '">Paguei em dinheiro · informar</button></div>';
+      if(role==="store" && openOrders.length && openOrders.every(o=>o.paymentPix?.key && o.paymentPix.key===openOrders[0].paymentPix.key && o.paymentPix.holder===openOrders[0].paymentPix.holder))
+        actions='<button type="button" class="btn secondary" data-weekly data-fee-ids="'+esc(ids(openOrders))+'" data-amount="'+group.totals.open+'">Pix consolidado · '+cash(group.totals.open)+'</button>'+actions;
       if (role === "courier" && reportedOrders.length) actions =
         '<div class="buttons" style="margin:8px 0"><button type="button" class="btn primary tiny" data-action="confirm-courier-payments" data-ids="' + esc(ids(reportedOrders)) + '" data-amount="' + group.totals.reported + '" data-name="' + esc(name) + '">Confirmar recebimento de ' + cash(group.totals.reported) + '</button></div>';
       const buckets = '<p>Em aberto: <b>' + cash(group.totals.open) + '</b> · Informado aguardando confirmação: <b>' + cash(group.totals.reported) + '</b> · Pago e confirmado: <b>' + cash(group.totals.confirmed) + '</b></p>';
@@ -4954,6 +4959,7 @@
     const history = model.deliveryPeriod(operationOrders(orders, reportPeriod.scope), reportPeriod, now);
     return '<div class="store-report"><header class="store-report-heading"><h1>Relatórios e Caixa</h1></header>' +
       reportMonthlyCards(current, now) +
+      (role==='store'?'<button type="button" class="btn secondary" data-weekly>Taxas Express · fechamento semanal</button>':'') +
       '<section class="store-report-history" aria-labelledby="store-report-history-title"><header><h2 id="store-report-history-title">Histórico</h2>' +
       reportFilters(history) + '</header>' +
       '<p class="store-report-payment-note">O motoboy confirma o recebimento após conferir o pagamento.</p>' +
@@ -5360,6 +5366,7 @@
   function profileView(){
     const store = person() || {};
     return `<div class="store-page"><header class="store-page-heading"><h1>Perfil da loja</h1></header>
+      <button type="button" class="btn secondary" data-weekly>Taxas Express · fechamento semanal</button>
       <div class="store-page-split">
         <form id="store-profile-form" class="store-page-surface store-profile-form">
           <section aria-labelledby="store-profile-contact"><h2 id="store-profile-contact">Dados do estabelecimento</h2><div class="store-profile-fields">
@@ -6624,7 +6631,7 @@
         '<small><b>Etapa 1 pendente:</b> conferir a identificação antes de aprovar.</small>';
       const identifyButton=!p.deletionPending && !p.identificationCheckedAt && ['admin','manager'].includes(role) ?
         '<button type="button" class="btn secondary tiny" data-action="confirm-identification" data-id="'+esc(p.id)+'" data-account-role="'+kind+'">1. Confirmar identificação</button>' : '';
-      return '<article class="registry-entry"><b>'+esc(p.name)+'</b><span class="tag '+(state==='approved'?'green':'orange')+'">'+esc(labels[state]||state)+'</span><small>'+esc(p.email||'')+' · '+esc(p.phone||'')+'</small>'+legalLine+pixLine+courierLine+acceptance+identification+(p.accessReason?'<p>'+esc(p.accessReason)+'</p>':'')+'<div class="buttons">'+identifyButton+actions.map(([status,label])=>'<button type="button" class="btn '+(status==='approved'?'primary':'danger')+' tiny" data-action="account-access" data-id="'+esc(p.id)+'" data-account-role="'+kind+'" data-status="'+status+'" data-expected="'+state+'">'+(status==='approved'?'2. ':'')+label+'</button>').join('')+(role==='admin'?'<button type="button" class="btn danger tiny" data-action="admin-delete-account" data-id="'+esc(p.id)+'" data-account-role="'+kind+'">'+(p.deletionPending?'Concluir exclusão':'Excluir definitivamente')+'</button>':'')+'</div></article>';
+      return '<article class="registry-entry"><b>'+esc(p.name)+'</b><span class="tag '+(state==='approved'?'green':'orange')+'">'+esc(labels[state]||state)+'</span><small>'+esc(p.email||'')+' · '+esc(p.phone||'')+'</small>'+legalLine+pixLine+courierLine+acceptance+identification+(p.accessReason?'<p>'+esc(p.accessReason)+'</p>':'')+'<div class="buttons">'+(role==='admin' && kind==='store' && !p.deletionPending ? '<button type="button" class="btn secondary tiny" data-weekly data-fee-store="'+esc(p.id)+'">Taxa Express · R$ 1,00</button>' : '')+identifyButton+actions.map(([status,label])=>'<button type="button" class="btn '+(status==='approved'?'primary':'danger')+' tiny" data-action="account-access" data-id="'+esc(p.id)+'" data-account-role="'+kind+'" data-status="'+status+'" data-expected="'+state+'">'+(status==='approved'?'2. ':'')+label+'</button>').join('')+(role==='admin'?'<button type="button" class="btn danger tiny" data-action="admin-delete-account" data-id="'+esc(p.id)+'" data-account-role="'+kind+'">'+(p.deletionPending?'Concluir exclusão':'Excluir definitivamente')+'</button>':'')+'</div></article>';
     }).join('')+'</section>';
     const units=Object.values(cityUnits).map(unit=>'<article class="registry-entry"><b>'+esc(unit.name)+' · '+esc(unit.city)+'</b><span class="tag gray">'+esc(labels[unit.status]||unit.status)+'</span><p>'+esc(unit.address)+'</p>'+
       (unit.status==='pending'?'<div class="buttons">'+[['approved','Aprovar unidade'],['rejected','Reprovar unidade']].map(([status,label])=>'<button type="button" class="btn secondary tiny" data-action="unit-access" data-id="'+esc(unit.id)+'" data-owner="'+esc(unit.owner)+'" data-city="'+esc(unit.cityId)+'" data-status="'+status+'">'+label+'</button>').join('')+'</div>':'')+'</article>').join('');

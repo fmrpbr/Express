@@ -94,6 +94,7 @@ function fakeMercadoPagoFetch({ failCreate = false, cardStatus = "approved",
   const fetchImpl = async (url, options = {}) => {
     const reply = (status, body) => ({ ok: status < 400, status,
       json: async () => body });
+    if (url.endsWith("/v1/payment_methods")) return reply(200,[{id:"debvisa",status:"active",payment_type_id:"debit_card"},{id:"visa",status:"active",payment_type_id:"credit_card"}]);
     if (url.endsWith("/users/me")) {
       return String(options.headers.Authorization || "").includes("APP_USR-bom")
         ? reply(200, { id: 42, nickname: "LOJAEXEMPLO",
@@ -111,7 +112,7 @@ function fakeMercadoPagoFetch({ failCreate = false, cardStatus = "approved",
         transaction_amount: body.transaction_amount,
         external_reference: body.external_reference,
         payment_method_id: body.payment_method_id,
-        payment_type_id: isCard ? "credit_card" : "bank_transfer",
+        payment_type_id: body.payment_method_id === "debvisa" ? "debit_card" : isCard ? "credit_card" : "bank_transfer",
         installments: body.installments || 1,
         fee_details: [{ type: "mercadopago_fee",
           amount: Math.round(body.transaction_amount * 100) / 10000 }],

@@ -16,7 +16,7 @@ function requirements(items) {
   return needs;
 }
 
-function createStock({read, transact, clock, fail, approvedStore, key, intIn}) {
+function createStock({read, transact, clock, fail, approvedStore, key, intIn, commercialPlan}) {
   function check(inventory, items) {
     const tracked = [];
     for (const [id, qty] of requirements(items)) {
@@ -95,6 +95,13 @@ function createStock({read, transact, clock, fail, approvedStore, key, intIn}) {
 
   async function save(auth,input = {}) {
     const {uid} = await approvedStore(auth);
+    // Ativar/manter controle exige o recurso; desligar e ler continuam.
+    // Reserva/baixa de pedidos em andamento nunca passam por aqui.
+    if (input?.enabled === true && commercialPlan) {
+      const plan = await commercialPlan(uid);
+      fail(!plan || plan.features.has("stock"),
+        "Seu plano não inclui controle de estoque.", "failed-precondition");
+    }
     const id = key(input?.id,"Produto");
     fail(!Object.hasOwn(Object.prototype,id) && typeof input.enabled === "boolean","Controle inválido.");
     const quantity = intIn(input.quantity,0,100000000,"Quantidade");

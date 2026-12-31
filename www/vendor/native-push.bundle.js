@@ -877,7 +877,8 @@
   var OrderPrinter = registerPlugin("ExpressPrint");
   var BackgroundGeolocation = registerPlugin("BackgroundGeolocation");
   var NotificationSettings = registerPlugin("ExpressNotifications");
-  window.ExpressNativePush = { OrderPrinter, NotificationSettings, PushNotifications, LocalNotifications, NativeSettings, BackgroundGeolocation, Share };
+  var CourierOverlay = registerPlugin("ExpressCourierOverlay");
+  window.ExpressNativePush = { OrderPrinter, NotificationSettings, PushNotifications, LocalNotifications, NativeSettings, BackgroundGeolocation, Share, CapacitorHttp, CourierOverlay };
 })();
 /*! Bundled license information:
 

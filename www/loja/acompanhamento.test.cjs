@@ -30,3 +30,18 @@ test("rastreio não abre após encerramento, expiração ou para retirada",()=>{
     {delivery:{...delivery,trackingExpiresAt:now}},{delivery:{...delivery,status:"cancelled"}},
     {delivery:{trackingUrl:"javascript:alert(1)"}}]) assert.equal(link(o,now),"");
 });
+
+test("Mapa só acompanha entrega ativa após coleta e com GPS recente",()=>{
+  const {activeTrip,freshPoint}=require("./acompanhamento");
+  const delivery={status:"run",picked:true,trackingExpiresAt:now+10000,
+    trackingUrl:"https://www.expressentregas.com.br/rastreio/#track="+"a".repeat(64)};
+  assert.equal(activeTrip({delivery},now),delivery.trackingUrl);
+  for (const patch of [{picked:false},{status:"open"},{status:"cancelled"},{trackingExpiresAt:now}])
+    assert.equal(activeTrip({delivery:{...delivery,...patch}},now),"");
+  const location={lat:-19.8,lng:-40.2,updatedAt:now};
+  const data={status:"run",phase:"to-delivery",revoked:false,expiresAt:now+1,location};
+  assert.equal(freshPoint(data,now),location);
+  for(const patch of [{phase:"queued"},{phase:"to-pickup"},{revoked:true},{status:"done"},
+    {expiresAt:now},{location:{...location,lat:99}},{location:{...location,updatedAt:now-120001}}])
+    assert.equal(freshPoint({...data,...patch},now),null);
+});

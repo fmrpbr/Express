@@ -53,12 +53,27 @@ const shop = createShop(db, Date.now, execute, () => openPrivateMediaBucket(), {
   // (objeto privado no bucket, sem makePublic).
   baseUrl: process.env.EXPRESS_SHOP_IMAGE_BASE_URL ||
     `https://southamerica-east1-${projectId}.cloudfunctions.net/shopImage`,
+  lookupOwner: uid => admin.auth().getUser(uid),
+  commercialPlans: process.env.FUNCTIONS_EMULATOR === "true" && projectId.startsWith("demo-express-entregas"),
+  debitOnline: process.env.SHOP_DEBIT_ONLINE === "enabled",
+  pixSecurity: process.env.SHOP_PIX_SECURITY === "enabled",
   mpNotificationUrl:
     `https://southamerica-east1-${projectId}.cloudfunctions.net/mercadoPagoWebhook`,
 });
+if (process.env.SHOP_PIX_SECURITY === "enabled") {
+  const pixMailer = defineSecret("SHOP_PIX_MAIL_TOKEN");
+  exports.onShopPixSecurity = onValueCreated({
+    ref:"/shopPixSecurity/{uid}/events/{id}",region:"us-central1",retry:true,secrets:[pixMailer]
+  }, event => require("./shop-pix-security").notify({
+    db,...event.params,event:event.data.val(),secret:pixMailer.value(),from:process.env.SHOP_PIX_MAIL_FROM
+  }));
+}
 exports.shop = onCall(async request => {
   try {
-    return await shop(request.auth, request.data, { ip: request.rawRequest?.ip || "" });
+    const req = request.rawRequest;
+    return await shop(request.auth, request.data, {ip:req?.ip || "",
+      device:req?.get("user-agent"),location:[req?.get("x-appengine-city"),req?.get("x-appengine-region"),
+        req?.get("x-appengine-country")].filter(Boolean).join(", ").slice(0,100)});
   } catch (error) {
     if (error instanceof ShopError) {
       throw new HttpsError(error.code, error.message, error.details || undefined);

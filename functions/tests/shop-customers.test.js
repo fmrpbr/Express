@@ -592,8 +592,25 @@ test("Operação separa Pix, prazos e janelas de vendas sem expor cadastros", as
   await assert.rejects(shop({uid:"loja1"},request),/administrador/);
   const stats = await shop({uid:"adm",token:{admin:true}},request);
   assert.deepEqual(stats.ops,{at:NOW,previousGross:500,measured:2,late:1,overdue:1,
-    waiting:1,expired:1,reportedExpired:1,pendingPix:1});
+    waiting:1,expired:1,reportedExpired:1,pendingPix:1,cardRejected:0,readyDelivery:1,dispatched:0});
   assert.equal(stats.orders,8);
   assert.equal(stats.grossCents,2500);
   assert.ok(!JSON.stringify(stats).includes("privado"));
+});
+
+test("central conta recusas ainda pendentes e separa retirada de despacho",async()=>{
+  const {shop,data}=setup();
+  const order=(status,fields={})=>({storeUid:"loja1",createdAt:NOW-60000,status,...fields});
+  const payment={status:"rejected_attempt"};
+  data.shopOrders={a:order("ready"),b:order("ready",{fulfillment:"pickup"}),
+    c:order("dispatched"),d:order("completed"),e:order("awaiting_payment",{payment}),
+    f:order("expired",{payment}),g:order("awaiting_payment",{payment,storeUid:"outra"}),
+    h:order("awaiting_payment",{payment,createdAt:NOW-31*86400000})};
+  const query={action:"adminStoreSales",input:{storeUid:"loja1",operations:true}};
+  const {ops}=await shop({uid:"adm",token:{admin:true}},query);
+  assert.equal(ops.readyDelivery,1);
+  assert.equal(ops.dispatched,1);
+  assert.equal(ops.cardRejected,1);
+  data.shopOrders.e.status="confirmed";
+  assert.equal((await shop({uid:"adm",token:{admin:true}},query)).ops.cardRejected,0);
 });

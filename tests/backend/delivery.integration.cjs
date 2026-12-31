@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const admin = require("../../functions/node_modules/firebase-admin");
 const { createShop } = require("../../functions/shop");
 const { createCommandHandler } = require("../../functions/commands");
-const { NOW, seed, customer, orderInput } = require("../../functions/tests/shop-fixture.cjs");
+const { NOW, seed, customer, orderInput, fakeMercadoPagoFetch, confirmAutomaticPayment } = require("../../functions/tests/shop-fixture.cjs");
 test(
   "Delivery integra perfil, Pix, motoboy, retirada sem zona, ofertas e relatórios",
   { timeout: 20000 },
@@ -13,6 +13,14 @@ test(
       /^(127\.0\.0\.1|localhost):[0-9]+$/,
     );
     const projectId = "demo-express-delivery-homologacao";
+    // A suíte usa um namespace próprio. O emulador não herda os índices do projeto padrão.
+    const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST;
+    const rules = await fetch(`http://${host}/.settings/rules.json?ns=${projectId}`, {
+      method: "PUT", redirect: "error",
+      headers: { Authorization: "Bearer owner", "Content-Type": "application/json" },
+      body: JSON.stringify(require("../../database.rules.json")),
+    });
+    assert.equal(rules.ok, true, "Falha ao instalar as regras no emulador");
     const app = admin.initializeApp(
       { projectId, databaseURL: "https://" + projectId + ".firebaseio.com" },
       "delivery",
@@ -35,7 +43,8 @@ test(
     await db.ref().set(data);
     const now = NOW;
     const execute = createCommandHandler(db, () => now);
-    const shop = createShop(db, () => now, execute);
+    const mp = fakeMercadoPagoFetch();
+    const shop = createShop(db, () => now, execute, null, { mercadoPagoFetch: mp.fetchImpl });
     const call = (action, input = {}, auth = null) => shop(auth, { action, input });
     const store = { uid: "loja1" },
       owner = (action, input) => call(action, input, store);
@@ -52,7 +61,8 @@ test(
       customer.street,
     );
     const id = { orderId: order.id };
-    await owner("confirmPix", id);
+    await assert.rejects(owner("confirmPix", id));
+    await confirmAutomaticPayment(shop, mp, (await db.ref().get()).val(), order.id);
     await owner("markPreparing", id);
     const ready = await owner("markReady", id);
     assert.equal(ready.status, "dispatched");
@@ -135,7 +145,8 @@ test(
     assert.equal(trip.fee, 13);
     assert.equal(trip.paymentMethod, "card");
     assert.equal(trip.importantNotes, true);
-    assert.match(trip.notes, /maquininha.*Dinheiro.*troco.*Retornar à loja/i);
+    assert.match(trip.notes, /RECEBER DO CLIENTE.*Dinheiro.*troco.*Retornar à loja.*repassar/i);
+    assert.doesNotMatch(trip.notes, /maquininha/i);
     await execute(
       { uid: "moto", token: {} },
       { action: "accept", orderId: dispatch.deliveryOrderId, requestId: "cash-accept",

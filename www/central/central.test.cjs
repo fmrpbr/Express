@@ -50,11 +50,18 @@ test("página central: login único, sem seletor de perfil, noindex", () => {
   assert.match(html, /twitter:image" content="https:\/\/www\.expressentregas\.com\.br\/icons\/parceiros-512\.png"/);
 });
 
-test("raiz do site abre a central e painel Entregas fica em /entregas/", () => {
-  const build = fs.readFileSync(path.join(__dirname, "..", "..", "scripts", "build-browser-phone.mjs"), "utf8");
-  assert.ok(build.includes("out+'/entregas'"));
-  assert.match(build, /central\/index\.html/);
-  assert.match(build, /canonical/);
+test("raiz usa o canonical da Central e painel Entregas tem entrada própria", async () => {
+  const {buildApp} = await import("../../scripts/build-app.mjs");
+  const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "central-"));
+  try {
+    await buildApp("central",dir);
+    await buildApp("entregas",dir);
+    assert.ok(fs.readFileSync(path.join(dir,"index.html"),"utf8")
+      .includes('<link rel="canonical" href="https://www.expressentregas.com.br/">'));
+    assert.ok(fs.readFileSync(path.join(dir,"entregas/index.html"),"utf8").includes('id="login-screen"'));
+  } finally {
+    fs.rmSync(dir,{recursive:true,force:true});
+  }
 });
 
 test("todos os links: grupos completos e minha loja só com slug real", () => {

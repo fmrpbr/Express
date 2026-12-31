@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Pedido na mesa · Express Delivery</title>
+<link rel="stylesheet" href="mesas.css?v=37">
+</head>
+<body class="tbl">
+<header>Express Delivery<h2 id="title">Pedido na mesa</h2></header>
+<main>
+<p id="status" role="status">Consultando a mesa…</p>
+<section id="session" hidden>
+<p>Comanda compartilhada. Todos nesta mesa veem os itens e observações. Pague diretamente no caixa.</p>
+<div class="tbl-line"><button id="help" class="light">Chamar atendimento</button><button id="bill" class="light">Pedir a conta</button></div>
+<div id="ticket"></div>
+<form id="menu">
+<h2>Cardápio da mesa</h2>
+<div id="products"></div>
+<div id="checkout"><div class="tbl-line"><strong id="total"></strong><button>Enviar pedido</button></div><div id="feedback" role="status"></div></div>
+</form>
+</section>
+</main>
+<script src="mesas.js?v=37"></script>
+<script src="mesa-cliente.js?v=37"></script>
+</body></html>

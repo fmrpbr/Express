@@ -131,9 +131,10 @@ test("vitrine: Meu perfil mostra fidelidade com progresso e código", () => {
 });
 
 test("navegação simples: lojas primeiro, secundário recolhido, cliente nunca preso", () => {
-  // Vitrine: lista de lojas antes de categorias/top/últimas (recolhidos)
-  assert.ok(html.indexOf('id="lista"') < html.indexOf('id="categorias"'));
-  assert.match(html, /<details class="more-info">\s*<summary>Categorias, top lojas/);
+  assert.doesNotMatch(html, /id="(?:categorias|top)"|Categorias, top lojas/);
+  assert.ok(html.indexOf('id="lista"') < html.indexOf('id="ultimas-sec"'));
+  assert.match(html, /<details id="ultimas-sec" class="more-info" hidden>/);
+  assert.match(html, /value="avaliacao">Mais bem avaliadas/);
   assert.match(html, /Sobre a Express Delivery e área do lojista/);
   assert.match(js, /aba === "lojas"/);
   // Loja: marca volta à vitrine, barra do cliente, saídas no acompanhamento
@@ -179,7 +180,7 @@ test("cadastro antigo reconhecido nao parece deslogado (Fabio 2026-12-26)", () =
   assert.match(js, /Aceitar e criar senha/);
   assert.match(js, /renderAccount\(centralProfile\?\.profile \|\| profiles\[0\]\?\.profile/);
   assert.match(js, /legacyProfile\.name/);
-  assert.match(html, /vitrine\.js\?v=pix-modos-journey-help-1/);
+  assert.match(html, /vitrine\.js\?v=dinheiro-mp-cartao-journey-help-1/);
 });
 
 test("auditoria 2026-12-26: titulo lojas, estados, rodape legal e SEO", () => {

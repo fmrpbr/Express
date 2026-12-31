@@ -67,7 +67,7 @@ let savedCustomer = null; // perfil consentido desta loja (token do aparelho)
 let contactSaved = false; // nome/WhatsApp vieram do perfil: fora do checkout
 let trackTimer = null;
 let trackPolling = false; // verificação de status em andamento
-let realPixProvider = null; // "mercadopago" (automático) ou "manual"
+let realPixProvider = null; // "mercadopago" (automático)
 let activeCat = "Tudo";
 let storeOpen = true;
 let storeDeliveryDiscount = { type: "none", value: 0, minOrderCents: 0 };
@@ -125,11 +125,11 @@ function qtyControl(p) {
   if (!storeOpen) return `<button class="add-btn" disabled>${esc((mode === "real" || mode === "preview") ? window.LojaModo.acceptingLabel(realStore) : "Loja pausada")}</button>`;
   if (hasOptions(p)) {
     const q = productCartQty(p.id);
-    return `<button class="add-btn" data-build="${p.id}">${q ? `Montar outro (${q} na sacola)` : "Montar"}</button>`;
+    return `<button class="add-btn" data-build="${p.id}">${q ? `Personalizar (${q} na sacola)` : "Personalizar"}</button>`;
   }
   const line = cart.find((l) => String(l.productId) === String(p.id) && !l.options?.length);
   const q = line?.qty || 0;
-  if (q === 0) return `<button class="add-btn" data-add="${p.id}">Adicionar item</button>`;
+  if (q === 0) return `<button class="add-btn" data-add="${p.id}" aria-label="Adicionar item"><span aria-hidden="true">+</span> Adicionar</button>`;
   return `<span class="qty"><button data-dec="${p.id}" aria-label="Diminuir ${esc(p.name)}">−</button><strong>${q}</strong><button data-add="${p.id}" aria-label="Aumentar ${esc(p.name)}">+</button></span>`;
 }
 
@@ -188,6 +188,39 @@ function productPriceHtml(p) {
   }
   return `<span class="product-price">${hasOptions(p) ? `a partir de ${money(p.price)}` : money(p.price)}${badge}</span>`;
 }
+const storeColors = {berry:["Cereja","#a32043"],ocean:["Oceano","#075781"],forest:["Floresta","#116044"],plum:["Ameixa","#683489"],coffee:["Café","#70412d"]};
+function paintCatalog(key) {
+  const catalog = $("#view-cliente");
+  const color = Object.hasOwn(storeColors,key) && storeColors[key][1];
+  catalog.style.setProperty("--store-accent",color || "");
+  catalog.classList.toggle("store-painted",!!color);
+}
+function productPhotos(p) {
+  return [...new Set([p.photoUrl,...(p.gallery || [])].filter(Boolean))].slice(0,5);
+}
+function showGallery(product) {
+  const photos = productPhotos(product);
+  const box = document.createElement("dialog");
+  box.className = "product-photos";
+  box.setAttribute("aria-label",product.name);
+  box.innerHTML = `<form method="dialog"><strong>${esc(product.name)}</strong><button aria-label="Fechar" class="btn-ghost">×</button></form>
+    <img referrerpolicy="no-referrer" alt=""><div><button class="btn-soft" aria-label="Foto anterior">‹</button>
+    <span aria-live="polite"></span><button class="btn-soft" aria-label="Próxima foto">›</button></div>`;
+  let index = 0;
+  function move(delta) {
+    index = (index + delta + photos.length) % photos.length;
+    const img = box.querySelector("img");
+    img.src = photos[index];
+    img.alt = product.name + " · foto " + (index + 1);
+    box.querySelector("span").textContent = (index+1)+" de "+photos.length;
+  }
+  box.querySelectorAll("div button").forEach((b,i)=>b.onclick=()=>move(i?1:-1));
+  box.onkeydown = e=>{ if (e.key==="ArrowLeft") move(-1); if (e.key==="ArrowRight") move(1); };
+  box.onclose = ()=>box.remove();
+  document.body.append(box);
+  move(0);
+  box.showModal();
+}
 function renderCatalog() {
   const term = norm($("#search").value.trim());
   const visible = products.filter((p) =>
@@ -200,8 +233,13 @@ function renderCatalog() {
       <article class="product ${p.available ? "" : "unavailable"}">
         <div class="product-info"><h3>${esc(p.name)}${p.featured ? ' <span class="badge-featured">destaque</span>' : ""}</h3><p>${esc(p.desc)}</p>
           ${productPriceHtml(p)}${qtyControl(p)}</div>
-        <div class="product-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="" loading="lazy">` : esc(p.initials)}</div>
+        ${productPhotos(p).length ? `<button type="button" class="product-thumb photo-open" data-photos="${esc(String(p.id))}" aria-label="Ampliar fotos de ${esc(p.name)}"><img src="${esc(productPhotos(p)[0])}" referrerpolicy="no-referrer" alt="" loading="lazy">${productPhotos(p).length>1 ? `<span>1 / ${productPhotos(p).length}</span>` : ""}</button>`
+          : `<div class="product-thumb item-placeholder" aria-hidden="true">${itemIcon(p)}</div>`}
       </article>`).join("")}</div>`).join("");
+  $("#catalog").querySelectorAll("[data-photos]").forEach(b=>b.onclick=()=>{
+    const item=visible.find(p=>String(p.id)===b.dataset.photos);
+    if (item) showGallery(item);
+  });
   const empty = $("#catalog-empty");
   empty.hidden = visible.length > 0;
   if (!visible.length) {
@@ -495,7 +533,7 @@ function syncCheckoutOptions() {
   const pickupNote = $("#fulfillment-pickup-note");
   if (pickupNote) {
     pickupNote.textContent = pickup.enabled
-      ? `· sem taxa de entrega${pickup.minutes
+      ? `Sem taxa de entrega${pickup.minutes
           ? ` · pronto em ~${pickup.minutes} min` : ""}` : "";
   }
   const instructions = $("#pickup-instructions");
@@ -518,12 +556,13 @@ function syncCheckoutOptions() {
   const box = $("#payment-methods");
   if (box) {
     box.innerHTML = (methods.length ? methods.map((m) => {
-      const fee = window.LojaModo.paymentFeeText(
+      const fee = m.method === "cash" ? "sem taxa de processamento"
+        : m.provider === "manual" ? "Sem taxa" : window.LojaModo.paymentFeeText(
         m, money, m.method === "credit" ? selectedInstallments() : 1);
       const when = m.method === "cash"
         ? (isPickup ? "pague na retirada" : "pague na entrega")
         : m.method === "pix"
-          ? (m.provider === "manual" ? "pague direto à loja; aguarde a conferência bancária" : "pague agora, direto para a loja, confirmação automática")
+          ? m.provider === "manual" ? "confirmação pela loja" : "pague agora, direto para a loja, confirmação automática"
           : "pague online agora, confirmação automática";
       const installments = m.method === "credit" &&
           checkoutPaymentMethod === "credit" && (m.maxInstallments || 1) > 1
@@ -551,22 +590,24 @@ function syncCheckoutOptions() {
     });
   }
   const changeRow = $("#change-row");
-  if (changeRow) changeRow.hidden = checkoutPaymentMethod !== "cash";
-  const fine = $("#payment-fine");
-  if (fine) {
-    const selected = methods.find(m => m.method === checkoutPaymentMethod);
-    fine.textContent = !selected ? "" : selected.provider === "manual"
-      ? "Pix direto na conta da loja. A Express não cobra comissão nem confirma o recebimento: aguarde a conferência da loja. Consulte eventuais tarifas do seu banco."
-      : selected.method === "pix"
-        ? "O Mercado Pago publica 0,99% para Pix no Checkout sobre o valor recebido, inclusive entrega; pode variar pelo contrato da loja. A Express não cobra comissão. Só há acréscimo ao cliente se exibido no total."
-        : selected.method === "credit" ? "O Mercado Pago processa o cartão; confira o total antes de pagar. A Express não cobra comissão." : "Dinheiro na entrega/retirada; confira o total antes de finalizar. A Express não cobra comissão.";
+  if (changeRow) {
+    changeRow.hidden = checkoutPaymentMethod !== "cash";
+    if (changeRow.hidden) {
+      $("#needs-change").checked = false;
+      $("#change-input").hidden = true;
+      $("#change-for").value = "";
+    }
   }
+  const fine = $("#payment-fine");
+  if (fine) fine.textContent = methods.length
+    ? checkoutPaymentMethod === "cash" ? "" : "Confira o valor e o beneficiário antes de pagar."
+    : "";
   const submit = $("#checkout-submit");
   if (submit && !submit.disabled) submit.textContent = "Fazer pedido";
 }
 
 // O cliente escolhe guardar esta sacola. Não salva observações ou dados de contato.
-let bagKey = "", lastBag = "";
+let bagKey = "", lastBag = "", showBagInMarket = false;
 function discardBag() {
   $("#remember-items").checked = false;
   $("#resume-bag").hidden = true;
@@ -574,12 +615,13 @@ function discardBag() {
   try { if (bagKey) localStorage.removeItem(bagKey); } catch { /* armazenamento restrito */ }
 }
 function updateBag() {
-  if (!bagKey || mode !== "real") return;
+  if (!bagKey || mode !== "real" || realStore?.recovery === false) return;
   if (cart.length) $("#resume-bag").hidden = true;
   if (!$("#remember-items").checked) return;
   if (!cart.length) return discardBag();
   try {
     const snapshot = Modo.cartSnapshot(cart,Date.now());
+    if (showBagInMarket) snapshot.showInMarket = true;
     const contents = JSON.stringify(snapshot.lines);
     if (contents === lastBag) return;
     localStorage.setItem(bagKey,JSON.stringify(snapshot));
@@ -593,7 +635,11 @@ function readBag() {
   try {
     const snapshot = JSON.parse(localStorage.getItem(bagKey));
     const lines = Modo.recoverCart(snapshot,products,Date.now());
-    if (lines.length) return {lines,removed:snapshot.lines.length-lines.length};
+    if (lines.length) {
+      const count = lines.reduce((sum,line)=>sum+line.qty,0);
+      $("#bag-title").textContent = "Sacola salva · " + count + (count===1?" item":" itens");
+      return {lines,showInMarket:snapshot.showInMarket === true,removed:snapshot.lines.length-lines.length};
+    }
   } catch { /* sem dados utilizáveis */ }
   discardBag();
   return null;
@@ -602,16 +648,29 @@ function offerBag(slug) {
   bagKey = slug ? "express.delivery.bag.v1."+slug : "";
   lastBag = "";
   $("#remember-items").checked = false;
-  $("#resume-bag").hidden = !bagKey || !readBag();
+  // Sem o recurso no plano, não oferece nem apaga a sacola já salva.
+  $("#resume-bag").hidden = !bagKey || realStore?.recovery === false || !readBag();
 }
-$("#remember-items").onchange = e => e.target.checked ? updateBag() : discardBag();
+$("#remember-items").onchange = e => {
+  showBagInMarket = e.target.checked;
+  if (showBagInMarket) updateBag(); else discardBag();
+};
 $("#discard-items").onclick = discardBag;
+window.addEventListener("storage", event => {
+  if (!bagKey || mode !== "real" || (event.key !== null && event.key !== bagKey)) return;
+  // Uma aba que perdeu a autorização não deve recriar a sacola descartada.
+  $("#remember-items").checked = false;
+  lastBag = "";
+  $("#resume-bag").hidden = !!cart.length || !readBag();
+});
 $("#resume-items").onclick = () => {
   if (mode !== "real" || cart.length) return;
   const saved = readBag();
   if (!saved) return toast("A sacola expirou ou os itens ficaram indisponíveis.");
+  showBagInMarket = saved.showInMarket;
+  lastBag = showBagInMarket ? JSON.stringify(Modo.cartSnapshot(saved.lines,Date.now()).lines) : "";
   cart = saved.lines.map(line=>({...line,lineId:nextLineId++}));
-  $("#remember-items").checked = true;
+  $("#remember-items").checked = showBagInMarket;
   renderCatalog();
   openSheet("cart");
   if (saved.removed) toast("Itens indisponíveis foram retirados. Confira a sacola.");
@@ -621,6 +680,12 @@ function renderCartBar() {
   const { count, subtotalCents, promotionDiscountCents } = cartTotals();
   const subtotal = (subtotalCents - (promotionDiscountCents || 0)) / 100;
   const bar = $("#cart-bar");
+  if (count > Number(bar.dataset.count || 0) && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    bar.animate?.([{opacity:.65},{opacity:1}], {duration:260});
+  }
+  $("#bag-feedback").textContent = count > Number(bar.dataset.count || 0)
+    ? "Item adicionado. " + count + (count === 1 ? " item" : " itens") + " na sacola." : "";
+  bar.dataset.count = count;
   bar.hidden = count === 0 || !$("#view-cliente").offsetParent;
   $("#cart-bar-count").textContent = count === 1 ? "1 item" : `${count} itens`;
   $("#cart-bar-total").textContent = money(subtotal);
@@ -679,16 +744,22 @@ function renderMinimum(totals) {
 }
 
 function renderCart() {
-  $("#save-bag").hidden = mode !== "real" || !bagKey || !cart.length;
+  $("#save-bag").hidden = mode !== "real" || !bagKey || !cart.length ||
+    realStore?.recovery === false;
   const storeLine = $("#cart-store-name");
+  const shopImage = $("#store-logo img");
+  const bagLogo = $("#bag-logo");
+  if (shopImage && bagLogo.firstChild?.src !== shopImage.src) bagLogo.replaceChildren(shopImage.cloneNode());
+  if (!shopImage) bagLogo.replaceChildren();
   if (storeLine) storeLine.textContent = $("#store-name")?.textContent || "";
   syncCartFlowFields(); renderDeliverTo();
   const items = cart.map((line) => ({ line, p: productById(line.productId) })).filter((x) => x.p);
+  suggestProducts(items);
   $("#cart-items").innerHTML = items.length
     ? items.map(({ line, p }) => {
         const choices = lineOptionsDetail(line)
           .map((o) => `${esc(o.name)}${o.price ? ` (+${money(o.price)})` : ""}`).join(", ");
-        const thumb = `<span class="cart-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="">` : esc(p.initials || "")}</span>`;
+        const thumb = `<span class="cart-thumb" style="background:linear-gradient(140deg,hsl(${p.hue} 72% 46%),hsl(${p.hue + 28} 78% 58%))" aria-hidden="true">${p.photoUrl ? `<img src="${esc(p.photoUrl)}" alt="">` : itemIcon(p)}</span>`;
         const detail = [choices, line.note ? `Obs.: ${esc(line.note)}` : ""].filter(Boolean).join(" · ");
         return `<li class="cart-line">
           ${thumb}
@@ -701,7 +772,7 @@ function renderCart() {
             <div class="cart-line-actions">
               <span class="qty"><button type="button" data-line-dec="${line.lineId}" aria-label="Diminuir">−</button><strong>${line.qty}</strong><button type="button" data-line-inc="${line.lineId}" aria-label="Aumentar">+</button></span>
               ${hasOptions(p) ? `<button type="button" class="link-btn" data-line-edit="${line.lineId}">Editar</button>` : ""}
-              <button type="button" class="link-btn cart-remove" data-line-remove="${line.lineId}">Remover</button>
+              <button type="button" class="link-btn cart-remove" data-line-remove="${line.lineId}" aria-label="Remover ${esc(p.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg></button>
             </div>
           </div></li>`;
       }).join("")
@@ -756,7 +827,7 @@ function renderCart() {
   $("#tot-grand-label").textContent = checkoutPaymentMethod === "credit"
     ? `Total no cartão em ${selectedInstallments()}x`
     : checkoutPaymentMethod === "cash" ? "Total em dinheiro"
-    : "Total no Pix";
+    : checkoutPaymentMethod === "debito" ? "Total no débito" : "Total no Pix";
   $("#tot-grand").textContent = money(t.total);
   const note = $("#totals-note");
   if (note) {
@@ -981,7 +1052,7 @@ function renderTimeline() {
     ? [["Pedido recebido", "A loja foi avisada."],
        ["Pagamento confirmado",
         trackOrderView?.payment?.provider === "mercadopago" ||
-          payMethod === "pix" || payMethod === "credit"
+          payMethod === "pix" || ["credit","debito"].includes(payMethod)
           ? "Preparo liberado." : "Você paga na retirada."],
        ["Em preparo", "Quase lá."],
        ["Pronto para retirada", "Pode buscar na loja."],
@@ -989,7 +1060,7 @@ function renderTimeline() {
     : [["Pedido recebido", "A loja foi avisada."],
        ["Pagamento confirmado",
         trackOrderView?.payment?.provider === "mercadopago" ||
-          payMethod === "pix" || payMethod === "credit"
+          payMethod === "pix" || ["credit","debito"].includes(payMethod)
           ? "Preparo liberado." : "Você paga na entrega."],
        ["Em preparo", "Quase lá."],
        ["Saiu para entrega", "Motoboy Express a caminho, com rastreio."],
@@ -1589,12 +1660,12 @@ async function deleteSavedCustomer() {
  * Link público (?loja=) nunca pede login. Taxas sempre do servidor. */
 const DASH_SECTIONS = [
   ["visao", "Visão geral"], ["pedidos", "Pedidos"], ["clientes", "Clientes"], ["loja", "Loja"],
-  ["horarios", "Horários"], ["catalogo", "Cardápio"], ["estoque", "Estoque"], ["financeiro", "Financeiro"], ["equipe", "Equipe"], ["pix", "Pagamentos"],
+  ["horarios", "Horários"], ["catalogo", "Cardápio"], ["estoque", "Estoque"], ["financeiro", "Financeiro"], ["equipe", "Equipe"], ["mesas", "Mesas e comandas"], ["pix", "Pagamentos"],
   ["entrega", "Entrega e retirada"], ["cupons", "Cupons"],
   ["promocoes", "Promoções"], ["fidelidade", "Fidelidade"],
   ["relatorios", "Relatórios"],
   ["divulgacao", "Marketing e divulgação"],
-  ["config", "Configurações"], ["assinaturas", "Planos e assinaturas"], ["aprovacoes", "Lojas e aprovações"],
+  ["config", "Configurações"], ["assinaturas", "Meu plano"], ["aprovacoes", "Lojas e aprovações"],
 ];
 /* Aprovações só aparece para administrador (claim admin) logado; conta
  * admin sem loja própria vê só essa seção. */
@@ -1604,7 +1675,7 @@ function visibleDashSections() {
       ? DASH_SECTIONS.filter(([id]) => ["aprovacoes","assinaturas"].includes(id))
       : DASH_SECTIONS;
   }
-  return DASH_SECTIONS.filter(([id]) => id !== "aprovacoes" && (!["assinaturas","estoque","financeiro","equipe"].includes(id) || dash?.mode === "real"));
+  return DASH_SECTIONS.filter(([id]) => id !== "aprovacoes" && (!["assinaturas","estoque","financeiro","equipe","mesas"].includes(id) || dash?.mode === "real"));
 }
 /* Barra inferior do app (imagem aprovada por Fabio em 2026-12-24):
  * Pedidos primeiro; o conteúdo do antigo botão "Mais" mora dentro do
@@ -1614,7 +1685,7 @@ const DASH_BOTTOM = [
   ["pedidos", "Pedidos"], ["catalogo", "Cardápio"], ["clientes", "Clientes"],
   ["relatorios", "Relatórios"], ["menu", "Menu"],
 ];
-const DASH_MORE = ["visao", "loja", "horarios", "pix", "entrega", "cupons", "estoque", "financeiro", "equipe",
+const DASH_MORE = ["visao", "loja", "horarios", "pix", "entrega", "cupons", "estoque", "financeiro", "equipe", "mesas",
   "promocoes", "fidelidade", "divulgacao", "config", "assinaturas", "aprovacoes"];
 const DASH_ICONS = {
   visao: '<path d="M3 12 12 3l9 9M5 10v11h14V10M10 21v-7h4v7"/>',
@@ -1899,10 +1970,15 @@ function demoDashState() {
 /* Estado da loja a partir do myStore do servidor (campos novos podem não
  * vir enquanto o backend não é publicado: tudo tem padrão seguro). */
 function applyMyStore(data) {
+  dash.photoLimit = data?.photoLimit;
+  dash.highlights = data?.highlights;
+  dash.boost = data?.boost;
+  dash.boostOffer = data?.boostOffer;
   const sf = data?.storefront || null;
   dash.store = {
     name: sf?.name || "", slug: sf?.slug || "",
     description: sf?.description || "", category: sf?.category || "",
+    accent: sf?.accent || "", spotlight:sf?.spotlight === true,
     logoUrl: sf?.logoUrl || "", coverUrl: sf?.coverUrl || "",
     whatsapp: sf?.whatsapp || "", phone: sf?.phone || "",
     pickupAddress: sf?.pickupAddress || "",
@@ -1928,6 +2004,7 @@ function applyMyStore(data) {
     settings: { notifyNewOrder: true, notifyPix: true, notifyDelivery: true, soundAlert: true,
       ...(sf?.settings || {}) },
   };
+  dash.pixSecurity = data?.pix?.securityReady;
   dash.pix = data?.pix?.configured
     ? { configured: true, keyMasked: data.pix.keyMasked || "***",
         receiverName: data.pix.receiverName || "", city: data.pix.city || "" }
@@ -2042,6 +2119,18 @@ function renderDashboardStoreButton() {
     : "Dashboard da loja");
 }
 
+const merchantHints = {
+  visao:"Resumo do dia e pendências", pedidos:"Aceitar, preparar e chamar motoboy",
+  catalogo:"Editar produtos, preços, fotos e categorias", estoque:"Conferir saldo e reposição",
+  clientes:"Consultar clientes e consentimentos", relatorios:"Acompanhar vendas por período",
+  financeiro:"Conferir recebimentos e taxas", equipe:"Gerenciar acessos de funcionários",
+  mesas:"Atender mesas e fechar comandas", loja:"Nome, endereço, logotipo e capa",
+  horarios:"Abrir, fechar e ajustar tempo de preparo", pix:"Dinheiro, Pix, cartão e Mercado Pago",
+  entrega:"Retirada, taxas e regiões atendidas", cupons:"Criar códigos de desconto",
+  promocoes:"Ofertas por produto e horário", fidelidade:"Recompensas e benefícios",
+  divulgacao:"Compartilhar a loja e campanhas", config:"Som, notificações e alertas de pedidos",
+  assinaturas:"Meu plano, limites, benefícios e assinaturas", aprovacoes:"Revisar lojas"
+};
 function merchantLinks() {
   const dialog = $("#merchant-links");
   const visible = new Map(visibleDashSections());
@@ -2049,7 +2138,7 @@ function merchantLinks() {
     const count = id === "aprovacoes" ? pendingApprovalsCount()
       : id === "pedidos" ? awaitingCount() : 0;
     const active = dash.section === id;
-    return `<button type="button" class="${active ? "active" : ""}" data-action="merchant-section" data-section="${id}"${active ? ' aria-current="page"' : ""}>${dashIcon(id)}${esc(visible.get(id))}${count ? `<span class="count">${count}</span>` : ""}</button>`;
+    return `<button type="button" class="${active ? "active" : ""}" data-action="merchant-section" data-section="${id}"${active ? ' aria-current="page"' : ""}>${dashIcon(id)}<span>${esc(visible.get(id))}<small>${esc(merchantHints[id])}</small></span>${count ? `<span class="count">${count}</span>` : ""}</button>`;
   }).join("");
   const link = (href,label,icon,sameTab = false) =>
     `<a href="${esc(href)}"${sameTab ? "" : ' target="_blank" rel="noopener noreferrer"'}>${dashIcon(icon)}${esc(label)}${sameTab ? "" : '<svg class="outbound" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg>'}</a>`;
@@ -2065,9 +2154,10 @@ function merchantLinks() {
     ${link(site + "/admin/","Painel do Administrador","aprovacoes",true)}` : "";
   dialog.querySelector("nav").innerHTML = `
     ${dash.adminOnly ? "" : `<h3>Minha loja</h3>
-    ${buttons(["visao","pedidos","catalogo","estoque","clientes","relatorios","financeiro","equipe"])}
+    ${dash.mode === "real" ? '<button type="button" data-action="account-jump">'+dashIcon("entrega")+'<span>Conta dos motoboys<small>Pagamento de corridas, Pix e lembretes</small></span></button>' : ""}
+    ${buttons(["visao","pedidos","catalogo","estoque","clientes","relatorios","financeiro","equipe","mesas"])}
     <h3>Configurar loja</h3>
-    ${buttons(["loja","horarios","pix","entrega","cupons","promocoes","fidelidade","divulgacao","config"])}`}
+    ${buttons(["loja","horarios","pix","entrega","cupons","promocoes","fidelidade","divulgacao","config","assinaturas"])}`}
     ${adminButtons}
     ${dash.adminOnly ? "" : `<h3>${dash.mode === "demo" ? "Link da sua loja (exemplo)" : "Link da sua loja"}</h3>
     <p class="menu-link-text">${esc(storeLink ? storeLink.replace(/^https?:\/\//, "") : "Defina o endereço da loja em Menu › Loja")}</p>
@@ -2095,6 +2185,32 @@ function merchantLinks() {
     ${link("https://wa.me/5527997042327","Suporte por WhatsApp","clientes")}
     ${link(site + "/termos/","Termos de utilização","config")}
     ${link(site + "/privacidade/","Política de privacidade","config")}`;
+  const search = $("#merchant-search");
+  const nav = dialog.querySelector("nav");
+  search.value = "";
+  $("#merchant-empty").hidden = true;
+  search.oninput = () => {
+    const terms = norm(search.value.trim()).split(/\s+/);
+    let found = 0;
+    let sectionVisible = false, groupVisible = false;
+    for (const row of [...nav.children].reverse()) {
+      if (row.matches("h3")) {
+        row.hidden = !sectionVisible;
+        sectionVisible = groupVisible = false;
+      } else if (row.matches("h4")) {
+        row.hidden = !groupVisible;
+        groupVisible = false;
+      } else {
+        const label = norm(row.textContent);
+        row.hidden = !terms.every(term => label.includes(term));
+        if (!row.hidden) {
+          groupVisible = sectionVisible = true;
+          found++;
+        }
+      }
+    }
+    $("#merchant-empty").hidden = found > 0;
+  };
   dialog.showModal();
   dialog.scrollTop = 0;
 }
@@ -2248,23 +2364,35 @@ function renderDashAlert() {
   else if (dash.mode === "real" && dash.hasStorefront &&
       dash.store.approvalStatus === "approved") {
     const missing = Modo.setupMissing({
-      productCount: dash.products.length,
-      pixConfigured: dash.pix.configured, hours: dash.store.hours,
-      areas: dash.store.areas,
+      productCount: dash.products.length, hours: dash.store.hours, areas: dash.store.areas,
+      pixConfigured: dash.pix.configured,
+      paymentConfigured: Modo.enabledPaymentMethods(dash.store).length > 0,
+      pickupEnabled: Modo.normalizePickup(dash.store.pickup).enabled,
     });
     if (missing.length) {
-      notes.push(`<div class="dash-notice warn"><p><strong>Sua loja está aprovada e o link já é real</strong> — falta terminar a configuração para receber pedidos:</p>
-        <ul class="check-list">${missing.map((item) => `
-          <li><span class="check-mark" aria-hidden="true">!</span>
-            <span class="grow"><strong>${esc(item.title)}</strong><small>${esc(item.hint)}</small></span>
-            <button class="btn-ghost" type="button" data-action="section" data-section="${item.section}">Configurar</button></li>`).join("")}
-        </ul></div>`);
+      notes.push(`<details class="setup-compact"><summary>Para receber pedidos, configure
+        ${missing.map(item=>esc(item.title)).join(" · ")}</summary>
+        <ul class="check-list">${missing.map(item=>`
+          <li><span class="grow">${esc(item.hint)}</span>
+          <button class="btn-ghost" type="button" data-action="section" data-section="${item.section}">Configurar ${esc(item.title)}</button></li>`).join("")}</ul></details>`);
     }
   }
   if (dash.mode === "real" && !dash.adminOnly && dash.section !== "estoque") {
     const low = dash.products.filter(p => p.stock?.enabled && p.stock.quantity <= p.stock.minimum);
     if (low.length) notes.push(`<div class="dash-notice warn"><p>Estoque baixo ou esgotado · ${itemCountLabel(low.length,"produto")}</p>
       <button type="button" class="btn-soft" data-action="section" data-section="estoque">Ver estoque</button></div>`);
+  }
+  const trial = dash.mode === "real" && !dash.adminOnly ? dash.trialNotice : null;
+  if (trial?.warn && dash.section !== "assinaturas") {
+    const when = new Date(trial.trialEnd).toLocaleDateString("pt-BR",
+      {timeZone:"America/Sao_Paulo"});
+    const text = trial.phase === "expired"
+      ? "<strong>Seu teste gratuito terminou.</strong> Novos pedidos ficam pausados até escolher o plano; pedidos em andamento continuam acessíveis."
+      : trial.phase === "lastDay"
+        ? `<strong>Último dia do teste gratuito</strong> do plano ${esc(trial.planName)} (termina em ${when}).`
+        : `<strong>Teste gratuito terminando:</strong> faltam ${trial.daysRemaining} dias do plano ${esc(trial.planName)} (termina em ${when}).`;
+    notes.push(`<div class="dash-notice warn" data-trial-notice><p>${text}</p>
+      <button type="button" class="btn-soft" data-action="section" data-section="assinaturas">${trial.phase === "expired" ? "Escolher meu plano" : "Ver meu plano"}</button></div>`);
   }
   if (dash.alert) notes.push(`<div class="dash-notice warn"><p>${esc(dash.alert)}</p></div>`);
   box.innerHTML = notes.join("");
@@ -2454,7 +2582,7 @@ function orderPaymentLine(order) {
   const parts = [pickup ? "Retirada no local" : "Entrega",
     pay.automatic
       ? `${pay.label}${pay.method === "credit" ? ` em ${pay.installments}x` : ""}`
-      : pay.method === "pix" ? (pay.provider === "manual" ? "Pix manual · conferir no banco" : "Pix (pedido antigo)")
+      : pay.method === "pix" ? "Pix direto à loja"
       : `${pay.label} · pagar ${pickup ? "na retirada" : "na entrega"} (pedido antigo)`];
   if (pay.feeText) parts.push(pay.feeText);
   if (pay.feeCents) parts.push(`taxa de processamento ${centsMoney(pay.feeCents)}`);
@@ -2573,8 +2701,8 @@ function orderCardHtml(order) {
           aria-expanded="${expanded}">${eyeIcon}Detalhes</button>
       </div>
     </div>
-    ${expanded ? `<div class="desk-body" role="region" aria-label="Detalhes do pedido ${esc(order.code || order.id)}">
-    <div class="desk-body-head"><strong>Detalhes do pedido</strong>
+    ${expanded ? `<dialog class="desk-body" aria-label="Detalhes do pedido ${esc(order.code || order.id)}">
+    <div class="desk-body-head"><strong>Pedido #${esc(order.code || order.id)} · ${esc(status)}</strong>
       <button type="button" class="desk-close" data-action="order-toggle" data-id="${esc(order.id)}"
         aria-expanded="true" aria-label="Fechar detalhes do pedido ${esc(order.code || order.id)}">×</button></div>
     <div class="order-customer">
@@ -2623,7 +2751,7 @@ function orderCardHtml(order) {
         ${(order.paymentFeeCents ?? Modo.orderPayment(order).feeCents) ? `<div><dt>Taxa de processamento (cliente)</dt><dd>${centsMoney(order.paymentFeeCents ?? Modo.orderPayment(order).feeCents)}</dd></div>` : ""}
         ${Modo.orderPayment(order).storeFeeCostCents ? `<div><dt>Custo estimado de processamento (loja)</dt><dd>${centsMoney(Modo.orderPayment(order).storeFeeCostCents)}</dd></div>` : ""}
         ${Modo.orderPayment(order).method === "cash" && Modo.orderPayment(order).changeForCents ? `<div><dt>Troco para / troco</dt><dd>${centsMoney(Modo.orderPayment(order).changeForCents)} / ${centsMoney(Modo.orderPayment(order).changeCents)}</dd></div>` : ""}
-        <div class="grand"><dt>${Modo.orderPayment(order).method === "pix" && Modo.orderPayment(order).automatic ? "Total no Pix" : `Total · ${esc(Modo.orderPayment(order).label)}`}</dt><dd>${centsMoney(order.totalCents)}</dd></div>
+        <div class="grand"><dt>${Modo.orderPayment(order).method === "pix" ? "Total no Pix" : `Total · ${esc(Modo.orderPayment(order).label)}`}</dt><dd>${centsMoney(order.totalCents)}</dd></div>
       </dl></div>
     <div class="order-actions">
       ${primary ? `<button type="button" class="btn-primary order-primary" data-action="order-action"
@@ -2640,7 +2768,7 @@ function orderCardHtml(order) {
           aria-expanded="${Boolean(dash.openTracking?.has(String(order.id)))}">Enviar rastreio ao cliente</button>` : ""}
       ${state.priority
         ? `<button type="button" class="btn-ghost" data-action="order-silence" data-id="${esc(order.id)}">Silenciar alerta</button>` : ""}
-    </div></div>` : ""}
+    </div></dialog>` : ""}
   </article>`;
 }
 
@@ -2658,16 +2786,21 @@ function renderPedidos() {
   const countFor = (filter) => rows.filter(({o,state}) => OrderDesk.matches(o,state,filter)).length;
   const status = storeStatusInfo();
   const panel = dashPanel("pedidos");
+  const oldDrawer = panel.querySelector("dialog.desk-body[open]");
+  const drawerScroll = oldDrawer?.scrollTop || 0;
   const focused = panel.contains(document.activeElement) ? document.activeElement : null;
   const anchor = Array.from(panel.querySelectorAll("[data-ticket]")).find(el => el.getBoundingClientRect().bottom > 0);
   const offset = anchor?.getBoundingClientRect().top;
   const boardHtml = () => {
-    const columns = ["active","urgent","dispatch"].includes(dash.orderFilter)
-      ? ORDER_BOARD_COLUMNS.filter(([id]) => id !== "history")
-      : ORDER_BOARD_COLUMNS.filter(([id]) => id === dash.orderFilter);
-    return `<div class="desk-board" role="group" aria-label="Pedidos agrupados por estado">${columns.map(([id,label]) => {
-      const cards = dash.orderFilter === "scheduled" ? visibleRows
-        : visibleRows.filter(({o,state}) => OrderDesk.boardGroup(o,state) === id);
+    const grouped = ["active","urgent","dispatch","alerts"].includes(dash.orderFilter);
+    const columns = grouped ? [
+      ["confirmed","Novos",["pix","confirmed","scheduled"]],
+      ["prep","Em preparo",["prep"]],
+      ["ready","Prontos",["ready"]],
+      ["trip","Em entrega",["trip","repasse"]]
+    ] : ORDER_BOARD_COLUMNS.filter(([id]) => id === dash.orderFilter);
+    return `<div class="desk-board${grouped ? "" : " single-column"}" role="group" aria-label="Pedidos agrupados por estado">${columns.map(([id,label,groups]) => {
+      const cards = grouped ? visibleRows.filter(({o,state}) => groups.includes(OrderDesk.boardGroup(o,state))) : visibleRows;
       return `<section class="desk-column" aria-label="${esc(label)}">
         <header><span class="desk-dot dot-${id}" aria-hidden="true"></span><h3>${esc(label)}</h3>
           <span class="desk-column-count">${cards.length}</span></header>
@@ -2676,7 +2809,7 @@ function renderPedidos() {
     }).join("")}</div>`;
   };
   panel.innerHTML = `
-    ${courierAccountHtml()}
+    <div data-account-slot>${courierAccountHtml()}</div>
     <div class="orders-top">
       <div class="orders-heading"><h2 class="sec-title">Pedidos</h2>
         <p>Acompanhe e gerencie os pedidos da sua loja em tempo real.</p></div>
@@ -2692,32 +2825,31 @@ function renderPedidos() {
         <input type="search" data-input="order-search" value="${esc(dash.orderSearch || "")}"
           placeholder="Buscar pedido, cliente ou telefone…" autocomplete="off"></label>
       <div class="orders-head-actions">
+        ${dash.operation && document.fullscreenEnabled ? '<button class="orders-refresh" data-action="desk-fullscreen" type="button">Tela cheia</button>' : ""}
         <button type="button" class="orders-refresh" data-action="desk-mode" aria-pressed="${!!dash.operation}">${dash.operation ? "Sair da operação" : "Modo operação"}</button>
         <button type="button" class="orders-refresh" data-action="refresh-orders" aria-label="Atualizar pedidos">↻</button>
       </div>
     </div>
     ${dash.mode === "real" ? `<div id="order-sync" role="status">${orderSyncHtml()}</div>` : ""}
-    ${soundBannerHtml()}
+    <div class="compact-sound">${soundBannerHtml()}</div>
     <div class="orders-toolbar">
-      <div class="orders-pills" role="group" aria-label="Filtrar pedidos por estado">
-        ${ORDER_FILTER_PILLS.map(([id,label]) => `<button type="button" class="orders-pill${dash.orderFilter === id ? " active" : ""}"
-          data-action="order-filter" data-filter="${id}" aria-pressed="${dash.orderFilter === id}">
-          <span class="desk-dot dot-${id}" aria-hidden="true"></span>${label}
-          <span class="orders-pill-count">${countFor(id)}</span></button>`).join("")}
-      </div>
+      <select aria-label="Filtrar pedidos por estado" id="orders-state">
+        ${!ORDER_FILTER_PILLS.some(([id])=>id===dash.orderFilter) ? '<option selected disabled>Filtrar por estado</option>' : ""}
+        ${ORDER_FILTER_PILLS.map(([id,label]) => `<option value="${id}" ${dash.orderFilter===id?"selected":""}>${label} (${countFor(id)})</option>`).join("")}
+      </select>
+    <div class="desk-tabs order-queues" role="group" aria-label="Pendências nos pedidos carregados">
+      ${[["urgent","Urgentes"],["dispatch","Sem motoboy"],["repasse","Recebimentos"]].map(([id,label]) =>
+        `<button type="button" data-action="order-filter" data-filter="${id}" aria-pressed="${dash.orderFilter === id}">
+          <strong>${countFor(id)}</strong> ${label}</button>`).join("")}
+    </div>
       <div class="orders-view-toggle" role="group" aria-label="Alternar visualização dos pedidos">
         <button type="button" data-action="order-view" data-view="grade" aria-pressed="${view === "grade"}">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
           Grade</button>
         <button type="button" data-action="order-view" data-view="quadro" aria-pressed="${view === "quadro"}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="5" height="14" rx="1.5"/></svg>
-          Quadro por estados</button>
+          Quadro</button>
       </div>
-    </div>
-    <div class="desk-tabs order-queues" role="group" aria-label="Pendências nos pedidos carregados">
-      ${[["urgent","Urgentes"],["dispatch","Sem motoboy"],["repasse","Recebimentos"]].map(([id,label]) =>
-        `<button type="button" data-action="order-filter" data-filter="${id}" aria-pressed="${dash.orderFilter === id}">
-          <strong>${countFor(id)}</strong> ${label}</button>`).join("")}
     </div>
     ${dash.orderFilter === "repasse" ? '<p class="orders-live-note">Confira o pagamento e, quando aplicável, a devolução da maquininha.</p>' : ""}
     ${term || dash.orderFilter !== "active" ? `<div class="order-results">
@@ -2734,6 +2866,14 @@ function renderPedidos() {
            : "Quando um cliente pedir pelo seu link, o pedido aparece nesta lista."}</div>`}
     ${dash.mode === "real" && dash.orders.length >= (dash.orderLimit || 50) && (dash.orderLimit || 50) < 100
       ? `<div class="btn-row"><button class="btn-ghost" type="button" data-action="orders-more">Carregar mais pedidos</button></div>` : ""}`;
+  const drawer = panel.querySelector("dialog.desk-body");
+  if (drawer && !panel.hidden && !$("#view-lojista").hidden) {
+    drawer.showModal();
+    drawer.scrollTop = drawerScroll;
+    const close = () => drawer.querySelector(".desk-close").click();
+    drawer.oncancel = e => { e.preventDefault(); close(); };
+    drawer.onclick = e => { if (e.target === drawer && e.clientX < drawer.getBoundingClientRect().left) close(); };
+  }
   if (anchor && !panel.hidden && offset < 100) {
     const next = panel.querySelector('[data-ticket="' + CSS.escape(anchor.dataset.ticket) + '"]');
     if (next) window.scrollBy(0, next.getBoundingClientRect().top - offset);
@@ -2814,7 +2954,8 @@ function syncDraftsBeforeImageRender(kind) {
   const form = document.querySelector('[data-form="store"]');
   if (!form) return;
   const data = new FormData(form);
-  for (const field of ["name", "slug", "category", "description",
+  dash.store.spotlight = data.has("spotlight");
+  for (const field of ["accent","name", "slug", "category", "description",
       "pickupAddress", "whatsapp", "phone"]) {
     if (data.has(field)) dash.store[field] = String(data.get(field) || "");
   }
@@ -2954,6 +3095,10 @@ function renderLoja() {
             <datalist id="store-categories">${STORE_CATEGORIES.map((c) => `<option value="${esc(c)}">`).join("")}</datalist></label>
           <label>Descrição<textarea name="description" maxlength="300" placeholder="O que você vende, para quem, o diferencial…">${esc(s.description)}</textarea></label>
           ${imageFieldHtml({ name: "logoUrl", label: "Logo", value: s.logoUrl, kind: "logo" })}
+          <label>Cor dos botões do cardápio<select name="accent"><option value="">Laranja Express</option>
+            ${Object.entries(storeColors).map(([id,[name]])=>`<option value="${id}" ${s.accent===id?"selected":""}>${name}</option>`).join("")}</select></label>
+          <label class="toggle-row"><span>Participar do destaque rotativo<small>${dash.highlights?.rotate === false ? "Disponível no Premium. A preferência fica guardada." : "Sua capa e suas ofertas aparecem em Destaques da cidade. Rodízio a cada 15 minutos entre lojas abertas com produtos e pedidos ativos."}</small></span>
+            <input type="checkbox" name="spotlight" ${dash.highlights?.rotate === false ? "disabled" : ""} ${s.spotlight?"checked":""}><span class="toggle"></span></label>
           ${imageFieldHtml({ name: "coverUrl", label: "Foto de capa", value: s.coverUrl, cover: true, kind: "cover" })}
           <label>Endereço de coleta (onde o motoboy retira)
             <input name="pickupAddress" value="${esc(s.pickupAddress)}" placeholder="Rua, número — bairro, Aracruz"></label>
@@ -2970,6 +3115,9 @@ function renderHorarios() {
   const rows = Modo.hoursToRows(dash.store.hours);
   dashPanel("horarios").innerHTML = `
     <h2 class="sec-title">Horários</h2>
+    ${dash.mode === "real" ? `<details class="hours-guide"><summary>Avisos de pagamento ao motoboy</summary>
+      <p>O fechamento salvo abaixo define os lembretes de cada dia. Alterar esse horário também muda quando os clientes podem pedir.</p>
+      <button type="button" class="btn-soft" data-action="account-jump">Conferir conta e avisos</button></details>` : ""}
     <p class="sec-sub">Fora do horário o cliente vê a loja fechada e não consegue pedir. Fecha menor que abre vira a madrugada (ex.: 18:00–02:00).</p>
     <div class="panel">
       <form class="dash-form" data-form="hours">
@@ -3027,7 +3175,7 @@ function catalogListHtml() {
         ${productThumbHtml(p)}
         <span class="grow"><strong>${esc(p.name)}</strong>
           ${p.featured ? `<span class="badge-featured">destaque</span>` : ""}
-          <small>${(p.optionGroups?.length) ? `a partir de ${centsMoney(p.priceCents)} · ${p.optionGroups.length} grupo(s) de opções` : centsMoney(p.priceCents)}${p.available === false ? " · pausado" : ""}</small></span>
+          <small>${(p.optionGroups?.length) ? `a partir de ${centsMoney(p.priceCents)} · ${p.optionGroups.length} grupo(s) de opções` : centsMoney(p.priceCents)}${p.available === false ? (p.archivedByPlanAt ? " · arquivado pelo plano" : " · pausado") : ""}</small></span>
         <div class="product-controls"><button class="star-btn ${p.featured ? "on" : ""}" type="button" data-action="product-star"
           data-id="${esc(p.id)}" aria-label="${p.featured ? "Tirar destaque de" : "Destacar"} ${esc(p.name)}"
           aria-pressed="${Boolean(p.featured)}">★</button>
@@ -3092,6 +3240,8 @@ function syncProductDraftFromDom() {
   draft.categoryId = String(data.get("categoryId") || draft.categoryId);
   draft.priceInput = String(data.get("price") || "");
   draft.description = String(data.get("description") || "");
+  draft.gallery = data.getAll("gallery");
+  draft.primaryPhoto = String(data.get("primaryPhoto") || "");
   draft.photoUrl = String(data.get("photoUrl") || "");
   draft.available = data.get("available") === "on";
   draft.featured = data.get("featured") === "on";
@@ -3136,6 +3286,14 @@ function productFormHtml() {
           <small>Menor aparece primeiro.</small></label>
       </div>
       <label>Descrição<textarea name="description" maxlength="500" placeholder="Ingredientes, tamanho, serve quantas pessoas…">${esc(d.description)}</textarea></label>
+      ${window.ShopAssistant?.panel("descriptions") || ""}
+      <details><summary>Galeria · até 4 fotos extras</summary>
+        ${productPhotos(d).length > 1 ? `<label>Foto principal na vitrine<select name="primaryPhoto">
+          ${productPhotos(d).map((url,i)=>`<option value="${esc(url)}" ${url===d.primaryPhoto?"selected":""}>Foto ${i+1}</option>`).join("")}
+        </select><small>As fotos que excedem o plano ficam salvas para uso posterior.</small></label>` : ""}
+        <p class="fine">Cole links HTTPS de fotos próprias. Remova um link para retirar a foto da galeria.</p>
+        ${[0,1,2,3].map(i=>`<label>Foto ${i+2}<input type="url" maxlength="500" name="gallery" value="${esc(d.gallery?.[i] || "")}" placeholder="https://"></label>`).join("")}
+      </details>
       ${imageFieldHtml({ name: "photoUrl", label: "Foto do produto", value: d.photoUrl, kind: "product", productId: d.id || "" })}
       <div class="form-grid">
         <label class="toggle-row"><span><strong>Disponível</strong><small>Desligue quando acabar.</small></span>
@@ -3235,6 +3393,8 @@ function renderCatalogo() {
     <div class="panel">
       <div class="panel-head"><h2>Produtos</h2>
         <button class="btn-ghost" type="button" data-action="product-new">+ Novo produto</button></div>
+      ${dash.products.some(p=>p.archivedByPlanAt) ? `<p class="fine">${dash.products.filter(p=>p.archivedByPlanAt).length} produto(s) arquivado(s) pelo plano, salvos no cardápio. <button type="button" class="btn-ghost" data-action="reactivate-archived">Reativar arquivados</button></p>` : ""}
+      ${dash.highlights ? `<p class="fine">★ ${dash.products.filter(p=>p.featured).length} de ${dash.highlights.limit} destaques. Toque na estrela para colocar o produto no início da categoria ou retirar o destaque.</p>` : ""}
       ${importHtml()}
       <label class="search-box"><span class="sr-only">Buscar produto</span>
         <input type="search" placeholder="Buscar no catálogo…" value="${esc(dash.productSearch)}" data-input="product-search"></label>
@@ -3249,17 +3409,15 @@ function paymentConfigFormHtml() {
     ? (bps / 100).toFixed(2).replace(".", ",") : "";
   const row = (method) => {
     const cfg = config[method];
-    const methodLabel = method === "pix" ? (cfg.mode === "manual" ? "Pix manual" : "Pix automático") : Modo.paymentLabel(method);
-    return `<fieldset class="dash-fieldset"><legend>${esc(methodLabel)}</legend>
-      <label class="toggle-row"><span><strong>Aceitar ${method === "pix" ? "Pix" : esc(methodLabel)}</strong>
+    return `<fieldset class="dash-fieldset"><legend>${esc(Modo.paymentLabel(method))}</legend>
+      <label class="toggle-row"><span><strong>Aceitar ${esc(Modo.paymentLabel(method))}</strong>
         <small>${method === "cash"
           ? "Cliente paga na entrega ou retirada. Sem taxa de processamento."
           : method === "pix"
-            ? "O modo escolhido abaixo define se a confirmação é automática ou depende da conferência da loja."
-            : "Cliente paga online agora; exige Public Key conectada abaixo."}</small></span>
-        <input type="checkbox" name="${method}-enabled" ${cfg.enabled ? "checked" : ""}>
+            ? dash.pix.configured ? "Em pausa enquanto o Pix direto estiver ativo." : "Cliente paga agora e o pedido confirma sozinho."
+            : method === "debito" && !dash.mercadoPago?.debitOnline ? "Em homologação. Indisponível para cobranças." : method === "debito" && !dash.mercadoPago?.debitReady ? "Débito ainda não identificado no Mercado Pago. Salve a conexão para verificar." : "Cliente paga online agora. Exige Public Key."}</small></span>
+        <input type="checkbox" name="${method}-enabled" ${method==="debito" && !dash.mercadoPago?.debitOnline ? "disabled" : ""} ${cfg.enabled ? "checked" : ""}>
         <span class="toggle" aria-hidden="true"></span></label>
-      ${method === "pix" ? `<label>Modo do Pix<select name="pix-mode"><option value="automatic" ${cfg.mode === "automatic" ? "selected" : ""}>Automático · Mercado Pago</option><option value="manual" ${cfg.mode === "manual" ? "selected" : ""}>Manual · conferência na conta bancária</option></select><small>Escolha um modo. O manual exige chave bancária confirmada acima; não usa o Mercado Pago, mesmo quando conectado. As credenciais e o cartão online continuam preservados. Não há troca automática entre os modos.</small></label><p class="fine">Os campos de taxa abaixo valem <strong>somente para o Pix automático</strong>. São preservados ao escolher o manual, mas não serão cobrados no Pix manual.</p>` : ""}
       ${method === "cash" ? `<div class="form-grid">
         <label>Retorno do motoboy no dinheiro<select name="cash-returnPolicy">
           <option value="delivery" ${cfg.returnPolicy === "delivery" ? "selected" : ""}>Incluir na entrega do cliente</option>
@@ -3295,44 +3453,41 @@ function paymentConfigFormHtml() {
       </fieldset>`;
   };
   return `<div class="panel"><div class="panel-head"><h2>Formas e taxas</h2></div>
-    <p class="fine">Dinheiro e Pix manual não têm taxa de processamento da Express; consulte as tarifas do seu banco no Pix direto. Para Pix automático/cartão, configure a taxa do contrato Mercado Pago e escolha absorver ou repassar. A taxa nunca sai da tarifa do motoboy.</p>
+    <p class="fine">Dinheiro sem taxa de processamento. Pix/cartão: configure a taxa do seu contrato Mercado Pago por método/prazo/parcelas e escolha absorver ou repassar. A taxa nunca sai do motoboy, que recebe a tarifa cheia da tabela.</p>
     <form class="dash-form" data-form="payment-config">
       ${Modo.PAYMENT_METHOD_IDS.map(row).join("")}
       <div class="btn-row"><button class="btn-primary" type="submit">Salvar pagamentos</button></div>
     </form></div>`;
 }
-function pixFeeReferenceHtml() {
-  return `<section class="panel" aria-label="Taxa de recebimento Pix"><div class="panel-head"><h2>Entenda a taxa de recebimento do Pix automático</h2></div>
-    <p><strong>0,99%</strong> é a tarifa de referência publicada pelo Mercado Pago para Pix no Checkout, com recebimento na hora. Confira o contrato da sua conta: a tarifa pode variar e incide sobre o valor total recebido, inclusive o frete. <strong>Não é comissão da Express.</strong></p>
-    <p class="fine">Exemplo ilustrativo: loja absorve a tarifa de 0,99%, sem outros encargos. A Express não define nem altera automaticamente a tarifa contratada.</p>
-    <dl class="totals"><div><dt>Produtos</dt><dd>R$ 100,00</dd></div><div><dt>Entrega</dt><dd>R$ 7,00</dd></div><div><dt>Cliente paga</dt><dd>R$ 107,00</dd></div><div><dt>Tarifa Mercado Pago (0,99%)</dt><dd>− R$ 1,06</dd></div><div><dt>Valor líquido recebido pela loja</dt><dd>R$ 105,94</dd></div><div><dt>Repasse da corrida ao motoboy</dt><dd>− R$ 7,00</dd></div><div class="grand"><dt>Saldo da venda após a corrida</dt><dd>R$ 98,94</dd></div></dl>
-    <p class="fine">Pix manual é diferente: o pagamento vai diretamente à chave da loja, sem a API e a tarifa de Checkout do Mercado Pago. Eventuais tarifas bancárias dependem da sua conta. O pedido só é liberado depois que a loja confere o crédito no banco.</p>
-    <p class="fine"><a href="https://www.mercadopago.com.br/ferramentas-para-vender/check-out?code=vvjml" target="_blank" rel="noopener noreferrer">Fonte: tarifas de Checkout Mercado Pago</a>. Referência consultada em dezembro de 2026.</p></section>`;
-}
-function manualPixSettingsHtml() {
-  const cfg = Modo.normalizePaymentConfig(dash.store.paymentConfig).pix;
-  const active = Modo.enabledPaymentMethods(dash.store).find(m => m.method === "pix");
-  const modeStatus = active?.provider === "manual" ? "Manual ativo" : active?.provider === "mercadopago" ? "Automático ativo" : "Pix desativado / indisponível";
-  return `<div class="panel"><div class="panel-head"><h2>Pix manual da loja</h2><span class="order-status ${active?.provider === "manual" ? "ok" : "warn"}">${esc(modeStatus)}</span></div>
-    <p class="fine">Opcional, desativado por padrão. Primeiro confirme os dados bancários; depois, em Formas e taxas, escolha Manual e salve. Apenas esse modo ficará disponível para Pix; cartão online e credenciais do Mercado Pago não são alterados.</p>
-    <p class="fine"><strong>Conferência obrigatória:</strong> o cliente pode informar que pagou, mas isso não libera o pedido. Confira o valor exato e recebedor no extrato da loja e só então confirme no painel. Nunca use apenas um comprovante para confirmar. A equipe de preparo não pode liberar Pix manual.</p>
-    ${dash.pix?.configured ? `<p>Chave confirmada: <strong>${esc(dash.pix.keyMasked)}</strong> · ${esc(dash.pix.receiverName)} · ${esc(dash.pix.city)}</p>` : `<p class="fine">Nenhuma chave confirmada para Pix manual.</p>`}
-    ${isDemoDash() ? `<p class="fine">Na demonstração, nenhuma chave é guardada nem ativada.</p>` : `<form class="dash-form" data-form="manual-pix-key">
-      <label>Chave Pix da conta da loja<input name="key" required maxlength="77" autocomplete="off" placeholder="Chave aleatória, e-mail, telefone +55, CPF ou CNPJ"><small>Use preferencialmente uma chave aleatória ou empresarial. A chave fica no servidor e integra o Pix copia-e-cola dos pedidos manuais.</small></label>
-      <label>Nome do recebedor<input name="receiverName" required maxlength="120" value="${esc(dash.pix?.receiverName || "")}" autocomplete="off"></label>
-      <label>Cidade do recebedor<input name="city" required maxlength="80" value="${esc(dash.pix?.city || "")}" autocomplete="off"></label>
-      <label class="radio-row"><input name="confirmManualKey" type="checkbox" required><span>Confirmo que esta chave pertence à conta da loja e conferi nome e cidade no banco.</span></label>
-      <div class="btn-row"><button class="btn-primary" type="submit">Confirmar e salvar chave Pix</button></div></form>`}
-    <p class="fine">Configuração salva não altera o modo dos pedidos antigos. Para desativar, escolha Automático ou desmarque Aceitar Pix e salve em Formas e taxas. ${cfg.mode === "manual" ? "O modo manual está selecionado nas configurações." : ""}</p></div>`;
-}
 function renderPix() {
   const mp = dash.mercadoPago || { connected: false, enabled: false };
   dashPanel("pix").innerHTML = `
     <h2 class="sec-title">Pagamentos</h2>
-    <p class="sec-sub">Dinheiro, Pix automático ou manual, e cartão online pelo Mercado Pago. A Express não recebe nem segura o valor e não cobra comissão sobre as vendas.</p>
+    <p class="sec-sub">Escolha como receber. Os pagamentos vão diretamente à loja.</p>
+    ${dash.pixSecurity ? `<div class="panel">
+      <div class="panel-head"><h2>Pix direto à loja</h2><span class="order-status">${dash.pix.configured ? "Ativo" : "Desativado"}</span></div>
+      <p class="fine">Substitui o Pix automático. Confira o depósito na sua conta antes de liberar cada pedido.</p>
+      ${dash.pix.configured ? `<p>${esc(dash.pix.receiverName)} · ${esc(dash.pix.keyMasked)}</p>
+        <button class="btn-ghost" type="button" data-action="block-direct">Bloquear Pix direto em emergência</button>` : ""}
+      <details><summary>${dash.pix.configured ? "Alterar ou desativar" : "Configurar com verificação"}</summary>
+        <form class="dash-form" data-form="direct-start">
+          <label>Operação<select name="operation"><option value="enable">Cadastrar nova chave</option>${dash.pix.configured ? '<option value="disable">Desativar Pix direto</option>' : ""}</select></label>
+          <label>Chave Pix<input name="key" autocomplete="off" maxlength="77" placeholder="CPF, CNPJ, e-mail, +55 ou aleatória"></label>
+          <label>Confirme a chave<input name="repeatKey" autocomplete="off" maxlength="77"></label>
+          <label>Beneficiário<input name="receiverName" maxlength="25"></label>
+          <label>Cidade<input name="city" maxlength="15"></label>
+          <label>Senha do proprietário<input type="password" name="password" autocomplete="current-password" required></label>
+          <button class="btn-primary" type="submit">1. Revisar e enviar código</button>
+        </form></details>
+      <form class="dash-form" data-form="direct-confirm" hidden>
+        <p class="fine">Confira o beneficiário no e-mail. O código expira em 10 minutos.</p>
+        <label>Código de segurança<input name="code" required pattern="[0-9]{8}" inputmode="numeric" autocomplete="one-time-code"></label>
+        <button class="btn-primary" type="submit">2. Confirmar alteração</button>
+      </form>
+    </div>` : ""}
     <div class="panel"><div class="panel-head"><h2>Mercado Pago da loja</h2>
       <span class="order-status ${mp.connected && mp.enabled ? "ok" : "warn"}">${mp.connected ? (mp.enabled ? "Conectado e ativo" : "Conectado e pausado") : "Não conectado"}</span></div>
-      <p class="fine">Pix automático e cartão online dependem do Mercado Pago e confirmam quando aprovados. Se preferir Pix manual, escolha esse modo explicitamente em Formas e taxas; isso não desconecta o Mercado Pago.</p>
+      <p class="fine">Débito online depende da disponibilidade na conta. Salve a conexão para verificar. Pix confirma sozinho; cartão usa formulário seguro do Mercado Pago e também confirma sozinho quando aprovado.</p>
       <p class="fine"><a href="../lojista/" target="_blank" rel="noopener">Ainda não tem Mercado Pago ou não sabe pegar as credenciais? Abra o passo a passo do lojista</a>.</p>
       ${mp.connected ? `
         <p>Conta: <strong>${esc(mp.nickname || mp.emailMasked || "Mercado Pago")}</strong> · Access Token ${esc(mp.tokenMasked || "***")}</p>
@@ -3368,8 +3523,6 @@ function renderPix() {
           <span class="pix-copy-row"><input id="pix-test-code" readonly value="${esc(dash.pixTest.brCode)}">
           <button class="btn-ghost" type="button" data-action="copy-pix-test">Copiar</button></span></label>` : ""}
     </div>
-    ${pixFeeReferenceHtml()}
-    ${manualPixSettingsHtml()}
     ${paymentConfigFormHtml()}`;
 }
 
@@ -3754,13 +3907,24 @@ const campaignSegments = {
   new: "Novos em 30 dias", second: "Uma compra", regular: "Três compras ou mais",
   inactive30: "Inativos há 30 dias", inactive60: "Inativos há 60 dias", inactive90: "Inativos há 90 dias",
 };
+function boostHtml() {
+  const {boost,boostOffer:offer} = dash;
+  if (dash.mode !== "real") return "";
+  const status = boost?.pending ? "Solicitação em análise. Aguarde o contato da equipe." :
+    boost?.until > Date.now() ? "Patrocinado até " + fmtDateTime(boost.until) : "";
+  if (!offer && !status) return "";
+  return `<section class="panel"><h3>Impulsionar na cidade</h3>
+    ${status || `<p>Card patrocinado por ${offer.days} dia(s) · ${money(offer.priceCents/100)}. Aparece enquanto a loja aceita pedidos. O prazo é corrido e começa na aprovação.</p>
+    <button type="button" class="btn-soft" data-action="boost-request">Solicitar sem débito automático</button>`}</section>`;
+}
 function campaignHtml() {
   const current = dash.campaign;
   const coupons = dash.coupons.filter(c => c.active !== false && !c.firstOrderOnly);
   return `<div class="panel"><div class="panel-head"><h2>Marketing · Express Club</h2></div>
     <p class="fine">Destaque um cupom por até sete dias para clientes que autorizaram ofertas no aplicativo. O público usa o histórico de pedidos guardados. O cupom continua público. Sem disparos externos.</p>
-    ${current?.end > Date.now() ? `<p><strong>${esc(current.code)}</strong> · ${esc(campaignSegments[current.segment])} · até ${fmtDate(current.end)}</p>
+    ${current?.end > Date.now() ? `<p><strong>${esc(current.code)}</strong> · ${esc(campaignSegments[current.segment])} · até ${fmtDate(current.end)}${dash.highlights?.campaigns === false ? " · pausada pelo plano atual, sem exibição aos clientes" : ""}</p>
       <button type="button" class="btn-ghost" data-action="campaign-stop">Encerrar campanha</button>`
+      : dash.highlights?.campaigns === false ? "Campanhas disponíveis no Premium."
       : coupons.length ? `<form class="dash-form" data-form="campaign">
       <label>Público<select name="segment">${Object.entries(campaignSegments).map(([key,label]) =>
         `<option value="${key}">${label}</option>`).join("")}</select></label>
@@ -3796,6 +3960,7 @@ function renderDivulgacao() {
   dashPanel("divulgacao").innerHTML = `
     <h2 class="sec-title">Marketing e divulgação</h2>
     ${marketingHtml()}
+    ${boostHtml()}
     ${campaignHtml()}
     <p class="sec-sub">QR Code e links com origem: você mede visitas, pedidos e valor de cada canal nos Relatórios.</p>
     ${slug ? `<div class="dash-cols">
@@ -3950,13 +4115,21 @@ function renderRelatorios() {
         <div class="stat-card"><span>Fidelidade (custo da loja)</span><strong>${centsMoney(stats.period.loyaltyDiscountCents || 0)}</strong><small>${stats.period.loyaltyOrders || 0} pedido(s) com benefício no período${stats.period.loyaltyGiftOrders ? ` · ${stats.period.loyaltyGiftOrders} com brinde` : ""}</small></div>
         <div class="stat-card"><span>Promoções (combos e descontos)</span><strong>${centsMoney(stats.period.promotionDiscountCents || 0)}</strong><small>${stats.period.promotionOrders || 0} pedido(s) com promoção no período · custo da loja</small></div>
       </div>
-      ${commercialHtml(stats)}
-      ${salesInsights(stats)}
+      ${stats.reportsAdvanced === false
+        ? '<div class="panel"><p class="fine">Relatórios avançados (evolução, origens, mais pedidos e exportação) fazem parte do plano Profissional. O básico acima continua no seu plano.</p></div>'
+        : `${commercialHtml(stats)}${salesInsights(stats)}`}
+      ${window.ShopAssistant?.panel("analysis") || ""}
       <div class="panel"><div class="panel-head"><h2>Por forma de pagamento · retirada x entrega</h2></div>
         ${paymentReportHtml(stats.period)}</div>
       <div class="panel"><div class="panel-head"><h2>Mais pedidos no período</h2></div>
         ${topProductsHtml(stats.period.topProducts)}</div>
       <div class="panel"><div class="panel-head"><h2>De onde vêm os clientes</h2></div>
+        ${dash.highlights?.reports ? `<h3>Destaques da cidade</h3>
+        ${["destaque","patrocinado"].map(key=>{
+          const row = stats.origins?.find(o=>o.origin===key);
+          return `<p><strong>${key==="destaque"?"Rotativo":"Patrocinado"}</strong> · ${row?.views||0} visualizações · ${row?.clicks||0} cliques · ${row?.orders||0} pedidos</p>`;
+        }).join("")}
+        <p class="fine">Visualizações e cliques contam uma vez por aparelho e dia, por tipo de destaque. Pedidos usam a origem do link.</p>` : ""}
         ${originsHtml(stats.origins)}</div>`
       : `<div class="dash-notice warn"><p>Relatórios indisponíveis agora. Tente de novo em instantes.</p>
          <div class="btn-row"><button class="btn-soft" type="button" data-action="refresh-orders">Atualizar</button></div></div>`}
@@ -4127,6 +4300,27 @@ async function pollWatches() {
   }
 }
 
+function operationsSummary(shops, reports) {
+  const rows = shops.map(s=>reports.get(s.storeUid)).filter(r=>r?.ops);
+  if (!rows.length) return "";
+  const sum = read=>rows.reduce((n,row)=>n+read(row),0);
+  const count = key=>rows.every(r=>Number.isInteger(r.ops[key])) ? sum(r=>r.ops[key]) : "—";
+  const oldest = rows.reduce((at,r)=>Math.min(at,r.ops.at),Infinity);
+  const failed = shops.filter(s=>dash.opsWatch?.get(s.storeUid)?.failed ||
+    (!reports.has(s.storeUid) && dash.opsFailed?.has(s.storeUid))).length;
+  const metrics = [
+    ["Bruto aceito",centsMoney(sum(r=>r.grossCents))],
+    ["Aceitos / pedidos",sum(r=>r.accepted)+" / "+sum(r=>r.orders)],
+    ["Preparo em atraso",count("overdue")],["Sem iniciar",count("waiting")],
+    ["Pix a conferir",count("pendingPix")],["Cartão recusado",count("cardRejected")],
+    ["Prontos para envio",count("readyDelivery")],["Despachados",count("dispatched")]
+  ];
+  return `<div class="admin-kpis" data-ops-summary>${metrics.map(([label,value])=>
+    `<div style="overflow-wrap:anywhere">${label}<strong>${esc(String(value))}</strong></div>`).join("")}</div>
+    <p class="fine">Consulta mais antiga · ${esc(fmtDateTime(oldest))}. Valores das lojas analisadas, com taxas.</p>
+    ${failed ? `<p class="dash-notice warn">${failed} consulta(s) falharam. Dados anteriores podem aparecer nos totais.</p>` : ""}`;
+}
+
 function operationsHtml() {
   const shops = (dash.adminStores || []).filter(s => s.approvalStatus === "approved");
   if (!shops.length) return dash.watchLog?.length ? `<div class="panel ops-report">${watchHtml()}</div>` : "";
@@ -4136,6 +4330,7 @@ function operationsHtml() {
     const data = reports.get(store.storeUid);
     const o = data.ops;
     const warnings = [];
+    if (o.cardRejected) warnings.push(o.cardRejected + " com cartão recusado");
     if (o.pendingPix) warnings.push(o.pendingPix + " Pix aguardando conferência");
     if (o.overdue) warnings.push("Preparo atrasado · " + o.overdue);
     if (o.waiting) warnings.push("Preparo não iniciado · " + o.waiting);
@@ -4149,6 +4344,7 @@ function operationsHtml() {
       <p>Bruto aceito com taxas <b>${centsMoney(data.grossCents)}</b><br>
         Período anterior ${centsMoney(o.previousGross)} · ${change}</p>
       <p>${o.measured ? "Preparos acima do prazo · " + o.late + " de " + o.measured + " medidos" : "Sem preparos com prazo mensurável"}</p>
+      <p>Prontos para envio · ${o.readyDelivery ?? "—"} &nbsp; Despachados · ${o.dispatched ?? "—"}</p>
       <p>Pix expirados sem aviso de pagamento · ${o.expired}</p>
       <small>Consulta em ${esc(fmtDateTime(o.at))}</small>
       <button type="button" class="btn-soft" data-action="ops-watch" data-id="${esc(store.storeUid)}">${dash.opsWatch?.has(store.storeUid) ? "Parar acompanhamento" : "Acompanhar a cada 5 min"}</button>
@@ -4162,9 +4358,11 @@ function operationsHtml() {
       ${rows.length ? '<button type="button" class="btn-ghost" data-action="ops-reset">Reiniciar análise</button>' : ""}
     </div>
     <p role="status" class="fine"></p>
+    ${operationsSummary(shops,reports)}
     ${watchHtml()}
     ${rows.map(r=>r.html).join("")}
     <details><summary>Como interpretar</summary>
+      <p class="fine">Cartão recusado conta pedidos ainda aguardando pagamento após recusa. Prontos para envio e despachados excluem retiradas. O traço indica dado indisponível. Os indicadores refletem a última consulta de cada loja.</p>
       <p class="fine">Consulta manual dos pedidos criados nos últimos 30 dias, comparados aos 30 anteriores. O bruto inclui taxas. Três ou mais preparos acima do tempo previsto indicam recorrência. Só entram preparos com prazo positivo, início e conclusão registrados.</p>
       <p class="fine">Alertas após 5 minutos sem iniciar o preparo ou conferir um Pix informado. Agendados respeitam o início previsto. Pix expirado sem aviso pode indicar desistência. Sacolas sem pedido ficam fora da análise.</p>
     </details></div>`;
@@ -4187,7 +4385,10 @@ async function runOperations(btn) {
     try {
       const data = await callShop("adminStoreSales", {storeUid:store.storeUid, operations:true});
       if (!data.ops) throw Error("Indicadores indisponíveis");
-      if (session === dash && btn.isConnected) reports.set(store.storeUid,data);
+      if (session === dash && btn.isConnected) {
+        reports.set(store.storeUid,data);
+        session.opsFailed?.delete(store.storeUid);
+      }
     } catch { failed++; (session.opsFailed ||= new Set()).add(store.storeUid); }
   }
   if (session !== dash || !btn.isConnected) return;
@@ -4236,6 +4437,10 @@ function adminStoreListHtml() {
     if (status !== "approved") actions.push(
       `<button class="btn-soft" type="button" data-action="admin-review"
         data-id="${esc(store.storeUid)}" data-status="approved">Aprovar</button>`);
+    if (status === "approved" && store.boost?.pending) {
+      for (const op of ["approve","decline"]) actions.push(`<button class="btn-soft" type="button"
+        data-action="boost-review" data-id="${esc(store.storeUid)}" data-op="${op}">${op==="approve"?"Liberar":"Recusar"} anúncio</button>`);
+    }
     if (status === "approved") actions.push(store.paused
       ? `<button class="btn-soft" type="button" data-action="admin-pause"
           data-id="${esc(store.storeUid)}" data-paused="false">Reabrir loja</button>`
@@ -4247,6 +4452,7 @@ function adminStoreListHtml() {
     if (status !== "blocked") actions.push(
       `<button class="btn-danger" type="button" data-action="admin-review"
         data-id="${esc(store.storeUid)}" data-status="blocked">Bloquear</button>`);
+    actions.push(`<button class="btn-soft" type="button" data-weekly data-fee-store="${esc(store.storeUid)}">Taxa Express · R$ 1,00</button>`);
     actions.push(`<button class="btn-soft" type="button" data-action="admin-help" data-id="${esc(store.storeUid)}">Atendimento</button>`);
     actions.push(`<button class="btn-soft" type="button" data-action="admin-sales" data-id="${esc(store.storeUid)}">Vendas · 30 dias</button>`);
     actions.push(`<button class="btn-ghost" type="button" data-rv-admin-store="${esc(store.storeUid)}" data-rv-admin-name="${esc(store.name || "")}">Avaliações</button>`);
@@ -4327,6 +4533,11 @@ const DASH_RENDERERS = {
   promocoes: renderPromocoes, fidelidade: renderFidelidade,
   relatorios: renderRelatorios,
   divulgacao: renderDivulgacao,
+  mesas: () => {
+    if (dash.mode !== "real" || dash.adminOnly || dash.section !== "mesas") return;
+    const session = dash;
+    window.ShopTables.owner(dashPanel("mesas"),callShop,()=>session===dash && dash.section==="mesas" && dash.mode==="real");
+  },
   equipe: () => {
     if (dash.mode !== "real" || dash.adminOnly || dash.section !== "equipe") return;
     const session = dash;
@@ -4395,8 +4606,6 @@ function syncStoreHelp() {
 }
 
 function renderDashboard() {
-  // Painel ausente no HTML (versões desencontradas em publicação) nunca
-  // pode travar a loja em "Carregando…": limpar é opcional, renderizar não.
   if (dash.mode !== "real" || dash.adminOnly) dashPanel("mesas")?.replaceChildren();
   if (dash.mode !== "real" || dash.adminOnly) dashPanel("equipe")?.replaceChildren();
   if (dash.mode !== "real" || dash.adminOnly) dashPanel("financeiro")?.replaceChildren();
@@ -4434,6 +4643,7 @@ function renderDashboard() {
     dash.section = dash.adminOnly ? "aprovacoes" : "pedidos";
   }
   renderDashHeader(); renderDashAuth(); renderDashAlert(); renderDashExpressLink(); renderDashNav(); syncMerchantPreview(); renderDashboardStoreButton();
+  loadTrialNotice();
   DASH_SECTIONS.forEach(([name]) => {
     dashPanel(name).hidden = name !== dash.section || !visible.includes(name);
     if (visible.includes(name)) renderSection(name);
@@ -4445,6 +4655,8 @@ function renderDashboard() {
   }
 }
 function setDashSection(name) {
+  if (name === "pedidos" && dash.courierAccount?.state !== "loading" &&
+      Date.now() - (dash.courierAccount?.at || 0) > 30000) loadCourierAccount();
   if (name === "assinaturas") dash.adminFinance = null;
   if (dash.operation && name !== "pedidos") setOperation(false);
   dash.section = name;
@@ -4520,8 +4732,18 @@ async function loadAdminStores(more = false) {
 }
 
 let screenLease;
+document.addEventListener("change", event => {
+  if (event.target.id !== "orders-state") return;
+  dash.orderFilter = event.target.value;
+  dash.expandedOrders.clear();
+  renderSection("pedidos");
+  $("#orders-state")?.focus({preventScroll:true});
+});
 async function setOperation(active) {
+  if (!active && dash.operation && document.fullscreenElement) document.exitFullscreen().catch(()=>{});
   dash.operation = active;
+  if (active) $("#dash-auth").before($("#desk-inbox"));
+  else $("#view-lojista .dash-head-actions").prepend($("#desk-inbox"));
   $("#view-lojista").classList.toggle("operating",active);
   if (screenLease) await screenLease.release().catch(()=>{});
   screenLease = null;
@@ -4630,78 +4852,115 @@ function updateSoundAlert() {
  * própria loja (storeOrders/{uid}) ao abrir e ao atualizar manualmente
  * — sem polling novo. O pagamento continua no Entregas (Relatório →
  * Conta do motoboy por dia): lojista informa, motoboy confirma. */
+/* Aviso único do teste gratuito: o servidor calcula término e fase; o
+ * painel só mostra nos últimos sete dias (ou vencido), sem acumular. */
+async function loadTrialNotice() {
+  if (dash?.mode !== "real" || dash.adminOnly ||
+      ["loading","ready"].includes(dash.trialNoticeState)) return;
+  const owner = dash;
+  owner.trialNoticeState = "loading";
+  try {
+    const fb = initFirebase();
+    if (!fb?.callShop) throw new Error("indisponível");
+    const result = await fb.callShop("mySubscription", {});
+    if (dash !== owner) return;
+    owner.trialNotice = result?.current?.trial || null;
+    owner.trialNoticeState = "ready";
+  } catch {
+    if (dash !== owner) return;
+    owner.trialNoticeState = "error";
+  }
+  renderDashAlert();
+}
 async function loadCourierAccount() {
   if (dash?.mode !== "real" || dash.adminOnly || !dash.user?.uid) return;
   const owner = dash;
-  owner.courierAccount = { state: "loading" };
+  const request = {};
+  owner.accountRequest = request;
+  owner.courierAccount = {state:"loading"};
+  const paint = () => {
+    const slot = dashPanel("pedidos").querySelector("[data-account-slot]");
+    if (slot) slot.innerHTML = courierAccountHtml();
+  };
+  paint();
   try {
     const fb = initFirebase();
-    if (!fb?.db || !window.ExpressPayments) throw new Error("indisponível");
-    const snap = await fb.get(fb.ref(fb.db, "storeOrders/" + owner.user.uid));
-    if (dash !== owner) return;
-    const orders = Object.values(snap.val() || {});
-    owner.courierAccount = { state: "ready",
-      summary: OrderDesk.courierAccount(orders, window.ExpressPayments) };
+    const payments = window.ExpressPayments;
+    if (!fb?.db || !payments || !navigator.onLine) throw new Error("indisponível");
+    const [snap, prefs] = await Promise.all([
+      fb.get(fb.ref(fb.db, "storeOrders/" + owner.user.uid)),
+      fb.get(fb.ref(fb.db, "pushPreferences/" + owner.user.uid + "/alerts")).catch(() => null)
+    ]);
+    if (dash !== owner || owner.accountRequest !== request) return;
+    const orders = Object.values(snap.val() || {}).filter(Boolean);
+    const at = Date.now();
+    const groups = payments.accounts(orders,at)
+      .filter(g => g.totals.openCount || g.totals.reportedCount)
+      .map(({day,courierName,totals}) => ({day,courierName,totals}));
+    owner.courierAccount = {state:"ready", at, groups,
+      alerts:prefs ? prefs.val() !== false : null,
+      summary:OrderDesk.courierAccount(orders, payments, at)};
   } catch {
-    if (dash !== owner) return;
-    owner.courierAccount = { state: "error" };
+    if (dash !== owner || owner.accountRequest !== request) return;
+    owner.courierAccount = {state:"error"};
   }
-  if (dash.section === "pedidos") renderSection("pedidos");
-  renderDashAlert();
+  paint();
 }
 function courierAccountHtml() {
   if (dash.mode !== "real" || dash.adminOnly) return "";
   const link = "/entregas/#conta-motoboy";
   const account = dash.courierAccount;
+  const refresh = '<button type="button" class="btn-ghost" data-action="account-refresh">Atualizar conta</button>';
   if (!account || account.state === "loading") {
-    return `<div class="courier-account-card loading" role="status">
-      <strong>Entregas do motoboy</strong><span>Conferindo valores em aberto…</span></div>`;
+    return '<div class="balance loading" role="status">Conferindo a conta dos motoboys…</div>';
   }
-  if (account.state === "error") {
-    return `<div class="courier-account-card error" role="alert">
-      <div><strong>Entregas do motoboy</strong>
-      <span>Não foi possível conferir os valores agora.</span></div>
-      <a class="btn-soft" href="${link}">Ver conta do motoboy</a></div>`;
+  if (account.state === "error" || !navigator.onLine) {
+    return `<div class="balance" role="alert">Conta indisponível. Antes de pagar, confira os registros no Entregas.
+      <div class="balance-actions">${refresh}<a href="${link}">Abrir conta</a></div></div>`;
   }
   const s = account.summary;
+  const waiting = s.reportedCount > 0;
+  const open = s.openCount > 0;
+  const hours = dash.store?.hours;
+  const left = window.ExpressPayments.minutesToClose(hours);
+  const level = window.ExpressPayments.reminderLevel(hours);
+  const timing = left == null ? "Sem fechamento previsto neste turno"
+    : level && left <= 0 ? "Horário de fechamento atingido"
+    : level ? "Fechamento em " + left + " min" : "Fora da janela de lembretes";
+  const title = open ? "Motoboys · falta informar" : waiting ? "⏳ Pagamento informado — aguardando confirmação" : "Motoboys · conta em dia";
+  const status = open && (s.overdueCount || level) ? "urgent" : open ? "pending" : waiting ? "waiting" : "clear";
   const rides = n => n + (n === 1 ? " corrida" : " corridas");
-  if (!s.openCount && !s.reportedCount) {
-    return `<div class="courier-account-card ok">
-      <div><strong>✓ Entregas do motoboy em dia</strong>
-      <span>Nenhum valor em aberto para pagar.</span></div>
-      <a class="btn-ghost" href="${link}">Ver conta</a></div>`;
-  }
   /* Sem nada em aberto, o que resta é só confirmação do motoboy:
-   * o lojista já pagou/informou, então o card não pode pedir
-   * pagamento de novo (Fabio, 2026-12-31). */
-  if (!s.openCount) {
-    return `<div class="courier-account-card waiting" role="status">
-    <div class="courier-account-main">
-      <strong>⏳ Pagamento informado — aguardando confirmação</strong>
-      <span class="courier-account-total">${money(s.reported)} <small>· ${rides(s.reportedCount)} aguardando confirmação do motoboy</small></span>
-      <span class="courier-account-detail">Nenhum valor em aberto para pagar.</span>
-      <span class="courier-account-note">Você já informou o pagamento. Falta só o motoboy confirmar o recebimento no app.</span>
+   * o lojista já pagou/informou, então o card azul não pode pedir
+   * pagamento de novo (Fabio, 2026-12-31; PR #158). */
+  const stamp = new Date(account.at).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",timeZone:"America/Sao_Paulo"});
+  return `<section class="balance ${status}" aria-label="Conta dos motoboys">
+    <div class="balance-head"><strong>${title}</strong>
+      ${open ? `<b>${money(s.open)}</b>` : waiting ? `<b>${money(s.reported)}</b>` : ""}</div>
+    ${open ? `<p>${rides(s.openCount)} sem registro de pagamento${s.overdueCount ? " · " + money(s.overdue) + " de dias anteriores" : ""}${level ? " · " + timing : ""}</p>` : ""}
+    ${waiting ? `<p>${open ? money(s.reported) + " em " : ""}${rides(s.reportedCount)} aguardando confirmação do motoboy. ${open ? "O valor aguardando confirmação já foi informado." : "Nenhum valor em aberto para pagar. Você já informou o pagamento. Falta só o motoboy confirmar o recebimento no app."}</p>` : ""}
+    <div class="balance-actions">
+      ${open ? `<a class="balance-review" href="${link}">Conferir e informar</a>` : waiting ? `<a href="${link}">Ver conta</a>` : ""}
+      <button type="button" data-action="account-details" aria-expanded="${!!dash.accountOpen}" aria-controls="account-details">${dash.accountOpen ? "Recolher" : "Detalhes e avisos"} ${dash.accountOpen ? "−" : "+"}</button>
     </div>
-    <a class="btn-soft courier-account-action" href="${link}">Ver conta</a>
-  </div>`;
-  }
-  const urgent = s.overdueCount > 0;
-  return `<div class="courier-account-card ${urgent ? "overdue" : "open"}" role="alert">
-    <div class="courier-account-main">
-      <strong>${urgent ? "⚠️ Pagamento ao motoboy vencido" : "🏍️ Entregas em aberto para pagar"}</strong>
-      <span class="courier-account-total">${money(s.open)} <small>· ${rides(s.openCount)} em aberto</small></span>
-      <span class="courier-account-detail">
-        Hoje: ${rides(s.todayOpenCount)} · ${money(s.todayOpen)}
-        ${s.overdueCount ? ` · Dias anteriores: ${rides(s.overdueCount)} · ${money(s.overdue)}` : ""}
-        ${s.reportedCount ? ` · Aguardando confirmação do motoboy: ${rides(s.reportedCount)} · ${money(s.reported)}` : ""}
-      </span>
-      <span class="courier-account-note">${urgent
-        ? "Pague o valor em aberto agora, via Pix ou dinheiro, e informe no Entregas."
-        : "Pague todas as corridas em aberto hoje, via Pix ou dinheiro, e informe no Entregas."}${s.reportedCount
-        ? " O valor aguardando confirmação já foi informado." : ""}</span>
-    </div>
-    <a class="btn-primary courier-account-action" href="${link}">Ver e pagar</a>
-  </div>`;
+    <div id="account-details" ${dash.accountOpen ? "" : "hidden"}>
+      <p>Consulta às ${stamp} (Brasília). Apenas entregas concluídas. Confira antes de transferir.</p>
+      ${account.groups.map(g => `<div class="balance-line"><strong>${esc(g.courierName || "Motoboy")} · ${esc(g.day ? g.day.split("-").reverse().join("/") : "Sem data")}</strong>
+        ${g.totals.openCount ? `<span>Sem registro · ${rides(g.totals.openCount)} · ${money(g.totals.open)}</span>` : ""}
+        ${g.totals.reportedCount ? `<span>Informado · ${rides(g.totals.reportedCount)} · ${money(g.totals.reported)}</span>` : ""}</div>`).join("")}
+      <p>Se já pagou por Pix ou dinheiro, registre no Express Entregas. Só o motoboy confirma o recebimento. Abrir a conta não transfere dinheiro.</p>
+      <div class="balance-actions">${refresh}<a href="${link}">Ver conta no Entregas</a></div>
+      ${reminderGuide(hours,timing,account.alerts)}
+    </div></section>`;
+}
+function reminderGuide(hours,timing,alerts) {
+  const configured = Object.values(hours || {}).some(h => h?.open && h.close);
+  return `<div class="reminder-guide"><strong>Lembretes de pagamento</strong>
+    <p>${configured ? esc(timing) : "Defina o horário de fechamento para programar os avisos."}</p>
+    <p>O sistema verifica a cada 5 minutos se há entregas sem pagamento informado. As janelas começam 60, 30 e 15 minutos antes de fechar, no fechamento e depois, em intervalos de uma hora por até 6 horas. Horário de Brasília.</p>
+    <p>${alerts === false ? "Alertas operacionais desativados na conta." : alerts === null ? "Não foi possível consultar a preferência de alertas." : "O recebimento depende da permissão e do dispositivo cadastrado."} Após informar o pagamento, a corrida sai dos próximos lembretes.</p>
+    <div class="balance-actions"><button type="button" data-action="section" data-section="horarios">Editar horários</button>
+      <a href="/entregas/#push-test">Notificações e som</a></div></div>`;
 }
 function soundBannerHtml() {
   if (!soundEnabled()) return "";
@@ -4766,7 +5025,7 @@ function printOrder(order, format = "80mm") {
     ${Modo.orderPayment(order).storeFeeCostCents ? `<div class="row"><span>Custo estimado de processamento (loja)</span><span>${centsMoney(Modo.orderPayment(order).storeFeeCostCents)}</span></div>` : ""}
     ${Modo.orderPayment(order).method === "cash" && Modo.orderPayment(order).changeForCents ? `<div class="row"><span>Troco para / troco</span><span>${centsMoney(Modo.orderPayment(order).changeForCents)} / ${centsMoney(Modo.orderPayment(order).changeCents)}</span></div>` : ""}
     ${Modo.orderPayment(order).method !== "pix" && !Modo.paymentIsPaid(order) ? `<div class="row"><span>${Modo.orderPayment(order).collectBy === "courier" ? "Motoboy coleta do cliente" : "Receber do cliente"}</span><span>${centsMoney(order.totalCents)}</span></div>` : ""}
-    <div class="row grand"><span>${Modo.orderPayment(order).method === "pix" && Modo.orderPayment(order).automatic ? "Total no Pix" : `Total · ${esc(Modo.orderPayment(order).label)}`}</span><span>${centsMoney(order.totalCents)}</span></div>
+    <div class="row grand"><span>${Modo.orderPayment(order).method === "pix" ? "Total no Pix" : `Total · ${esc(Modo.orderPayment(order).label)}`}</span><span>${centsMoney(order.totalCents)}</span></div>
     ${order.notes ? `<hr><div><strong>Observação:</strong> ${esc(order.notes)}</div>` : ""}
     <hr><div class="center">Express Delivery · pagamento direto para a loja · entrega pela Express Entregas ou retirada no local</div>
     <script>window.onload = () => window.print();<\/script></body></html>`;
@@ -4784,7 +5043,7 @@ function orderSyncHtml() {
     return `<p class="desk-time">${reason}${last}. Confira a conexão e toque em Atualizar.</p>`;
   }
   return `<p class="orders-live-note"><span class="orders-live-dot" aria-hidden="true"></span>
-    Pedidos e status atualizam automaticamente a cada 15 segundos${last}.</p>`;
+    <span title="Pedidos e status atualizam automaticamente a cada 15 segundos">Atualização a cada 15 s${last}.</span></p>`;
 }
 
 function checkOrderSync() {
@@ -4829,6 +5088,14 @@ function startOrderPolling() {
     }
   });
   window.addEventListener("focus", tick);
+  const checkAccount = () => {
+    if (!document.hidden && dash?.section === "pedidos" && dash.courierAccount?.state !== "loading" &&
+        Date.now() - (dash.courierAccount?.at || 0) > 10000) loadCourierAccount();
+  };
+  window.addEventListener("pageshow", checkAccount);
+  window.addEventListener("online", checkAccount);
+  window.addEventListener("focus", checkAccount);
+  document.addEventListener("visibilitychange", checkAccount);
 }
 let refreshSequence = 0;
 async function refreshRealData(poll = false) {
@@ -4928,7 +5195,7 @@ async function handleOrderAction(action, orderId, btn) {
     let updated;
     try {
       updated = await callShop(action,
-        { orderId, ...(action === "rejectOrder" ? { reason } : {}), ...(action === "confirmPix" ? { receiptConfirmed: true } : {}) });
+        { orderId, ...(action === "rejectOrder" ? { reason } : {}) });
     } catch (error) {
       // Tarifa mudou desde o pedido: o lojista decide chamar mesmo assim.
       const feeChanged = !Modo.isPickupOrder(order) &&
@@ -4967,7 +5234,7 @@ function openProductDraft(product) {
     id: product.id, categoryId: product.categoryId, name: product.name,
     description: product.description || "",
     priceInput: Modo.centsToInput(product.priceCents),
-    photoUrl: product.photoUrl || "", available: product.available !== false,
+    primaryPhoto:product.primaryPhoto || "", gallery:product.gallery || [], photoUrl: product.photoUrl || "", available: product.available !== false,
     featured: product.featured === true, order: product.order || 0,
     optionGroups: structuredClone(product.optionGroups || []),
   } : {
@@ -4995,6 +5262,8 @@ async function saveProductFromForm(form) {
   const payload = {
     ...(dash.productDraft.id ? { id: dash.productDraft.id } : {}),
     categoryId, name, description: String(data.get("description") || "").trim(),
+    primaryPhoto:String(data.get("primaryPhoto") || ""),
+    gallery:data.getAll("gallery").map(v=>v.trim()).filter(Boolean),
     priceCents, photoUrl, available: data.get("available") === "on",
     featured: data.get("featured") === "on",
     order: Math.max(0, parseInt(data.get("order"), 10) || 0),
@@ -5188,6 +5457,20 @@ const dashActions = {
     toast(ok ? "Lista de aprovações atualizada." : "Não foi possível atualizar agora.");
   },
   "admin-filter": (btn) => { dash.adminFilter = btn.dataset.filter; renderSection("aprovacoes"); },
+  "boost-request": async () => {
+    const offer = dash.boostOffer;
+    if (!offer || !confirm(`Solicitar anúncio por ${money(offer.priceCents/100)} durante ${offer.days} dia(s)? O pagamento será combinado com a equipe.`)) return;
+    dash.boost = await callShop("manageBoost",{operation:"request",...offer});
+    renderSection("divulgacao");
+  },
+  "boost-review": async btn => {
+    const store = dash.adminStores.find(s=>s.storeUid===btn.dataset.id);
+    const {days,priceCents,requestedAt} = store.boost;
+    const operation = btn.dataset.op;
+    if (!confirm(`${store.name} · ${days} dia(s) · ${money(priceCents/100)}. ${operation==="approve"?"Pagamento conferido? Iniciar agora?":"Recusar anúncio?"}`)) return;
+    await callShop("manageBoost",{operation,storeUid:store.storeUid,requestedAt});
+    await loadAdminStores();
+  },
   "admin-pause": async (btn) => {
     const store = (dash.adminStores || []).find((s) => String(s.storeUid) === btn.dataset.id);
     const paused = btn.dataset.paused === "true";
@@ -5321,6 +5604,20 @@ const dashActions = {
     const ok = await refreshRealData();
     toast(ok ? "Pedidos atualizados." : "Não foi possível atualizar agora.");
   },
+  "account-refresh": () => loadCourierAccount(),
+  "account-jump": () => {
+    $("#merchant-links").close();
+    dash.accountOpen = true;
+    setDashSection("pedidos");
+    if (dash.courierAccount?.state !== "loading") loadCourierAccount();
+    dashPanel("pedidos").querySelector("[data-account-slot]")?.scrollIntoView({block:"center"});
+  },
+  "account-details": btn => {
+    dash.accountOpen = !dash.accountOpen;
+    const slot = btn.closest("[data-account-slot]");
+    slot.innerHTML = courierAccountHtml();
+    slot.querySelector("[data-action=account-details]")?.focus({preventScroll:true});
+  },
   "merchant-links": merchantLinks,
   "merchant-section": btn => {
     $("#merchant-links").close();
@@ -5333,6 +5630,12 @@ const dashActions = {
       ? dashPanel("aprovacoes")?.querySelector(".ops-report")
       : dashPanel("aprovacoes")?.querySelector("#admin-store-list");
     target?.scrollIntoView({ behavior: "smooth", block: "start" });
+  },
+  "desk-fullscreen": () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(),
+  "block-direct": async () => {
+    if (!confirm("Bloquear o Pix direto para novos pedidos até revisão de segurança?")) return;
+    await callShop("blockDirectPix",{});
+    await loadRealDashboard(initFirebase().auth.currentUser,true);
   },
   "desk-mode": () => setOperation(!dash.operation),
   "desk-alerts": () => { dash.inboxOpen = !dash.inboxOpen; renderInbox(); },
@@ -5446,6 +5749,16 @@ const dashActions = {
         toast(`${product.name} excluído.`);
       }
       dash.productDraft = null;
+      renderSection("catalogo");
+    } catch (error) { dashError(error); }
+  },
+  "reactivate-archived": async () => {
+    if (isDemoDash()) { demoToast("Reativação disponível na loja real."); return; }
+    try {
+      const r = await callShop("reactivateArchived", {});
+      toast(r.reactivated ? `${r.reactivated} produto(s) reativado(s).${r.remaining ? ` ${r.remaining} continua(m) arquivado(s) pelo limite do plano.` : ""}`
+        : "Nenhum arquivado reativado: sem vaga no limite do plano.");
+      applyMyStore(await callShop("myStore", {}));
       renderSection("catalogo");
     } catch (error) { dashError(error); }
   },
@@ -5680,7 +5993,7 @@ const dashForms = {
     await dashSaveStore({
       name, slug, category: String(data.get("category") || "").trim(),
       description: String(data.get("description") || "").trim(),
-      logoUrl, coverUrl,
+      logoUrl, coverUrl, accent:String(data.get("accent")||""),spotlight:dash.highlights?.rotate === false ? undefined : data.has("spotlight"),
       pickupAddress: String(data.get("pickupAddress") || "").trim(),
       whatsapp, phone: String(data.get("phone") || "").replace(/\D/g, ""),
     }, "Loja salva.");
@@ -5784,13 +6097,31 @@ const dashForms = {
       fields.forEach(field => { field.disabled = false; });
     }
   },
-  "manual-pix-key": async (form) => {
-    if (isDemoDash()) return;
-    const data = new FormData(form);
-    await callShop("savePix", { key: String(data.get("key") || ""), receiverName: String(data.get("receiverName") || ""), city: String(data.get("city") || ""), confirmManualKey: data.get("confirmManualKey") === "on" });
-    applyMyStore(await callShop("myStore", {}));
-    toast("Chave Pix confirmada. Escolha Manual em Formas e taxas para disponibilizá-la.");
-    renderDashboard();
+  "direct-start": async form => {
+    const values = Object.fromEntries(new FormData(form));
+    const {password,...input} = values;
+    form.elements.password.value = "";
+    input.disable = input.operation === "disable";
+    if (!input.disable && (!input.key || input.key !== input.repeatKey)) return toast("Confira as duas chaves.");
+    if (!confirm(input.disable ? "Desativar o Pix direto e voltar às opções configuradas?" :
+      "Confira os dados do Pix direto\n"+input.receiverName+" · "+input.city+"\n"+input.key+"\nEnviar código?")) return;
+    const fb = initFirebase();
+    const owner = fb.auth.currentUser;
+    const login = await fb.signInWithEmailAndPassword(fb.auth,owner.email,password);
+    if (login.user.uid !== owner.uid) throw new Error("Conta alterada.");
+    const {id} = await callShop("startDirectPix",input);
+    const panel = dashPanel("pix");
+    const next = panel.querySelector('[data-form="direct-confirm"]');
+    next.dataset.id = id;
+    next.hidden = false;
+    form.reset();
+    form.closest("details").open = false;
+    next.elements.code.focus();
+  },
+  "direct-confirm": async form => {
+    await callShop("confirmDirectPix",{id:form.dataset.id,code:form.elements.code.value});
+    toast("Alteração confirmada.");
+    await loadRealDashboard(initFirebase().auth.currentUser,true);
   },
   "payment-config": async (form) => {
     const data = new FormData(form);
@@ -5798,7 +6129,6 @@ const dashForms = {
     for (const method of Modo.PAYMENT_METHOD_IDS) {
       rows[method] = {
         enabled: data.get(`${method}-enabled`) === "on",
-        mode: data.get(`${method}-mode`),
         percent: data.get(`${method}-percent`),
         fixed: data.get(`${method}-fixed`),
         feePayer: data.get(`${method}-feePayer`),
@@ -5810,8 +6140,7 @@ const dashForms = {
     }
     const { input, error } = Modo.buildPaymentConfigInput(rows);
     if (error) { toast(error); return; }
-    if (input.pix.enabled && input.pix.mode === "manual" && !dash.pix?.configured && !isDemoDash()) { toast("Confirme e salve a chave da loja antes de ativar Pix manual."); return; }
-    if (!dash.mercadoPago?.connected && !input.cash.enabled && !(input.pix.enabled && input.pix.mode === "manual") && !isDemoDash()) {
+    if (!dash.mercadoPago?.connected && !input.cash.enabled && !isDemoDash()) {
       toast("Configuração salva. Ative Dinheiro ou conecte o Mercado Pago para receber pedidos.");
     }
     if (input.credit.enabled && dash.mercadoPago?.connected &&
@@ -6000,6 +6329,11 @@ function bindDashboard() {
     pickupNote(form, dirty ? "Alterações ainda não salvas." : "");
   });
   root.addEventListener("click", (event) => {
+    const card = event.target.closest(".desk-main:not([inert])");
+    if (card && !event.target.closest("button,a,input,label,select") && !window.getSelection()?.toString()) {
+      card.querySelector('[data-action="order-toggle"]').click();
+      return;
+    }
     const btn = event.target.closest("[data-action]");
     if (!btn || btn.disabled) return;
     const handler = dashActions[btn.dataset.action];
@@ -6207,7 +6541,7 @@ function setHeroCover(coverUrl) {
   }
 }
 function renderCustomerHero({ name, sub, badge, badgeClosed, logoUrl = "",
-    coverUrl = "", factsHtml, infoHtml, howNote }) {
+    accent = "", coverUrl = "", factsHtml, infoHtml, howNote }) {
   $("#store-name").textContent = name;
   $("#store-sub").textContent = sub;
   const badgeEl = $("#store-status");
@@ -6219,6 +6553,7 @@ function renderCustomerHero({ name, sub, badge, badgeClosed, logoUrl = "",
   } else {
     logo.textContent = String(name || "LO").slice(0, 2).toUpperCase();
   }
+  paintCatalog(accent);
   setHeroCover(coverUrl);
   if (factsHtml) $("#store-facts").innerHTML = factsHtml;
   if (infoHtml !== undefined) setStoreInfo(infoHtml);
@@ -6304,7 +6639,7 @@ function syncCustomerPreview() {
         featured: p.featured === true,
         cat: catName.get(String(p.categoryId)) || "Cardápio",
         name: p.name, desc: p.description || "", price: p.priceCents / 100,
-        available: p.available !== false, photoUrl: (Modo.isHttpsUrl(p.photoUrl) || /^data:image\//.test(p.photoUrl || "")) ? p.photoUrl : "",
+        gallery:p.gallery || [], available: p.available !== false, photoUrl: (Modo.isHttpsUrl(p.photoUrl) || /^data:image\//.test(p.photoUrl || "")) ? p.photoUrl : "",
         hue: [...p.name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 360,
         initials: p.name.slice(0, 2).toUpperCase(),
         optionGroups: (p.optionGroups || []).map((g) => ({
@@ -6322,7 +6657,7 @@ function syncCustomerPreview() {
         "Marmitas e lanches · Centro, Aracruz · loja de exemplo",
       badge: storeOpen ? "Aberta agora" : storeStatusInfo().label,
       badgeClosed: !storeOpen,
-      logoUrl: dash.store.logoUrl, coverUrl: dash.store.coverUrl,
+      accent:dash.store.accent, logoUrl: dash.store.logoUrl, coverUrl: dash.store.coverUrl,
       factsHtml: demoFactsHtml(),
       infoHtml: storeInfoHtml({ store: dash.store, note: "* Taxas vigentes da Express em Aracruz, buscadas do servidor. A loja, os produtos e as formas de pagamento são de exemplo; o valor final aparece antes de fechar, conforme a região e a forma escolhida." }),
       howNote: "Você compra direto da loja. A Express cuida da entrega. Participação gratuita durante a fase de testes em Aracruz.",
@@ -6353,7 +6688,7 @@ function syncCustomerPreview() {
         sub: store.description || "Peça direto da loja, com entrega Express.",
         badge: Modo.acceptingLabel(store),
         badgeClosed: !store.acceptingOrders,
-        logoUrl: store.logoUrl, coverUrl: store.coverUrl,
+        accent:store.accent, logoUrl: store.logoUrl, coverUrl: store.coverUrl,
         factsHtml,
         infoHtml: storeInfoHtml({ areas: store.areas, hours: store.hours, store,
           note: "Prévia do lojista: é assim que o cliente vê a sua loja no link público." }),
@@ -6647,6 +6982,7 @@ async function loadRealDashboard(user, force = false) {
     startOrderPolling();
     renderDashboard();
     loadCourierAccount();
+    loadTrialNotice();
     if (dash.isAdmin) await loadAdminStores();
   } catch (error) {
     if (dash !== session) return;
@@ -6820,6 +7156,7 @@ function initDashboard() {
     if (!shopAuthChecked && !shopDemoChosen) showShopLogin();
   }, 8000);
   fb.authReady.then(() => fb.onAuthStateChanged(fb.auth, (user) => {
+    window.ExpressWeekly?.close();
     shopAuthChecked = true;
     const gate = Modo.loginGate({ user, demoChosen: shopDemoChosen });
     if (gate === "dashboard") {
@@ -7193,6 +7530,7 @@ $("#track-advance").addEventListener("click", () => {
 /* ---------- Loja real (Function `shop`) ---------- */
 const Modo = window.LojaModo;
 let callShop = null;
+window.ExpressWeekly?.connect(input=>callShop("weeklyFees",input));
 /* Ponte do chat da loja (chat-loja-ui.js): só loja real aprovada tem
  * chat; a demonstração nunca expõe catálogo/Pix de exemplo para ele. */
 window.ExpressLojaChatBridge = {
@@ -7261,10 +7599,102 @@ function initShopCallable() {
   return initFirebase()?.callShop || null;
 }
 
+function shopActions(store) {
+  const key = "express-delivery-favoritas";
+  const favorite = $("#shop-favorite");
+  const list = () => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) || "[]");
+      return Array.isArray(saved) ? saved : [];
+    } catch { return []; }
+  };
+  const mark = active => {
+    favorite.setAttribute("aria-pressed", String(active));
+    favorite.setAttribute("aria-label", active ? "Remover dos favoritos" : "Favoritar loja");
+  };
+  $("#shop-actions").hidden = !store.slug;
+  mark(list().includes(store.slug));
+  favorite.onclick = () => {
+    const saved = list();
+    const remove = saved.includes(store.slug);
+    const next = remove ? saved.filter(s => s !== store.slug) : [store.slug, ...saved].slice(0,30);
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+      mark(!remove);
+      toast(remove ? "Loja removida dos favoritos" : "Loja salva nos favoritos deste aparelho");
+    } catch { toast("Não foi possível salvar neste aparelho."); }
+  };
+  $("#shop-share").onclick = async () => {
+    const url = "https://www.expressentregas.com.br/loja/?loja=" + encodeURIComponent(store.slug);
+    try {
+      if (navigator.share) await navigator.share({title:store.name, url});
+      else {
+        await navigator.clipboard.writeText(url);
+        toast("Link da loja copiado");
+      }
+    } catch (error) {
+      if (error.name !== "AbortError") window.prompt("Copie o link da loja", url);
+    }
+  };
+}
+
+function itemIcon(p) {
+  const type = String(p.cat || "") + " " + p.name;
+  const path = /tela|placa|celular|iphone|bateria/i.test(type)
+    ? "M7 2h10v20H7z M10 5h4 M11 19h2"
+    : /sorvete|açaí|picolé/i.test(type)
+      ? "M5 10h14l-7 12z M6 10a6 6 0 0 1 12 0"
+      : /pizza|lanche|hambúrguer|burger/i.test(type)
+        ? "M3 10a9 7 0 0 1 18 0z M3 14h18 M4 17h16v3H4z"
+        : "M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10";
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" class="item-icon"><path d="${path}"/></svg>`;
+}
+
+function suggestProducts(items) {
+  const box = $("#cart-suggestions");
+  const candidates = storeOpen && items.length && mode === "real"
+    ? products.filter(p => p.available && !hasOptions(p) && !items.some(i => i.p === p))
+    : [];
+  const related = p => items.some(i => i.p.cat === p.cat);
+  const picks = candidates.sort((a,b) => Number(related(b))-Number(related(a))).slice(0,2);
+  box.hidden = !picks.length;
+  box.querySelector("div").innerHTML = picks.map(p =>
+    `<button type="button" data-extra="${esc(p.id)}"><span>${esc(p.name)}</span>${productPriceHtml(p)}<b aria-hidden="true">+</b></button>`).join("");
+}
+
+$("#cart-suggestions").addEventListener("click", e => {
+  const extra = e.target.closest("[data-extra]");
+  if (!extra) return;
+  const p = productById(extra.dataset.extra);
+  if (storeOpen && p?.available && !hasOptions(p)) changeQty(p.id, 1);
+});
+
+const shopDialog = $("#shop-dialog");
+$("#store-info summary").addEventListener("click", event => {
+  if (!shopDialog.showModal) return;
+  event.preventDefault();
+  shopDialog.append($("#store-info-body"));
+  shopDialog.showModal();
+});
+shopDialog.addEventListener("close", () => $("#store-info").append($("#store-info-body")));
+shopDialog.addEventListener("click", e => {
+  if (e.target === shopDialog && e.clientY < shopDialog.getBoundingClientRect().top) shopDialog.close();
+});
+$("#needs-change").addEventListener("change", event => {
+  const field = $("#change-for");
+  $("#change-input").hidden = !event.target.checked;
+  if (event.target.checked) field.focus();
+  else {
+    field.value = "";
+    field.dispatchEvent(new Event("input", {bubbles:true}));
+  }
+});
+
 function applyRealStore(store) {
   previewIdentity = `public:${store.slug || ""}`;
   mode = "real";
   realStore = store;
+  shopActions(store);
   storeOpen = store.acceptingOrders === true;
   products = Modo.mapCatalog(store);
   cart = [];
@@ -7282,6 +7712,7 @@ function applyRealStore(store) {
   badge.textContent = Modo.acceptingLabel(store);
   badge.classList.toggle("closed", !storeOpen);
   $("#store-sub").textContent = store.description || "Peça direto da loja, com entrega Express.";
+  paintCatalog(store.accent);
   setHeroCover(store.coverUrl);
   const logo = $("#store-logo");
   if (/^https:\/\//.test(store.logoUrl || "")) {
@@ -7424,6 +7855,10 @@ async function loadRealStore(slug) {
     const store = await callShop("getStorefront", { slug });
     if (!store?.name) throw Object.assign(new Error("vazia"), { code: "functions/not-found" });
     applyRealStore(store);
+    if (location.hash === "#resume-bag" && !$("#resume-bag").hidden) {
+      $("#bag-title").focus();
+      $("#resume-bag").scrollIntoView({block:"center"});
+    }
     loadSavedCustomer(store.slug).catch(() => {});
     // Visita agregada por origem (hash no servidor, sem dado pessoal).
     let visitorId = "";
@@ -7458,6 +7893,7 @@ function newRequestId() {
 }
 
 async function createRealOrder(formEl) {
+  if ($("#checkout-submit").dataset.sending) return;
   const data = new FormData(formEl);
   const form = {
     nome: String(data.get("nome") || ""), telefone: String(data.get("telefone") || ""),
@@ -7500,12 +7936,7 @@ async function createRealOrder(formEl) {
     }
     sansId.expectedTotalCents = totals.totalCents;
   }
-  const chosenProvider = selectedPaymentMethod().provider ?? null;
-  const quotedPayment = lastQuote?.quote?.payment;
-  if (quotedPayment && (quotedPayment.provider ?? null) !== chosenProvider) {
-    toast("A forma de pagamento mudou. Atualize a página e confira o modo do Pix antes de pagar."); return;
-  }
-  sansId.expectedPaymentProvider = chosenProvider;
+  if (form.paymentMethod === "pix") sansId.pixVersion = checkoutMethods().find(m=>m.method==="pix")?.version || "";
   lastRequest = Modo.requestIdFor(sansId, lastRequest, newRequestId);
   const input = { ...sansId, requestId: lastRequest.requestId,
     expressToken: storedToken(EXPRESS_TOKEN_KEY),
@@ -7517,7 +7948,7 @@ async function createRealOrder(formEl) {
   try {
     const order = await callShop("createOrder", input);
     const isPix = (order?.payment?.method || form.paymentMethod) === "pix";
-    const isCard = (order?.payment?.method || form.paymentMethod) === "credit";
+    const isCard = ["credit","debito"].includes(order?.payment?.method || form.paymentMethod);
     if (!order?.code || (isPix && !order?.pix?.brCode) ||
         (isCard && !order?.card?.publicKey)) {
       toast(order?.message || "O pedido não pôde ser criado agora. Nada foi cobrado.");
@@ -7557,17 +7988,31 @@ async function createRealOrder(formEl) {
     }
     $("#pix-receiver").textContent = order.pix.receiverName || realStore.name;
     $("#pix-intro").firstChild.textContent = "Pague direto para ";
-    $("#qr-demo").hidden = true; // sem lib de QR no projeto: copia-e-cola, sem CDN
-    $("#pix-copy-label").textContent = order.pix.provider === "manual" ? "Pix copia-e-cola manual da loja" : "Pix copia-e-cola da loja";
+    $("#qr-demo").hidden = true;
+    $("#pix-copy-label").textContent = "Pix copia-e-cola da loja";
     $("#pix-code").value = order.pix.brCode;
     $("#pix-amount").textContent = money((order.pix.amountCents ?? order.totalCents) / 100);
     realPixProvider = order.pix.provider || "mercadopago";
     trackOrderView = order;
-    $("#paid-btn").textContent = realPixProvider === "manual" ? "Já paguei · avisar a loja" : "Já paguei · verificar";
-    $("#pix-fine").textContent =
-      `Pedido ${order.code}. Abra o app do seu banco, escolha Pix copia-e-cola, confira o recebedor (${order.pix.receiverName || realStore.name}) e o valor antes de confirmar. Quem recebe é a loja, não a Express. ` +
-      (realPixProvider === "manual" ? "Após pagar, avise a loja e aguarde a conferência do crédito no banco. O aviso não confirma o pagamento e não libera o preparo. " : "Depois de pagar, não precisa avisar nem enviar comprovante: a confirmação é automática com a página aberta. ") +
-      "Se fechar a página, acompanhe depois com o código do pedido e seu telefone.";
+    const direct = realPixProvider === "manual";
+    $("#paid-btn").textContent = direct ? "Já paguei · avisar loja" : "Já paguei · verificar";
+    $("#pix-local-qr")?.remove();
+    if (window.qrcode) {
+      try {
+        const qr = window.qrcode(0,"M");
+        qr.addData(order.pix.brCode);
+        qr.make();
+        const image = new Image();
+        image.id = "pix-local-qr";
+        image.src = qr.createDataURL(5,20);
+        image.alt = "QR Code Pix deste pedido";
+        image.style.cssText = "display:block;width:min(100%,260px);margin:auto";
+        $("#qr-demo").after(image);
+      } catch { /* O código copia e cola continua disponível. */ }
+    }
+    $("#pix-fine").textContent = direct ?
+      `Confira o beneficiário ${order.pix.receiverName} e o valor no seu banco. Após pagar, avise a loja e aguarde a conferência. Não pague novamente.` :
+      `Pedido ${order.code}. Abra o app do seu banco, escolha Pix copia-e-cola, confira o recebedor (${order.pix.receiverName || realStore.name}) e o valor antes de confirmar. Quem recebe é a loja, não a Express. Depois de pagar, não precisa avisar nem enviar comprovante: a confirmação é automática e esta tela mostra "Pagamento confirmado" em segundos, com a página aberta. Se fechar a página, acompanhe depois com o código do pedido e seu telefone.`;
     openSheet("pix");
     // Já verifica aguardando o Pix (5 s com a página visível): quando
     // o webhook confirmar no servidor, a tela troca sozinha para o
@@ -7720,7 +8165,7 @@ function showRealTrack(order) {
   renderTimeline();
   const payCardBtn = $("#track-pay-card");
   if (payCardBtn) {
-    const canPayCard = order.payment?.method === "credit" &&
+    const canPayCard = ["credit","debito"].includes(order.payment?.method) &&
       ["awaiting_payment", "awaiting_confirmation"].includes(order.status) &&
       order.card?.publicKey;
     payCardBtn.hidden = !canPayCard;
@@ -7814,7 +8259,7 @@ async function refreshRealStatus({ background = false } = {}) {
       return;
     }
     if (!$("#step-card").hidden && awaitingPaymentOrder(order) &&
-        order.payment?.method === "credit") {
+        ["credit","debito"].includes(order.payment?.method)) {
       trackOrderView = order;
       const status = $("#card-status");
       if (status && order.status === "awaiting_confirmation") {
@@ -7858,7 +8303,7 @@ async function reportRealPaid() {
     if (order.pix?.provider) realPixProvider = order.pix.provider;
     toast(order.pixStatus === "confirmed"
       ? "Pagamento confirmado ✓ Seu pedido foi aceito pela loja."
-      : realPixProvider === "manual" ? "Pagamento informado. Aguarde a conferência da loja antes do preparo." : "A confirmação é automática e aparece aqui em segundos.");
+      : realPixProvider === "manual" ? "Loja avisada. Aguarde a conferência." : "A confirmação é automática e aparece aqui em segundos.");
     showRealTrack(order);
   } catch (error) {
     console.warn("reportPaid falhou.", error?.code || error);
@@ -7886,4 +8331,11 @@ else if (lojaParam) {
 
 window.DeliverySession.watch(()=>{
   if (mode==="real" && !document.body.classList.contains("dash-open")) location.reload();
+});
+
+window.ShopAssistant?.install({
+  review:async(kind,operationId)=>isDemoDash() ? {allowed:true,quota:null} :
+    callShop("useAssistant",{kind,operationId}),
+  stats:()=>dash.stats,
+  products:()=>dash.products || [],
 });

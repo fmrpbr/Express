@@ -1,4 +1,5 @@
 # Express Delivery 3.2 — Primeira etapa de estabilidade
+> Histórico da preparação original. Para a versão v2 já publicada, siga DELIVERY-32-CONSOLIDACAO.md.
 
 Base local bbc5365 e referência de retorno backup/pre-32-bbc5365. A branch main consultada em 6915bc8 e a árvore desta entrega divergem. Os arquivos públicos também têm diferenças funcionais, inclusive conta, SMS e endereços. Não publique a árvore da branch inteira nem substitua os arquivos de conta. Aplique o incremento de Hosting apenas sobre o artefato completo correspondente ao site ativo. O patch Git serve para revisão e integração no repositório, não para aplicação direta sobre a produção.
 
