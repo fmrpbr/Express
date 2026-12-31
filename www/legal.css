@@ -34,8 +34,12 @@
 .legal-reader h2 { font-size: 1rem; padding-top: .65rem; }
 .legal-tabs { display: flex; flex-wrap: wrap; gap: .45rem; }
 .legal-tabs [aria-pressed=true] { background: #e6efe8; color: #165443; }
-.legal-check { display: flex; align-items: flex-start; gap: .55rem; }
-.legal-check input { flex: none; margin-top: .28em; }
+.legal-check { display: flex; align-items: flex-start; gap: .55rem; grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
+.legal-check[hidden] { display: none; }
+/* O formulário de login estica todo input (width:100%); o checkbox do aceite
+   precisa de tamanho fixo para não virar um bloco gigante e empurrar o texto. */
+.legal-check input[type="checkbox"],
+#login-screen .login-form .legal-check input[type="checkbox"] { flex: 0 0 20px; width: 20px; height: 20px; min-height: 0; margin: .15em 0 0; padding: 0; accent-color: #c8102e; }
 #registration-review { max-width: min(32rem, calc(100% - 1.5rem)); }
 #simulation-view { min-height: 100dvh; }
 #simulation-view[hidden] { display: none; }
