@@ -39,7 +39,11 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
     ${!c.trial && c.trialEnd ? "<span>Fim do teste em " + date(c.trialEnd) + "</span>" : ""}
     ${c.promoCents != null ? "<span>Oferta de " + brl(c.promoCents) + "/mês até " + date(c.promoEnd) + "</span>" : ""}
     ${c.regularCents !== undefined && c.regularCents !== c.cents ? "<span>Preço mensal após a oferta · " + brl(c.regularCents) + "</span>" : ""}
-    ${c.end ? "<span>Fim do período em " + date(c.end) + "</span>" : ""}</div>`;
+    ${c.end ? "<span>Fim do período em " + date(c.end) + "</span>" : ""}
+    ${c.monthly ? "<span>Mensalidade do mês: " + esc(c.monthly.status) +
+      (c.monthly.expected != null ? " · previsto " + brl(c.monthly.expected) : "") +
+      " · recebido " + brl(c.monthly.received) +
+      (c.monthly.balance ? " · saldo " + brl(c.monthly.balance) : "") + "</span>" : ""}</div>`;
   const notes = new Map([
     ["descriptions","IA local em português quando disponível. Nos demais aparelhos, sugestões por regras."],
     ["analysis","Usa indicadores da loja. IA local quando disponível ou sugestões por regras."],
@@ -411,6 +415,12 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
           ${field("received","Recebido (R$)",((r?.received || 0)/100).toFixed(2),999999.99,0.01)}
           ${field("tokens","Tokens de IA",r?.tokens || 0,1000000000)}
           ${save("Registrar conferência")}
+        </form>
+        <form data-task="adminConfirmMonthlyPayment">
+          <p>Confirmar pagamento da mensalidade (Pix ou manual). Cobrança automática desativada; a confirmação é administrativa e fica auditada.</p>
+          ${field("amount","Valor pago (R$)","0.00",999999.99,0.01)}
+          <label>Forma<select name="method"><option value="pix">Pix</option><option value="manual">Manual</option></select></label>
+          ${save("Confirmar pagamento")}
         </form></details>`;
     const f = slot.querySelector("[data-task=adminAssignSubscription]");
     const plan = f.elements.planId;
@@ -639,6 +649,11 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
       Object.assign(input,{uid, planId:f.elements.planId.value, founder:!!v.founder,
         discount:Number(v.discount || 0), exempt:!!v.exempt, days:Number(v.days || 0), duration:Number(v.duration || 0)});
       if (!confirm("Substituir a condição desta loja sem cobrar ou restringir o acesso?")) return;
+    } else if (action === "adminConfirmMonthlyPayment") {
+      Object.assign(input,{uid, amount:cents(v.amount), method:v.method,
+        due:+((data.stores.find(s=>s.uid===uid)?.record?.due) || 10),
+        decisionId:"pay-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,10)});
+      if (!confirm("Confirmar o recebimento desta mensalidade?")) return;
     } else Object.assign(input,{uid, received:cents(v.received), tokens:+v.tokens, due:+v.due, grace:+v.grace});
     busy = true;
     root.inert = true;

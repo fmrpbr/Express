@@ -4992,6 +4992,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "mySubscription":
       case "adminSubscriptions":
       case "adminSubscriptionRecord":
+      case "adminConfirmMonthlyPayment":
+      case "adminReverseMonthlyPayment":
       case "adminSavePlan":
       case "adminAssignSubscription":
       case "adminTrialCandidates":

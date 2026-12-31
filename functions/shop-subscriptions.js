@@ -102,7 +102,9 @@ function statement(record,period,today) {
     received>expected ? "Recebido acima da referência" : !expected ? "Sem valor previsto" :
     !balance ? "Valor conferido" : today<date ? "Previsto" : today===date ? "Vence hoje" :
     today<=until ? "Em carência" : "Em atraso na simulação";
-  return {period,date,received,expected,balance,grace,until,status,
+  const payments=Object.entries(record.payments||{}).map(([id,p])=>({id,amount:p.amount,
+    method:p.method,at:p.at,reversed:Boolean(p.reversedAt)})).sort((a,b)=>a.at-b.at);
+  return {period,date,received,expected,balance,grace,until,status,payments,
     attention:expected==null || received>expected || (balance>0 && today>until)};
 }
 function subscriptions({ read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock, ceiling, storeContract, effectiveContract, commercialPlans }) {
@@ -157,10 +159,11 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
           statement(await read(ROOT+"/records/"+m+"/"+uid),m,today)));
         return {billing:false,activation:commercialActivation(),history:history.filter(Boolean)};
       }
-      const [plans, contract, rawContract, storefront] = await Promise.all([
+      const [plans, contract, rawContract, storefront, monthlyRecord] = await Promise.all([
         read(ROOT + "/plans"),
         storeContract ? storeContract(uid) : read(ROOT + "/stores/" + uid),
-        read(ROOT + "/stores/" + uid), read("storefronts/" + uid)]);
+        read(ROOT + "/stores/" + uid), read("storefronts/" + uid),
+        read(ROOT + "/records/" + today.slice(0,7) + "/" + uid)]);
       const awaiting = contract?.commercialDemo && now >= contract.trialEnd;
       const commercialState = require("./shop-trial").commercialState({
         approvalStatus: storefront?.approvalStatus, contract: rawContract,
@@ -172,7 +175,8 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
       return { ...shared, plans: normalizePlans(plans), current: awaiting ? {name:"Escolha seu plano", cents:0, phase:"Aguardando escolha", trial, commercialState} :
         {...project(contract, now), planId:contract?.planId || null, trial, commercialState,
           canChange:Boolean(contract && !contract.commercialDemo && contract.plan &&
-            (!contract.end || now < contract.end))} };
+            (!contract.end || now < contract.end)),
+          monthly: statement(monthlyRecord, today.slice(0,7), today)} };
     }
     requireAdmin(auth);
     if (action === "adminTrialCandidates" || action === "adminTrialReviewDecision") {
@@ -311,6 +315,53 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
           state.grants[uid] = {features:[...new Set(features)], products, unlimited,
             staff, photos, featured, highlights: featured};
         } else delete state.grants[uid];
+      } else if (action === "adminConfirmMonthlyPayment" || action === "adminReverseMonthlyPayment") {
+        // 4.0.4: confirmação administrativa de mensalidade (Pix/manual),
+        // idempotente por decisionId, com estorno auditado. Cobrança segue
+        // desativada: nenhum débito, bloqueio ou envio externo acontece.
+        const decisionId = text(input.decisionId, 80, true);
+        fail(/^[A-Za-z0-9][A-Za-z0-9_-]{2,79}$/.test(decisionId), "Decisão inválida.");
+        state.records ||= {};
+        const month = state.records[period] ||= {};
+        const record = month[uid] ||= {due:0,tokens:0,received:0,grace:0,expected:null};
+        record.payments ||= {};
+        event.before = structuredClone(record);
+        event.uid = uid; event.period = period;
+        if (action === "adminConfirmMonthlyPayment") {
+          const amount = intIn(input.amount, 1, 99999999, "Valor do pagamento");
+          fail(["pix","manual"].includes(input.method), "Forma de pagamento inválida.");
+          const done = record.payments[decisionId];
+          if (done) {
+            fail(done.amount === amount && done.method === input.method,
+              "Decisão já usada com outros dados.");
+            event.label = shop.name + " · Pagamento já confirmado " + period;
+            event.duplicated = true;
+          } else {
+            if (!record.due) {
+              const due = intIn(input.due, 1, 31, "Dia de vencimento");
+              fail(new Date(period + "-" + String(due).padStart(2,"0") + "T12:00:00Z").getUTCDate() === due,
+                "Dia inexistente no mês escolhido.");
+              record.due = due;
+              record.expected = reference(state.stores?.[uid], period, due);
+            }
+            record.payments[decisionId] = {amount, method:input.method, at:now, by:auth.uid, reason};
+            record.received = (record.received || 0) + amount;
+            event.label = shop.name + " · Pagamento confirmado " + period;
+          }
+          event.payment = {decisionId, amount, method:input.method};
+        } else {
+          const payment = record.payments[decisionId];
+          fail(payment, "Pagamento não localizado neste mês.");
+          if (payment.reversedAt) {
+            event.label = shop.name + " · Estorno já registrado " + period;
+            event.duplicated = true;
+          } else {
+            payment.reversedAt = now; payment.reversedBy = auth.uid; payment.reverseReason = reason;
+            record.received = Math.max(0, (record.received || 0) - payment.amount);
+            event.label = shop.name + " · Pagamento estornado " + period;
+          }
+          event.payment = {decisionId, amount:payment.amount, method:payment.method, reversed:true};
+        }
       } else if (action === "adminSubscriptionRecord") {
         const received = intIn(input.received, 0, 99999999, "Valor recebido");
         const tokens = intIn(input.tokens, 0, 1000000000, "Tokens");
@@ -326,7 +377,8 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         const grace = intIn(input.grace ?? event.before?.grace ?? 0,0,30,"Carência");
         const expected = event.before?.due===due && event.before.expected!=null
           ? event.before.expected : reference(state.stores?.[uid],period,due);
-        month[uid] = { due, tokens, received, grace, expected };
+        month[uid] = { due, tokens, received, grace, expected,
+          ...(event.before?.payments ? {payments:event.before.payments} : {}) };
       } else if (action === "adminSavePlan") {
         const id = input.id ? key(input.id, "Plano") : "plano_" + (state.revision + 1);
         const plan = validatePlan(input.plan, state.plans[id], id);

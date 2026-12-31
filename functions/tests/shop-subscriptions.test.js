@@ -347,3 +347,29 @@ test("4.0.1 limites 500, destaques, legado sem featured e chaves desligadas", as
   await assert.rejects(call("adminPlanGrants",
     {...grants,revision:3,featured:501}),/Destaques/);
 });
+
+test("4.0.4 confirmação de mensalidade idempotente, parcial, estorno e visão do titular",async()=>{
+  const {data,call,assign}=setup();
+  await assign();
+  data.shopSubscriptions.stores.store1.start=now-40*day;
+  data.shopSubscriptions.stores.store1.trialEnd=now-40*day;
+  const pay={uid:"store1",period:"2026-01",amount:1000,method:"pix",due:8,
+    decisionId:"pay-1",reason:"Pix conferido"};
+  await assert.rejects(call("adminConfirmMonthlyPayment",{...pay,revision:1},owner),/administrador/);
+  await call("adminConfirmMonthlyPayment",{...pay,revision:1});
+  await call("adminConfirmMonthlyPayment",{...pay,revision:2});
+  let mine=await call("mySubscription",{},owner);
+  assert.equal(mine.current.monthly.received,1000);
+  assert.equal(mine.current.monthly.expected,2990);
+  assert.equal(mine.current.monthly.balance,1990);
+  assert.equal(mine.current.monthly.payments.length,1);
+  await call("adminConfirmMonthlyPayment",{...pay,amount:1990,decisionId:"pay-2",revision:3});
+  mine=await call("mySubscription",{},owner);
+  assert.equal(mine.current.monthly.status,"Valor conferido");
+  await call("adminReverseMonthlyPayment",{uid:"store1",period:"2026-01",decisionId:"pay-2",reason:"Estorno",revision:4});
+  await call("adminReverseMonthlyPayment",{uid:"store1",period:"2026-01",decisionId:"pay-2",reason:"Estorno",revision:5});
+  mine=await call("mySubscription",{},owner);
+  assert.equal(mine.current.monthly.received,1000);
+  assert.equal(mine.current.monthly.payments.find(p=>p.id==="pay-2").reversed,true);
+  assert.equal(mine.activation.billing,false);
+});
