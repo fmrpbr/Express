@@ -2218,3 +2218,51 @@ test("4.0.9 cota mensal de IA por plano, idempotente e sem IA paga", async () =>
   assert.equal(mine.current.ai.paidAI,false);
   assert.equal(mine.activation.paidAI,false);
 });
+
+test("4.0.10 permissões personalizadas por funcionário são do Premium e pausam no downgrade", async () => {
+  const {shop,data} = setup(null,{commercialPlans:true});
+  const {defaults} = require("../shop-subscriptions");
+  const owner = (action,input={}) => shop({uid:"loja1"},{action,input});
+  const staff = (action,input={}) => shop(
+    {uid:"u1",token:{email:"atendente@example.invalid"}},
+    {action,input:{slug:"loja-exemplo",...input}});
+  data.shopTeam = {loja1:{revision:0,members:{m1:{id:"m1",uid:"u1",
+    role:"attendant",status:"active",email:"atendente@example.invalid",
+    name:"Atendente",expires:NOW+1000}}}};
+  // Profissional: personalizar é Premium.
+  data.shopSubscriptions = {stores:{loja1:{planId:"profissional",plan:defaults.profissional}}};
+  await assert.rejects(owner("teamGrants",{id:"m1",grants:["stock"],revision:0}),
+    /permissões/);
+  // Premium: titular troca preparo/retirada por estoque.
+  data.shopSubscriptions.stores.loja1 = {planId:"premium",plan:defaults.premium};
+  await assert.rejects(owner("teamGrants",{id:"m1",grants:["financeiro"],revision:0}),
+    /Permissões inválidas/);
+  await owner("teamGrants",{id:"m1",grants:["stock","stock"],revision:0});
+  assert.deepEqual(data.shopTeam.loja1.members.m1.grants,["stock"]);
+  let list = await owner("teamList");
+  assert.deepEqual(list.members[0].grants,["stock"]);
+  assert.deepEqual(list.members[0].customGrants,["stock"]);
+  assert.equal(list.customRoles,true);
+  let desk = await staff("teamDesk");
+  assert.equal(desk.canPrepare,false);
+  assert.ok(Array.isArray(desk.stock));
+  assert.equal(desk.orders,undefined);
+  // Downgrade: personalização pausa (vale a função) sem apagar.
+  data.shopSubscriptions.stores.loja1 = {planId:"profissional",plan:defaults.profissional};
+  list = await owner("teamList");
+  assert.deepEqual(list.members[0].grants,["prepare","serve"]);
+  assert.deepEqual(list.members[0].customGrants,["stock"]);
+  assert.equal(list.customRoles,false);
+  desk = await staff("teamDesk");
+  assert.equal(desk.canPrepare,true);
+  assert.equal(desk.stock,undefined);
+  // Exceção do administrador reativa; trocar a função limpa a personalização.
+  data.shopSubscriptions.grants = {loja1:{features:["roles"]}};
+  desk = await staff("teamDesk");
+  assert.equal(desk.canPrepare,false);
+  await owner("teamRole",{id:"m1",role:"cashier",revision:1});
+  assert.equal(data.shopTeam.loja1.members.m1.grants,undefined);
+  desk = await staff("teamDesk");
+  assert.equal(desk.canPrepare,false);
+  assert.ok(Array.isArray(desk.orders));
+});

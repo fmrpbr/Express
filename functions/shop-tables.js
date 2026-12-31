@@ -8,8 +8,8 @@ const actions = {accept:["waiting","preparing","prepare"],reject:["waiting","rej
   ready:["preparing","ready","prepare"],serve:["ready","served","serve"]};
 const rights = {owner:["prepare","serve","cash","open"], manager:["prepare","serve","cash"],
   kitchen:["prepare"],attendant:["serve"],cashier:["cash","serve"]};
-function view(t,role) {
-  const grants = rights[role] || [];
+function view(t,role,grantsOverride) {
+  const grants = grantsOverride || rights[role] || [];
   const guest = role==="guest", money = guest || grants.includes("cash");
   const items = rows(t).filter(i=>role!=="kitchen" || ["waiting","preparing","ready"].includes(i.state))
     .sort((a,b)=>a.at-b.at).map(i=>({
@@ -24,10 +24,10 @@ function view(t,role) {
 }
 function createTables({read,transact,approvedStore,storefrontBySlug,slugFromInput,catalogView,normalizeRequestedItems,
   priceItemOptions,fail,clock,intIn,sha256,MAX_TOTAL_CENTS,commercialPlan}) {
-  async function list(uid,role) {
-    if (!rights[role]) return [];
+  async function list(uid,role,grantsOverride) {
+    if (!rights[role] && !grantsOverride?.length) return [];
     return Object.values(await read("catalogs/"+uid+"/tables")||{})
-      .filter(t=>t && (role==="owner" || !t.closed)).map(t=>view(t,role))
+      .filter(t=>t && (role==="owner" || !t.closed)).map(t=>view(t,role,grantsOverride))
       .filter(t=>role!=="kitchen" || t.items.length).sort((a,b)=>a.number-b.number);
   }
   async function handle(auth,input={},staff) {
@@ -39,7 +39,7 @@ function createTables({read,transact,approvedStore,storefrontBySlug,slugFromInpu
     fail(store?.approvalStatus==="approved" && store.slug,"Loja indisponível.");
     if (guest) await approvedStore({uid});
     const root="catalogs/"+uid;
-    const now=clock(),grants=rights[role]||[];
+    const now=clock(),grants=staff?.grants || rights[role]||[];
     if(step==="receipts"){
       fail(role==="owner","Sem acesso ao fechamento.","permission-denied");
       const date=input.date || day(now);
@@ -50,7 +50,7 @@ function createTables({read,transact,approvedStore,storefrontBySlug,slugFromInpu
       const receipts=Object.values(archived).map(t=>view(t,"guest")).sort((a,b)=>b.closed-a.closed);
       return {date,receipts,total:receipts.reduce((sum,t)=>sum+t.total,0)};
     }
-    if (step==="list") return {slug:store.slug,tables:await list(uid,role)};
+    if (step==="list") return {slug:store.slug,tables:await list(uid,role,staff?.grants)};
     const number=intIn(input.number,1,200,"Mesa"), path=root+"/tables/"+number;
 
     const verify=t=>fail(t && !t.closed && input.token===t.token && typeof t.token==="string",

@@ -4998,6 +4998,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "teamInvite":
       case "teamPrioritize":
       case "teamRole":
+      case "teamGrants":
       case "teamRevoke":
       case "teamAccept":
       case "teamDesk":
