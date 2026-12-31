@@ -1144,3 +1144,96 @@ test("Impulsionamento exige oferta, loja e aprovação única pelo administrador
   setNow(NOW+86400000);
   assert.equal(await active(),false);
 });
+
+function feeFixture(){
+  const ctx=setup(),admin={uid:"adm",token:{admin:true,auth_time:NOW/1000}},owner={uid:"loja1"};
+  const send=(auth,input)=>ctx.shop(auth,{action:"weeklyFees",input});
+  const manage=(operation,revision,extra)=>send(admin,{storeUid:"loja1",operation,revision,...extra});
+  const store=(operation,revision,extra)=>send(owner,{operation,revision,...extra});
+  const register=()=>manage("receiver",0,{pix:PIX_KEY,confirm:PIX_KEY,cnpj:"67731179000128"});
+  const init=async()=>{
+    await register();
+    const cfg=await manage("enable",0);
+    return store("accept",1,{version:cfg.version,weekday:4});
+  };
+  const ride={storeId:"loja1",status:"done",created:NOW+1,completed:NOW+100,courierId:"courier",fee:7};
+  return {...ctx,manage,store,send,owner,register,init,ride};
+}
+
+test("Taxa Express desligada por padrão, Pix protegido e controle administrativo isolado",async()=>{
+  const {store,manage,send,owner,register,data}=feeFixture();
+  assert.equal((await store("view")).enabled,false);
+  assert.equal(data.expressWeeklyFees,undefined);
+  await assert.rejects(store("enable",0),/administrador/);
+  await assert.rejects(send(owner,{storeUid:"loja2"}),/administrador/);
+  await assert.rejects(manage("enable",0),/Pix empresarial/);
+  await assert.rejects(send({uid:"adm",token:{admin:true}},{storeUid:"loja1",operation:"receiver"}),/novamente/);
+  await register();
+  await assert.rejects(register(),/Já existe/);
+  assert.equal((await manage("enable",0)).active,false);
+  assert.equal((await send({uid:"loja2"},{})).enabled,false);
+  await assert.rejects(store("accept",1,{weekday:9}),/termos/);
+  assert.equal((await store("view")).receiver,"");
+  await assert.rejects(manage("disable",0),/atualização/);
+  await manage("disable",1);
+  data.shopSubscriptions={stores:{loja1:{founder:true}}};
+  await assert.rejects(manage("enable",2),/isento/);
+});
+
+test("Taxa Express considera uma vez cada entrega elegível e exige baixa administrativa",async()=>{
+  const {store,manage,data,init,ride,setNow}=feeFixture();
+  await init();
+  data.storeOrders={loja1:{a:ride,b:{...ride,manualOrigin:"loja-propria",paymentMethod:"cash"},
+    c:{...ride,serviceType:"roundtrip"},old:{...ride,created:NOW-100},
+    x:{...ride,status:"cancelled"},other:{...ride,storeId:"loja2"},
+    collect:{...ride,fulfillment:"pickup"},parent:{...ride,status:"route_done"}}};
+  setNow(NOW+200);
+  const open=await store("view");
+  assert.equal(open.bills[0].cents,300);
+  assert.equal(open.bills[0].brCode,undefined);
+  assert.equal((await store("view")).revision,open.revision);
+  const {txid,cents}=open.bills[0], input={txid,cents};
+  await assert.rejects(store("report",open.revision,input),/aberta/);
+  setNow(Date.parse("2026-12-24T00:00:00-03:00"));
+  const due=await store("view");
+  assert.match(due.bills[0].brCode,/54043.00/);
+  await assert.rejects(store("report",due.revision,{...input,cents:1}),/alterada/);
+  const sent=await store("report",due.revision,input);
+  assert.equal(sent.bills[0].status,"reported");
+  assert.equal(sent.bills[0].brCode,undefined);
+  await assert.rejects(store("confirm",sent.revision,input),/administrador/);
+  const paid=await manage("confirm",sent.revision,{...input,reason:"teste-1234"});
+  assert.equal(paid.bills[0].status,"paid");
+  await assert.rejects(manage("confirm",sent.revision,input),/atualização/);
+  assert.deepEqual(data.storeOrders.loja1.a,ride);
+});
+
+test("Taxa Express preserva fatura após pausa, intervalo isento e próxima mudança de dia",async()=>{
+  const {init,ride,manage,store,data,setNow}=feeFixture();
+  const first=await init();
+  const changed=await store("weekday",first.revision,{weekday:1});
+  assert.equal(changed.next,"2026-12-24");
+  data.storeOrders={loja1:{a:ride}};
+  setNow(NOW+300);
+  const paused=await manage("disable",changed.revision);
+  data.storeOrders.loja1.b={...ride,created:NOW+400,completed:NOW+500};
+  setNow(NOW+600);
+  const enabled=await manage("enable",paused.revision);
+  assert.equal(enabled.active,false);
+  await store("accept",enabled.revision,{version:first.version,weekday:1});
+  data.storeOrders.loja1.c={...ride,created:NOW+700,completed:NOW+800};
+  setNow(NOW+900);
+  assert.deepEqual((await store("view")).bills.map(b=>[b.due,b.cents]),[["2026-12-28",100],["2026-12-24",100]]);
+});
+
+test("Pix consolidado só usa corridas abertas do mesmo titular e da própria loja",async()=>{
+  const {store,ride,data}=feeFixture();
+  const order={...ride,paymentPix:{holder:"Teste",key:PIX_KEY}};
+  data.storeOrders={loja1:{a:order,b:order}};
+  const pix=()=>store("courierPix",0,{ids:["a","b"],cents:1400});
+  assert.equal((await pix()).cents,1400);
+  for(const patch of [{paid:true},{paymentStatus:"reported"},{storeId:"loja2"},{courierId:"outro"},{fee:8}]){
+    data.storeOrders.loja1.b={...order,...patch};
+    await assert.rejects(pix());
+  }
+});

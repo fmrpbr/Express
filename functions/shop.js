@@ -4713,6 +4713,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "museStore": return getStorefront(input);
       case "quoteCart": return quoteCart(input);
       case "deliveryZones": return deliveryZones(input);
+      case "weeklyFees": return require("./shop-weekly-fees")({read,transact,approvedStore,requireAdmin,fail,key,clock,validPixKey},auth,input);
       case "manageBoost": return manageBoost(auth,input);
       case "marketplace": return marketplace(input);
       case "createOrder": return createOrder(input, context);
