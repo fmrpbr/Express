@@ -4431,6 +4431,7 @@ function adminStoreListHtml() {
     if (status !== "blocked") actions.push(
       `<button class="btn-danger" type="button" data-action="admin-review"
         data-id="${esc(store.storeUid)}" data-status="blocked">Bloquear</button>`);
+    actions.push(`<button class="btn-soft" type="button" data-weekly data-fee-store="${esc(store.storeUid)}">Taxa Express · R$ 1,00</button>`);
     actions.push(`<button class="btn-soft" type="button" data-action="admin-help" data-id="${esc(store.storeUid)}">Atendimento</button>`);
     actions.push(`<button class="btn-soft" type="button" data-action="admin-sales" data-id="${esc(store.storeUid)}">Vendas · 30 dias</button>`);
     actions.push(`<button class="btn-ghost" type="button" data-rv-admin-store="${esc(store.storeUid)}" data-rv-admin-name="${esc(store.name || "")}">Avaliações</button>`);
@@ -7098,6 +7099,7 @@ function initDashboard() {
     if (!shopAuthChecked && !shopDemoChosen) showShopLogin();
   }, 8000);
   fb.authReady.then(() => fb.onAuthStateChanged(fb.auth, (user) => {
+    window.ExpressWeekly?.close();
     shopAuthChecked = true;
     const gate = Modo.loginGate({ user, demoChosen: shopDemoChosen });
     if (gate === "dashboard") {
@@ -7471,6 +7473,7 @@ $("#track-advance").addEventListener("click", () => {
 /* ---------- Loja real (Function `shop`) ---------- */
 const Modo = window.LojaModo;
 let callShop = null;
+window.ExpressWeekly?.connect(input=>callShop("weeklyFees",input));
 /* Ponte do chat da loja (chat-loja-ui.js): só loja real aprovada tem
  * chat; a demonstração nunca expõe catálogo/Pix de exemplo para ele. */
 window.ExpressLojaChatBridge = {

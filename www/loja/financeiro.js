@@ -26,7 +26,10 @@ function commissionEstimate(gross, rate) {
 if (typeof module !== "undefined" && module.exports) module.exports = {financeReview,reviewAmount,commissionEstimate};
 else window.ShopFinance = function(panel,{active,call,esc,money,parse,toast}) {
   const root = document.createElement("div");
-  panel.replaceChildren(root);
+  const bar = document.createElement("div");
+  bar.className="wf-tools";
+  bar.innerHTML='<button type="button" class="btn-soft" data-weekly>Taxas Express · fechamento semanal</button><a href="/entregas/#conta-motoboy">Pagar motoboys</a>';
+  panel.replaceChildren(bar,root);
   let data, busy = false, monthly = false;
   const alive = () => root.isConnected && active();
   const types = {income:"Outra receita",expense:"Despesa",deposit:"Suprimento",withdrawal:"Sangria"};

@@ -207,6 +207,52 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   await expect(account).toContainText('conta em dia');
   await account.locator('[data-section=horarios]').click();
   await expect(dash.locator('.hours-guide')).toBeVisible();
+  await dash.locator('#dash-nav [data-action=merchant-links]').click();
+  await dash.fill('#merchant-search','financeiro');
+  await menu.locator('[data-section=financeiro]').click();
+  await dash.locator('[data-panel=financeiro] [data-weekly]').click();
+  await expect(dash.locator('.wf-info')).toContainText('Desativada');
+  for(const width of [320,360,390,430,768,1366]){
+    await dash.setViewportSize({width,height:850});
+    expect(await dash.locator('.wf-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  }
+  // Fechamento semanal limitado aos emuladores locais.
+  const adminEmail='admin-'+slug+'@example.test';
+  const manager=await app.auth().createUser({email:adminEmail,password});
+  await app.auth().setCustomUserClaims(manager.uid,{admin:true});
+  const post=async(url,body,headers={})=>{
+    const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)});
+    const json=await res.json();
+    if(!res.ok) throw Error(json.error.message);
+    return json;
+  };
+  const {idToken}=await post('http://'+process.env.FIREBASE_AUTH_EMULATOR_HOST+'/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo',{email:adminEmail,password,returnSecureToken:true});
+  const manage=async input=>(await post('http://127.0.0.1:5001/'+projectId+'/southamerica-east1/shop',
+    {data:{action:'weeklyFees',input:{storeUid:uid,...input}}},{Authorization:'Bearer '+idToken})).result;
+  const pix='financeiro@exemplo.invalid';
+  await manage({operation:'receiver',pix,confirm:pix,cnpj:'67731179000128'});
+  await manage({operation:'enable',revision:0});
+  await dash.setViewportSize({width:390,height:850});
+  await dash.locator('[data-wf=view]').click();
+  await dash.locator('#wf-day').selectOption('1');
+  await dash.locator('#wf-accept').check();
+  dash.once('dialog',dialog=>dialog.accept());
+  await dash.locator('[data-wf=accept]').click();
+  await expect(dash.locator('.wf-info')).toContainText('· Ativa');
+  await db.ref('expressWeeklyFees/'+uid+'/windows/w1/start').set(now-10*86400000);
+  await rides.child('weekly').set({storeId:uid,courierId:'qa',status:'done',created:now-9*86400000,completed:now-9*86400000+1000});
+  await dash.locator('[data-wf=view]').click();
+  await dash.locator('.wf-bill > summary').click();
+  await expect(dash.locator('.wf-qr svg')).toBeVisible();
+  dash.once('dialog',dialog=>dialog.accept());
+  await dash.locator('[data-wf=report]').click();
+  await expect(dash.locator('.wf-reported')).toBeVisible();
+  const state=await manage({});
+  expect(state.bills[0].cents).toBe(100);
+  await manage({operation:'confirm',revision:state.revision,txid:state.bills[0].txid,cents:100,reason:'QA-emulador'});
+  await dash.locator('[data-wf=view]').click();
+  await expect(dash.locator('.wf-paid')).toBeVisible();
+  await dash.locator('[data-wf=close]').click();
  }finally{
   await buyer?.close();
   await merchant?.close();
