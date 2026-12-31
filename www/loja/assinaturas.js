@@ -283,12 +283,20 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
           await call("choosePlan",{choiceId:offer.resume});
           return load();
         }
-        box.innerHTML = `<label>Plano<select>${offer.plans.map(p=>option(p.id,p.name+" · "+brl(p.cents)+"/mês")).join("")}</select></label>
+        const change = offer.mode === "change";
+        box.innerHTML = `${change ? `<p>Plano atual: <b>${esc(offer.current.name)}</b> · ${brl(offer.current.cents)}/mês em simulação. A troca passa a valer imediatamente após a confirmação, sem nova degustação e sem alterar a taxa semanal.</p>` : ""}
+          <label>${change ? "Novo plano" : "Plano"}<select>${offer.plans.map(p=>option(p.id,p.name+" · "+brl(p.cents)+"/mês")).join("")}</select></label>
           <div data-products></div>
+          ${(offer.notes || []).map(n=>`<p>${esc(n)}</p>`).join("")}
           <p>Após o teste, a taxa de R$ 1,00 por entrega depende da habilitação e do aceite semanal da loja. Esta escolha registra o plano em homologação.</p>
           <label><input type="checkbox" data-accept> Concordo com o plano, o preço mensal e a seleção de produtos.</label>
-          <button type="button" class="btn-primary" data-save-choice>Confirmar escolha</button>
+          <button type="button" class="btn-primary" data-save-choice>${change ? "Confirmar troca" : "Confirmar escolha"}</button>
+          <button type="button" class="btn-ghost" data-cancel-choice>Cancelar</button>
           <p role="status"></p>`;
+        box.querySelector("[data-cancel-choice]").onclick = () => {
+          box.replaceChildren();
+          button.disabled = false;
+        };
         const list = box.querySelector("[data-products]");
         const select = box.querySelector("select");
         const save = box.querySelector("[data-save-choice]");
@@ -304,7 +312,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
         function products() {
           const limit = current().limit;
           accept.checked = false;
-          list.innerHTML = `<p>Limite de ${limit} produtos ativos. Os arquivados ficam salvos no cardápio.</p><p>O plano exibe até ${current().photos} foto(s) por produto e permite ${current().staff} acesso(s), incluindo o titular. Fotos que ficarão guardadas: ${current().excessPhotos}. Funcionários com acesso suspenso: ${current().excessStaff}.</p>` +
+          list.innerHTML = `<p>${change ? esc(offer.current.name)+" → <b>"+esc(current().name)+"</b> · " : ""}${brl(current().cents)}/mês em simulação${current().listCents !== current().cents ? " (tabela "+brl(current().listCents)+")" : ""}.</p><p>Limite de ${limit} produtos ativos. Os arquivados ficam salvos no cardápio.</p><p>O plano exibe até ${current().photos} foto(s) por produto e permite ${current().staff} acesso(s), incluindo o titular. Fotos que ficarão guardadas: ${current().excessPhotos}. Funcionários com acesso suspenso: ${current().excessStaff}.</p>` +
             (offer.items.length > limit ? '<fieldset><legend>Selecione quais produtos manter ativos</legend><button type="button" class="btn-ghost" data-clear-selection>Limpar seleção</button>'+
               offer.items.map(p=>`<label><input type="checkbox" value="${esc(p.id)}" checked> ${esc(p.name)}</label>`).join("")+'</fieldset>' : "") +
             '<output aria-live="polite"></output>';
@@ -326,7 +334,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
           try {
             await call("choosePlan",{planId:plan.id,version:plan.version,activeIds:ids(),
               terms:offer.terms,accepted:accept.checked});
-            if (alive()) { toast("Plano registrado."); await load(); }
+            if (alive()) { toast(change ? "Plano alterado." : "Plano registrado."); await load(); }
           } catch (e) {
             box.querySelector("[role=status]").textContent = e.message || "Atualize e confira a escolha.";
             button.disabled = false;
@@ -361,7 +369,8 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
         <div id="sub-editor"></div></details>
       <details class="panel"><summary>Últimas alterações</summary>
         ${data.changes.map(e => `<p>${date(e.at)} · <b>${esc(e.label)}</b><br>${esc(e.reason)}</p>`).join("") || "<p>Nenhuma alteração.</p>"}</details>`
-        : summary(data.current) + (data.current.phase === "Aguardando escolha" ? '<button type="button" class="btn-primary" data-choose-plan>Escolher meu plano</button><section id="sub-choice"></section>' : "") + '<details id="sub-history"><summary>Histórico financeiro · 12 meses</summary><p>Simulação e registros manuais. Sem débito automático.</p><div role="status"></div></details>' + review}
+        : summary(data.current) + (data.current.phase === "Aguardando escolha" ? '<button type="button" class="btn-primary" data-choose-plan>Escolher meu plano</button><section id="sub-choice"></section>' :
+          data.current.canChange ? '<button type="button" class="btn-primary" data-choose-plan>Alterar plano</button><section id="sub-choice"></section>' : "") + '<details id="sub-history"><summary>Histórico financeiro · 12 meses</summary><p>Simulação e registros manuais. Sem débito automático.</p><div role="status"></div></details>' + review}
       <h3>Planos previstos</h3><p>Hoje cada loja pode cadastrar até ${data.ceiling} produtos com até cinco fotos por item. Os limites dos planos são simulados.</p>
       ${Object.keys(data.plans).length>1 ? `<details class="panel" id="sub-compare">
         <summary>Comparar dois planos</summary>

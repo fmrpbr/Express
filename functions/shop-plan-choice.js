@@ -1,7 +1,7 @@
 "use strict";
 
 const {createHash} = require("node:crypto");
-const {defaults} = require("./shop-subscriptions");
+const {defaults, project} = require("./shop-subscriptions");
 const hash = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const terms = "express-demo-v1";
 const planIds = ["inicial","profissional","premium"];
@@ -11,16 +11,22 @@ function activeItems(products = {}) {
     .map(([id,p]) => ({id,name:p.name})).sort((a,b) => a.id.localeCompare(b.id));
 }
 
-function offer(state,id,items,trialEnd,uid) {
+function offer(state,id,items,trialEnd,uid,contract,now) {
   const plan = (state?.plans || defaults)[id];
   if (!plan) return null;
   const grant = state?.grants?.[uid];
   const limit = grant?.unlimited || !plan.products ? 500 : Math.max(plan.products,grant?.products || 0);
   const photos = Math.min(5, Math.max(plan.photos || 1, grant?.photos || 0));
   const staff = Math.max(plan.staff || 1,grant?.staff || 0);
-  return {id,name:plan.name,cents:plan.cents,limit,photos,staff,
-    version:hash([terms,uid,trialEnd,id,plan,limit,photos,staff,items])};
+  // Preço simulado aplicável a esta loja: desconto, isenção, teste e
+  // oferta Fundador do contrato vigente continuam valendo após a troca.
+  const simulated = contract ? project({...contract,planId:id,plan},now) : null;
+  return {id,name:plan.name,cents:simulated ? simulated.cents : plan.cents,
+    listCents:plan.cents,limit,photos,staff,
+    version:hash([terms,uid,trialEnd,id,plan,limit,photos,staff,items,
+      contract ? hash(contract) : null,grant || null])};
 }
+const contractHash = contract => contract ? hash(contract) : null;
 
 module.exports = function planChoice({approvedStore,read,transact,clock,fail,enabled}) {
   return async function choose(auth, input, preview) {
@@ -32,18 +38,20 @@ module.exports = function planChoice({approvedStore,read,transact,clock,fail,ena
       read("shopSubscriptions/pendingChoices/"+uid), read("catalogs/"+uid+"/products"),
     ]);
     const now = clock();
-    const trialEnd = store?.commercialTrial?.trialEnd;
-    fail(store?.approvalStatus === "approved" && trialEnd && now >= trialEnd,
-      "A escolha abre ao término do período gratuito.","failed-precondition");
+    const trialEnd = existing?.trialEnd ?? store?.commercialTrial?.trialEnd;
+    const vigente = existing && existing.plan && (!existing.end || now < existing.end);
+    fail(store?.approvalStatus === "approved" &&
+      (vigente || (trialEnd && now >= trialEnd && !existing)),
+      existing ? "O contrato não está vigente para troca de plano." :
+        "A escolha abre ao término do período gratuito.","failed-precondition");
     const items = activeItems(products || {});
     const state = {plans,grants:{[uid]:grants}};
     const requestedId = input.choiceId || (typeof input.version === "string" &&
       Array.isArray(input.activeIds) && input.activeIds.length <= 500 &&
       input.activeIds.every(id=>typeof id === "string") &&
       hash([input.version,[...input.activeIds].sort()]));
-    if (existing) {
-      fail(!preview && existing.choiceId && existing.choiceId === requestedId,
-        "A loja já possui uma condição contratada.","failed-precondition");
+    if (existing && !preview && requestedId &&
+        (existing.choiceId === requestedId || existing.lastChangeId === requestedId)) {
       return {saved:true,planId:existing.planId};
     }
     let pending = reservation;
@@ -53,8 +61,19 @@ module.exports = function planChoice({approvedStore,read,transact,clock,fail,ena
       const staffCount = Object.values(members || {}).filter(m=>m.status === "active").length;
       const photoCounts = Object.values(products || {}).map(p=>
         new Set([p.photoUrl,...(p.gallery || [])].filter(Boolean)).size);
-      const offers = planIds.map(id=>offer(state,id,items,trialEnd,uid)).filter(Boolean);
-      return {items,terms,plans:offers.map(p=>({...p,
+      const offers = planIds.filter(id=>id !== existing?.planId)
+        .map(id=>offer(state,id,items,trialEnd,uid,existing,now)).filter(Boolean);
+      const notes = [];
+      if (existing?.founder) notes.push("Condição Fundador preservada: o preço de oferta vale no Premium até o vencimento já contratado; ao voltar ao Premium dentro do prazo, ele volta a valer.");
+      if (existing?.exempt) notes.push("Isenção preservada na troca.");
+      if (existing?.discount) notes.push("Desconto de "+existing.discount+"% preservado na troca.");
+      if (existing && trialEnd && now < trialEnd) notes.push("Período de teste preservado, sem nova degustação.");
+      return {items,terms,mode:existing ? "change" : "first",notes,
+        current:existing ? {planId:existing.planId,name:existing.plan.name,
+          cents:project(existing,now).cents,start:existing.start || null,
+          trialEnd:trialEnd || null,end:existing.end || null} : null,
+        effective:"immediate",
+        plans:offers.map(p=>({...p,
         excessPhotos:photoCounts.reduce((n,count)=>n+Math.max(0,count-p.photos),0),
         excessStaff:Math.max(0,staffCount+1-p.staff)}))};
     }
@@ -64,20 +83,24 @@ module.exports = function planChoice({approvedStore,read,transact,clock,fail,ena
       fail(planIds.includes(input.planId) && input.terms === terms && input.accepted === true &&
         Array.isArray(selected) && selected.length <= 500 && new Set(selected).size === selected.length,
         "Confira o plano, os produtos ativos e o aceite.");
-      const offered = offer(state,input.planId,items,trialEnd,uid);
+      fail(input.planId !== existing?.planId,"Escolha um plano diferente do atual.");
+      const offered = offer(state,input.planId,items,trialEnd,uid,existing,now);
       const allowed = new Set(items.map(p=>p.id));
       fail(offered && selected.every(id=>allowed.has(id)) && selected.length <= offered.limit &&
         (items.length > offered.limit || selected.length === items.length),
         "Seleção incompatível com o catálogo e o plano.");
       fail(offered.version === input.version,"A proposta mudou. Atualize a prévia.");
       const choiceId = hash([offered.version,[...selected].sort()]);
-      pending = {choiceId,planId:offered.id,plan:(state?.plans || defaults)[offered.id],terms,
+      pending = {choiceId,kind:existing ? "change" : "first",
+        fromPlanId:existing?.planId || null,contractHash:contractHash(existing),
+        priceCents:offered.cents,planId:offered.id,plan:(state?.plans || defaults)[offered.id],terms,
         at:now,selected,itemsVersion:hash(items),by:uid};
       await transact("shopSubscriptions", raw => {
         const s = raw || {};
         if (s.pendingChoices?.[uid]?.choiceId === choiceId) return s;
-        fail(!s.stores?.[uid] && !s.pendingChoices?.[uid] &&
-          offer(s,input.planId,items,trialEnd,uid)?.version === offered.version,
+        fail(!s.pendingChoices?.[uid] &&
+          contractHash(s.stores?.[uid] || null) === pending.contractHash &&
+          offer(s,input.planId,items,trialEnd,uid,s.stores?.[uid] || null,now)?.version === offered.version,
           "A condição mudou. Reabra os planos.");
         s.pendingChoices ||= {};
         s.pendingChoices[uid] = pending;
@@ -112,16 +135,27 @@ module.exports = function planChoice({approvedStore,read,transact,clock,fail,ena
     }
     await transact("shopSubscriptions", raw => {
       const s = raw || {};
-      if (s.stores?.[uid]?.choiceId === pending.choiceId) return s;
-      fail(!s.stores?.[uid] && s.pendingChoices?.[uid]?.choiceId === pending.choiceId,
+      if (s.stores?.[uid]?.choiceId === pending.choiceId ||
+          s.stores?.[uid]?.lastChangeId === pending.choiceId) return s;
+      fail(s.pendingChoices?.[uid]?.choiceId === pending.choiceId &&
+        contractHash(s.stores?.[uid] || null) === (pending.contractHash ?? null),
         "Condição alterada. Confira o histórico.");
       s.stores ||= {};
-      s.stores[uid] = {choiceId:pending.choiceId,planId:pending.planId,plan:pending.plan,
-        start:pending.at,trialEnd:trialEnd,terms,acceptedBy:uid,discount:0};
+      const before = s.stores[uid] || null;
+      // Troca preserva adesão, teste, desconto, isenção, Fundador e
+      // vencimentos. Só plano e registro da troca mudam.
+      s.stores[uid] = before ? {...before,planId:pending.planId,plan:pending.plan,
+          lastChangeId:pending.choiceId,lastChangeAt:pending.at,terms,acceptedBy:uid}
+        : {choiceId:pending.choiceId,planId:pending.planId,plan:pending.plan,
+          start:pending.at,trialEnd:trialEnd,terms,acceptedBy:uid,discount:0};
       delete s.pendingChoices[uid];
       s.revision = (s.revision || 0) + 1;
       s.history ||= {};
-      s.history["r"+s.revision] = {at:pending.at,by:uid,uid,label:"Escolha de "+pending.plan.name,
+      s.history["r"+s.revision] = {at:pending.at,by:uid,uid,
+        fromPlanId:before?.planId || null,toPlanId:pending.planId,
+        priceCents:pending.priceCents ?? pending.plan.cents,
+        label:before ? "Troca de "+before.plan.name+" para "+pending.plan.name
+          : "Escolha de "+pending.plan.name,
         reason:"Aceite da condição de homologação "+terms};
       return s;
     });

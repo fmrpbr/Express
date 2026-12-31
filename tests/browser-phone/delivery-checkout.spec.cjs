@@ -290,6 +290,35 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   await expect(dash.locator('[data-panel=equipe]')).toContainText('Suspenso pelo plano');
   expect(preserved.excedente1.archivedByPlanAt).toBeGreaterThan(0);
   expect((await db.ref('shopSubscriptions/stores/'+uid+'/planId').get()).val()).toBe('inicial');
+  // Troca de plano com contrato vigente, pelo painel real.
+  await dash.setViewportSize({width:1366,height:900});
+  await dash.locator('#dash-nav [data-action=merchant-links]').click();
+  await dash.fill('#merchant-search','assinaturas');
+  await menu.locator('[data-section=assinaturas]').click();
+  await expect(dash.locator('[data-choose-plan]')).toHaveText('Alterar plano');
+  await dash.locator('[data-choose-plan]').click();
+  const change=dash.locator('#sub-choice');
+  await expect(change).toContainText('Plano atual:');
+  await expect(change).toContainText('Inicial');
+  await change.locator('select').selectOption('profissional');
+  await expect(change).toContainText('R$ 29,90/mês em simulação');
+  await change.locator('[data-cancel-choice]').click();
+  await expect(change).toBeEmpty();
+  await dash.locator('[data-choose-plan]').click();
+  await change.locator('select').selectOption('profissional');
+  await change.locator('[data-accept]').check();
+  await change.locator('[data-save-choice]').click();
+  await expect(dash.locator('.sub-current b')).toHaveText('Profissional');
+  expect((await db.ref('shopSubscriptions/stores/'+uid+'/planId').get()).val()).toBe('profissional');
+  const afterChange=(await db.ref('catalogs/'+uid+'/products').get()).val();
+  expect(afterChange.excedente1.available).toBe(false);
+  const republished=(await post('http://127.0.0.1:5001/'+projectId+'/southamerica-east1/shop',
+    {data:{action:'getStorefront',input:{slug}}})).result.products.find(p=>p.id==='excedente0');
+  expect(republished.gallery).toEqual([extras.excedente0.photoUrl]);
+  const history=Object.values((await db.ref('shopSubscriptions/history').get()).val()||{});
+  expect(history.filter(h=>h.uid===uid&&h.toPlanId==='profissional')).toHaveLength(1);
+  await dash.setViewportSize({width:393,height:852});
+  expect(await dash.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
  }finally{
   await buyer?.close();
   await merchant?.close();

@@ -127,7 +127,11 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         return {billing:false,history:history.filter(Boolean)};
       }
       const [plans, contract] = await Promise.all([read(ROOT + "/plans"), storeContract ? storeContract(uid) : read(ROOT + "/stores/" + uid)]);
-      return { ...shared, plans: plans || defaults, current: contract?.commercialDemo && now >= contract.trialEnd ? {name:"Escolha seu plano", cents:0, phase:"Aguardando escolha"} : project(contract, now) };
+      const awaiting = contract?.commercialDemo && now >= contract.trialEnd;
+      return { ...shared, plans: plans || defaults, current: awaiting ? {name:"Escolha seu plano", cents:0, phase:"Aguardando escolha"} :
+        {...project(contract, now), planId:contract?.planId || null,
+          canChange:Boolean(contract && !contract.commercialDemo && contract.plan &&
+            (!contract.end || now < contract.end))} };
     }
     requireAdmin(auth);
     const period = input?.period ?? today.slice(0,7);
