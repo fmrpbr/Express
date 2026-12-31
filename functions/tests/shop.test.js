@@ -1284,3 +1284,33 @@ test("aprovação concede 30 dias uma vez, preserva pedidos e isenta a taxa no t
   assert.equal((await call(null,"createOrder",input)).duplicated,true);
   await assert.rejects(call(null,"createOrder",{...input,requestId:"novo"}),/escolha do plano/);
 });
+
+for (const planId of ["inicial","profissional","premium"]) {
+  test("escolha após teste preserva catálogo, exige aceite e reabre a loja · "+planId, async () => {
+    const {shop,data} = setup(null,{commercialPlans:true});
+    const owner = {uid:"loja1"};
+    const call = (action,input={}) => shop(owner,{action,input});
+    data.storefronts.loja1.commercialTrial = {trialEnd:NOW-1};
+    const products = data.catalogs.loja1.products;
+    for(let i=0; i<32; i++) products["escolha"+i] = {...products.prod1,available:true};
+    const count = Object.keys(products).length;
+    const offer = await call("previewPlanChoice");
+    const plan = offer.plans.find(p=>p.id===planId);
+    const ids = offer.items.map(p=>p.id).slice(0,plan.limit);
+    const input = {planId,version:plan.version,activeIds:ids,terms:offer.terms,accepted:true};
+    await assert.rejects(call("choosePlan",{...input,accepted:false}),/aceite/);
+    await assert.rejects(call("choosePlan",{...input,version:"antiga"}),/mudou/);
+    if(planId==="inicial") await assert.rejects(call("choosePlan",{...input,activeIds:offer.items.map(p=>p.id)}),/Seleção/);
+    const saved = await call("choosePlan",input);
+    assert.deepEqual(await call("choosePlan",input),saved);
+    assert.equal(data.shopSubscriptions.revision,1);
+    assert.equal(data.shopSubscriptions.stores.loja1.planId,planId);
+    const final = data.catalogs.loja1.products;
+    assert.equal(Object.keys(final).length,count);
+    for(const p of offer.items) {
+      assert.equal(final[p.id].available!==false,ids.includes(p.id));
+      if(!ids.includes(p.id)) assert.equal(final[p.id].archivedByPlanAt,NOW);
+    }
+    assert.equal((await shop(null,{action:"getStorefront",input:{slug:"loja-exemplo"}})).paused,false);
+  });
+}

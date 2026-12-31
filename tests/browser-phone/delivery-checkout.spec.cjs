@@ -253,6 +253,18 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   await dash.locator('[data-wf=view]').click();
   await expect(dash.locator('.wf-paid')).toBeVisible();
   await dash.locator('[data-wf=close]').click();
+  await db.ref('storefronts/'+uid+'/commercialTrial').set({start:now-31*86400000,trialEnd:now-86400000});
+  await dash.locator('#dash-nav [data-action=merchant-links]').click();
+  await dash.fill('#merchant-search','assinaturas');
+  await menu.locator('[data-section=assinaturas]').click();
+  await dash.locator('[data-choose-plan]').click();
+  const choice=dash.locator('#sub-choice');
+  await choice.locator('select').selectOption('inicial');
+  await expect(choice.locator('[data-save-choice]')).toBeDisabled();
+  await choice.locator('[data-accept]').check();
+  await choice.locator('[data-save-choice]').click();
+  await expect(dash.locator('.sub-current b')).toHaveText('Inicial');
+  expect((await db.ref('shopSubscriptions/stores/'+uid+'/planId').get()).val()).toBe('inicial');
  }finally{
   await buyer?.close();
   await merchant?.close();

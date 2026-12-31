@@ -163,6 +163,9 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
       state.stores ||= {};
       state.founders ||= {};
       state.history ||= {};
+      if (uid && ["adminPlanGrants","adminAssignSubscription"].includes(action)) {
+        fail(!state.pendingChoices?.[uid], "Aguarde a conclusão da escolha de plano desta loja.");
+      }
       const event = { at: now, by: auth.uid, reason };
       if (action === "adminPlanGrants") {
         const {features, products, unlimited} = input;

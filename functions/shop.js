@@ -3795,8 +3795,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     };
     fail(Number.isSafeInteger(product.priceCents), "Preço inválido.", "invalid-argument");
     const [{ limit }, plan] = await Promise.all([benefits(uid), commercialPlan(uid)]);
-    await transact(`catalogs/${uid}/products`, current => {
-      const products = current || {};
+    await transact(`catalogs/${uid}`, current => {
+      fail(current && current.planChoiceReceipt === catalog.planChoiceReceipt,
+        "O catálogo mudou de plano. Atualize a página.");
+      current.products ||= {};
+      const products = current.products;
       fail(!existing || products[id], "Produto removido. Atualize o cardápio.");
       checkCatalogCapacity(products, plan, products[id] ? 0 : 1,
         product.available && (!products[id] || products[id].available === false) ? 1 : 0);
@@ -3804,7 +3807,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         fail(Object.values(products).filter(p => p.featured).length < limit,
           "Limite de " + limit + " destaques. Retire outra estrela primeiro.");
       products[id] = product;
-      return products;
+      return current;
     });
     return { id, ...product };
   }
@@ -4436,6 +4439,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     let categoriesCreated;
     await transact(`catalogs/${uid}`, current => {
       const next = current || {};
+      fail(next.planChoiceReceipt === catalog?.planChoiceReceipt,
+        "O catálogo mudou de plano. Atualize a importação.");
       next.products ||= {};
       next.categories ||= {};
       checkCatalogCapacity(next.products, plan, rows.length, rows.length);
@@ -4740,6 +4745,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return { expired };
   }
 
+  const choosePlan = require("./shop-plan-choice")({approvedStore,read,transact,clock,fail,enabled:imageOptions.commercialPlans});
   const subscription = require("./shop-subscriptions").subscriptions({
     read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock, ceiling: MAX_PRODUCTS, storeContract, effectiveContract,
   });
@@ -4774,6 +4780,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "teamDesk":
       case "teamStock":
       case "teamOrder": return team(auth, action, input);
+      case "previewPlanChoice": return choosePlan(auth,input,true);
+      case "choosePlan": return choosePlan(auth,input,false);
       case "adminPlanGrants":
       case "adminPlanReview":
       case "myPlanReview":

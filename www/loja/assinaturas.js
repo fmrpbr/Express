@@ -270,6 +270,74 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
       }
     };
   }
+  function bindChoice() {
+    const button = root.querySelector("[data-choose-plan]");
+    if (!button) return;
+    const box = root.querySelector("#sub-choice");
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        const offer = await call("previewPlanChoice",{});
+        if (!alive()) return;
+        if (offer.resume) {
+          await call("choosePlan",{choiceId:offer.resume});
+          return load();
+        }
+        box.innerHTML = `<label>Plano<select>${offer.plans.map(p=>option(p.id,p.name+" · "+brl(p.cents)+"/mês")).join("")}</select></label>
+          <div data-products></div>
+          <p>Após o teste, a taxa de R$ 1,00 por entrega depende da habilitação e do aceite semanal da loja. Esta escolha registra o plano em homologação.</p>
+          <label><input type="checkbox" data-accept> Concordo com o plano, o preço mensal e a seleção de produtos.</label>
+          <button type="button" class="btn-primary" data-save-choice>Confirmar escolha</button>
+          <p role="status"></p>`;
+        const list = box.querySelector("[data-products]");
+        const select = box.querySelector("select");
+        const save = box.querySelector("[data-save-choice]");
+        const accept = box.querySelector("[data-accept]");
+        const current = () => offer.plans.find(p=>p.id===select.value);
+        const ids = () => offer.items.length <= current().limit ? offer.items.map(p=>p.id) :
+          Array.from(list.querySelectorAll("input:checked"),el=>el.value);
+        function update() {
+          const count = ids().length;
+          save.disabled = !accept.checked || count > current().limit;
+          list.querySelector("output").textContent = count+" ativos · "+(offer.items.length-count)+" serão arquivados";
+        }
+        function products() {
+          const limit = current().limit;
+          accept.checked = false;
+          list.innerHTML = `<p>Limite de ${limit} produtos ativos. Os arquivados ficam salvos no cardápio.</p>` +
+            (offer.items.length > limit ? '<fieldset><legend>Selecione quais produtos manter ativos</legend><button type="button" class="btn-ghost" data-clear-selection>Limpar seleção</button>'+
+              offer.items.map(p=>`<label><input type="checkbox" value="${esc(p.id)}" checked> ${esc(p.name)}</label>`).join("")+'</fieldset>' : "") +
+            '<output aria-live="polite"></output>';
+          update();
+        }
+        list.onclick = e => {
+          if (!e.target.closest("[data-clear-selection]")) return;
+          list.querySelectorAll("input:checked").forEach(el=>{ el.checked = false; });
+          accept.checked = false;
+          update();
+        };
+        list.onchange = () => { accept.checked = false; update(); };
+        accept.onchange = update;
+        select.onchange = products;
+        products();
+        save.onclick = async () => {
+          const plan = current();
+          box.inert = true;
+          try {
+            await call("choosePlan",{planId:plan.id,version:plan.version,activeIds:ids(),
+              terms:offer.terms,accepted:accept.checked});
+            if (alive()) { toast("Plano registrado."); await load(); }
+          } catch (e) {
+            box.querySelector("[role=status]").textContent = e.message || "Atualize e confira a escolha.";
+            button.disabled = false;
+          } finally { box.inert = false; }
+        };
+      } catch (e) {
+        box.textContent = e.message || "Atualize para conferir a escolha.";
+        button.disabled = false;
+      }
+    };
+  }
   function render() {
     root.innerHTML = `<h2>Planos e assinaturas</h2>
       <div class="sub-note"><strong>Cobrança desativada · 0% de comissão</strong>
@@ -293,7 +361,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
         <div id="sub-editor"></div></details>
       <details class="panel"><summary>Últimas alterações</summary>
         ${data.changes.map(e => `<p>${date(e.at)} · <b>${esc(e.label)}</b><br>${esc(e.reason)}</p>`).join("") || "<p>Nenhuma alteração.</p>"}</details>`
-        : summary(data.current) + '<details id="sub-history"><summary>Histórico financeiro · 12 meses</summary><p>Simulação e registros manuais. Sem débito automático.</p><div role="status"></div></details>' + review}
+        : summary(data.current) + (data.current.phase === "Aguardando escolha" ? '<button type="button" class="btn-primary" data-choose-plan>Escolher meu plano</button><section id="sub-choice"></section>' : "") + '<details id="sub-history"><summary>Histórico financeiro · 12 meses</summary><p>Simulação e registros manuais. Sem débito automático.</p><div role="status"></div></details>' + review}
       <h3>Planos previstos</h3><p>Hoje cada loja pode cadastrar até ${data.ceiling} produtos com até cinco fotos por item. Os limites dos planos são simulados.</p>
       ${Object.keys(data.plans).length>1 ? `<details class="panel" id="sub-compare">
         <summary>Comparar dois planos</summary>
@@ -303,7 +371,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
       <div class="sub-grid">${Object.values(data.plans).map(planCard).join("")}</div>
       <button type="button" class="btn-ghost" data-reload>Atualizar</button>`;
     bindComparison();
-    if (!admin) { bindHistory(); return bindReview(); }
+    if (!admin) { bindChoice(); bindHistory(); return bindReview(); }
     const select = root.querySelector("#sub-select");
     select.value = uid;
     root.querySelectorAll("[data-shop]").forEach(button => {

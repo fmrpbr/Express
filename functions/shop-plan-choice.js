@@ -1,0 +1,121 @@
+"use strict";
+
+const {createHash} = require("node:crypto");
+const {defaults} = require("./shop-subscriptions");
+const hash = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const terms = "express-demo-v1";
+const planIds = ["inicial","profissional","premium"];
+
+function activeItems(products = {}) {
+  return Object.entries(products).filter(([,p]) => p.available !== false)
+    .map(([id,p]) => ({id,name:p.name})).sort((a,b) => a.id.localeCompare(b.id));
+}
+
+function offer(state,id,items,trialEnd,uid) {
+  const plan = (state?.plans || defaults)[id];
+  if (!plan) return null;
+  const grant = state?.grants?.[uid];
+  const limit = grant?.unlimited || !plan.products ? 500 : Math.max(plan.products,grant?.products || 0);
+  return {id,name:plan.name,cents:plan.cents,limit,
+    version:hash([terms,uid,trialEnd,id,plan,limit,items])};
+}
+
+module.exports = function planChoice({approvedStore,read,transact,clock,fail,enabled}) {
+  return async function choose(auth, input, preview) {
+    fail(enabled,"Escolha de plano indisponível.","failed-precondition");
+    const {uid} = await approvedStore(auth);
+    const [store,plans,grants,existing,reservation,products] = await Promise.all([
+      read("storefronts/"+uid), read("shopSubscriptions/plans"),
+      read("shopSubscriptions/grants/"+uid), read("shopSubscriptions/stores/"+uid),
+      read("shopSubscriptions/pendingChoices/"+uid), read("catalogs/"+uid+"/products"),
+    ]);
+    const now = clock();
+    const trialEnd = store?.commercialTrial?.trialEnd;
+    fail(store?.approvalStatus === "approved" && trialEnd && now >= trialEnd,
+      "A escolha abre ao término do período gratuito.","failed-precondition");
+    const items = activeItems(products || {});
+    const state = {plans,grants:{[uid]:grants}};
+    const requestedId = input.choiceId || (typeof input.version === "string" &&
+      Array.isArray(input.activeIds) && input.activeIds.length <= 500 &&
+      input.activeIds.every(id=>typeof id === "string") &&
+      hash([input.version,[...input.activeIds].sort()]));
+    if (existing) {
+      fail(!preview && existing.choiceId && existing.choiceId === requestedId,
+        "A loja já possui uma condição contratada.","failed-precondition");
+      return {saved:true,planId:existing.planId};
+    }
+    let pending = reservation;
+    if (preview) {
+      if (pending) return {resume:pending.choiceId};
+      return {items,terms,plans:planIds.map(id=>offer(state,id,items,trialEnd,uid)).filter(Boolean)};
+    }
+
+    if (!pending) {
+      const selected = input.activeIds;
+      fail(planIds.includes(input.planId) && input.terms === terms && input.accepted === true &&
+        Array.isArray(selected) && selected.length <= 500 && new Set(selected).size === selected.length,
+        "Confira o plano, os produtos ativos e o aceite.");
+      const offered = offer(state,input.planId,items,trialEnd,uid);
+      const allowed = new Set(items.map(p=>p.id));
+      fail(offered && selected.every(id=>allowed.has(id)) && selected.length <= offered.limit &&
+        (items.length > offered.limit || selected.length === items.length),
+        "Seleção incompatível com o catálogo e o plano.");
+      fail(offered.version === input.version,"A proposta mudou. Atualize a prévia.");
+      const choiceId = hash([offered.version,[...selected].sort()]);
+      pending = {choiceId,planId:offered.id,plan:(state?.plans || defaults)[offered.id],terms,
+        at:now,selected,itemsVersion:hash(items),by:uid};
+      await transact("shopSubscriptions", raw => {
+        const s = raw || {};
+        if (s.pendingChoices?.[uid]?.choiceId === choiceId) return s;
+        fail(!s.stores?.[uid] && !s.pendingChoices?.[uid] &&
+          offer(s,input.planId,items,trialEnd,uid)?.version === offered.version,
+          "A condição mudou. Reabra os planos.");
+        s.pendingChoices ||= {};
+        s.pendingChoices[uid] = pending;
+        return s;
+      });
+    } else {
+      fail(requestedId === pending.choiceId,"Há uma escolha em andamento. Atualize para concluir.");
+    }
+
+    const selected = new Set(pending.selected || []);
+    // O recibo e a disponibilidade mudam juntos. Um retry após queda de conexão
+    // pode concluir o contrato mesmo se o catálogo já foi processado.
+    try {
+      await transact("catalogs/"+uid, raw => {
+        const c = raw || {};
+        if (c.planChoiceReceipt === pending.choiceId) return c;
+        fail(hash(activeItems(c.products)) === pending.itemsVersion,
+          "O catálogo mudou. Refaça a seleção.","aborted");
+        for (const [id,p] of Object.entries(c.products || {})) {
+          if (p.available !== false && !selected.has(id)) {
+            p.available = false;
+            p.archivedByPlanAt = pending.at;
+          }
+        }
+        c.planChoiceReceipt = pending.choiceId;
+        return c;
+      });
+    } catch (e) {
+      if (e.code === "aborted") await transact("shopSubscriptions/pendingChoices/"+uid,
+        current=>current?.choiceId === pending.choiceId ? null : current);
+      throw e;
+    }
+    await transact("shopSubscriptions", raw => {
+      const s = raw || {};
+      if (s.stores?.[uid]?.choiceId === pending.choiceId) return s;
+      fail(!s.stores?.[uid] && s.pendingChoices?.[uid]?.choiceId === pending.choiceId,
+        "Condição alterada. Confira o histórico.");
+      s.stores ||= {};
+      s.stores[uid] = {choiceId:pending.choiceId,planId:pending.planId,plan:pending.plan,
+        start:pending.at,trialEnd:trialEnd,terms,acceptedBy:uid,discount:0};
+      delete s.pendingChoices[uid];
+      s.revision = (s.revision || 0) + 1;
+      s.history ||= {};
+      s.history["r"+s.revision] = {at:pending.at,by:uid,uid,label:"Escolha de "+pending.plan.name,
+        reason:"Aceite da condição de homologação "+terms};
+      return s;
+    });
+    return {saved:true,planId:pending.planId};
+  };
+};
