@@ -18,9 +18,11 @@ A homologação completa existente roda com `bash scripts/homologar-unificado.sh
 
 ## Próximo pacote
 
-4.0.1 organiza os pontos de entrada independentes de Delivery, Entregas, Central e Administração. As fontes atuais ficam em www/loja, www/index.html, www/central e www/admin. A montagem das rotas está em scripts/build-browser-phone.mjs. Preserve URLs, autenticação compartilhada e o contrato de solicitação de motoboy na separação dos builds.
+O pacote 4.0.1 está homologado na Cloud. Após o primeiro build completo, execute `npm run build:app -- delivery`, `entregas`, `central` ou `admin` como argumento para atualizar os arquivos daquela aplicação em browser-dist. Alterações em arquivos compartilhados na raiz de www ou em bundles exigem o build completo. A fonte do painel Android continua em www/index.html.
 
-Em seguida, implemente a autorização dos planos no servidor. Dois casos de regressão prioritários são o cadastro do 31º produto ativo e a criação de cupom no Inicial. O teste de 30 dias começa na aprovação com o Profissional, mensalidade e taxa de entrega isentas. No vencimento, a loja escolhe um plano ou pausa novos pedidos do Delivery. Para reduzir ao Inicial, o lojista seleciona até 30 produtos ativos e o restante fica arquivado. Preserve o histórico, pedidos em curso e acesso ao Entregas.
+A comparação SHA-256 dos 159 arquivos antes e depois da montagem completa e das quatro montagens individuais produziu a mesma lista de caminhos e conteúdos. Os cinco testes específicos de rotas, sessão e montagem passaram, assim como a verificação de unificação.
+
+4.0.2 deve implementar a autorização dos planos no servidor. Dois casos de regressão prioritários são o cadastro do 31º produto ativo e a criação de cupom no Inicial. O teste de 30 dias começa na aprovação com o Profissional, mensalidade e taxa de entrega isentas. No vencimento, a loja escolhe um plano ou pausa novos pedidos do Delivery. Para reduzir ao Inicial, o lojista seleciona até 30 produtos ativos e o restante fica arquivado. Preserve o histórico, pedidos em curso e acesso ao Entregas.
 
 As próximas etapas abrangem assinaturas, taxa semanal seletiva, painel comercial, benefícios dos planos, equipe e migração gradual. A publicação final requer ensaio da migração sobre dados de teste, conferência da produção vigente, backup com restauração validada e ativação seletiva.
 

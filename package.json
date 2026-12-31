@@ -14,6 +14,7 @@
     "test:browser": "npm run build:web && node scripts/run-browser-emulators.mjs",
     "android:prepare": "node scripts/prepare-android.mjs",
     "build:tracking": "node scripts/build-tracking.mjs",
+    "build:app": "node scripts/build-app.mjs",
     "dev:4.0": "npm run build:browser && node scripts/test-browser-phone.mjs --preview",
     "build:browser": "npm run build:web && node scripts/build-browser-phone.mjs"
   },

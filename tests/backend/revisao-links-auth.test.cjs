@@ -27,14 +27,26 @@ test('ajuda aponta para /ajuda/ existente, sem tópicos 404',()=>{
     assert.doesNotMatch(read(p),/ajuda\/lojista\//,p);
 });
 
-test('build do Hosting: raiz Central, /entregas/ reescrito, SW no painel',()=>{
-  const build=read('scripts/build-browser-phone.mjs');
-  assert.match(build,/Raiz do Hosting precisa ser a Central/);
-  assert.match(build,/sem reescrever: assets dariam 404/);
-  assert.match(build,/Service worker cacheando a raiz/);
-  const central=read('www/central/index.html');
-  assert.match(central,/Central do lojista/);
-  assert.doesNotMatch(central,/id="login-screen"/);
+test('build do Hosting: raiz Central, /entregas/ reescrito, SW no painel',async()=>{
+  const fs = require('node:fs/promises');
+  const os = require('node:os');
+  const path = require('node:path');
+  const {buildApp} = await import('../../scripts/build-app.mjs');
+  const out = await fs.mkdtemp(path.join(os.tmpdir(), 'express-apps-'));
+  try {
+    await buildApp('central', out);
+    const central = await fs.readFile(path.join(out,'index.html'),'utf8');
+    assert.match(central,/Central do lojista/);
+    for (const app of ['entregas','admin','delivery']) await buildApp(app, out);
+    assert.equal(await fs.readFile(path.join(out,'index.html'),'utf8'), central);
+    assert.match(await fs.readFile(path.join(out,'entregas/index.html'),'utf8'),/\.\.\/vendor\/firebase.bundle.js/);
+    assert.match(await fs.readFile(path.join(out,'service-worker.js'),'utf8'),/entregas\/index.html/);
+    for (const file of ['admin/index.html','loja/index.html','delivery/index.html']) {
+      assert.equal(await fs.readFile(path.join(out,file),'utf8'),read('www/'+file));
+    }
+  } finally {
+    await fs.rm(out,{recursive:true,force:true});
+  }
 });
 
 test('logout e motoboy direto preservados (PR #95)',()=>{
