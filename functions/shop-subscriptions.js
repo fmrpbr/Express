@@ -162,12 +162,13 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
           statement(await read(ROOT+"/records/"+m+"/"+uid),m,today)));
         return {billing:false,activation:commercialActivation(),history:history.filter(Boolean)};
       }
-      const [plans, contract, rawContract, storefront, monthlyRecord, aiUsage] = await Promise.all([
+      const [plans, contract, rawContract, storefront, monthlyRecord, aiUsage, grants] = await Promise.all([
         read(ROOT + "/plans"),
         storeContract ? storeContract(uid) : read(ROOT + "/stores/" + uid),
         read(ROOT + "/stores/" + uid), read("storefronts/" + uid),
         read(ROOT + "/records/" + today.slice(0,7) + "/" + uid),
-        read(ROOT + "/aiUsage/" + uid + "/" + today.slice(0,7))]);
+        read(ROOT + "/aiUsage/" + uid + "/" + today.slice(0,7)),
+        read(ROOT + "/grants/" + uid)]);
       const awaiting = contract?.commercialDemo && now >= contract.trialEnd;
       const commercialState = require("./shop-trial").commercialState({
         approvalStatus: storefront?.approvalStatus, contract: rawContract,
@@ -176,15 +177,61 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
       // calcula término, dias restantes e fase (7 dias/último dia/vencido).
       const trial = contract?.commercialDemo
         ? require("./shop-trial").trialNotice(contract, now) : null;
-      return { ...shared, plans: normalizePlans(plans), current: awaiting ? {name:"Escolha seu plano", cents:0, phase:"Aguardando escolha", trial, commercialState} :
+      const monthly = statement(monthlyRecord, today.slice(0,7), today);
+      const canChange = Boolean(contract && !contract.commercialDemo && contract.plan &&
+        (!contract.end || now < contract.end));
+      const current = awaiting ? {name:"Escolha seu plano", cents:0,
+        phase:"Aguardando escolha", trial, commercialState, monthly} :
         {...project(contract, now), planId:contract?.planId || null, trial, commercialState,
-          canChange:Boolean(contract && !contract.commercialDemo && contract.plan &&
-            (!contract.end || now < contract.end)),
-          monthly: statement(monthlyRecord, today.slice(0,7), today),
+          canChange, monthly,
           ai:{month:today.slice(0,7), used:aiUsage?.count || 0,
             quota:contract ? Math.max(normalizePlan(contract.planId,
-              contract.plan || defaults[contract.planId])?.aiQuota ?? 0, 0) : null,
-            paidAI:false}} };
+              contract.plan || defaults[contract.planId])?.aiQuota ?? 0,
+              grants?.aiQuota || 0) : null,
+            paidAI:false}};
+      // 4.0.11 "Meu plano": visão do titular derivada no servidor (nunca
+      // gravada) — plano efetivo, recursos incluídos, limites com
+      // exceções do administrador e o próximo passo conforme o estado.
+      // Somente leitura; cobrança e chaves comerciais seguem desligadas.
+      const catalog = normalizePlans(plans);
+      const expired = Boolean(contract?.end && now >= contract.end) || awaiting;
+      const planId = expired ? "inicial" : contract?.planId || null;
+      const plan = expired ? catalog.inicial || defaults.inicial
+        : contract ? normalizePlan(planId, contract.plan || catalog[planId] || defaults[planId])
+        : null;
+      const extra = grants || {};
+      const features = benefits.filter(([id]) =>
+        !plan || plan.features?.[id] || (extra.features || []).includes(id)).map(([id]) => id);
+      const limits = {
+        products: !plan || extra.unlimited ? null
+          : Math.max(plan.products || 0, extra.products || 0) || null,
+        photos: plan ? Math.max(plan.photos || 0, extra.photos || 0) : 5,
+        staff: plan ? Math.max(plan.staff || 0, extra.staff || 0) : null,
+        featured: Math.max(plan?.featured ?? 10, extra.featured ?? extra.highlights ?? 0),
+        aiQuota: plan ? Math.max(plan.aiQuota ?? 0, extra.aiQuota || 0) : null,
+      };
+      const nextStep = awaiting
+        ? {id:"escolher-plano", title:"Escolha seu plano para voltar a receber pedidos",
+           detail:"O teste terminou. Pedidos em andamento e o Express Entregas continuam acessíveis; nada foi apagado."}
+        : trial?.warn
+        ? {id:"teste-vencendo", title:"Seu teste gratuito está terminando",
+           detail:"Confira os planos e escolha com calma: ao vencer sem escolha, novos pedidos do Delivery pausam sem apagar nada."}
+        : monthly?.attention && monthly.balance > 0
+        ? {id:"mensalidade", title:"Confira a mensalidade do mês",
+           detail:"Há saldo em aberto na simulação. A cobrança automática está desativada; a confirmação é administrativa."}
+        : !contract
+        ? {id:"sem-adesao", title:"Você está com acesso integral, sem adesão",
+           detail:"Nenhum plano foi contratado e nada é cobrado. Compare os planos quando quiser."}
+        : canChange
+        ? {id:"em-dia", title:"Seu plano está ativo",
+           detail:"Você pode comparar limites e trocar de plano quando quiser, sem perder dados."}
+        : {id:"acompanhar", title:"Acompanhe seu plano",
+           detail:"Confira limites, recursos e o histórico financeiro nesta tela."};
+      const myPlan = {planId, name:plan?.name || "Acesso integral",
+        support:plan?.support || null, ai:plan?.ai || null, features, limits,
+        grants:features.filter(id => !(plan?.features?.[id])),
+        nextStep, billing:false, commission:0};
+      return { ...shared, plans: catalog, current, myPlan };
     }
     if (action === "useAssistant") {
       // Cota mensal de IA (4.0.9): Inicial 0, Profissional 30, Premium 150

@@ -211,7 +211,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
       }
     };
   }
-  const review = '<details id="plan-review"><summary>Comparar limites e recursos</summary><div></div></details>';
+  const review = '<details id="plan-review"><summary>Uso atual, limites e recursos</summary><div></div></details>';
 
   const trialDates = t => t?.trialEnd
     ? dateTime(t.start || t.trialEnd - 30 * 86400000) + " até " + dateTime(t.trialEnd) +
@@ -596,8 +596,32 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
       }
     };
   }
+  // 4.0.11 "Meu plano": próximo passo, limites e recursos incluídos do
+  // plano efetivo (derivados no servidor). Somente leitura.
+  function myPlanCard() {
+    const m = data.myPlan;
+    if (!m) return "";
+    const labels = new Map(data.benefits);
+    const limit = (label,value,suffix="") =>
+      `<div class="sub-meter">${label}<b>${value == null ? "Sem limite comercial" : value + suffix}</b></div>`;
+    return `<section class="panel" id="my-plan"><h3>Meu plano · ${esc(m.name)}</h3>
+      <p><strong>${esc(m.nextStep.title)}</strong><br>${esc(m.nextStep.detail)}</p>
+      <div class="sub-meters">
+        ${limit("Produtos ativos",m.limits.products)}
+        ${limit("Fotos por produto",m.limits.photos)}
+        ${limit("Acessos",m.limits.staff)}
+        ${limit("Destaques",m.limits.featured)}
+        ${limit("IA no mês",m.limits.aiQuota," operações")}
+      </div>
+      <p>${m.support ? "Suporte · " + esc(m.support) + "<br>" : ""}${m.ai ? "IA · " + esc(m.ai) + "<br>" : ""}Comissão · 0% · cobrança desativada nesta etapa</p>
+      <details><summary>${m.features.length} recursos incluídos</summary>
+        ${featureList(data.benefits.filter(([id]) => m.features.includes(id)))}
+        ${m.grants.length ? "<p>Benefícios individuais · " +
+          m.grants.map(id => esc(labels.get(id))).join(", ") + "</p>" : ""}
+      </details></section>`;
+  }
   function render() {
-    root.innerHTML = `<h2>Planos e assinaturas</h2>
+    root.innerHTML = `<h2>${admin ? "Planos e assinaturas" : "Meu plano"}</h2>
       <div class="sub-note"><strong>Cobrança desativada · 0% de comissão</strong>
       <p>Os limites comerciais estão em simulação. O assistente local consulta as permissões do plano. Corridas e taxas de pagamento são separadas.</p>${activationNote()}</div>
       ${admin ? `${dashboard()}
@@ -619,7 +643,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
           (e.by ? "<br>Registrado por " + esc(e.by) : "") +
           (e.trialReview?.trialEnd ? "<br>Prazo do teste: " + trialDates({start:e.trialReview.trialStart, trialEnd:e.trialReview.trialEnd}) : "") +
           "</p>").join("") || "<p>Nenhuma alteração.</p>"}</details>`
-        : summary(data.current) + (data.current.phase === "Aguardando escolha" ? '<button type="button" class="btn-primary" data-choose-plan>Escolher meu plano</button><section id="sub-choice"></section>' :
+        : summary(data.current) + myPlanCard() + (data.current.phase === "Aguardando escolha" ? '<button type="button" class="btn-primary" data-choose-plan>Escolher meu plano</button><section id="sub-choice"></section>' :
           data.current.canChange ? '<button type="button" class="btn-primary" data-choose-plan>Alterar plano</button><section id="sub-choice"></section>' : "") + '<details id="sub-history"><summary>Histórico financeiro · 12 meses</summary><p>Simulação e registros manuais. Sem débito automático.</p><div role="status"></div></details>' + review}
       <h3>Planos previstos</h3><p>Hoje cada loja pode cadastrar até ${data.ceiling} produtos com até cinco fotos por item. Os limites dos planos são simulados.</p>
       ${Object.keys(data.plans).length>1 ? `<details class="panel" id="sub-compare">
@@ -630,7 +654,10 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
       <div class="sub-grid">${Object.entries(data.plans).map(planCard).join("")}</div>
       <button type="button" class="btn-ghost" data-reload>Atualizar</button>`;
     bindComparison();
-    if (!admin) { bindChoice(); bindHistory(); return bindReview(); }
+    if (!admin) { bindChoice(); bindHistory(); bindReview();
+      const box = root.querySelector("#plan-review");
+      if (box) { box.open = true; box.dispatchEvent(new Event("toggle")); }
+      return; }
     const select = root.querySelector("#sub-select");
     select.value = uid;
     root.querySelectorAll("[data-shop],[data-attention-shop]").forEach(button => {

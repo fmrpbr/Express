@@ -278,6 +278,9 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   await expect(dash.locator('[data-panel=assinaturas]')).toContainText('Plano em teste');
   await expect(dash.locator('[data-panel=assinaturas]')).toContainText('Faltam 3 dias');
   await expect(dash.locator('[data-panel=assinaturas]')).toContainText('Estado comercial: Teste gratuito');
+  await expect(dash.locator('[data-panel=assinaturas]')).toContainText('Meu plano');
+  await expect(dash.locator('#my-plan')).toContainText('Seu teste gratuito está terminando');
+  await expect(dash.locator('#plan-review')).toContainText('Uso atual, limites e recursos');
   await db.ref('storefronts/'+uid+'/commercialTrial').set({start:now-31*86400000,trialEnd:now-86400000});
   await dash.reload();
   await expect(dash.locator('[data-trial-notice]')).toHaveCount(1);
@@ -297,6 +300,8 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   await choice.locator('[data-accept]').check();
   await choice.locator('[data-save-choice]').click();
   await expect(dash.locator('.sub-current b')).toHaveText('Inicial');
+  await expect(dash.locator('#my-plan')).toContainText('Meu plano · Inicial');
+  await expect(dash.locator('#my-plan')).toContainText('30');
   const preserved=(await db.ref('catalogs/'+uid+'/products').get()).val();
   expect(preserved.excedente0.available).toBe(true);
   expect(preserved.excedente1.available).toBe(false);

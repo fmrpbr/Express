@@ -1665,7 +1665,7 @@ const DASH_SECTIONS = [
   ["promocoes", "Promoções"], ["fidelidade", "Fidelidade"],
   ["relatorios", "Relatórios"],
   ["divulgacao", "Marketing e divulgação"],
-  ["config", "Configurações"], ["assinaturas", "Planos e assinaturas"], ["aprovacoes", "Lojas e aprovações"],
+  ["config", "Configurações"], ["assinaturas", "Meu plano"], ["aprovacoes", "Lojas e aprovações"],
 ];
 /* Aprovações só aparece para administrador (claim admin) logado; conta
  * admin sem loja própria vê só essa seção. */
@@ -2129,7 +2129,7 @@ const merchantHints = {
   entrega:"Retirada, taxas e regiões atendidas", cupons:"Criar códigos de desconto",
   promocoes:"Ofertas por produto e horário", fidelidade:"Recompensas e benefícios",
   divulgacao:"Compartilhar a loja e campanhas", config:"Som, notificações e alertas de pedidos",
-  assinaturas:"Ver planos, limites e benefícios", aprovacoes:"Revisar lojas"
+  assinaturas:"Meu plano, limites, benefícios e assinaturas", aprovacoes:"Revisar lojas"
 };
 function merchantLinks() {
   const dialog = $("#merchant-links");
@@ -2392,7 +2392,7 @@ function renderDashAlert() {
         ? `<strong>Último dia do teste gratuito</strong> do plano ${esc(trial.planName)} (termina em ${when}).`
         : `<strong>Teste gratuito terminando:</strong> faltam ${trial.daysRemaining} dias do plano ${esc(trial.planName)} (termina em ${when}).`;
     notes.push(`<div class="dash-notice warn" data-trial-notice><p>${text}</p>
-      <button type="button" class="btn-soft" data-action="section" data-section="assinaturas">${trial.phase === "expired" ? "Escolher meu plano" : "Ver planos e assinaturas"}</button></div>`);
+      <button type="button" class="btn-soft" data-action="section" data-section="assinaturas">${trial.phase === "expired" ? "Escolher meu plano" : "Ver meu plano"}</button></div>`);
   }
   if (dash.alert) notes.push(`<div class="dash-notice warn"><p>${esc(dash.alert)}</p></div>`);
   box.innerHTML = notes.join("");

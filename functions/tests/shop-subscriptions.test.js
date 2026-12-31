@@ -421,3 +421,45 @@ test("4.0.6 dashboard administrativo comercial consolida estados, testes, mensal
   assert.equal(report.activation.billing,false);
   await assert.rejects(call("adminSubscriptions",{},owner),/administrador/);
 });
+
+test("4.0.11 Meu plano deriva plano efetivo, limites, recursos e próximo passo",async()=>{
+  const {data,call,assign}=setup();
+  // Sem adesão: acesso integral preservado, nada cobrado.
+  let mine=await call("mySubscription",{},owner);
+  assert.equal(mine.myPlan.name,"Acesso integral");
+  assert.equal(mine.myPlan.limits.products,null);
+  assert.equal(mine.myPlan.features.length,25);
+  assert.equal(mine.myPlan.nextStep.id,"sem-adesao");
+  assert.equal(mine.myPlan.billing,false);
+  assert.equal(mine.myPlan.commission,0);
+  // Profissional com exceção individual de destaques e recurso extra.
+  await assign();
+  await call("adminPlanGrants",{revision:1,uid:"store1",reason:"Parceria",
+    features:["campaigns"],products:0,unlimited:false,staff:0,photos:0,featured:7});
+  mine=await call("mySubscription",{},owner);
+  assert.equal(mine.myPlan.planId,"profissional");
+  assert.equal(mine.myPlan.support,"Preferencial");
+  assert.deepEqual([mine.myPlan.limits.products,mine.myPlan.limits.photos,
+    mine.myPlan.limits.staff,mine.myPlan.limits.featured,mine.myPlan.limits.aiQuota],
+    [500,3,3,7,30]);
+  assert.ok(mine.myPlan.features.includes("campaigns"));
+  assert.deepEqual(mine.myPlan.grants,["campaigns"]);
+  assert.equal(mine.myPlan.nextStep.id,"em-dia");
+  // Mensalidade em aberto na simulação vira o próximo passo, sem cobrança.
+  data.shopSubscriptions.records={"2026-01":{store1:{due:8,tokens:0,received:0,grace:0,expected:2990}}};
+  mine=await call("mySubscription",{},owner);
+  assert.equal(mine.myPlan.nextStep.id,"mensalidade");
+  assert.equal(mine.activation.billing,false);
+  // Teste vencido aguardando escolha: efetivo Inicial e passo de escolher.
+  data.shopSubscriptions.stores.store1={commercialDemo:true,planId:"profissional",
+    plan:defaults.profissional,start:now-31*day,trialEnd:now-day};
+  mine=await call("mySubscription",{},owner);
+  assert.equal(mine.current.phase,"Aguardando escolha");
+  assert.equal(mine.myPlan.planId,"inicial");
+  assert.equal(mine.myPlan.limits.products,30);
+  assert.equal(mine.myPlan.nextStep.id,"escolher-plano");
+  // Somente leitura: consultar Meu plano não grava nada.
+  const before=structuredClone(data);
+  await call("mySubscription",{},owner);
+  assert.deepEqual(data,before);
+});
