@@ -48,7 +48,7 @@ test("página exclusiva de motoboys interligada e com cadastro direto", () => {
 
 test("logos padronizadas por contexto e sem subtítulo técnico", () => {
   const ler = (arquivo) => fs.readFileSync(path.join(raiz, arquivo), "utf8");
-  assert.ok(ler("www/loja/vitrine/index.html").includes('class="brand-logo" src="../icons/delivery-192.png"'));
+  assert.ok(ler("www/loja/vitrine/index.html").includes('class="brand-logo" src="/loja/icons/delivery-192.png"'));
   assert.ok(ler("www/loja/index.html").includes('src="./icons/delivery-192.png"'));
   assert.ok(ler("www/delivery/index.html").includes("../loja/icons/delivery-192.png"));
   assert.ok(ler("www/lojista/index.html").includes("../icons/parceiros-192.png"));
