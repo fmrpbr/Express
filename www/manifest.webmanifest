@@ -2,7 +2,7 @@
   "id": "./entregas/",
   "name": "Express Motoboy",
   "short_name": "Motoboy",
-  "description": "Express Entregas. Corridas, cotações e ajuda para motoboys.",
+  "description": "Express Entregas 2.2 Beta. Corridas, cotações e ajuda para motoboys.",
   "lang": "pt-BR",
   "start_url": "./entregas/",
   "scope": "./entregas/",
