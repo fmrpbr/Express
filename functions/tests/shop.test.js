@@ -2175,3 +2175,46 @@ test("4.0.8 downgrade pausa campanha, cupons e destaques públicos sem apagar", 
   await owner("deliveryCampaign",{stop:true});
   assert.equal(data.shopDeliveryCampaigns.loja1,undefined);
 });
+
+test("4.0.9 cota mensal de IA por plano, idempotente e sem IA paga", async () => {
+  const {shop,data} = setup(null,{commercialPlans:true});
+  const {defaults} = require("../shop-subscriptions");
+  const owner = (action,input={}) => shop({uid:"loja1"},{action,input});
+  assert.equal(defaults.inicial.aiQuota,0);
+  assert.equal(defaults.profissional.aiQuota,30);
+  assert.equal(defaults.premium.aiQuota,150);
+  // Inicial: sem IA.
+  data.shopSubscriptions = {stores:{loja1:{planId:"inicial",plan:defaults.inicial}}};
+  let r = await owner("useAssistant",{kind:"descriptions",operationId:"op0"});
+  assert.equal(r.allowed,false); assert.equal(r.quota,0); assert.equal(r.paidAI,false);
+  // Profissional: descrição consome 1, repetição não consome de novo,
+  // análise (Premium) é recusada sem consumir.
+  data.shopSubscriptions.stores.loja1 =
+    {planId:"profissional",plan:defaults.profissional};
+  r = await owner("useAssistant",{kind:"descriptions",operationId:"op1"});
+  assert.deepEqual([r.allowed,r.used,r.remaining],[true,1,29]);
+  r = await owner("useAssistant",{kind:"descriptions",operationId:"op1"});
+  assert.deepEqual([r.allowed,r.used,r.repeated],[true,1,true]);
+  r = await owner("useAssistant",{kind:"analysis",operationId:"op2"});
+  assert.equal(r.allowed,false);
+  const month = Object.keys(data.shopSubscriptions.aiUsage.loja1)[0];
+  assert.equal(data.shopSubscriptions.aiUsage.loja1[month].count,1);
+  // Cota cheia barra sem consumir; exceção do administrador amplia.
+  data.shopSubscriptions.aiUsage.loja1[month].count = 30;
+  r = await owner("useAssistant",{kind:"descriptions",operationId:"op3"});
+  assert.deepEqual([r.allowed,r.remaining],[false,0]);
+  data.shopSubscriptions.grants = {loja1:{aiQuota:31}};
+  r = await owner("useAssistant",{kind:"descriptions",operationId:"op3"});
+  assert.deepEqual([r.allowed,r.used,r.remaining],[true,31,0]);
+  // Premium libera análise; titular vê o uso do mês.
+  delete data.shopSubscriptions.grants;
+  data.shopSubscriptions.stores.loja1 =
+    {planId:"premium",plan:defaults.premium};
+  r = await owner("useAssistant",{kind:"analysis",operationId:"op4"});
+  assert.deepEqual([r.allowed,r.quota],[true,150]);
+  const mine = await owner("mySubscription");
+  assert.equal(mine.current.ai.used,32);
+  assert.equal(mine.current.ai.quota,150);
+  assert.equal(mine.current.ai.paidAI,false);
+  assert.equal(mine.activation.paidAI,false);
+});

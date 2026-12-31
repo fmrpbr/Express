@@ -5008,6 +5008,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "adminPlanGrants":
       case "adminPlanReview":
       case "myPlanReview":
+      case "useAssistant":
       case "mySubscription":
       case "adminSubscriptions":
       case "adminSubscriptionRecord":

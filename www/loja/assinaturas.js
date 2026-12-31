@@ -43,7 +43,8 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
     ${c.monthly ? "<span>Mensalidade do mês: " + esc(c.monthly.status) +
       (c.monthly.expected != null ? " · previsto " + brl(c.monthly.expected) : "") +
       " · recebido " + brl(c.monthly.received) +
-      (c.monthly.balance ? " · saldo " + brl(c.monthly.balance) : "") + "</span>" : ""}</div>`;
+      (c.monthly.balance ? " · saldo " + brl(c.monthly.balance) : "") + "</span>" : ""}
+    ${c.ai ? `<span>IA do mês: <strong>${c.ai.used}${c.ai.quota == null ? "" : "/"+c.ai.quota}</strong> operações · IA paga desligada</span>` : ""}</div>`;
   const notes = new Map([
     ["descriptions","IA local em português quando disponível. Nos demais aparelhos, sugestões por regras."],
     ["analysis","Usa indicadores da loja. IA local quando disponível ou sugestões por regras."],

@@ -76,16 +76,23 @@
         let input;
         try {input = apply ? description(original) : analysis(stats(),products());}
         catch(e){status.textContent=apply ? e.message : "Atualize o relatório.";return;}
-        const features = await review();
+        const operationId = root.crypto?.randomUUID?.() ||
+          Date.now()+"-"+Math.random().toString(16).slice(2);
+        const authorization = await review(box.dataset.assist, operationId);
         if (!box.isConnected) return;
-        if (!features.includes(box.dataset.assist)) {
-          status.textContent="Recurso fora do plano atual. Consulte os planos da loja.";
+        const allowed = Array.isArray(authorization)
+          ? authorization.includes(box.dataset.assist) : authorization?.allowed;
+        if (!allowed) {
+          status.textContent=authorization?.reason ||
+            "Recurso fora do plano atual. Consulte os planos da loja.";
           return;
         }
+        const quotaNote = authorization?.quota == null ? "" :
+          " Cota de IA do mês: "+authorization.used+"/"+authorization.quota+".";
         status.textContent="Preparando sugestão no aparelho…";
         const result = await suggest(input,root.LanguageModel);
         if (!box.isConnected) return;
-        status.textContent=(result.ai?"IA no aparelho":"Sugestão por regras, sem IA")+" · Revise antes de usar.";
+        status.textContent=(result.ai?"IA no aparelho":"Sugestão por regras, sem IA")+" · Revise antes de usar."+quotaNote;
         output.textContent=result.text;
         if (apply) {
           apply.hidden=false;

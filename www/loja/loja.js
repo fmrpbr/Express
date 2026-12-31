@@ -8331,8 +8331,8 @@ window.DeliverySession.watch(()=>{
 });
 
 window.ShopAssistant?.install({
-  review:async()=>isDemoDash() ? ["analysis","descriptions"] :
-    (await callShop("myPlanReview",{})).current.features,
+  review:async(kind,operationId)=>isDemoDash() ? {allowed:true,quota:null} :
+    callShop("useAssistant",{kind,operationId}),
   stats:()=>dash.stats,
   products:()=>dash.products || [],
 });

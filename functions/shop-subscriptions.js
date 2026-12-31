@@ -35,14 +35,14 @@ const benefits = [
 ];
 // featured/highlights: produtos em destaque (estrela) por plano. Os dois
 // nomes são gravados com o mesmo valor para clientes antigos e novos.
-const template = (name, cents, products, photos, staff, featured, ai, support, count) => ({
-  name, cents, products, photos, staff, featured, highlights: featured, ai, support,
+const template = (name, cents, products, photos, staff, featured, ai, support, count, aiQuota) => ({
+  name, cents, products, photos, staff, featured, highlights: featured, ai, support, aiQuota,
   features: Object.fromEntries(benefits.map(([id], i) => [id, i < count])),
 });
 const defaults = {
-  inicial: template("Inicial", 0, 30, 1, 1, 2, "Sem IA", "Normal", 7),
-  profissional: template("Profissional", 2990, 500, 3, 3, 5, "Limitada", "Preferencial", 17),
-  premium: template("Premium", 4990, 500, 5, 10, 10, "Avançada", "Prioritário", benefits.length),
+  inicial: template("Inicial", 0, 30, 1, 1, 2, "Sem IA", "Normal", 7, 0),
+  profissional: template("Profissional", 2990, 500, 3, 3, 5, "Limitada", "Preferencial", 17, 30),
+  premium: template("Premium", 4990, 500, 5, 10, 10, "Avançada", "Prioritário", benefits.length, 150),
 };
 // Planos gravados antes da 4.0.1 não têm featured e trazem products=0 no
 // Profissional/Premium (antes lido como ilimitado). A leitura normaliza os
@@ -55,6 +55,7 @@ function normalizePlan(id, plan) {
   const featured = plan.featured ?? plan.highlights ?? known?.featured ?? 2;
   return {...plan,
     products: known && !plan.products ? known.products : plan.products,
+    aiQuota: plan.aiQuota ?? known?.aiQuota ?? 0,
     featured, highlights: featured};
 }
 function normalizePlans(plans) {
@@ -122,6 +123,8 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
     const featured = p.featured ?? p.highlights ?? existing?.featured ??
       existing?.highlights ?? defaults[id]?.featured ?? 2;
     plan.featured = intIn(featured, 0, 500, "Destaques");
+    plan.aiQuota = intIn(p.aiQuota ?? existing?.aiQuota ?? defaults[id]?.aiQuota ?? 0,
+      0, 100000, "Cota de IA");
     plan.highlights = plan.featured;
     for (const [field, choices] of [["ai",["Sem IA","Limitada","Avançada"]],
       ["support",["Normal","Preferencial","Prioritário"]]]) {
@@ -159,11 +162,12 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
           statement(await read(ROOT+"/records/"+m+"/"+uid),m,today)));
         return {billing:false,activation:commercialActivation(),history:history.filter(Boolean)};
       }
-      const [plans, contract, rawContract, storefront, monthlyRecord] = await Promise.all([
+      const [plans, contract, rawContract, storefront, monthlyRecord, aiUsage] = await Promise.all([
         read(ROOT + "/plans"),
         storeContract ? storeContract(uid) : read(ROOT + "/stores/" + uid),
         read(ROOT + "/stores/" + uid), read("storefronts/" + uid),
-        read(ROOT + "/records/" + today.slice(0,7) + "/" + uid)]);
+        read(ROOT + "/records/" + today.slice(0,7) + "/" + uid),
+        read(ROOT + "/aiUsage/" + uid + "/" + today.slice(0,7))]);
       const awaiting = contract?.commercialDemo && now >= contract.trialEnd;
       const commercialState = require("./shop-trial").commercialState({
         approvalStatus: storefront?.approvalStatus, contract: rawContract,
@@ -176,7 +180,65 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         {...project(contract, now), planId:contract?.planId || null, trial, commercialState,
           canChange:Boolean(contract && !contract.commercialDemo && contract.plan &&
             (!contract.end || now < contract.end)),
-          monthly: statement(monthlyRecord, today.slice(0,7), today)} };
+          monthly: statement(monthlyRecord, today.slice(0,7), today),
+          ai:{month:today.slice(0,7), used:aiUsage?.count || 0,
+            quota:contract ? Math.max(normalizePlan(contract.planId,
+              contract.plan || defaults[contract.planId])?.aiQuota ?? 0, 0) : null,
+            paidAI:false}} };
+    }
+    if (action === "useAssistant") {
+      // Cota mensal de IA (4.0.9): Inicial 0, Profissional 30, Premium 150
+      // operações/mês (descrição ou análise). IA paga segue desligada: a
+      // geração é local/no aparelho; o servidor só autoriza e conta, de
+      // forma idempotente por operationId. Sem contrato, acesso integral
+      // atual é preservado (sem cota).
+      const { uid } = await approvedStore(auth);
+      fail(input && typeof input === "object", "Dados inválidos.");
+      const kind = text(input.kind, 20, true);
+      fail(["descriptions","analysis"].includes(kind), "Assistente inválido.");
+      const operationId = text(input.operationId, 80, true);
+      const [contract, grants] = await Promise.all([
+        storeContract ? storeContract(uid) : read(ROOT + "/stores/" + uid),
+        read(ROOT + "/grants/" + uid)]);
+      if (!contract) return {allowed:true, quota:null, used:0, remaining:null,
+        paidAI:false, month:today.slice(0,7)};
+      const expired = contract.end && now >= contract.end;
+      const planId = expired ? "inicial" : contract.planId;
+      const plan = normalizePlan(planId, expired ? defaults.inicial
+        : contract.plan || defaults[planId]);
+      const feature = Boolean(plan?.features?.[kind]) ||
+        (grants?.features || []).includes(kind);
+      const quota = Math.max(plan?.aiQuota ?? defaults[planId]?.aiQuota ?? 0,
+        grants?.aiQuota || 0);
+      const month = today.slice(0,7);
+      if (!feature || !quota) return {allowed:false, quota, used:0,
+        remaining:0, paidAI:false, month,
+        reason:"Recurso de IA fora do plano atual. Consulte os planos da loja."};
+      let outcome = null;
+      await transact(ROOT, previous => {
+        const root = previous || {};
+        const usage = root.aiUsage?.[uid]?.[month] || {count:0, operations:{}};
+        if (usage.operations?.[operationId]) {
+          outcome = {allowed:true, quota, used:usage.count,
+            remaining:Math.max(0,quota-usage.count), paidAI:false, month,
+            repeated:true};
+          return undefined;
+        }
+        if (usage.count >= quota) {
+          outcome = {allowed:false, quota, used:usage.count, remaining:0,
+            paidAI:false, month,
+            reason:"Cota mensal de IA do plano atingida. Ela renova no próximo mês."};
+          return undefined;
+        }
+        const next = {...root, aiUsage:{...(root.aiUsage || {}),
+          [uid]:{...(root.aiUsage?.[uid] || {}),
+            [month]:{count:usage.count+1, operations:{...(usage.operations || {}),
+              [operationId]:{kind, at:now}}}}}};
+        outcome = {allowed:true, quota, used:usage.count+1,
+          remaining:quota-usage.count-1, paidAI:false, month};
+        return next;
+      });
+      return outcome;
     }
     requireAdmin(auth);
     if (action === "adminTrialCandidates" || action === "adminTrialReviewDecision") {
