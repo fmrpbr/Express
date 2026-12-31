@@ -30,7 +30,7 @@ function canManage(state, uid, isAdmin, city) {
 }
 
 function projectProfile(state, uid, kind, entry, put) {
-  const { pix, vehicle, cityMemberships, legalAcceptance, ...profile } = entry;
+  const { pix, vehicle, cityMemberships, legalAcceptance, legal, registrationPix, identificationCheckedBy, birthDate, cnh, motofreteCourseDeclared, ...profile } = entry;
   for (const city of new Set([cityForProfile(entry), ...Object.keys(cityMemberships || {})])) {
     const status = entry.cityMemberships?.[city] || entry.accessStatus || "approved";
     put(state, `cityOperations/${city}/${kind}/${uid}`, {

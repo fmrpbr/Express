@@ -13,6 +13,7 @@ const ExpressRoutes = require("./express-routes");
 const City = require("./city-access");
 const AdminDeletion = require("./admin-deletion");
 const { registrationReceipt } = require("./legal-acceptance");
+const { normalizeLegal, normalizeCourierDocuments } = require("./legal-document");
 const { normalizeVehicle, trackingIdentification } = require("./courier-vehicle");
 const StoreBrand = require("./store-tracking-brand");
 class DomainError extends Error {
@@ -554,17 +555,42 @@ function applyCommand(original, auth, command, context) {
     fail(/^55[1-9]{2}[2-9]\d{7,8}$/.test(phone), "Informe um WhatsApp com DDD válido.", "invalid-argument");
     const entry = { name: text(input.name, 80, true), phone, email: String(auth.token?.email || ""), cityId, city: city.name, cityMemberships: { [cityId]: 'pending' }, created: now, accessStatus: "pending" };
     entry.legalAcceptance = legalAcceptance;
+    // Cadastro legalizado: tipo, CPF/CNPJ validado e razão social. O
+    // aplicativo Android antigo ainda não envia esses campos; nesse caso o
+    // cadastro entra com pendência de identificação para o administrador
+    // conferir na aprovação, sem quebrar o cadastro legado.
+    const legacyAndroid = legalAcceptance.channel === 'android' && input.legalType === undefined;
+    const legal = normalizeLegal(input, input.role);
+    fail(legal || legacyAndroid, "Informe o tipo (empresa, MEI ou autônomo), um CPF/CNPJ válido e a razão social quando empresa ou MEI.", "invalid-argument");
+    if (legal) entry.legal = legal;
+    if (input.role === 'store' && !legacyAndroid)
+      fail(legalAcceptance.authorityDeclared === true, "Declare que você tem autoridade para cadastrar o estabelecimento.", "invalid-argument");
     const kind = input.role === 'store' ? 'stores' : 'couriers';
     if (input.role === 'store') {
       const street = text(input.street || '', 120, true), number = text(input.number || '', 20, true);
       const neighborhood = text(input.neighborhood || '', 100, true), cep = String(input.cep || '').replace(/\D/g, '');
-      fail(!cep || /^\d{8}$/.test(cep), 'Informe um CEP com oito dígitos.');
+      fail(legacyAndroid ? (!cep || /^\d{8}$/.test(cep)) : /^\d{8}$/.test(cep), 'Informe o CEP da retirada com oito dígitos.');
       Object.assign(entry, { responsibleName: text(input.responsibleName || '', 100, true), street, number, neighborhood,
         address: [street, number, neighborhood, city.name, city.uf, cep].filter(Boolean).join(', '), cep,
         complement: text(input.complement || '', 100), reference: text(input.reference || '', 150), pickupHours: text(input.pickupHours || '', 100),
         pickupInstructions: text(input.pickupInstructions || '', 240), alternateContact: text(input.alternateContact || '', 35) });
+      // Chave Pix da loja é opcional no cadastro e fica para conferência
+      // futura do titular; não ativa repasse nem split.
+      const pixKey = String(input.registrationPixKey || '').trim();
+      const pixHolder = String(input.registrationPixHolder || '').trim();
+      fail(!pixKey || (pixKey.length <= 254 && pixHolder.length >= 3 && pixHolder.length <= 120),
+        'Informe o titular da chave Pix da loja para conferência.', 'invalid-argument');
+      if (pixKey) entry.registrationPix = { key: pixKey, holder: pixHolder.toLocaleUpperCase('pt-BR'), reviewStatus: 'pending' };
     } else {
       if (input.neighborhood) entry.neighborhood = text(input.neighborhood, 100);
+      if (!legacyAndroid) {
+        const documents = normalizeCourierDocuments(input, now);
+        fail(documents, "Informe nascimento (21 anos ou mais), CNH categoria A com número e validade, e declare o curso de motofrete (Lei 12.009/2009).", "invalid-argument");
+        Object.assign(entry, documents);
+        try {
+          entry.pix = normalizePix({ type: input.registrationPixType, key: input.registrationPixKey, holder: input.registrationPixHolder });
+        } catch (error) { fail(false, "Informe a chave Pix do motoboy e o titular. " + error.message, "invalid-argument"); }
+      }
       // Older releases register couriers without vehicle fields.
       if (input.vehicle !== undefined) {
         entry.vehicle = normalizeVehicle(input.vehicle);
@@ -589,6 +615,19 @@ function applyCommand(original, auth, command, context) {
     }
     put(state, `adminEvents/${uid}_${requestId}`, { action, actorUid: uid, at: now, settings: offerSettings });
     result.settings = offerSettings;
+  } else if (action === "confirmIdentification") {
+    fail(["store", "courier"].includes(input.role), "Perfil inválido.");
+    const path = `profiles/${input.role === "store" ? "stores" : "couriers"}/${key(input.uid)}`;
+    const entry = profile(state, input.uid);
+    fail(entry?.role === input.role, "Cadastro não encontrado.", "not-found");
+    const home = City.cityForProfile(entry);
+    fail(City.canManage(state, uid, isAdmin, home), "Acesso à administração desta cidade necessário.", "permission-denied");
+    const { role: targetRole, ...previousProfile } = entry;
+    const next = { ...previousProfile, identificationCheckedAt: now, identificationCheckedBy: uid };
+    put(state, path, next);
+    City.projectProfile(state, input.uid, targetRole === 'store' ? 'stores' : 'couriers', next, put);
+    put(state, `adminEvents/${uid}_${requestId}`, {action, cityId: home, actorUid: uid, targetUid: input.uid, targetRole: input.role, at: now});
+    result = { ok: true, identificationCheckedAt: now };
   } else if (action === "setAccountAccess") {
     const target = key(input.uid);
     fail(["store", "courier"].includes(input.role) && ["approved", "rejected", "blocked"].includes(input.status), "Situação inválida.");
@@ -604,6 +643,16 @@ function applyCommand(original, auth, command, context) {
     fail(current && current === input.expectedStatus, "Cadastro alterado. Confira a situação atual antes de tentar novamente.");
     const reason = text(input.reason || "", 300);
     fail(input.status === "approved" || reason.length > 0, "Informe o motivo.");
+    // Aprovação em duas etapas: primeiro o administrador confere a
+    // identificação (tipo, documento, razão social), depois aprova o acesso.
+    fail(input.status !== "approved" || entry.identificationCheckedAt,
+      "Confira a identificação do cadastro antes de aprovar o acesso.");
+    if (input.status === "approved" && input.role === "courier") {
+      // Foto é obrigatória para aprovação/operação, não para criar a conta.
+      fail(entry.photoRegisteredAt, "A foto do motoboy é obrigatória para aprovar. Peça o envio em Meu veículo.");
+      fail(!entry.cnh?.expiresAt || entry.cnh.expiresAt >= new Date(now).toISOString().slice(0, 10),
+        "A CNH do motoboy está vencida. Regularize antes de aprovar.");
+    }
     const { role: targetRole, ...previousProfile } = entry;
     const cityMemberships = { ...previousProfile.cityMemberships, [city]: input.status };
     const accessStatus = input.role === 'courier' && Object.values(cityMemberships).includes('approved') ? 'approved' : cityMemberships[home] || previousProfile.accessStatus;

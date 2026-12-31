@@ -48,6 +48,7 @@ function createCourierPhotoService(db, openBucket, DomainError) {
       }
       if (action === "remove") {
         await file.delete({ ignoreNotFound: true });
+        await db.ref("profiles/couriers/" + uid + "/photoRegisteredAt").set(null);
       } else {
         const bytes = jpegBytes(input.photo);
         if (!bytes) throw new DomainError("invalid-argument", "Envie uma foto JPG de até 64 KB após a compactação.");
@@ -56,6 +57,8 @@ function createCourierPhotoService(db, openBucket, DomainError) {
           await file.delete({ ignoreNotFound: true });
           throw new DomainError("permission-denied", "O cadastro mudou durante o envio da foto.");
         }
+        // Marca no perfil: a foto é obrigatória para aprovação do motoboy.
+        await db.ref("profiles/couriers/" + uid + "/photoRegisteredAt").set(Date.now());
       }
       return { ok: true };
     },

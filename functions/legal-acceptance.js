@@ -33,6 +33,8 @@ function registrationReceipt(acceptance, uid, role, now, allowPreviousPrivacy = 
   return {
     uid, role, acceptedAt: now, channel: acceptance.channel,
     termsAccepted: true, privacyAcknowledged: true,
+    // Declaração de autoridade do lojista (cadastro legalizado, 2026-12-30).
+    ...(role === 'store' ? { authorityDeclared: acceptance.authorityDeclared === true } : {}),
     terms, privacy
   };
 }

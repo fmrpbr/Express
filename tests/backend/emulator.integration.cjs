@@ -113,7 +113,7 @@ test('push: aceite durante preparação impede os próximos envios e não ressus
 });
 test('primeiro cadastro funciona em banco vazio e não permite segundo papel', { timeout:30000 }, async () => {
   await db.ref().set(null);
-  const profile={role:'courier',name:'MOTO',phone:'27999999999'};
+  const profile={role:'courier',name:'MOTO',phone:'27999999999',legalType:'autonomo',legalDocument:'52998224725',birthDate:'1990-05-10',cnhNumber:'12345678901',cnhCategory:'A',cnhExpiresAt:'2030-01-01',motofreteCourseDeclared:true,registrationPixType:'cpf',registrationPixKey:'52998224725',registrationPixHolder:'MOTO'};
   await assert.rejects(execute(auth('newUser'),request('createProfile',null,profile)),/aceite/);
   const legalAcceptance={...require('../../functions/legal-release.json'),channel:'pwa',termsAccepted:true,privacyAcknowledged:true};
   await execute(auth('newUser'),request('createProfile',null,{...profile,legalAcceptance}));

@@ -8,10 +8,13 @@ const fixture=()=>({profiles:{stores:{shop:{name:'LOJA',address:'RUA 1'}},courie
 const fields={serviceType:'delivery',serviceDate:'2026-11-16',city:'Aracruz',clientNeighborhood:'Centro',client:'CLIENTE',clientStreet:'RUA',clientNumber:'1',notes:'MANTER EM PÉ',fragile:true,importantNotes:true};
 function run(state,uid,action,input={},orderId=null,admin=false){const command={action,input,orderId,requestId:'op_'+(++count)};return applyCommand(state,{uid,token:{admin,email:'test@example.test'}},command,{now,newId:'order1',token:'a'.repeat(64),fingerprint:JSON.stringify(command)});}
 test('novo cadastro fica pendente; só admin aprova/reprova/bloqueia e registro antigo continua ativo',()=>{
- let state=run(fixture(),'newUser','createProfile',{role:'courier',name:'NOVO',phone:'27999999999',accessStatus:'approved',cityId:'aracruz',legalAcceptance:{channel:'pwa',termsAccepted:true,privacyAcknowledged:true,...require('../../functions/legal-release.json')}}).state;
+ let state=run(fixture(),'newUser','createProfile',{role:'courier',name:'NOVO',phone:'27999999999',accessStatus:'approved',cityId:'aracruz',legalType:'autonomo',legalDocument:'52998224725',birthDate:'1990-05-10',cnhNumber:'12345678901',cnhCategory:'A',cnhExpiresAt:'2030-01-01',motofreteCourseDeclared:true,registrationPixType:'cpf',registrationPixKey:'52998224725',registrationPixHolder:'NOVO',legalAcceptance:{channel:'pwa',termsAccepted:true,privacyAcknowledged:true,...require('../../functions/legal-release.json')}}).state;
  assert.equal(state.profiles.couriers.newUser.accessStatus,'pending');
  assert.throws(()=>run(state,'newUser','registerDevice',{token:'x'.repeat(30),deviceId:'phone'}),/Acesso pendente/);
  assert.throws(()=>run(state,'shop','setAccountAccess',{uid:'newUser',role:'courier',status:'approved',expectedStatus:'pending'}),/administração desta cidade/);
+ assert.throws(()=>run(state,'admin','setAccountAccess',{uid:'newUser',role:'courier',status:'approved',expectedStatus:'pending'},null,true),/Confira a identificação/);
+ state.profiles.couriers.newUser.photoRegisteredAt=now;
+ state=run(state,'admin','confirmIdentification',{uid:'newUser',role:'courier'},null,true).state;
  state=run(state,'admin','setAccountAccess',{uid:'newUser',role:'courier',status:'approved',expectedStatus:'pending'},null,true).state;
  assert.equal(state.profiles.couriers.newUser.accessStatus,'approved');
  assert.ok(run(state,'newUser','registerDevice',{token:'x'.repeat(30),deviceId:'phone'}).result.ok);
