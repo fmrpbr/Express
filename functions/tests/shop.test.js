@@ -1875,3 +1875,125 @@ test("redução suspende acessos excedentes, permite priorizar e mantém pedidos
   assert.equal((await staff("u2","teamDesk")).name,"u2");
   assert.ok((await owner("teamList")).members.every(m=>m.status==="active"));
 });
+
+test("4.0.1 destaques usam limite efetivo do plano e exceção do administrador", async () => {
+  const {shop,data} = setup(null,{commercialPlans:true});
+  const {defaults} = require("../shop-subscriptions");
+  const auth = {uid:"loja1"};
+  const star = id => shop(auth,{action:"saveProduct",
+    input:{id,categoryId:"cat1",name:"Item "+id,priceCents:100,featured:true}});
+  // Sem contrato: acesso integral atual (10 destaques do piloto).
+  data.shopSubscriptions = {stores:{loja1:{planId:"inicial",plan:defaults.inicial}}};
+  await star("d1"); await star("d2");
+  await assert.rejects(star("d3"),/Limite de 2 destaques/);
+  data.shopSubscriptions.grants = {loja1:{featured:3}};
+  await star("d3");
+  await assert.rejects(star("d4"),/Limite de 3 destaques/);
+  // Editar produto já destacado e retirar estrela continuam permitidos.
+  await shop(auth,{action:"saveProduct",input:{id:"d1",name:"Renomeado"}});
+  await shop(auth,{action:"saveProduct",input:{id:"d1",featured:false}});
+  await star("d4");
+  // Legado sem featured no snapshot: padrão do plano conhecido.
+  const legacy = structuredClone(defaults.profissional);
+  delete legacy.featured; delete legacy.highlights; legacy.products = 0;
+  data.shopSubscriptions = {stores:{loja1:{planId:"profissional",plan:legacy}}};
+  assert.equal((await shop(auth,{action:"myStore"})).highlights.limit,5);
+  const review = await shop(auth,{action:"myPlanReview",input:{}});
+  assert.equal(review.current.quotas.products.limit,500);
+  assert.equal(review.current.quotas.featured.limit,5);
+});
+
+test("4.0.1 gating de configuração e uso no Inicial, sem bloquear leitura nem desligar", async () => {
+  const {shop,data} = setup(null,{commercialPlans:true});
+  const {defaults} = require("../shop-subscriptions");
+  const owner = (action,input={}) => shop({uid:"loja1"},{action,input});
+  data.shopSubscriptions = {stores:{loja1:{planId:"inicial",plan:defaults.inicial}}};
+  data.storefronts.loja1.schedulingEnabled = false;
+  await assert.rejects(owner("saveStore",{schedulingEnabled:true}),/agendamento/);
+  await assert.rejects(owner("saveStore",
+    {deliveryDiscount:{type:"free",minOrderCents:0}}),/frete grátis/);
+  await assert.rejects(owner("saveStore",{loyalty:{enabled:true,
+    ordersRequired:5,benefitType:"percent",value:10}}),/fidelidade/);
+  await assert.rejects(owner("saveStore",{accent:"ocean"}),/cores/);
+  await assert.rejects(owner("saveStore",{spotlight:true}),/destaque rotativo/);
+  await assert.rejects(owner("deliveryCampaign",{code:"X",segment:"new"}),/Premium/);
+  // Configuração legada inalterada não barra salvar o restante da loja;
+  // desligar/limpar sempre pode. Leitura do titular preserva a config.
+  Object.assign(data.storefronts.loja1,{schedulingEnabled:true,accent:"ocean",
+    deliveryDiscount:{type:"free",value:0,minOrderCents:0,passExtraPercent:0},
+    loyalty:{enabled:true,ordersRequired:5,benefitType:"percent",value:10,
+      giftDescription:"",benefitValidityDays:30,minOrderCents:0,periods:[]}});
+  await owner("saveStore",{name:"Loja Exemplo"});
+  const mine = await owner("myStore");
+  assert.equal(mine.storefront.accent,"ocean");
+  assert.equal(mine.loyalty.enabled,true);
+  // Público e preço de pedido novo não usam recurso fora do plano.
+  const pub = await shop(null,{action:"getStorefront",input:{slug:"loja-exemplo"}});
+  assert.equal(pub.accent,"");
+  assert.equal(pub.recovery,false);
+  assert.equal(pub.scheduling.enabled,false);
+  assert.equal(pub.deliveryDiscount.type,"none");
+  assert.equal(pub.loyalty.enabled,false);
+  await assert.rejects(shop(null,{action:"quoteCart",input:{
+    slug:"loja-exemplo",items:[{productId:"prod1",qty:1}],
+    neighborhood:"Guanabara",paymentMethod:"cash",
+    scheduledFor:NOW+2*3600000}}),/Agendamento indisponível/);
+  await owner("saveStore",{accent:"",schedulingEnabled:false,
+    deliveryDiscount:{type:"none",value:0,minOrderCents:0},
+    loyalty:{enabled:false,ordersRequired:5,benefitType:"percent",value:10}});
+  assert.equal(data.storefronts.loja1.accent,"");
+  // Promoções/combos, estoque e mesas: ativar/abrir barra; inativo,
+  // desligar e listar continuam.
+  const promo = {type:"discount",name:"Promo",scope:"all",valueType:"percent",value:10};
+  await assert.rejects(owner("savePromotion",promo),/promoções/);
+  const inactive = await owner("savePromotion",{...promo,active:false});
+  assert.equal(inactive.active,false);
+  await assert.rejects(owner("savePromotion",{type:"combo",name:"Combo",
+    items:[{productId:"prod1",qty:1}],priceCents:1000}),/promoções|combos/);
+  await assert.rejects(owner("saveStock",{id:"prod1",enabled:true,
+    quantity:1,minimum:0,costCents:null,revision:0}),/estoque/);
+  await owner("saveStock",{id:"prod1",enabled:false,quantity:1,minimum:0,
+    costCents:null,revision:0});
+  assert.equal((await owner("listStock")).products.length,3);
+  await assert.rejects(owner("table",{step:"open",number:1}),/mesas/);
+  assert.deepEqual((await owner("table",{step:"list"})).tables,[]);
+  // Equipe: Inicial não tem vagas; Profissional convida comum, mas
+  // cozinha e troca de função são Premium. Exceção libera.
+  data.shopSubscriptions.stores.loja1 =
+    {planId:"profissional",plan:defaults.profissional};
+  await assert.rejects(owner("teamInvite",{role:"kitchen",revision:0,
+    name:"Cozinha",email:"cozinha@example.invalid"}),/cozinha/);
+  const invite = await owner("teamInvite",{role:"attendant",revision:0,
+    name:"Atendente",email:"atendente@example.invalid"});
+  assert.ok(invite.token);
+  data.shopTeam.loja1.members = {m1:{id:"m1",uid:"u1",role:"attendant",
+    status:"active",email:"atendente@example.invalid",name:"Atendente",
+    expires:NOW+1000}};
+  await assert.rejects(owner("teamRole",{id:"m1",role:"manager",revision:1}),
+    /permissões/);
+  data.shopSubscriptions.grants = {loja1:{features:["roles","kitchen"]}};
+  await owner("teamRole",{id:"m1",role:"kitchen",revision:1});
+  assert.equal(data.shopTeam.loja1.members.m1.role,"kitchen");
+});
+
+test("4.0.1 sem contrato e teste Profissional mantêm acesso; vencido cai no Inicial", async () => {
+  const {shop,data,setNow} = setup(null,{commercialPlans:true});
+  const {defaults} = require("../shop-subscriptions");
+  const owner = (action,input={}) => shop({uid:"loja1"},{action,input});
+  // Sem contrato nem teste: integral, inclusive recurso Premium.
+  await owner("saveStore",{accent:"ocean"});
+  assert.equal(data.storefronts.loja1.accent,"ocean");
+  // Teste vigente: Profissional (agendamento sim, cores não).
+  data.storefronts.loja1.commercialTrial =
+    {start:NOW,trialEnd:NOW+30*86400000,plan:defaults.profissional};
+  data.storefronts.loja1.schedulingEnabled = false;
+  await owner("saveStore",{schedulingEnabled:true});
+  await assert.rejects(owner("saveStore",{accent:"forest"}),/cores/);
+  // Vencido sem contrato: novos pedidos pausados e Inicial nas configs.
+  setNow(NOW+30*86400000);
+  data.storefronts.loja1.schedulingEnabled = false;
+  await assert.rejects(owner("saveStore",{schedulingEnabled:true}),/agendamento/);
+  const pub = await shop(null,{action:"getStorefront",input:{slug:"loja-exemplo"}});
+  assert.equal(pub.paused,true);
+  assert.equal(pub.scheduling.enabled,false);
+});

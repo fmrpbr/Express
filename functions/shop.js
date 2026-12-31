@@ -771,7 +771,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   const {captureCost, createFinance} = require("./shop-finance");
   const finance = createFinance({db,read,transact,approvedStore,clock,fail,intIn,text,key});
   const support = require("./shop-support").createSupport({read,transact,clock,fail,key,text,lookupOrder,approvedStore,requireAdmin});
-  const stock = require("./shop-stock").createStock({read, transact, approvedStore, clock, fail, key, intIn});
+  const stock = require("./shop-stock").createStock({read, transact, approvedStore, clock, fail, key, intIn, commercialPlan});
   const customers = createCustomerBase({
     db, clock, read, transact, approvedStore, storefrontBySlug,
     text, fail, sha256, normalizePhone,
@@ -967,6 +967,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   loyalty = createLoyalty({
     db, clock, read, transact, fail, text, intIn, sha256,
     customers, brl, MAX_TOTAL_CENTS,
+    // Sem commercialPlans/sem contrato, commercialPlan é null e a
+    // fidelidade segue integral; com plano sem o recurso, não gera
+    // benefício novo (o já gerado fica preservado).
+    featureAllowed: async uid => {
+      const plan = await commercialPlan(uid);
+      return !plan || plan.features.has("loyalty");
+    },
   });
 
   // Vínculo cliente-loja pelo Muse: código = slug da loja aprovada.
@@ -1138,9 +1145,15 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       reviews.publicReviews(storeUid),
       read(`shopMercadoPago/${storeUid}`),
     ]);
-    // Cliente só vê promoção vigente agora (dia/hora/validade/usos).
-    const promotions = Promotions.effectivePromotions(promotionsNode, now);
-    const discountConfig = deliveryDiscountOf(storefront);
+    const plan = await commercialPlan(storeUid);
+    // Cliente só vê promoção vigente agora (dia/hora/validade/usos) e
+    // incluída no plano; sem contrato/commercialPlans, acesso integral.
+    const promotions = Promotions.effectivePromotions(promotionsNode, now)
+      .filter(promo => hasCommercialFeature(plan,
+        promo.type === "combo" ? "combos" : "promos"));
+    const discountConfig = hasCommercialFeature(plan, "freight")
+      ? deliveryDiscountOf(storefront)
+      : {type:"none", value:0, minOrderCents:0, passExtraPercent:0};
     const areas = zonesView(areasOf(storefront, rates), rates, config, now,
       discountConfig);
     const open = openNow(storefront, now);
@@ -1148,14 +1161,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       (Number(storefront.pauseUntil) > now);
     return {
       slug, name: storefront.name, description: storefront.description || "",
-      accent: storefront.accent || "", category: storefront.category || "", coverUrl: storefront.coverUrl || "",
+      accent: hasCommercialFeature(plan, "colors") ? (storefront.accent || "") : "",
+      recovery: hasCommercialFeature(plan, "recovery"),
+      category: storefront.category || "", coverUrl: storefront.coverUrl || "",
       pickupAddress: storefront.pickupAddress || "", phone: storefront.phone || "",
       logoUrl: storefront.logoUrl || "", whatsapp: storefront.whatsapp || "",
       hours: storefront.hours || null, openNow: open, paused,
       prepMinutes: storefront.prepMinutes ?? null,
       minOrderCents: storefront.minOrderCents || 0,
       deliveryDiscount: discountConfig,
-      loyalty: loyalty.publicConfig(storefront),
+      loyalty: publicLoyalty(storefront, plan),
       pickup: pickupOf(storefront),
       paymentConfig: paymentConfigOf(storefront),
       paymentMethods: availableMethods(storefront, mp),
@@ -1163,7 +1178,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       pixAutomatic: !storefront[directPix] && mpActiveOf(mp),
       cardAutomatic: mpActiveOf(mp) && Boolean(mp?.publicKey),
       mercadoPagoPublicKey: mpActiveOf(mp) ? (mp?.publicKey || "") : "",
-      scheduling: schedulingOf(storefront),
+      scheduling: {...schedulingOf(storefront),
+        enabled: schedulingOf(storefront).enabled &&
+          hasCommercialFeature(plan, "schedule")},
       acceptingOrders: open && !paused && areas.length > 0 &&
         availableMethods(storefront, mp).length > 0,
       // Média só com avaliações reais; sem avaliação, count 0 e
@@ -1190,7 +1207,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           "(sugerir último endereço em outra loja). Perguntar antes de " +
           "enviar customerConsent; sem resposta, omitir o campo.",
       },
-      ...catalogView(catalog, true, promotions, (await commercialPlan(storeUid))?.photos),
+      ...catalogView(catalog, true, promotions, plan?.photos),
     };
   }
 
@@ -1201,7 +1218,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   const highlights = require("./shop-highlights");
   function effectiveContract(contract, trial) {
     if (contract || !imageOptions.commercialPlans || !trial) return contract;
-    return {...trial, commercialDemo:true, planId:"profissional", end:trial.trialEnd};
+    return {...trial, commercialDemo:true, planId:"profissional", end:trial.trialEnd,
+      plan: trial.plan || require("./shop-subscriptions").defaults.profissional};
   }
 
   async function storeContract(uid) {
@@ -1228,18 +1246,43 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return planLimits(record, grants);
   }
 
+  // Limites efetivos na homologação: sem commercialPlans ou sem contrato
+  // (nem teste) devolve null = acesso integral atual. Teste vigente é
+  // Profissional; contrato/teste vencido cai para o Inicial. Exceções do
+  // administrador (grants) sempre ampliam/liberam, inclusive no vencido.
   function planLimits(record, grants) {
-    if (!imageOptions.commercialPlans || !record?.plan) return null;
-    const plan = record.end && record.end <= clock()
-      ? require("./shop-subscriptions").defaults.inicial : record.plan;
+    if (!imageOptions.commercialPlans || !record) return null;
+    const {defaults, normalizePlan} = require("./shop-subscriptions");
+    const expired = record.end && record.end <= clock();
+    const planId = expired ? "inicial" : record.planId;
+    const rawPlan = expired ? defaults.inicial
+      : record.plan || defaults[record.planId];
+    if (!rawPlan) return null;
+    const plan = normalizePlan(planId, rawPlan);
+    const featured = Math.max(plan.featured ?? defaults[planId]?.featured ?? 2,
+      grants?.featured ?? grants?.highlights ?? 0);
     return {
+      planId,
       photos: Math.min(5,Math.max(plan.photos || 1, grants?.photos || 0)),
       staff: Math.max(plan.staff || 1,grants?.staff || 0),
+      // products=0 legado/personalizado = teto técnico de 500, nunca acima.
       products: grants?.unlimited || !plan.products ? MAX_PRODUCTS :
         Math.min(MAX_PRODUCTS, Math.max(plan.products, grants?.products || 0)),
+      featured,
+      highlights: featured,
       features: new Set([...Object.keys(plan.features || {}).filter(id => plan.features[id]),
         ...(grants?.features || [])]),
     };
+  }
+
+  function hasCommercialFeature(plan, feature) {
+    return !plan || plan.features.has(feature);
+  }
+
+  function publicLoyalty(storefront, plan) {
+    const cfg = loyalty.publicConfig(storefront);
+    return hasCommercialFeature(plan, "loyalty") ? cfg
+      : {...cfg, enabled:false, description:""};
   }
 
   function checkCatalogCapacity(products, plan, added, activated) {
@@ -1307,15 +1350,20 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       .filter(([, st]) => st?.approvalStatus === "approved" && st.slug && st.name &&
         (!st.cityId || st.cityId === cityId))
       .map(([uid, st]) => {
-        const discountConfig = deliveryDiscountOf(st);
+        const limits0 = planLimits(effectiveContract(memberships?.[uid],st.commercialTrial),grants?.[uid]);
+        const discountConfig = hasCommercialFeature(limits0, "freight")
+          ? deliveryDiscountOf(st)
+          : {type:"none", value:0, minOrderCents:0, passExtraPercent:0};
         const areas = zonesView(areasOf(st, rates), rates, config, now,
           discountConfig);
         const open = openNow(st, now);
         const paused = awaitingPlan(st.commercialTrial, memberships?.[uid], now) || st.paused === true || Number(st.pauseUntil) > now;
-        const limits = planLimits(effectiveContract(memberships?.[uid],st.commercialTrial),grants?.[uid]);
+        const limits = limits0;
         const catalog = catalogView(catalogs?.[uid], true, [], limits?.photos);
         const promotions = Promotions
           .effectivePromotions(promotionsNode?.[uid], now)
+          .filter(promo => hasCommercialFeature(limits,
+            promo.type === "combo" ? "combos" : "promos"))
           .map(promo => Promotions.promotionView(promo, catalogs?.[uid]))
           .filter(promo => promo.type !== "combo" || promo.available);
         return {
@@ -1336,7 +1384,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           minCourierBaseFeeCents: areas.length
             ? Math.min(...areas.map(a => a.courierBaseFeeCents)) : null,
           deliveryDiscount: discountConfig,
-          loyalty: loyalty.publicConfig(st),
+          recovery: hasCommercialFeature(limits, "recovery"),
+          loyalty: publicLoyalty(st, limits),
           pickup: pickupOf(st),
           pickupEnabled: pickupOf(st).enabled,
           paymentMethods: availableMethods(st, mercadoPagoNode?.[uid])
@@ -2343,11 +2392,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       "failed-precondition");
     const installments = validInstallments(
       installmentsInput, paymentEntry, paymentMethod);
-    const [catalog, promotionsNode] = await Promise.all([
+    const [catalog, promotionsNode, plan] = await Promise.all([
       read(`catalogs/${storeUid}`), read(`shopPromotions/${storeUid}`),
+      commercialPlan(storeUid),
     ]);
     const promotions = Promotions
-      .effectivePromotions(promotionsNode, promotionAt);
+      .effectivePromotions(promotionsNode, promotionAt)
+      .filter(promo => hasCommercialFeature(plan,
+        promo.type === "combo" ? "combos" : "promos"));
     const pricedLines = requestedItems.map(requested => {
       if (requested.comboId) {
         const combo = promotions.find(promo =>
@@ -2430,7 +2482,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       "Benefício de fidelidade não acumula com cupom. Escolha um dos dois.",
       "failed-precondition");
     if (couponCode) {
-      requireCommercialFeature(await commercialPlan(storeUid), "coupons", "Cupons indisponíveis neste plano.");
+      requireCommercialFeature(plan, "coupons", "Cupons indisponíveis neste plano.");
       const coupons = await read(`shopCoupons/${storeUid}`);
       const entry = Object.entries(coupons || {})
         .find(([, c]) => c.code === couponCode);
@@ -2458,7 +2510,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       }
     }
     const { rates, config } = await ratesFor(storefront.cityId || City.PILOT, now);
-    const discountConfig = deliveryDiscountOf(storefront);
+    const discountConfig = hasCommercialFeature(plan, "freight")
+      ? deliveryDiscountOf(storefront)
+      : {type:"none", value:0, minOrderCents:0, passExtraPercent:0};
     const areas = zonesView(areasOf(storefront, rates), rates, config, now,
       discountConfig, itemsTotalCents);
     const returnPolicy = paymentMethod === "cash"
@@ -2528,7 +2582,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const promotionApplied = promotionsApplied.length > 0;
     let loyaltyPriced = null;
     let loyaltyNotAppliedReason = null;
-    if (loyaltyCode || (loyaltyInput?.customerToken &&
+    if ((loyaltyCode || (loyaltyInput?.customerToken &&
+        loyaltyInput?.useLoyalty !== false && !coupon)) &&
+        !hasCommercialFeature(plan, "loyalty")) {
+      loyaltyNotAppliedReason =
+        "Fidelidade indisponível no plano atual da loja; o benefício " +
+        "já gerado fica guardado e não é consumido neste pedido.";
+    } else if (loyaltyCode || (loyaltyInput?.customerToken &&
         loyaltyInput?.useLoyalty !== false && !coupon)) {
       const resolved = await loyalty.resolveBenefit({
         storeUid, storefront, code: loyaltyCode,
@@ -2632,7 +2692,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         : null,
       loyaltyDiscountCents, loyaltyProductDiscountCents,
       loyaltyDeliveryDiscountCents, loyaltyNotAppliedReason,
-      loyaltyConfig: loyalty.publicConfig(storefront),
+      loyaltyConfig: publicLoyalty(storefront, plan),
       areas,
       zone, deliveryFeeCents: deliveryFee, courierFeeCents: courierFee,
       courierBaseFeeCents: courierBaseFee, courierExtraCents: courierExtra,
@@ -2702,6 +2762,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const paymentMethod = validPaymentMethod(input.paymentMethod);
     const neighborhood = fulfillment === "pickup" ? "" : text(input.neighborhood, 120);
     const scheduledFor = validScheduledFor(storefront, input.scheduledFor, now);
+    if (scheduledFor) requireCommercialFeature(
+      await commercialPlan(storeUid), "schedule",
+      "Agendamento indisponível no plano atual da loja.");
     const customerConsent = customers.parseConsent(input.customerConsent);
     const priced = await priceCart({
       storeUid, storefront, requestedItems, neighborhood,
@@ -2953,6 +3016,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
 
     fail(!await trialPaused(storeUid, storefront, now),
       "A loja aguarda a escolha do plano para receber novos pedidos.", "failed-precondition");
+    if (scheduledFor) requireCommercialFeature(
+      await commercialPlan(storeUid), "schedule",
+      "Agendamento indisponível no plano atual da loja.");
     if (scheduledFor) {
       fail(storefront.paused !== true,
         "A loja pausou os pedidos no momento.", "failed-precondition");
@@ -3454,6 +3520,36 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         ? intIn(input.scheduleMaxDays, 1, 30, "Janela do agendamento")
         : (existing?.scheduleMaxDays ?? 7),
     };
+    // Gating de configuração: só barra ativar/alterar recurso fora do
+    // plano. Desligar, limpar e salvar sem mudar a configuração legada
+    // continuam permitidos; leitura e pedidos em andamento não são afetados.
+    {
+      const plan = await commercialPlan(uid);
+      const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+      if (editable.schedulingEnabled &&
+          (existing?.schedulingEnabled === false ||
+           editable.scheduleLeadMinutes !== (existing?.scheduleLeadMinutes ?? 60) ||
+           editable.scheduleMaxDays !== (existing?.scheduleMaxDays ?? 7)))
+        requireCommercialFeature(plan, "schedule",
+          "Seu plano não inclui agendamento de pedidos.");
+      if (editable.deliveryDiscount.type !== "none" &&
+          !same(editable.deliveryDiscount, deliveryDiscountOf(existing)))
+        requireCommercialFeature(plan, "freight",
+          "Seu plano não inclui regras de frete grátis.");
+      const loyaltyFields = cfg => cfg && ({enabled:cfg.enabled,
+        ordersRequired:cfg.ordersRequired, benefitType:cfg.benefitType,
+        value:cfg.value, giftDescription:cfg.giftDescription,
+        benefitValidityDays:cfg.benefitValidityDays,
+        minOrderCents:cfg.minOrderCents});
+      if (editable.loyalty.enabled &&
+          !same(loyaltyFields(editable.loyalty),
+            loyaltyFields(loyalty.loyaltyOf(existing))))
+        requireCommercialFeature(plan, "loyalty",
+          "Seu plano não inclui fidelidade.");
+      if (editable.accent && editable.accent !== (existing?.accent || ""))
+        requireCommercialFeature(plan, "colors",
+          "Seu plano não inclui cores personalizadas.");
+    }
     const claim = await transact(`shopSlugs/${slug}`,
       current => (current === null || current === uid ? uid : undefined));
     fail(claim.value === uid, "Este endereço de loja já está em uso. Escolha outro.",
@@ -3833,7 +3929,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       createdAt: existing?.createdAt || clock(), updatedAt: clock(),
     };
     fail(Number.isSafeInteger(product.priceCents), "Preço inválido.", "invalid-argument");
-    const [{ limit }, plan] = await Promise.all([benefits(uid), commercialPlan(uid)]);
+    const [benefitLimit, plan] = await Promise.all([benefits(uid), commercialPlan(uid)]);
+    const limit = plan?.featured ?? benefitLimit.limit;
     const urls = new Set([product.photoUrl,...product.gallery].filter(Boolean));
     const primary = input.primaryPhoto ?? existing?.primaryPhoto;
     if (primary && urls.has(primary)) product.primaryPhoto = primary;
@@ -4309,6 +4406,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const promo = Promotions.validatePromotion(input, existing, catalog, {
       fail, text, intIn, key, maxTotalCents: MAX_TOTAL_CENTS,
     });
+    if (promo.active) {
+      const plan = await commercialPlan(uid);
+      requireCommercialFeature(plan, "promos",
+        "Seu plano não inclui promoções programadas.");
+      if (promo.type === "combo") requireCommercialFeature(plan, "combos",
+        "Seu plano não inclui combos.");
+    }
     const saved = {
       ...promo,
       usedCount: existing?.usedCount || 0,
@@ -4804,7 +4908,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock, ceiling: MAX_PRODUCTS, storeContract, effectiveContract, commercialPlans:imageOptions.commercialPlans,
   });
   const tables = require("./shop-tables").createTables({read,transact,approvedStore,
-    storefrontBySlug,slugFromInput,catalogView,normalizeRequestedItems,priceItemOptions,fail,clock,intIn,sha256,MAX_TOTAL_CENTS});
+    storefrontBySlug,slugFromInput,catalogView,normalizeRequestedItems,priceItemOptions,fail,clock,intIn,sha256,MAX_TOTAL_CENTS,commercialPlan});
   const team = require("./shop-team").createTeam({
     tables, commercialPlan,
     db,read,transact,clock,approvedStore,storefrontBySlug,slugFromInput,

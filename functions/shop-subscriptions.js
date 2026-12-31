@@ -1,6 +1,7 @@
 "use strict";
 
 // Piloto comercial. Nenhum caminho desta API debita, emite fatura ou bloqueia pedidos.
+const {commercialActivation} = require("./shop-commercial-config");
 const ROOT = "shopSubscriptions";
 const PLAN_LIMIT = 50;
 const FOUNDER_LIMIT = 5;
@@ -32,15 +33,34 @@ const benefits = [
   ["analysis", "Análise de vendas e sugestões com IA"],
   ["colors", "Cores personalizadas"],
 ];
-const template = (name, cents, products, photos, staff, ai, support, count) => ({
-  name, cents, products, photos, staff, ai, support,
+// featured/highlights: produtos em destaque (estrela) por plano. Os dois
+// nomes são gravados com o mesmo valor para clientes antigos e novos.
+const template = (name, cents, products, photos, staff, featured, ai, support, count) => ({
+  name, cents, products, photos, staff, featured, highlights: featured, ai, support,
   features: Object.fromEntries(benefits.map(([id], i) => [id, i < count])),
 });
 const defaults = {
-  inicial: template("Inicial", 0, 30, 1, 1, "Sem IA", "Normal", 7),
-  profissional: template("Profissional", 2990, 0, 3, 3, "Limitada", "Preferencial", 17),
-  premium: template("Premium", 4990, 0, 5, 10, "Avançada", "Prioritário", benefits.length),
+  inicial: template("Inicial", 0, 30, 1, 1, 2, "Sem IA", "Normal", 7),
+  profissional: template("Profissional", 2990, 500, 3, 3, 5, "Limitada", "Preferencial", 17),
+  premium: template("Premium", 4990, 500, 5, 10, 10, "Avançada", "Prioritário", benefits.length),
 };
+// Planos gravados antes da 4.0.1 não têm featured e trazem products=0 no
+// Profissional/Premium (antes lido como ilimitado). A leitura normaliza os
+// planos conhecidos para 500/destaques do padrão sem reescrever contratos,
+// Fundador ou isenções; plano personalizado mantém products=0 como sem
+// limite comercial (teto técnico continua valendo no catálogo).
+function normalizePlan(id, plan) {
+  if (!plan || typeof plan !== "object") return plan;
+  const known = defaults[id];
+  const featured = plan.featured ?? plan.highlights ?? known?.featured ?? 2;
+  return {...plan,
+    products: known && !plan.products ? known.products : plan.products,
+    featured, highlights: featured};
+}
+function normalizePlans(plans) {
+  return Object.fromEntries(Object.entries(plans || defaults)
+    .map(([id, plan]) => [id, normalizePlan(id, plan)]));
+}
 function annualEnd(start) {
   const d = new Date(start);
   const month = d.getUTCMonth();
@@ -86,13 +106,21 @@ function statement(record,period,today) {
     attention:expected==null || received>expected || (balance>0 && today>until)};
 }
 function subscriptions({ read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock, ceiling, storeContract, effectiveContract, commercialPlans }) {
-  function validatePlan(p) {
+  function validatePlan(p, existing, id) {
     fail(p && typeof p === "object", "Plano inválido.");
     const plan = { name: text(p.name, 40, true), features: {} };
     for (const [field, min, max] of [["cents",0,999999], ["products",0,100000],
       ["photos",1,100], ["staff",1,10000]]) {
-      plan[field] = intIn(p[field], min, max, field);
+      // Cliente antigo pode omitir campos novos/numéricos: preserva o
+      // valor já gravado (ou o padrão do plano conhecido) em vez de falhar.
+      const value = p[field] ?? existing?.[field] ?? defaults[id]?.[field];
+      plan[field] = intIn(value, min, max, field);
     }
+    if (defaults[id] && !plan.products) plan.products = defaults[id].products;
+    const featured = p.featured ?? p.highlights ?? existing?.featured ??
+      existing?.highlights ?? defaults[id]?.featured ?? 2;
+    plan.featured = intIn(featured, 0, 500, "Destaques");
+    plan.highlights = plan.featured;
     for (const [field, choices] of [["ai",["Sem IA","Limitada","Avançada"]],
       ["support",["Normal","Preferencial","Prioritário"]]]) {
       fail(choices.includes(p[field]), "Opção inválida.");
@@ -106,7 +134,8 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
   }
   async function handle(auth, action, input = {}) {
     const now = clock();
-    const shared = { billing: false, commission: 0, unrestricted: true, ceiling, benefits };
+    const shared = { billing: false, commission: 0, unrestricted: true, ceiling, benefits,
+      activation: commercialActivation() };
     if (action === "myPlanReview" || action === "adminPlanReview") {
       let uid;
       if (action === "myPlanReview") {
@@ -126,7 +155,7 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         const periods = Array.from({length:12},(_,i)=>new Date(Date.UTC(month.getUTCFullYear(),month.getUTCMonth()-i,1)).toISOString().slice(0,7));
         const history = await Promise.all(periods.map(async m=>
           statement(await read(ROOT+"/records/"+m+"/"+uid),m,today)));
-        return {billing:false,history:history.filter(Boolean)};
+        return {billing:false,activation:commercialActivation(),history:history.filter(Boolean)};
       }
       const [plans, contract] = await Promise.all([read(ROOT + "/plans"), storeContract ? storeContract(uid) : read(ROOT + "/stores/" + uid)]);
       const awaiting = contract?.commercialDemo && now >= contract.trialEnd;
@@ -134,7 +163,7 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
       // calcula término, dias restantes e fase (7 dias/último dia/vencido).
       const trial = contract?.commercialDemo
         ? require("./shop-trial").trialNotice(contract, now) : null;
-      return { ...shared, plans: plans || defaults, current: awaiting ? {name:"Escolha seu plano", cents:0, phase:"Aguardando escolha", trial} :
+      return { ...shared, plans: normalizePlans(plans), current: awaiting ? {name:"Escolha seu plano", cents:0, phase:"Aguardando escolha", trial} :
         {...project(contract, now), planId:contract?.planId || null, trial,
           canChange:Boolean(contract && !contract.commercialDemo && contract.plan &&
             (!contract.end || now < contract.end))} };
@@ -167,7 +196,7 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
       return { ...shared, stores, period, today, trialReviews,
         received: stores.reduce((v,s) => v + (s.record?.received || 0), 0),
         tokens: stores.reduce((v,s) => v + (s.record?.tokens || 0), 0),
-        plans: state?.plans || defaults, revision: state?.revision || 0,
+        plans: normalizePlans(state?.plans), revision: state?.revision || 0,
         founderLimit: FOUNDER_LIMIT,
         capacity: {limit:PLAN_LIMIT, used:Object.keys(state?.plans || defaults).length,
           remaining:Math.max(0, PLAN_LIMIT - Object.keys(state?.plans || defaults).length)},
@@ -205,8 +234,11 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         // Clientes antigos omitem esses campos. Preservar as exceções existentes.
         const staff = intIn(input.staff ?? event.before?.staff ?? 0,0,10000,"Acessos");
         const photos = intIn(input.photos ?? event.before?.photos ?? 0,0,100,"Fotos");
-        if (features.length || products || unlimited || staff || photos) {
-          state.grants[uid] = {features:[...new Set(features)], products, unlimited, staff, photos};
+        const featured = intIn(input.featured ?? input.highlights ??
+          event.before?.featured ?? event.before?.highlights ?? 0,0,500,"Destaques");
+        if (features.length || products || unlimited || staff || photos || featured) {
+          state.grants[uid] = {features:[...new Set(features)], products, unlimited,
+            staff, photos, featured, highlights: featured};
         } else delete state.grants[uid];
       } else if (action === "adminSubscriptionRecord") {
         const received = intIn(input.received, 0, 99999999, "Valor recebido");
@@ -225,8 +257,8 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
           ? event.before.expected : reference(state.stores?.[uid],period,due);
         month[uid] = { due, tokens, received, grace, expected };
       } else if (action === "adminSavePlan") {
-        const plan = validatePlan(input.plan);
         const id = input.id ? key(input.id, "Plano") : "plano_" + (state.revision + 1);
+        const plan = validatePlan(input.plan, state.plans[id], id);
         if (input.id) fail(Object.hasOwn(state.plans, id), "Plano inexistente.");
         else {
           fail(Object.keys(state.plans).length < PLAN_LIMIT, "Limite de planos atingido.");
@@ -259,7 +291,7 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         event.label = shop.name + " · " + (founder ? "Fundador" : state.plans[planId]?.name || "Sem adesão");
         if (!planId) delete state.stores[uid];
         else state.stores[uid] = {
-          planId, plan: state.plans[planId], founder, discount, exempt,
+          planId, plan: normalizePlan(planId, state.plans[planId]), founder, discount, exempt,
           start: now, trialEnd: now + (founder ? 90 : days) * DAY,
           end: duration ? now + duration * DAY : null,
         };
@@ -272,4 +304,4 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
   }
   return handle;
 }
-module.exports = { subscriptions, project, defaults };
+module.exports = { subscriptions, project, defaults, benefits, normalizePlan, normalizePlans };

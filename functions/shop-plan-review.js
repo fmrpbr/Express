@@ -7,21 +7,30 @@ function quota(used, limit) {
     excess: limit === null ? 0 : Math.max(0,used-limit)};
 }
 
-function evaluate(plan, grants, usage, ceiling, benefits) {
-  const features = benefits.filter(([id]) => !plan || plan.features[id] || grants.features?.includes(id))
+function evaluate(plan, grants, usage, ceiling, benefits, planId) {
+  const {defaults, normalizePlan} = require("./shop-subscriptions");
+  const effective = plan ? normalizePlan(planId, plan) : null;
+  const features = benefits.filter(([id]) => !effective || effective.features?.[id] || grants.features?.includes(id))
     .map(([id]) => id);
-  const commercial = !plan?.products || grants.unlimited ? null : Math.max(plan.products, grants.products || 0);
+  const commercial = !effective?.products || grants.unlimited ? null
+    : Math.max(effective.products, grants.products || 0);
   const limit = Math.min(commercial ?? ceiling, ceiling);
   const products = quota(usage.activeProducts ?? usage.products, limit);
-  const staff = quota(usage.staff, plan ? Math.max(plan.staff, grants.staff || 0) : null);
-  const photos = quota(usage.photos, plan ? Math.max(plan.photos, grants.photos || 0) : null);
+  const staff = quota(usage.staff, effective ? Math.max(effective.staff, grants.staff || 0) : null);
+  const photos = quota(usage.photos, effective ? Math.max(effective.photos, grants.photos || 0) : null);
+  const featuredLimit = effective
+    ? Math.max(effective.featured ?? defaults[planId]?.featured ?? 2,
+      grants.featured ?? grants.highlights ?? 0)
+    : Math.max(10, grants.featured ?? grants.highlights ?? 0);
+  const featured = quota(usage.featured || 0, featuredLimit);
   const missing = usage.configured.filter(id => !features.includes(id));
   return {
-    name: plan?.name || "Acesso integral",
+    name: effective?.name || "Acesso integral",
     commercial, limit, features, remaining: products.remaining, excess: products.excess, missing,
-    quotas: {products,staff,photos},
+    quotas: {products,staff,photos,featured,highlights:featured},
     withInvites: quota(usage.staff + usage.pending, staff.limit),
-    compatible: !missing.length && !products.excess && !staff.excess && !photos.excess,
+    compatible: !missing.length && !products.excess && !staff.excess &&
+      !photos.excess && !featured.excess,
   };
 }
 
@@ -55,18 +64,22 @@ async function review({read, uid, now, root, benefits, defaults, ceiling, effect
   const photoCounts = values(products).map(p => new Set([p.photoUrl,...(p.gallery || [])].filter(Boolean)).size);
   const photographed = photoCounts.filter(Boolean).length;
   const usage = {products:Object.keys(products || {}).length, tracked, photographed,
+    featured: values(products).filter(p => p.featured === true).length,
     photos: Math.max(0,...photoCounts), staff: accounts.size + 1,
     pending: values(members).filter(m=>m.status==="pending" && m.expires > now).length,
     configured:benefits.map(([id])=>id).filter(id=>configured[id])};
   if (commercialPlans) usage.activeProducts = values(products).filter(p => p.available !== false).length;
-  const plans = catalog || defaults;
+  const {normalizePlans} = require("./shop-subscriptions");
+  const plans = normalizePlans(catalog);
   const activeContract = effectiveContract ? effectiveContract(contract, shop?.commercialTrial) : contract;
-  const current = activeContract?.end && now >= activeContract.end ? plans.inicial : activeContract?.plan;
+  const expired = activeContract?.end && now >= activeContract.end;
+  const currentId = expired ? "inicial" : activeContract?.planId;
+  const current = expired ? plans.inicial
+    : activeContract?.plan || (currentId ? plans[currentId] || defaults[currentId] : null);
   const grants = exceptions || {};
-  const assess = plan => evaluate(plan, grants, usage, ceiling, benefits);
-  const baseline = assess(current);
+  const baseline = evaluate(current, grants, usage, ceiling, benefits, currentId);
   const options = Object.entries(plans).map(([id,plan]) => {
-    const result = assess(plan);
+    const result = evaluate(plan, grants, usage, ceiling, benefits, id);
     return {id,...result, added:result.features.filter(k=>!baseline.features.includes(k)),
       removed:baseline.features.filter(k=>!result.features.includes(k))};
   });

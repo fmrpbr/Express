@@ -23,7 +23,7 @@ function view(t,role) {
     ...(role==="owner" && !t.closed?{token:t.token}:{})};
 }
 function createTables({read,transact,approvedStore,storefrontBySlug,slugFromInput,catalogView,normalizeRequestedItems,
-  priceItemOptions,fail,clock,intIn,sha256,MAX_TOTAL_CENTS}) {
+  priceItemOptions,fail,clock,intIn,sha256,MAX_TOTAL_CENTS,commercialPlan}) {
   async function list(uid,role) {
     if (!rights[role]) return [];
     return Object.values(await read("catalogs/"+uid+"/tables")||{})
@@ -71,6 +71,13 @@ function createTables({read,transact,approvedStore,storefrontBySlug,slugFromInpu
     }
     if (step==="open") {
       fail(role==="owner","Apenas o proprietário abre mesas.","permission-denied");
+      // Abrir mesa nova exige o recurso; comanda já aberta continua
+      // (consultar, enviar, atender, fechar e recibos não são barrados).
+      if (commercialPlan) {
+        const plan = await commercialPlan(uid);
+        fail(!plan || plan.features.has("tables"),
+          "Seu plano não inclui QR Code para mesas.", "failed-precondition");
+      }
       const receipt=await read(path);
       if (receipt?.closed) {
         const {token,...history}=receipt;

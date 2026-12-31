@@ -37,6 +37,9 @@ function buttons(m,o) {
 
 function createTeam({tables,db,read,transact,clock,approvedStore,storefrontBySlug,slugFromInput,commercialPlan,
   fail,key,text,intIn,sha256,lazyExpire,runOrder}) {
+  const has = (plan, feature) => !plan || plan.features.has(feature);
+  const requireFeature = (plan, feature, message) =>
+    fail(has(plan, feature), message, "failed-precondition");
   async function owner(auth,action,input) {
     const {uid} = await approvedStore(auth);
     const store = await read("storefronts/"+uid);
@@ -55,6 +58,23 @@ function createTeam({tables,db,read,transact,clock,approvedStore,storefrontBySlu
         })), history:Object.values(state?.history || {}).sort((a,b)=>b.revision-a.revision).slice(0,20)};
     }
     const invite = action === "teamInvite";
+    // Acessos do plano valem para a equipe comum; cozinha é recurso
+    // Premium e trocar a função de quem já entrou é "permissões por
+    // funcionário" (Premium). Listar, revogar e priorizar continuam.
+    if (invite && input.role === "kitchen") {
+      // Sem vaga, o erro continua sendo o de vagas (transação abaixo).
+      const state = limited ? await read(path) : null;
+      const reserved = members(state).filter(m=>m.status === "active" ||
+        (m.status === "pending" && m.expires > now)).length;
+      if (!limited || reserved < seats)
+        requireFeature(plan, "kitchen", "Seu plano não inclui painel de cozinha.");
+    }
+    if (action === "teamRole") {
+      requireFeature(plan, "roles",
+        "Seu plano não inclui permissões por funcionário.");
+      if (input.role === "kitchen")
+        requireFeature(plan, "kitchen", "Seu plano não inclui painel de cozinha.");
+    }
     const token = invite && crypto.randomBytes(32).toString("hex");
     const id = invite ? "m"+crypto.randomBytes(12).toString("hex") : key(input.id,"Vínculo");
     const result = await transact(path,old => {
@@ -106,11 +126,15 @@ function createTeam({tables,db,read,transact,clock,approvedStore,storefrontBySlu
     const plan = await commercialPlan?.(storeUid);
     if (action === "teamAccept") {
       fail(typeof input.token === "string" && /^[a-f0-9]{64}$/.test(input.token),"Convite inválido.");
+      // Convite de cozinha emitido antes de uma redução não ativa o
+      // recurso; a conferência fina é feita dentro da transação abaixo.
       const hash = sha256(input.token);
       const result = await transact(path,state => {
         const member = members(state).find(m => m.status === "pending" && m.hash === hash);
         fail(member && member.expires > clock() && member.email === mail(auth.token?.email) &&
           !memberFor(state,auth.uid),"Convite inválido, expirado ou de outra conta.","permission-denied");
+        if (member.role === "kitchen")
+          requireFeature(plan, "kitchen", "O plano da loja não inclui painel de cozinha.");
         fail(!plan || members(state).filter(m=>m.status === "active").length < plan.staff-1,
           "Todas as vagas da equipe estão ocupadas.","permission-denied");
         member.uid = auth.uid;
@@ -128,6 +152,9 @@ function createTeam({tables,db,read,transact,clock,approvedStore,storefrontBySlu
     fail(member && member.email === mail(auth.token?.email),"Acesso da equipe indisponível.","permission-denied");
     fail(!plan || permittedMembers(state,plan.staff-1).has(member.id),
       "Acesso suspenso pelo limite do plano. Consulte o titular da loja.","permission-denied");
+    // Vínculo de cozinha já ativo continua operando dentro das vagas do
+    // plano (pedidos em andamento e redução de plano); o recurso barra
+    // convite, aceite e troca de função para cozinha.
     if (action === "teamTable") return tables.handle(auth,input,{storeUid,role:member.role});
     if (action === "teamOrder") {
       const id = key(input.orderId,"Pedido");
@@ -139,6 +166,7 @@ function createTeam({tables,db,read,transact,clock,approvedStore,storefrontBySlu
     }
     if (action === "teamStock") {
       fail(access(member,"stock"),"Sem acesso ao estoque.","permission-denied");
+      requireFeature(plan, "stock", "O plano da loja não inclui controle de estoque.");
       const id = key(input.id,"Produto");
       const result = await transact(`catalogs/${storeUid}/inventory/items/${id}`,current => {
         fail(current?.enabled && current.revision === input.revision,"Saldo alterado. Atualize antes de salvar.");
@@ -151,7 +179,7 @@ function createTeam({tables,db,read,transact,clock,approvedStore,storefrontBySlu
     fail(action === "teamDesk","Operação inválida.");
     const desk = {name:member.name,role:roles[member.role].label,store:storefront.name};
     desk.canPrepare = access(member,"prepare");
-    if (access(member,"stock")) {
+    if (access(member,"stock") && has(plan,"stock")) {
       const catalog = await read("catalogs/"+storeUid);
       desk.stock = Object.entries(catalog?.inventory?.items || {}).filter(([id,s]) => s.enabled && catalog.products?.[id])
         .map(([id,s]) => ({id,name:catalog.products[id].name,quantity:s.quantity,minimum:s.minimum,revision:s.revision}));

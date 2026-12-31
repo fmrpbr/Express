@@ -53,10 +53,22 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
       `<li>${esc(name)}${notes.has(id) ? ` <span>${esc(notes.get(id))}</span>` : ""}</li>`
     ).join("")}</ul>`;
   }
-  const limits = p => [
+  const featuredOf = (p,id) => p.featured ?? p.highlights ??
+    ({inicial:2,profissional:5,premium:10})[id] ?? 2;
+  const limits = (p,id) => [
     p.products ? Math.min(p.products,data.ceiling) : data.ceiling,
-    Math.min(p.photos,5),p.staff
+    Math.min(p.photos,5),p.staff,featuredOf(p,id)
   ];
+  const activationNote = () => {
+    if (!data.activation) return "";
+    const labels = {commercialization:"Comercialização",newTrials:"Novos testes",
+      restrictions:"Restrições",autoClose:"Fechamento automático",billing:"Cobrança",
+      weeklyFee:"Taxa semanal",delinquencySuspension:"Suspensão por atraso",
+      paidAI:"IA paga",autoCampaigns:"Campanhas automáticas"};
+    const rows = Object.entries(labels).map(([key,label]) =>
+      label + ": " + (data.activation[key] ? "ativada" : "desativada")).join(" · ");
+    return `<p><strong>Chaves de ativação (somente leitura)</strong><br>${esc(rows)}</p>`;
+  };
   function bindComparison() {
     const box = root.querySelector("#sub-compare");
     if (!box) return;
@@ -70,13 +82,13 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
       }
       const a=data.plans[from.value], b=data.plans[to.value];
       const delta=b.cents-a.cents;
-      const left=limits(a), right=limits(b);
+      const left=limits(a,from.value), right=limits(b,to.value);
       const change=(title,items,open)=>items.length ?
         `<details ${open?"open":""}><summary>${title} (${items.length})</summary>${featureList(items)}</details>` : "";
       result.innerHTML=`
         <p><strong>${delta ? brl(Math.abs(delta))+(delta>0?" a mais":" a menos")+" por mês" : "Mesmo preço mensal"}</strong><br>
         ${brl(a.cents)} → ${brl(b.cents)} · preços de tabela, sem descontos ou isenções.</p>
-        <div class="sub-meters">${["Produtos","Fotos por produto","Acessos"].map((label,i)=>
+        <div class="sub-meters">${["Produtos","Fotos por produto","Acessos","Destaques"].map((label,i)=>
           `<div class="sub-meter">${label}<b>${left[i]} → ${right[i]}</b></div>`).join("")}</div>
         <p>Suporte · ${esc(a.support)} → ${esc(b.support)}<br>IA · ${esc(a.ai)} → ${esc(b.ai)}</p>
         ${change("Entram",data.benefits.filter(([id])=>!a.features[id] && b.features[id]),true)}
@@ -87,10 +99,10 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
     from.onchange=to.onchange=draw;
     draw();
   }
-  function planCard(p) {
-    const features = data.benefits.filter(([id]) => p.features[id]);
+  function planCard([id,p]) {
+    const features = data.benefits.filter(([fid]) => p.features[fid]);
     return `<article class="panel"><h3>${esc(p.name)}</h3><strong class="sub-price">${brl(p.cents)}<small> / mês</small></strong>
-      <p>${p.products ? p.products + " produtos" : "Produtos sem limite comercial"} · ${p.photos} ${p.photos === 1 ? "foto" : "fotos"} por produto · ${p.staff} ${p.staff === 1 ? "acesso" : "acessos"}</p>
+      <p>${p.products ? p.products + " produtos" : "Produtos sem limite comercial"} · ${p.photos} ${p.photos === 1 ? "foto" : "fotos"} por produto · ${p.staff} ${p.staff === 1 ? "acesso" : "acessos"} · ${featuredOf(p,id)} destaques</p>
       <p>IA · ${esc(p.ai)}<br>Suporte · ${esc(p.support)}</p>
       <details><summary>${features.length} recursos no plano</summary>
         ${featureList(features)}</details></article>`;
@@ -106,9 +118,10 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
         <label>Nome do plano<input name="title" value="${esc(p.name)}" required maxlength="40"></label>
         <div class="sub-fields">
           ${field("price","Mensalidade (R$)",(p.cents/100).toFixed(2),id === "inicial" ? 0 : 9999.99,0.01)}
-          ${field("products","Produtos (0 ilimitado)",p.products,100000)}
+          ${field("products","Produtos ativos (0 sem limite comercial)",p.products,100000)}
           ${field("photos","Fotos por item",p.photos,100,1,1)}
           ${field("staff","Acessos",p.staff,10000,1,1)}
+          ${field("featured","Produtos em destaque",featuredOf(p,id),500)}
           ${choices("ai","IA",["Sem IA","Limitada","Avançada"],p.ai)}
           ${choices("support","Suporte",["Normal","Preferencial","Prioritário"],p.support)}
         </div>
@@ -145,6 +158,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
               ${field("products","Mínimo de vagas para produtos",grants.products || 0,ceiling)}
               ${field("staff","Mínimo de acessos",grants.staff || 0,10000)}
               ${field("photos","Mínimo de fotos por produto",grants.photos || 0,100)}
+              ${field("featured","Mínimo de destaques",grants.featured ?? grants.highlights ?? 0,500)}
               ${check("unlimited","Sem limite comercial de produtos",grants.unlimited)}
               <details><summary>Recursos adicionais</summary>
                 ${data.benefits.map(([k,v]) => check(k,esc(v),grants.features?.includes(k))).join("")}</details>
@@ -164,13 +178,14 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
             view.querySelector(".plan-result").textContent = "Atualize a página para consultar os novos limites.";
             return;
           }
-          const {products, staff, photos} = p.quotas;
+          const {products, staff, photos, featured} = p.quotas;
           view.querySelector(".plan-result").innerHTML = `
             <strong>${p.compatible && !p.withInvites.excess ? "Uso medido dentro dos limites" : "Pontos para revisar"}</strong>
             <div class="sub-meters">
               ${meter(usage.activeProducts != null ? "Produtos ativos" : "Produtos",products,p.commercial == null ? "Sem limite comercial" : products.remaining+" vagas disponíveis")}
               ${meter("Acessos",staff,usage.pending+" convite(s) pendente(s)")}
               ${meter("Fotos por produto",photos,usage.photographed+" produto(s) com foto")}
+              ${featured ? meter("Destaques",featured,"produtos com estrela") : ""}
             </div>
             ${p.withInvites.excess > staff.excess ? `<p>Com todos os convites aceitos, seriam ${p.withInvites.used} acessos para ${staff.limit} vagas.</p>` : ""}
             ${p.missing.length ? `<p><b>Em uso fora do plano</b> · ${names(p.missing)}</p>` : ""}
@@ -451,7 +466,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
         function products() {
           const limit = current().limit;
           accept.checked = false;
-          list.innerHTML = `<p>${change ? esc(offer.current.name)+" → <b>"+esc(current().name)+"</b> · " : ""}${brl(current().cents)}/mês em simulação${current().listCents !== current().cents ? " (tabela "+brl(current().listCents)+")" : ""}.</p><p>Limite de ${limit} produtos ativos. Os arquivados ficam salvos no cardápio.</p><p>O plano exibe até ${current().photos} foto(s) por produto e permite ${current().staff} acesso(s), incluindo o titular. Fotos que ficarão guardadas: ${current().excessPhotos}. Funcionários com acesso suspenso: ${current().excessStaff}.</p>` +
+          list.innerHTML = `<p>${change ? esc(offer.current.name)+" → <b>"+esc(current().name)+"</b> · " : ""}${brl(current().cents)}/mês em simulação${current().listCents !== current().cents ? " (tabela "+brl(current().listCents)+")" : ""}.</p><p>Limite de ${limit} produtos ativos. Os arquivados ficam salvos no cardápio.</p><p>O plano exibe até ${current().photos} foto(s) por produto, permite ${current().staff} acesso(s), incluindo o titular, e ${current().featured ?? "—"} destaque(s). Fotos que ficarão guardadas: ${current().excessPhotos}. Funcionários com acesso suspenso: ${current().excessStaff}. Destaques acima do limite: ${current().excessFeatured ?? 0} (as estrelas ficam guardadas; retire uma para destacar outro).</p>` +
             (offer.items.length > limit ? '<fieldset><legend>Selecione quais produtos manter ativos</legend><button type="button" class="btn-ghost" data-clear-selection>Limpar seleção</button>'+
               offer.items.map(p=>`<label><input type="checkbox" value="${esc(p.id)}" checked> ${esc(p.name)}</label>`).join("")+'</fieldset>' : "") +
             '<output aria-live="polite"></output>';
@@ -488,7 +503,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
   function render() {
     root.innerHTML = `<h2>Planos e assinaturas</h2>
       <div class="sub-note"><strong>Cobrança desativada · 0% de comissão</strong>
-      <p>Os limites comerciais estão em simulação. O assistente local consulta as permissões do plano. Corridas e taxas de pagamento são separadas.</p></div>
+      <p>Os limites comerciais estão em simulação. O assistente local consulta as permissões do plano. Corridas e taxas de pagamento são separadas.</p>${activationNote()}</div>
       ${admin ? `<div class="sub-grid">
         <div class="panel">Projeção mensal atual<strong>${brl(data.monthlyCents)}</strong></div>
         <div class="panel">Fundadores<strong>${data.founders} · limite ${founderLimit()}</strong>
@@ -520,7 +535,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
         <div class="sub-fields"><label>De<select>${planOptions()}</select></label>
           <label>Para<select>${planOptions()}</select></label></div>
         <div role="status"></div></details>` : ""}
-      <div class="sub-grid">${Object.values(data.plans).map(planCard).join("")}</div>
+      <div class="sub-grid">${Object.entries(data.plans).map(planCard).join("")}</div>
       <button type="button" class="btn-ghost" data-reload>Atualizar</button>`;
     bindComparison();
     if (!admin) { bindChoice(); bindHistory(); return bindReview(); }
@@ -559,10 +574,12 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
     if (action === "adminSavePlan") {
       input.id = root.querySelector("#sub-plan").value;
       input.plan = {name:v.title, cents:cents(v.price), products:+v.products, photos:+v.photos,
-        staff:+v.staff, ai:v.ai, support:v.support,
+        staff:+v.staff, featured:Number(v.featured || 0), highlights:Number(v.featured || 0),
+        ai:v.ai, support:v.support,
         features:Object.fromEntries(data.benefits.map(([k]) => [k,!!v[k]]))};
     } else if (action === "adminPlanGrants") {
-      Object.assign(input,{uid, staff:+v.staff,photos:+v.photos,products:Number(v.products || 0), unlimited:!!v.unlimited,
+      Object.assign(input,{uid, staff:+v.staff,photos:+v.photos,featured:Number(v.featured || 0),
+        highlights:Number(v.featured || 0),products:Number(v.products || 0), unlimited:!!v.unlimited,
         features:data.benefits.map(([id]) => id).filter(id => !!v[id])});
     } else if (action === "adminAssignSubscription") {
       Object.assign(input,{uid, planId:f.elements.planId.value, founder:!!v.founder,

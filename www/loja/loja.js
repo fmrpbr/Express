@@ -615,7 +615,7 @@ function discardBag() {
   try { if (bagKey) localStorage.removeItem(bagKey); } catch { /* armazenamento restrito */ }
 }
 function updateBag() {
-  if (!bagKey || mode !== "real") return;
+  if (!bagKey || mode !== "real" || realStore?.recovery === false) return;
   if (cart.length) $("#resume-bag").hidden = true;
   if (!$("#remember-items").checked) return;
   if (!cart.length) return discardBag();
@@ -648,7 +648,8 @@ function offerBag(slug) {
   bagKey = slug ? "express.delivery.bag.v1."+slug : "";
   lastBag = "";
   $("#remember-items").checked = false;
-  $("#resume-bag").hidden = !bagKey || !readBag();
+  // Sem o recurso no plano, não oferece nem apaga a sacola já salva.
+  $("#resume-bag").hidden = !bagKey || realStore?.recovery === false || !readBag();
 }
 $("#remember-items").onchange = e => {
   showBagInMarket = e.target.checked;
@@ -743,7 +744,8 @@ function renderMinimum(totals) {
 }
 
 function renderCart() {
-  $("#save-bag").hidden = mode !== "real" || !bagKey || !cart.length;
+  $("#save-bag").hidden = mode !== "real" || !bagKey || !cart.length ||
+    realStore?.recovery === false;
   const storeLine = $("#cart-store-name");
   const shopImage = $("#store-logo img");
   const bagLogo = $("#bag-logo");

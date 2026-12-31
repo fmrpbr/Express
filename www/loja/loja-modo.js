@@ -666,7 +666,9 @@
   function savedBags(storage, stores, now) {
     const result = [];
     for (const store of stores) {
-      if (!SLUG_RE.test(store.slug)) continue;
+      // Recuperação de sacola é recurso do plano (servidor informa);
+      // sem o campo (servidor antigo) mantém o comportamento atual.
+      if (!SLUG_RE.test(store.slug) || store.recovery === false) continue;
       const key = "express.delivery.bag.v1."+store.slug;
       try {
         const raw = storage.getItem(key);

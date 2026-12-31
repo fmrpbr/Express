@@ -298,3 +298,52 @@ test("recorrência isolada recusa credenciais reais e nunca envia cartão",async
   assert.equal(calls,0);
   assert(await run(sandbox,mock));
 });
+
+test("4.0.1 limites 500, destaques, legado sem featured e chaves desligadas", async () => {
+  const {call,data} = setup();
+  assert.deepEqual(
+    [defaults.inicial,defaults.profissional,defaults.premium]
+      .map(p=>[p.cents,p.products,p.photos,p.staff,p.featured,p.highlights]),
+    [[0,30,1,1,2,2],[2990,500,3,3,5,5],[4990,500,5,10,10,10]]);
+  const mine = await call("mySubscription",{},owner);
+  const adminView = await call("adminSubscriptions");
+  const expectedKeys = ["commercialization","newTrials","restrictions","autoClose",
+    "billing","weeklyFee","delinquencySuspension","paidAI","autoCampaigns"];
+  for (const view of [mine,adminView]) {
+    assert.deepEqual(Object.keys(view.activation),expectedKeys);
+    assert.ok(Object.values(view.activation).every(v=>v===false));
+  }
+  assert.ok(Object.values(
+    (await call("mySubscription",{history:true},owner)).activation)
+    .every(v=>v===false));
+  // Plano gravado antes da 4.0.1: products=0 e sem featured.
+  const legacy = structuredClone(defaults.profissional);
+  legacy.products = 0; delete legacy.featured; delete legacy.highlights;
+  data.shopSubscriptions = {revision:0,plans:{inicial:defaults.inicial,
+    profissional:legacy,premium:defaults.premium}};
+  const read = await call("mySubscription",{},owner);
+  assert.equal(read.plans.profissional.products,500);
+  assert.equal(read.plans.profissional.featured,5);
+  // Cliente antigo salva omitindo featured/products: preserva e normaliza.
+  const {featured,highlights,products,...oldPlan} = legacy;
+  await call("adminSavePlan",{revision:0,id:"profissional",reason:"Legado",
+    plan:oldPlan});
+  assert.equal(data.shopSubscriptions.plans.profissional.products,500);
+  assert.equal(data.shopSubscriptions.plans.profissional.featured,5);
+  // Exceção de destaques auditada; cliente antigo omitindo preserva.
+  const grants = {uid:"store1",features:[],products:0,unlimited:false,
+    staff:0,photos:0,featured:7,reason:"Parceria"};
+  await call("adminPlanGrants",{...grants,revision:1});
+  assert.equal(data.shopSubscriptions.grants.store1.featured,7);
+  assert.equal(data.shopSubscriptions.history.r2.before,null);
+  const {featured:omit,...oldGrants} = grants;
+  await call("adminPlanGrants",{...oldGrants,revision:2,products:40});
+  assert.equal(data.shopSubscriptions.grants.store1.featured,7);
+  assert.equal(data.shopSubscriptions.history.r3.before.featured,7);
+  const review = await call("myPlanReview",{},owner);
+  assert.equal(review.current.quotas.featured.limit,10); // sem contrato: integral
+  assert.equal(review.options.find(p=>p.id==="inicial").quotas.featured.limit,7);
+  assert.equal(review.options.find(p=>p.id==="profissional").quotas.products.limit,500);
+  await assert.rejects(call("adminPlanGrants",
+    {...grants,revision:3,featured:501}),/Destaques/);
+});
