@@ -64,7 +64,7 @@ const defaultLoyalty = () => ({
 
 function createLoyalty(deps) {
   const { db, clock, read, transact, fail, text, intIn, sha256,
-    customers, brl, MAX_TOTAL_CENTS } = deps;
+    customers, brl, MAX_TOTAL_CENTS, featureAllowed } = deps;
 
   // --- Configuração do lojista -------------------------------------
   // existing: config gravada (para manter os períodos ativos).
@@ -276,6 +276,9 @@ function createLoyalty(deps) {
       await read(`storefronts/${order.storeUid}`);
     const cfg = loyaltyOf(storefront);
     if (!cfg.enabled) return none;
+    // Plano sem fidelidade não gera benefício novo; desfazer contagem de
+    // pedido cancelado (acima) e benefício já gerado seguem preservados.
+    if (featureAllowed && !await featureAllowed(order.storeUid)) return none;
     if (!createdWhileActive(cfg, order.createdAt || 0)) return none;
     const customerId = customers.customerIdFor(order.storeUid,
       order.customer.phone);

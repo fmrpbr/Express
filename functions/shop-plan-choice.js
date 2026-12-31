@@ -1,7 +1,7 @@
 "use strict";
 
 const {createHash} = require("node:crypto");
-const {defaults, project} = require("./shop-subscriptions");
+const {defaults, project, normalizePlan} = require("./shop-subscriptions");
 const hash = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const terms = "express-demo-v1";
 const planIds = ["inicial","profissional","premium"];
@@ -12,18 +12,22 @@ function activeItems(products = {}) {
 }
 
 function offer(state,id,items,trialEnd,uid,contract,now) {
-  const plan = (state?.plans || defaults)[id];
-  if (!plan) return null;
+  const rawPlan = (state?.plans || defaults)[id];
+  if (!rawPlan) return null;
+  const plan = normalizePlan(id, rawPlan);
   const grant = state?.grants?.[uid];
-  const limit = grant?.unlimited || !plan.products ? 500 : Math.max(plan.products,grant?.products || 0);
+  const limit = grant?.unlimited || !plan.products ? 500
+    : Math.min(500, Math.max(plan.products,grant?.products || 0));
   const photos = Math.min(5, Math.max(plan.photos || 1, grant?.photos || 0));
   const staff = Math.max(plan.staff || 1,grant?.staff || 0);
+  const featured = Math.max(plan.featured ?? defaults[id]?.featured ?? 2,
+    grant?.featured ?? grant?.highlights ?? 0);
   // Preço simulado aplicável a esta loja: desconto, isenção, teste e
   // oferta Fundador do contrato vigente continuam valendo após a troca.
   const simulated = contract ? project({...contract,planId:id,plan},now) : null;
   return {id,name:plan.name,cents:simulated ? simulated.cents : plan.cents,
-    listCents:plan.cents,limit,photos,staff,
-    version:hash([terms,uid,trialEnd,id,plan,limit,photos,staff,items,
+    listCents:plan.cents,limit,photos,staff,featured,highlights:featured,
+    version:hash([terms,uid,trialEnd,id,plan,limit,photos,staff,featured,items,
       contract ? hash(contract) : null,grant || null])};
 }
 const contractHash = contract => contract ? hash(contract) : null;
@@ -61,6 +65,8 @@ module.exports = function planChoice({approvedStore,read,transact,clock,fail,ena
       const staffCount = Object.values(members || {}).filter(m=>m.status === "active").length;
       const photoCounts = Object.values(products || {}).map(p=>
         new Set([p.photoUrl,...(p.gallery || [])].filter(Boolean)).size);
+      const featuredCount = Object.values(products || {})
+        .filter(p=>p.featured === true).length;
       const offers = planIds.filter(id=>id !== existing?.planId)
         .map(id=>offer(state,id,items,trialEnd,uid,existing,now)).filter(Boolean);
       const notes = [];
@@ -68,14 +74,17 @@ module.exports = function planChoice({approvedStore,read,transact,clock,fail,ena
       if (existing?.exempt) notes.push("Isenção preservada na troca.");
       if (existing?.discount) notes.push("Desconto de "+existing.discount+"% preservado na troca.");
       if (existing && trialEnd && now < trialEnd) notes.push("Período de teste preservado, sem nova degustação.");
-      return {items,terms,mode:existing ? "change" : "first",notes,
+      const archivedCount = Object.values(products || {})
+        .filter(p=>p.available === false && p.archivedByPlanAt).length;
+      return {items,archivedCount,terms,mode:existing ? "change" : "first",notes,
         current:existing ? {planId:existing.planId,name:existing.plan.name,
           cents:project(existing,now).cents,start:existing.start || null,
           trialEnd:trialEnd || null,end:existing.end || null} : null,
         effective:"immediate",
         plans:offers.map(p=>({...p,
         excessPhotos:photoCounts.reduce((n,count)=>n+Math.max(0,count-p.photos),0),
-        excessStaff:Math.max(0,staffCount+1-p.staff)}))};
+        excessStaff:Math.max(0,staffCount+1-p.staff),
+        excessFeatured:Math.max(0,featuredCount-p.featured)}))};
     }
 
     if (!pending) {
@@ -93,7 +102,7 @@ module.exports = function planChoice({approvedStore,read,transact,clock,fail,ena
       const choiceId = hash([offered.version,[...selected].sort()]);
       pending = {choiceId,kind:existing ? "change" : "first",
         fromPlanId:existing?.planId || null,contractHash:contractHash(existing),
-        priceCents:offered.cents,planId:offered.id,plan:(state?.plans || defaults)[offered.id],terms,
+        priceCents:offered.cents,planId:offered.id,plan:normalizePlan(offered.id,(state?.plans || defaults)[offered.id]),terms,
         at:now,selected,itemsVersion:hash(items),by:uid};
       await transact("shopSubscriptions", raw => {
         const s = raw || {};

@@ -6,10 +6,16 @@
 //    com dígito verificador conferido — filial tem CNPJ próprio (0002...),
 //    então cada filial é um estabelecimento. CPF é da pessoa, não da loja,
 //    e nunca identifica estabelecimento (o mesmo titular pode ter lojas
-//    distintas). O documento nunca é gravado: só o hash.
+//    distintas). O documento nunca é gravado: só o hash. CNPJ válido NÃO
+//    prova titularidade: coincidência só de CNPJ (conta e slug novos) não
+//    vincula nem concede — vira pendência de revisão administrativa.
 // 2. O slug reivindicado no sistema (shopSlugs), que sobrevive a troca de
 //    titular, nova conta de acesso e mudança do nome público. Troca de slug
 //    pela mesma conta registra o novo endereço como alias do mesmo teste.
+// Conta e slug novos, sem CNPJ inédito nem vínculo confiável (mesma conta
+// ou slug já reivindicado), NÃO concedem teste na aprovação: a elegibilidade
+// fica pendente de revisão administrativa, pois o sistema não distingue um
+// primeiro cadastro de um recadastro com outra conta e outro endereço.
 // Nome, endereço e telefone coincidentes nunca bloqueiam nem fundem lojas.
 // O registro fica em shopSubscriptions/trialEligibility, sem leitura direta
 // do cliente (só funções do servidor), e sem dado pessoal.
@@ -80,12 +86,37 @@ async function claimTrial({ transact, now, uid, profile, storefront, plan, legac
   let outcome;
   await transact(ROOT, previous => {
     const state = previous && typeof previous === "object" ? previous : {};
-    const found = [];
-    for (const { key } of keys) if (state[key]) found.push(state[key]);
-    // Mesma conta com slug novo: o registro antigo conhece o uid.
-    for (const record of Object.values(state)) {
-      if (record?.storeUids?.[uid] && !found.includes(record)) found.push(record);
+    // Vínculo automático só com sinal confiável: mesma conta ou slug já
+    // reivindicado no sistema. CNPJ sozinho é só indício para revisão.
+    const reliable = [], cnpjOnly = [];
+    for (const { key, kind } of keys) {
+      if (!state[key]) continue;
+      (kind === "slug" ? reliable : cnpjOnly).push(state[key]);
     }
+    for (const record of Object.values(state)) {
+      if (record?.storeUids?.[uid] && !reliable.includes(record)) reliable.push(record);
+    }
+    const previousUids = [...new Set(cnpjOnly.flatMap(r =>
+      Object.keys(r?.storeUids || {})))].filter(id => id !== uid);
+    if (!reliable.length && !existing?.trialEnd && cnpjOnly.length) {
+      outcome = { trial: null, review: "cnpj-ja-utilizado", previousUids,
+        previousTrial: periodOf(cnpjOnly[0]) };
+      return state;
+    }
+    if (!reliable.length && !existing?.trialEnd) {
+      if (legacyReviewed) {
+        outcome = { trial: null, review: "legado-sem-identificacao" };
+        return state;
+      }
+      // Sem CNPJ inédito, não há identidade confiável: primeiro cadastro e
+      // recadastro (outra conta + outro endereço) são indistinguíveis.
+      // Nenhum período nasce antes da decisão do administrador.
+      if (!keys.some(k => k.kind === "cnpj")) {
+        outcome = { trial: null, review: "sem-identidade-confiavel" };
+        return state;
+      }
+    }
+    const found = reliable;
     const periods = [...new Set(found.map(r => r.trialEnd).filter(Boolean))];
     if (existing?.trialEnd && !periods.includes(existing.trialEnd)) {
       periods.push(existing.trialEnd);
@@ -102,9 +133,6 @@ async function claimTrial({ transact, now, uid, profile, storefront, plan, legac
     } else if (found.length || existing?.trialEnd) {
       record = found[0] || { start: existing.start || existing.trialEnd - 30 * DAY,
         trialEnd: existing.trialEnd };
-    } else if (legacyReviewed) {
-      outcome = { trial: null, review: "legado-sem-identificacao" };
-      return state;
     } else {
       record = { start: now, trialEnd: now + 30 * DAY };
     }
@@ -117,7 +145,13 @@ async function claimTrial({ transact, now, uid, profile, storefront, plan, legac
         ...Object.fromEntries(keys.filter(k => k.slug).map(k => [k.slug, true])) },
       ...(review ? { review } : {}),
     };
-    for (const { key } of keys) state[key] = record;
+    for (const { key, kind } of keys) {
+      // Não sobrescreve o registro de outro estabelecimento só pelo CNPJ:
+      // ele continua apontando para o período anterior até a revisão.
+      if (kind === "cnpj" && state[key] && !state[key].storeUids?.[uid] &&
+          state[key].trialEnd !== record.trialEnd) continue;
+      state[key] = record;
+    }
     // Aliases antigos da mesma conta apontam para o mesmo período.
     for (const [key, value] of Object.entries(state)) {
       if (value?.storeUids?.[uid]) state[key] = record;
@@ -129,6 +163,12 @@ async function claimTrial({ transact, now, uid, profile, storefront, plan, legac
     return state;
   });
   return outcome;
+}
+
+function periodOf(record) {
+  if (!record?.trialEnd) return null;
+  return { start: record.start || record.trialEnd - 30 * DAY,
+    trialEnd: record.trialEnd };
 }
 
 // Troca de slug pela mesma conta: o endereço novo vira alias do teste já
@@ -151,4 +191,35 @@ async function aliasSlug({ transact, uid, slug }) {
   });
 }
 
-module.exports = { claimTrial, aliasSlug, identityKeys, trialNotice, validCnpj, ROOT };
+// Estado comercial formal do ciclo (4.0.2), derivado no servidor a partir
+// de aprovação, contrato e teste — nunca gravado como fonte de verdade, para
+// não divergir. Suspensão comercial por inadimplência é etapa posterior
+// (chave delinquencySuspension desligada) e não nasce aqui; bloqueio
+// administrativo continua independente deste estado.
+function commercialState({ approvalStatus, contract, trial, trialReview, now }) {
+  if (approvalStatus && approvalStatus !== "approved") {
+    return approvalStatus === "blocked"
+      ? { id: "bloqueada", label: "Bloqueada pelo administrador", acceptsOrders: false }
+      : { id: "aguardando-aprovacao", label: "Aguardando aprovação", acceptsOrders: false };
+  }
+  if (contract) {
+    if (contract.exempt) return { id: "isento", label: "Isento", acceptsOrders: true };
+    if (contract.end && now >= contract.end) {
+      return { id: "periodo-encerrado", label: "Período encerrado", acceptsOrders: true };
+    }
+    const planId = contract.planId || "plano";
+    return { id: planId, label: contract.plan?.name || planId, acceptsOrders: true };
+  }
+  if (trial?.trialEnd) {
+    return now < trial.trialEnd
+      ? { id: "teste", label: "Teste gratuito", acceptsOrders: true }
+      : { id: "aguardando-escolha", label: "Aguardando escolha do plano", acceptsOrders: false };
+  }
+  if (trialReview) {
+    return { id: "teste-em-revisao", label: "Teste em revisão administrativa",
+      acceptsOrders: true };
+  }
+  return { id: "sem-adesao", label: "Sem adesão", acceptsOrders: true };
+}
+
+module.exports = { claimTrial, aliasSlug, identityKeys, trialNotice, validCnpj, periodOf, commercialState, ROOT, DAY };

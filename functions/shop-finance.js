@@ -2,6 +2,8 @@
 const {requirements} = require("./shop-stock");
 const {createHash} = require("node:crypto");
 const dayOf = date => new Date(date - 10800000).toISOString().slice(0,10);
+const {summarizeWeeklyFees} = require("./shop-weekly-fees");
+const {statement} = require("./shop-subscriptions");
 
 // Apenas no pedido privado. Não reavaliar vendas antigas com o custo de hoje.
 function captureCost(items, inventory) {
@@ -58,7 +60,7 @@ function summarize(orders, days, period) {
   return totals;
 }
 
-function createFinance({db, read, transact, approvedStore, clock, fail, intIn, text, key}) {
+function createFinance({db, read, transact, approvedStore, clock, fail, intIn, text, key, commercialPlan}) {
   return async function finance(auth, action, input = {}) {
     const {uid} = await approvedStore(auth);
     fail(input && typeof input === "object","Dados inválidos.");
@@ -73,10 +75,24 @@ function createFinance({db, read, transact, approvedStore, clock, fail, intIn, t
       .orderByChild("storeUid").equalTo(uid).once("value")).val() || {});
     const signature = totals => createHash("sha256").update(JSON.stringify(totals)).digest("hex");
     if (action === "financeReport") {
-      const [ledger,orders] = await Promise.all([read(path),getOrders()]);
+      const [ledger,orders,weeklyState,monthlyRecord] = await Promise.all([read(path),getOrders(),
+        read("expressWeeklyFees/"+uid),read("shopSubscriptions/records/"+month+"/"+uid)]);
+      // 4.0.5 central financeira: fluxos separados, sem misturar o que é
+      // da loja, do motoboy, do provedor e da Express. Somente leitura:
+      // mensalidade e taxa semanal não entram no resultado/caixa até o
+      // pagamento ser registrado nos fluxos próprios. Comissão é 0%.
+      const weekly = summarizeWeeklyFees(weeklyState,now,month);
+      const monthly = statement(monthlyRecord,month,today);
+      const express = {commissionCents:0,weekly,monthly,
+        dueCents:weekly.dueCents+(monthly?.balance||0)};
       const days = ledger || {}, day = days[date] || {};
       const daily = summarize(orders,days,date);
-      return {date,today,daily,monthly:summarize(orders,days,month),
+      // 4.0.7: exportação financeira é do Profissional (recurso reports).
+      // O relatório básico e o caixa continuam no Inicial; a tela só
+      // oferece o CSV quando exportAllowed. Sem contrato, integral.
+      const plan = commercialPlan ? await commercialPlan(uid) : null;
+      const exportAllowed = !plan || plan.features.has("reports");
+      return {date,today,daily,monthly:summarize(orders,days,month),express,exportAllowed,
         revision:day.revision || 0, stamp:signature(daily),
         entries:Object.entries(day.entries || {}).map(([id,e]) => ({...e,id})).sort((a,b)=>b.at-a.at),
         closed:day.closed || null, changed:!!day.closed && day.closed.stamp !== signature(daily)};

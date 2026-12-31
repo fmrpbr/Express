@@ -1261,7 +1261,7 @@ test("plano Inicial limita ativação, cupom e importação; exceções individu
   assert.equal((await call("saveCoupon",coupon)).code,"TESTE");
 });
 
-test("aprovação concede 30 dias uma vez, preserva pedidos e isenta a taxa no teste", async () => {
+test("aprovação sem identidade confiável aguarda revisão; primeiro cadastro concede 30 dias uma vez", async () => {
   const {shop,data,setNow} = setup(null, {commercialPlans:true});
   const call = (auth,action,input={}) => shop(auth,{action,input});
   const admin = {uid:"admin1",token:{admin:true}};
@@ -1269,6 +1269,16 @@ test("aprovação concede 30 dias uma vez, preserva pedidos e isenta a taxa no t
   data.storefronts.loja1.approvalStatus = "pending";
   const approve = () => call(admin,"approveStore",{storeUid:"loja1",approvalStatus:"approved"});
   await approve();
+  // Sem CNPJ nem vínculo confiável, aprovar não concede teste.
+  assert.equal(data.storefronts.loja1.commercialTrial,undefined);
+  assert.equal(data.storefronts.loja1.commercialTrialReview,"sem-identidade-confiavel");
+  let pendingView = (await call(owner,"mySubscription")).current;
+  assert.equal(pendingView.trial,null);
+  assert.equal(pendingView.trialReview.status,"pending");
+  assert.equal(pendingView.commercialState.id,"teste-em-revisao");
+  await call(admin,"adminTrialReviewDecision",{uid:"loja1",decision:"distinct",
+    reason:"Primeiro cadastro conferido",decisionId:"primeiro-loja1",
+    expectedVersion:data.shopSubscriptions.trialReviews.loja1.version});
   const end = NOW + 30 * 86400000;
   assert.equal(data.storefronts.loja1.commercialTrial.trialEnd,end);
   assert.equal((await call(owner,"mySubscription")).current.name,"Profissional");
@@ -1318,6 +1328,80 @@ test("aviso de vencimento segue o relógio do servidor e some após a adesão", 
   assert.equal(current.canChange,true);
 });
 
+test("4.0.2 prorrogação admin do teste e estado comercial formal", async () => {
+  const {shop,data,setNow} = setup(null,{commercialPlans:true});
+  const admin = {uid:"admin1",token:{admin:true}};
+  const owner = {uid:"loja1"};
+  const call = (auth,action,input={}) => shop(auth,{action,input});
+  data.storefronts.loja1.approvalStatus = "pending";
+  // Aguardando aprovação: estado formal sem pedidos, antes de qualquer teste.
+  let adminView = await call(admin,"adminSubscriptions");
+  assert.equal(adminView.stores.find(s=>s.uid==="loja1").commercialState.id,
+    "aguardando-aprovacao");
+  await call(admin,"approveStore",{storeUid:"loja1",approvalStatus:"approved"});
+  assert.equal(data.storefronts.loja1.commercialTrial,undefined);
+  await call(admin,"adminTrialReviewDecision",{uid:"loja1",decision:"distinct",
+    reason:"Primeiro cadastro conferido",decisionId:"primeiro-prorrogacao",
+    expectedVersion:data.shopSubscriptions.trialReviews.loja1.version});
+  const end = NOW + 30 * 86400000;
+  let current = (await call(owner,"mySubscription")).current;
+  assert.equal(current.commercialState.id,"teste");
+  assert.equal(current.commercialState.acceptsOrders,true);
+  const extend = (input={}) => call(admin,"adminExtendTrial",
+    {uid:"loja1",days:7,reason:"Loja pediu mais tempo",decisionId:"prorrogacao-1",
+     expectedTrialEnd:end,...input});
+  // Lojista não prorroga; dias/motivo validados no servidor.
+  await assert.rejects(call(owner,"adminExtendTrial",
+    {uid:"loja1",days:7,reason:"x",decisionId:"prorrogacao-x",expectedTrialEnd:end}),
+    /administrador/);
+  await assert.rejects(extend({days:0}),/Dias de prorrogação/);
+  await assert.rejects(extend({days:91}),/Dias de prorrogação/);
+  await assert.rejects(extend({reason:""}),/Texto inválido/);
+  const done = await extend();
+  assert.equal(done.trialEnd,end + 7 * 86400000);
+  assert.equal(done.duplicated,false);
+  assert.equal(data.storefronts.loja1.commercialTrial.trialEnd,end + 7 * 86400000);
+  assert.equal(data.storefronts.loja1.commercialTrial.start,NOW);
+  const records = Object.values(data.shopSubscriptions.trialEligibility)
+    .filter(r=>r.storeUids?.loja1);
+  assert.ok(records.length && records.every(r=>r.trialEnd===end + 7 * 86400000));
+  // Repetir a mesma decisão não prorroga de novo; tela desatualizada barra.
+  const again = await extend();
+  assert.equal(again.duplicated,true);
+  assert.equal(again.trialEnd,end + 7 * 86400000);
+  await assert.rejects(extend({decisionId:"prorrogacao-2"}),/teste mudou/);
+  const history = Object.values(data.shopSubscriptions.history)
+    .filter(e=>e.trialExtension);
+  assert.equal(history.length,1);
+  assert.equal(history[0].by,"admin1");
+  // No fim prorrogado ainda é teste; depois, aguardando escolha sem pedidos.
+  setNow(end + 7 * 86400000 - 1);
+  current = (await call(owner,"mySubscription")).current;
+  assert.equal(current.commercialState.id,"teste");
+  setNow(end + 7 * 86400000);
+  current = (await call(owner,"mySubscription")).current;
+  assert.equal(current.commercialState.id,"aguardando-escolha");
+  assert.equal(current.commercialState.acceptsOrders,false);
+  // Prorrogar depois do vencimento conta de hoje e reabre o teste.
+  const reopened = await call(admin,"adminExtendTrial",
+    {uid:"loja1",days:3,reason:"Retomada combinada",decisionId:"prorrogacao-3",
+     expectedTrialEnd:end + 7 * 86400000});
+  assert.equal(reopened.trialEnd,end + 10 * 86400000);
+  current = (await call(owner,"mySubscription")).current;
+  assert.equal(current.commercialState.id,"teste");
+  // Com contrato, prorrogação de teste é recusada e o estado é o plano.
+  setNow(end + 10 * 86400000);
+  const offer = await call(owner,"previewPlanChoice");
+  const plan = offer.plans.find(p=>p.id==="inicial");
+  await call(owner,"choosePlan",{planId:"inicial",version:plan.version,
+    activeIds:offer.items.map(p=>p.id).slice(0,30),terms:offer.terms,accepted:true});
+  current = (await call(owner,"mySubscription")).current;
+  assert.equal(current.commercialState.id,"inicial");
+  await assert.rejects(call(admin,"adminExtendTrial",
+    {uid:"loja1",days:7,reason:"x",decisionId:"prorrogacao-4",
+     expectedTrialEnd:end + 10 * 86400000}),/contrato/);
+});
+
 test("um teste por estabelecimento: recadastro, titular, slug, CNPJ e filiais", async () => {
   const {shop,data,setNow} = setup(null,{commercialPlans:true});
   const admin = {uid:"admin1",token:{admin:true}};
@@ -1330,8 +1414,14 @@ test("um teste por estabelecimento: recadastro, titular, slug, CNPJ e filiais", 
       whatsapp:"27999990000",pickupAddress:"Rua Igual, 1",createdAt:NOW,updatedAt:NOW};
     data.shopSlugs[slug] = uid;
   };
+  const confirmFirst = uid => call(admin,"adminTrialReviewDecision",
+    {uid,decision:"distinct",reason:"Primeiro cadastro conferido",
+     decisionId:"primeiro-"+uid,
+     expectedVersion:data.shopSubscriptions.trialReviews[uid].version});
   data.storefronts.loja1.approvalStatus = "pending";
   await approve("loja1");
+  assert.equal(data.storefronts.loja1.commercialTrial,undefined);
+  await confirmFirst("loja1");
   const originalEnd = NOW + 30 * 86400000;
   assert.equal(data.storefronts.loja1.commercialTrial.trialEnd,originalEnd);
   // Nova conta/titular com o mesmo endereço, dez dias depois: mesmo prazo.
@@ -1344,15 +1434,30 @@ test("um teste por estabelecimento: recadastro, titular, slug, CNPJ e filiais", 
   addStore("lojaDistinta","loja-distinta");
   data.storefronts.lojaDistinta.name = data.storefronts.loja1.name;
   await approve("lojaDistinta");
+  assert.equal(data.storefronts.lojaDistinta.commercialTrial,undefined);
+  await confirmFirst("lojaDistinta");
   assert.equal(data.storefronts.lojaDistinta.commercialTrial.trialEnd,
     NOW + 40 * 86400000);
-  // Mesmo CNPJ, slug novo: restaura. Filial (CNPJ 0002): período próprio.
+  // Mesmo CNPJ, conta e slug novos: CNPJ não prova titularidade, então
+  // não vincula nem concede — pendência para o administrador vincular.
+  // Filial (CNPJ 0002): período próprio.
   addStore("matriz","matriz",{legal:{document:"11.222.333/0001-81"}});
   await approve("matriz");
   const matrizEnd = data.storefronts.matriz.commercialTrial.trialEnd;
   addStore("matrizNova","matriz-nova",{legal:{document:"11222333000181"}});
   await approve("matrizNova");
+  assert.equal(data.storefronts.matrizNova.commercialTrial,undefined);
+  assert.equal(data.storefronts.matrizNova.commercialTrialReview,"cnpj-ja-utilizado");
+  const pendency = (await call(admin,"adminSubscriptions")).trialReviews
+    .find(r=>r.uid==="matrizNova");
+  assert.equal(pendency.previous[0].uid,"matriz");
+  assert.equal(pendency.previous[0].trial.trialEnd,matrizEnd);
+  await call(admin,"adminTrialReviewDecision",{uid:"matrizNova",decision:"link",
+    previousUid:"matriz",reason:"Mesmo estabelecimento conferido",
+    decisionId:"vinculo-matriz",expectedVersion:pendency.version,
+    expectedTrialEnd:matrizEnd});
   assert.equal(data.storefronts.matrizNova.commercialTrial.trialEnd,matrizEnd);
+  assert.equal(data.storefronts.matrizNova.commercialTrialReview,null);
   addStore("filial","filial",{legal:{document:"11.222.333/0002-62"}});
   setNow(NOW + 20 * 86400000);
   await approve("filial");
@@ -1361,8 +1466,10 @@ test("um teste por estabelecimento: recadastro, titular, slug, CNPJ e filiais", 
   addStore("donoA","dono-a",{legal:{document:"529.982.247-25"}});
   addStore("donoB","dono-b",{legal:{document:"529.982.247-25"}});
   await approve("donoA");
+  await confirmFirst("donoA");
   setNow(NOW + 25 * 86400000);
   await approve("donoB");
+  await confirmFirst("donoB");
   assert.equal(data.storefronts.donoB.commercialTrial.trialEnd,NOW + 55 * 86400000);
   // Registro de elegibilidade sem dado pessoal.
   const registry = JSON.stringify(data.shopSubscriptions.trialEligibility);
@@ -1375,6 +1482,9 @@ test("troca de slug registra alias e recadastro com endereço novo não renova",
   const call = (auth,action,input={}) => shop(auth,{action,input});
   data.storefronts.loja1.approvalStatus = "pending";
   await call(admin,"approveStore",{storeUid:"loja1",approvalStatus:"approved"});
+  await call(admin,"adminTrialReviewDecision",{uid:"loja1",decision:"distinct",
+    reason:"Primeiro cadastro conferido",decisionId:"primeiro-slug",
+    expectedVersion:data.shopSubscriptions.trialReviews.loja1.version});
   const end = data.storefronts.loja1.commercialTrial.trialEnd;
   setNow(NOW + 5 * 86400000);
   await call({uid:"loja1"},"saveStore",{slug:"loja-renomeada"});
@@ -1385,7 +1495,7 @@ test("troca de slug registra alias e recadastro com endereço novo não renova",
   assert.equal(data.storefronts.outra.commercialTrial.trialEnd,end);
 });
 
-test("aprovações simultâneas concedem um único período", async () => {
+test("aprovações simultâneas com mesmo CNPJ concedem um único período", async () => {
   const {shop,data} = setup(null,{commercialPlans:true});
   const admin = {uid:"admin1",token:{admin:true}};
   const call = uid => shop(admin,{action:"approveStore",
@@ -1398,8 +1508,11 @@ test("aprovações simultâneas concedem um único período", async () => {
       createdAt:NOW,updatedAt:NOW};
   }
   await Promise.all([call("simA"),call("simB")]);
-  assert.equal(data.storefronts.simA.commercialTrial.trialEnd,NOW + 30 * 86400000);
-  assert.equal(data.storefronts.simB.commercialTrial.trialEnd,NOW + 30 * 86400000);
+  const granted = ["simA","simB"].filter(uid=>data.storefronts[uid].commercialTrial);
+  const pending = ["simA","simB"].filter(uid=>!data.storefronts[uid].commercialTrial);
+  assert.equal(granted.length,1);
+  assert.equal(data.storefronts[granted[0]].commercialTrial.trialEnd,NOW + 30 * 86400000);
+  assert.equal(data.storefronts[pending[0]].commercialTrialReview,"cnpj-ja-utilizado");
   const records = Object.values(data.shopSubscriptions.trialEligibility);
   assert.equal(new Set(records.map(r=>r.trialEnd)).size,1);
 });
@@ -1417,6 +1530,197 @@ test("legado sem identificação preserva a situação e sinaliza revisão", asy
     input:{approvalStatuses:["approved"]}});
   assert.equal(queue.stores.find(s=>s.storeUid==="loja1").commercialTrialReview,
     "legado-sem-identificacao");
+});
+
+
+test("revisão administrativa do teste: vínculo, distinto, adiar e concorrência", async () => {
+  const {shop,data,setNow} = setup(null,{commercialPlans:true});
+  const admin = {uid:"admin1",token:{admin:true}};
+  const admin2 = {uid:"admin2",token:{admin:true}};
+  const call = (auth,action,input={}) => shop(auth,{action,input});
+  const approve = uid => call(admin,"approveStore",{storeUid:uid,approvalStatus:"approved"});
+  const addStore = (uid,slug,name,profile={}) => {
+    data.profiles.stores[uid] = {name,accessStatus:"approved",city:"Aracruz",...profile};
+    data.storefronts[uid] = {slug,name,hours:allWeek,paused:false,
+      areas:[Tariffs.SEDE],cityId:"aracruz",city:"Aracruz",approvalStatus:"pending",
+      whatsapp:"27999990000",pickupAddress:"Rua das Flores, 10",createdAt:NOW,updatedAt:NOW};
+    data.shopSlugs[slug] = uid;
+  };
+  const decide = (auth,input) => call(auth,"adminTrialReviewDecision",input);
+  const pendencyOf = async uid => (await call(admin,"adminSubscriptions"))
+    .trialReviews.find(r=>r.uid===uid);
+
+  // Dia 0: aprovar sem identidade confiável não concede; "Primeiro
+  // cadastro" concede 30 dias a partir da decisão (vence no dia 30).
+  data.storefronts.loja1.approvalStatus = "pending";
+  data.storefronts.loja1.pickupAddress = "Rua das Flores, 10";
+  await approve("loja1");
+  assert.equal(data.storefronts.loja1.commercialTrial,undefined);
+  assert.equal(data.storefronts.loja1.commercialTrialReview,"sem-identidade-confiavel");
+  await decide(admin,{uid:"loja1",decision:"distinct",
+    reason:"Primeiro cadastro conferido",decisionId:"primeiro-original",
+    expectedVersion:(await pendencyOf("loja1")).version});
+  const originalEnd = NOW + 30 * 86400000;
+  assert.equal(data.storefronts.loja1.commercialTrial.start,NOW);
+  assert.equal(data.storefronts.loja1.commercialTrial.trialEnd,originalEnd);
+  // Dia 10: loja legítima e distinta também aguarda revisão; confirmada
+  // como primeiro cadastro, recebe o próprio teste até o dia 40.
+  setNow(NOW + 10 * 86400000);
+  addStore("parecida","loja-exemplo-2","Loja Exemplo Dois");
+  await approve("parecida");
+  assert.equal(data.storefronts.parecida.commercialTrial,undefined);
+  await decide(admin,{uid:"parecida",decision:"distinct",
+    reason:"Primeiro cadastro, estabelecimento distinto conferido",
+    decisionId:"primeiro-parecida",
+    expectedVersion:(await pendencyOf("parecida")).version});
+  assert.equal(data.storefronts.parecida.commercialTrial.start,NOW + 10 * 86400000);
+  assert.equal(data.storefronts.parecida.commercialTrial.trialEnd,NOW + 40 * 86400000);
+  assert.equal(await pendencyOf("parecida"),undefined);
+
+  // Dia 10: recadastro com outra conta e outro endereço, sem identidade
+  // confiável, NÃO recebe novo teste na aprovação. Banco e consulta de
+  // benefícios mostram a elegibilidade pendente, sem período.
+  addStore("recadastro","novo-endereco","Loja Exemplo");
+  await approve("recadastro");
+  assert.equal(data.storefronts.recadastro.commercialTrial,undefined);
+  assert.equal(data.storefronts.recadastro.commercialTrialReview,"sem-identidade-confiavel");
+  const recadastroView = (await call({uid:"recadastro"},"mySubscription")).current;
+  assert.equal(recadastroView.trial,null);
+  assert.equal(recadastroView.trialReview.status,"pending");
+  assert.equal(recadastroView.trialReview.reasonCode,"sem-identidade-confiavel");
+  assert.equal(recadastroView.commercialState.id,"teste-em-revisao");
+  let recadastroPendency = await pendencyOf("recadastro");
+  assert.match(recadastroPendency.reasonLabel,/sem identidade confiável/);
+  assert.equal(recadastroPendency.store.trial,null);
+  // "Revisar depois" mantém a pendência e nenhum direito novo nasce.
+  await decide(admin,{uid:"recadastro",decision:"postpone",
+    reason:"Conferir com o lojista",decisionId:"adiar-recadastro",
+    expectedVersion:recadastroPendency.version});
+  assert.equal(data.storefronts.recadastro.commercialTrial,undefined);
+  recadastroPendency = await pendencyOf("recadastro");
+  assert.equal(recadastroPendency.status,"postponed");
+  data.catalogs.recadastro = {categories:{},products:{p1:{name:"Item próprio",priceCents:100}}};
+  data.shopOrders = {pedido1:{id:"pedido1",storeUid:"recadastro",status:"completed",totalCents:500}};
+  data.storeOrders = {recadastro:{corrida1:{status:"done",fee:7,paid:true}}};
+  data.shopTeam = {recadastro:{members:{m1:{uid:"func1",role:"kitchen",status:"active"}}},
+    loja1:{members:{m2:{uid:"func2",role:"owner",status:"active"}}}};
+  const preserved = structuredClone({catalog:data.catalogs.recadastro,
+    orders:data.shopOrders,entregas:data.storeOrders,team:data.shopTeam,
+    profile:data.profiles.stores.recadastro,previous:data.storefronts.loja1});
+  await assert.rejects(call({uid:"recadastro"},"adminTrialCandidates",
+    {uid:"recadastro",query:"flores"}),/administrador/);
+  await assert.rejects(decide({uid:"recadastro"},{uid:"recadastro",decision:"link",
+    previousUid:"loja1",reason:"tentativa",decisionId:"lojista-1",expectedVersion:0}),
+    /administrador/);
+  const found = await call(admin,"adminTrialCandidates",{uid:"recadastro",query:"Rua das Flores"});
+  assert.ok(found.candidates.some(c=>c.uid==="loja1" && c.trial.trialEnd===originalEnd));
+  await assert.rejects(decide(admin,{uid:"recadastro",decision:"link",
+    previousUid:"loja1",reason:"",decisionId:"sem-motivo",
+    expectedVersion:recadastroPendency.version}),/Texto/);
+  const linkInput = {uid:"recadastro",decision:"link",previousUid:"loja1",
+    reason:"Mesmo estabelecimento, conta nova conferida",decisionId:"vinculo-1",
+    expectedVersion:recadastroPendency.version,expectedTrialEnd:originalEnd};
+  const linked = await decide(admin,linkInput);
+  assert.equal(linked.trialEnd,originalEnd); // dia 30, sem renovar para o dia 40
+  assert.equal(data.storefronts.recadastro.commercialTrial.start,NOW);
+  assert.equal(data.storefronts.recadastro.commercialTrial.trialEnd,originalEnd);
+  // Clique duplo/repetição: idempotente, sem duplicar histórico.
+  const again = await decide(admin,linkInput);
+  assert.equal(again.already,true);
+  assert.equal(again.version,linked.version);
+  const history = Object.values(data.shopSubscriptions.history)
+    .filter(h=>h.uid==="recadastro" && h.trialReview?.decision==="link");
+  assert.equal(history.length,1);
+  assert.equal(history[0].by,"admin1");
+  assert.equal(history[0].trialReview.trialEnd,originalEnd);
+  // Nada foi transferido e nenhum acesso à loja anterior foi criado.
+  assert.deepEqual({catalog:data.catalogs.recadastro,orders:data.shopOrders,
+    entregas:data.storeOrders,team:data.shopTeam,
+    profile:data.profiles.stores.recadastro,previous:data.storefronts.loja1},preserved);
+  assert.equal((await call({uid:"recadastro"},"mySubscription")).current.trial.trialEnd,
+    originalEnd);
+
+  // CNPJ repetido: pendência sem concessão; adiar mantém o direito pendente
+  // e a decisão posterior confirma estabelecimento distinto com 30 dias.
+  addStore("matriz","matriz","Matriz",{legal:{document:"11.222.333/0001-81"}});
+  await approve("matriz");
+  addStore("outraConta","outra-conta","Matriz Nova",{legal:{document:"11222333000181"}});
+  await approve("outraConta");
+  assert.equal(data.storefronts.outraConta.commercialTrial,undefined);
+  let pendency = await pendencyOf("outraConta");
+  assert.match(pendency.reasonLabel,/CNPJ já usado/);
+  assert.equal(pendency.previous[0].uid,"matriz");
+  // Dois administradores na mesma versão: um decide, o outro reconfere.
+  const race = await Promise.allSettled([
+    decide(admin,{uid:"outraConta",decision:"postpone",reason:"Aguardar documento",
+      decisionId:"adiar-1",expectedVersion:pendency.version}),
+    decide(admin2,{uid:"outraConta",decision:"distinct",reason:"Outro dono",
+      decisionId:"distinto-cedo",expectedVersion:pendency.version}),
+  ]);
+  assert.equal(race.filter(r=>r.status==="fulfilled").length,1);
+  assert.match(race.find(r=>r.status==="rejected").reason.message,/Atualize e confira/);
+  pendency = await pendencyOf("outraConta");
+  if (!pendency) { // distinto venceu a corrida: recria o cenário de adiamento
+    addStore("adiada","adiada","Adiada",{legal:{document:"11222333000181"}});
+    await approve("adiada");
+    pendency = await pendencyOf("adiada");
+    await decide(admin,{uid:"adiada",decision:"postpone",reason:"Revisar depois",
+      decisionId:"adiar-2",expectedVersion:pendency.version});
+    pendency = await pendencyOf("adiada");
+    assert.equal(pendency.status,"postponed");
+    assert.equal(data.storefronts.adiada.commercialTrial,undefined);
+    setNow(NOW + 12 * 86400000);
+    const distinct = await decide(admin2,{uid:"adiada",decision:"distinct",
+      reason:"Titularidade distinta conferida",decisionId:"distinto-1",
+      expectedVersion:pendency.version});
+    assert.equal(distinct.trialEnd,NOW + 42 * 86400000);
+    assert.equal(await pendencyOf("adiada"),undefined);
+  } else {
+    assert.equal(pendency.status,"postponed");
+    assert.equal(data.storefronts.outraConta.commercialTrial,undefined);
+    setNow(NOW + 12 * 86400000);
+    const distinct = await decide(admin2,{uid:"outraConta",decision:"distinct",
+      reason:"Titularidade distinta conferida",decisionId:"distinto-1",
+      expectedVersion:pendency.version});
+    assert.equal(distinct.trialEnd,NOW + 42 * 86400000);
+    assert.equal(await pendencyOf("outraConta"),undefined);
+  }
+  // Tela desatualizada depois da decisão exige nova conferência.
+  await assert.rejects(decide(admin,{uid:"outraConta",decision:"link",
+    previousUid:"matriz",reason:"tarde",decisionId:"tarde-1",expectedVersion:0}),
+    /Atualize e confira/);
+
+  // Vencido: vincular preserva o fim anterior, sem renovar.
+  setNow(NOW + 45 * 86400000);
+  addStore("recadastro2","endereco-tres","Loja Exemplo");
+  await approve("recadastro2");
+  assert.equal(data.storefronts.recadastro2.commercialTrial,undefined);
+  const expired = await decide(admin,{uid:"recadastro2",decision:"link",
+    previousUid:"loja1",reason:"Mesmo estabelecimento após o vencimento",
+    decisionId:"vinculo-vencido",
+    expectedVersion:(await pendencyOf("recadastro2")).version,
+    expectedTrialEnd:originalEnd});
+  assert.equal(expired.trialEnd,originalEnd);
+  assert.equal((await call({uid:"recadastro2"},"mySubscription")).current.phase,
+    "Aguardando escolha");
+
+  // Contrato vigente, Fundador e isenção não são tocados pelo vínculo;
+  // filial com CNPJ próprio mantém o período dela.
+  const {defaults} = require("../shop-subscriptions");
+  data.shopSubscriptions.stores = {parecida:{planId:"premium",plan:defaults.premium,
+    founder:true,exempt:true,discount:0,start:NOW,trialEnd:NOW + 90 * 86400000,end:null}};
+  data.shopSubscriptions.founders = {parecida:NOW};
+  const contractBefore = structuredClone(data.shopSubscriptions.stores.parecida);
+  await decide(admin,{uid:"parecida",decision:"link",previousUid:"loja1",
+    reason:"Conferência sem mexer no contrato",decisionId:"vinculo-contrato",
+    expectedVersion:data.shopSubscriptions.trialReviews.parecida.version,
+    expectedTrialEnd:originalEnd});
+  assert.deepEqual(data.shopSubscriptions.stores.parecida,contractBefore);
+  assert.equal(data.shopSubscriptions.founders.parecida,NOW);
+  addStore("filial","filial","Matriz Filial",{legal:{document:"11.222.333/0002-62"}});
+  await approve("filial");
+  assert.equal(data.storefronts.filial.commercialTrial.trialEnd,NOW + 75 * 86400000);
+  assert.equal(await pendencyOf("filial"),undefined);
 });
 
 test("pedido aberto antes do vencimento conclui depois dele", async () => {
@@ -1575,6 +1879,39 @@ test("troca para plano menor arquiva excedentes escolhidos e preserva contrato e
   assert.equal(data.catalogs.loja1.products[archivedId].available,true);
 });
 
+test("4.0.3 arquivado pelo plano é identificado e reativa em lote até o limite",async()=>{
+  const {shop,data}=setup(null,{commercialPlans:true});
+  const {defaults}=require("../shop-subscriptions");
+  const owner=(action,input={})=>shop({uid:"loja1"},{action,input});
+  const products=data.catalogs.loja1.products;
+  for(let i=0;i<29;i++) products["ativo"+i]={...products.prod1,name:"Ativo "+i,available:true};
+  for(let i=0;i<3;i++) products["arq"+i]={...products.prod1,name:"Arquivado "+i,
+    available:false,archivedByPlanAt:NOW-1000};
+  products.pausado={...products.prod1,name:"Pausado manual",available:false};
+  data.shopSubscriptions={revision:1,stores:{loja1:{choiceId:"origem",planId:"inicial",
+    plan:defaults.inicial,start:NOW-86400000,discount:0,terms:"express-demo-v1",acceptedBy:"loja1"}}};
+  // Titular vê a marca; público não.
+  const mine=await owner("myStore");
+  assert.equal(mine.products.find(p=>p.id==="arq0").archivedByPlanAt,NOW-1000);
+  assert.equal(mine.products.find(p=>p.id==="pausado").archivedByPlanAt,undefined);
+  // Editar arquivado sem reativar preserva a marca.
+  await owner("saveProduct",{id:"arq0",name:"Arquivado editado"});
+  assert.equal(data.catalogs.loja1.products.arq0.archivedByPlanAt,NOW-1000);
+  assert.equal(data.catalogs.loja1.products.arq0.available,false);
+  // Prévia informa arquivados; sem vaga no Inicial, lote não reativa.
+  assert.equal((await owner("previewPlanChoice")).archivedCount,3);
+  assert.deepEqual(await owner("reactivateArchived"),{reactivated:0,remaining:3});
+  // Upgrade (contrato simulado) abre vaga: lote reativa os 3, limpa a
+  // marca e não toca no pausado manual; repetir é idempotente.
+  data.shopSubscriptions.stores.loja1.planId="profissional";
+  data.shopSubscriptions.stores.loja1.plan=defaults.profissional;
+  assert.deepEqual(await owner("reactivateArchived"),{reactivated:3,remaining:0});
+  assert.equal(data.catalogs.loja1.products.arq1.available,true);
+  assert.equal(data.catalogs.loja1.products.arq1.archivedByPlanAt,undefined);
+  assert.equal(data.catalogs.loja1.products.pausado.available,false);
+  assert.deepEqual(await owner("reactivateArchived"),{reactivated:0,remaining:0});
+});
+
 test("troca preserva isenção, desconto e Fundador com preço simulado da loja",async()=>{
   const {defaults}=require("../shop-subscriptions");
   for(const special of [{exempt:true,discount:0},{exempt:false,discount:50},
@@ -1703,4 +2040,292 @@ test("redução suspende acessos excedentes, permite priorizar e mantém pedidos
   data.shopSubscriptions.stores.loja1={planId:"premium",plan:defaults.premium};
   assert.equal((await staff("u2","teamDesk")).name,"u2");
   assert.ok((await owner("teamList")).members.every(m=>m.status==="active"));
+});
+
+test("4.0.1 destaques usam limite efetivo do plano e exceção do administrador", async () => {
+  const {shop,data} = setup(null,{commercialPlans:true});
+  const {defaults} = require("../shop-subscriptions");
+  const auth = {uid:"loja1"};
+  const star = id => shop(auth,{action:"saveProduct",
+    input:{id,categoryId:"cat1",name:"Item "+id,priceCents:100,featured:true}});
+  // Sem contrato: acesso integral atual (10 destaques do piloto).
+  data.shopSubscriptions = {stores:{loja1:{planId:"inicial",plan:defaults.inicial}}};
+  await star("d1"); await star("d2");
+  await assert.rejects(star("d3"),/Limite de 2 destaques/);
+  data.shopSubscriptions.grants = {loja1:{featured:3}};
+  await star("d3");
+  await assert.rejects(star("d4"),/Limite de 3 destaques/);
+  // Editar produto já destacado e retirar estrela continuam permitidos.
+  await shop(auth,{action:"saveProduct",input:{id:"d1",name:"Renomeado"}});
+  await shop(auth,{action:"saveProduct",input:{id:"d1",featured:false}});
+  await star("d4");
+  // Legado sem featured no snapshot: padrão do plano conhecido.
+  const legacy = structuredClone(defaults.profissional);
+  delete legacy.featured; delete legacy.highlights; legacy.products = 0;
+  data.shopSubscriptions = {stores:{loja1:{planId:"profissional",plan:legacy}}};
+  assert.equal((await shop(auth,{action:"myStore"})).highlights.limit,5);
+  const review = await shop(auth,{action:"myPlanReview",input:{}});
+  assert.equal(review.current.quotas.products.limit,500);
+  assert.equal(review.current.quotas.featured.limit,5);
+});
+
+test("4.0.1 gating de configuração e uso no Inicial, sem bloquear leitura nem desligar", async () => {
+  const {shop,data} = setup(null,{commercialPlans:true});
+  const {defaults} = require("../shop-subscriptions");
+  const owner = (action,input={}) => shop({uid:"loja1"},{action,input});
+  data.shopSubscriptions = {stores:{loja1:{planId:"inicial",plan:defaults.inicial}}};
+  data.storefronts.loja1.schedulingEnabled = false;
+  await assert.rejects(owner("saveStore",{schedulingEnabled:true}),/agendamento/);
+  await assert.rejects(owner("saveStore",
+    {deliveryDiscount:{type:"free",minOrderCents:0}}),/frete grátis/);
+  await assert.rejects(owner("saveStore",{loyalty:{enabled:true,
+    ordersRequired:5,benefitType:"percent",value:10}}),/fidelidade/);
+  await assert.rejects(owner("saveStore",{accent:"ocean"}),/cores/);
+  await assert.rejects(owner("saveStore",{spotlight:true}),/destaque rotativo/);
+  await assert.rejects(owner("deliveryCampaign",{code:"X",segment:"new"}),/Premium/);
+  // Configuração legada inalterada não barra salvar o restante da loja;
+  // desligar/limpar sempre pode. Leitura do titular preserva a config.
+  Object.assign(data.storefronts.loja1,{schedulingEnabled:true,accent:"ocean",
+    deliveryDiscount:{type:"free",value:0,minOrderCents:0,passExtraPercent:0},
+    loyalty:{enabled:true,ordersRequired:5,benefitType:"percent",value:10,
+      giftDescription:"",benefitValidityDays:30,minOrderCents:0,periods:[]}});
+  await owner("saveStore",{name:"Loja Exemplo"});
+  const mine = await owner("myStore");
+  assert.equal(mine.storefront.accent,"ocean");
+  assert.equal(mine.loyalty.enabled,true);
+  // Público e preço de pedido novo não usam recurso fora do plano.
+  const pub = await shop(null,{action:"getStorefront",input:{slug:"loja-exemplo"}});
+  assert.equal(pub.accent,"");
+  assert.equal(pub.recovery,false);
+  assert.equal(pub.scheduling.enabled,false);
+  assert.equal(pub.deliveryDiscount.type,"none");
+  assert.equal(pub.loyalty.enabled,false);
+  await assert.rejects(shop(null,{action:"quoteCart",input:{
+    slug:"loja-exemplo",items:[{productId:"prod1",qty:1}],
+    neighborhood:"Guanabara",paymentMethod:"cash",
+    scheduledFor:NOW+2*3600000}}),/Agendamento indisponível/);
+  await owner("saveStore",{accent:"",schedulingEnabled:false,
+    deliveryDiscount:{type:"none",value:0,minOrderCents:0},
+    loyalty:{enabled:false,ordersRequired:5,benefitType:"percent",value:10}});
+  assert.equal(data.storefronts.loja1.accent,"");
+  // Promoções/combos, estoque e mesas: ativar/abrir barra; inativo,
+  // desligar e listar continuam.
+  const promo = {type:"discount",name:"Promo",scope:"all",valueType:"percent",value:10};
+  await assert.rejects(owner("savePromotion",promo),/promoções/);
+  const inactive = await owner("savePromotion",{...promo,active:false});
+  assert.equal(inactive.active,false);
+  await assert.rejects(owner("savePromotion",{type:"combo",name:"Combo",
+    items:[{productId:"prod1",qty:1}],priceCents:1000}),/promoções|combos/);
+  await assert.rejects(owner("saveStock",{id:"prod1",enabled:true,
+    quantity:1,minimum:0,costCents:null,revision:0}),/estoque/);
+  await owner("saveStock",{id:"prod1",enabled:false,quantity:1,minimum:0,
+    costCents:null,revision:0});
+  assert.equal((await owner("listStock")).products.length,3);
+  await assert.rejects(owner("table",{step:"open",number:1}),/mesas/);
+  assert.deepEqual((await owner("table",{step:"list"})).tables,[]);
+  // Equipe: Inicial não tem vagas; Profissional convida comum, mas
+  // cozinha e troca de função são Premium. Exceção libera.
+  data.shopSubscriptions.stores.loja1 =
+    {planId:"profissional",plan:defaults.profissional};
+  await assert.rejects(owner("teamInvite",{role:"kitchen",revision:0,
+    name:"Cozinha",email:"cozinha@example.invalid"}),/cozinha/);
+  const invite = await owner("teamInvite",{role:"attendant",revision:0,
+    name:"Atendente",email:"atendente@example.invalid"});
+  assert.ok(invite.token);
+  data.shopTeam.loja1.members = {m1:{id:"m1",uid:"u1",role:"attendant",
+    status:"active",email:"atendente@example.invalid",name:"Atendente",
+    expires:NOW+1000}};
+  await assert.rejects(owner("teamRole",{id:"m1",role:"manager",revision:1}),
+    /permissões/);
+  data.shopSubscriptions.grants = {loja1:{features:["roles","kitchen"]}};
+  await owner("teamRole",{id:"m1",role:"kitchen",revision:1});
+  assert.equal(data.shopTeam.loja1.members.m1.role,"kitchen");
+});
+
+test("4.0.1 sem contrato e teste Profissional mantêm acesso; vencido cai no Inicial", async () => {
+  const {shop,data,setNow} = setup(null,{commercialPlans:true});
+  const {defaults} = require("../shop-subscriptions");
+  const owner = (action,input={}) => shop({uid:"loja1"},{action,input});
+  // Sem contrato nem teste: integral, inclusive recurso Premium.
+  await owner("saveStore",{accent:"ocean"});
+  assert.equal(data.storefronts.loja1.accent,"ocean");
+  // Teste vigente: Profissional (agendamento sim, cores não).
+  data.storefronts.loja1.commercialTrial =
+    {start:NOW,trialEnd:NOW+30*86400000,plan:defaults.profissional};
+  data.storefronts.loja1.schedulingEnabled = false;
+  await owner("saveStore",{schedulingEnabled:true});
+  await assert.rejects(owner("saveStore",{accent:"forest"}),/cores/);
+  // Vencido sem contrato: novos pedidos pausados e Inicial nas configs.
+  setNow(NOW+30*86400000);
+  data.storefronts.loja1.schedulingEnabled = false;
+  await assert.rejects(owner("saveStore",{schedulingEnabled:true}),/agendamento/);
+  const pub = await shop(null,{action:"getStorefront",input:{slug:"loja-exemplo"}});
+  assert.equal(pub.paused,true);
+  assert.equal(pub.scheduling.enabled,false);
+});
+
+test("4.0.7 relatórios avançados e exportação são do Profissional; básico fica no Inicial", async () => {
+  const {shop,data} = setup(null,{commercialPlans:true});
+  const {defaults} = require("../shop-subscriptions");
+  const call = (action,input={}) => shop({uid:"loja1"},{action,input});
+  data.shopOrders = {o1:{id:"o1",storeUid:"loja1",status:"completed",createdAt:NOW,
+    totalCents:5000,fulfillment:"pickup",payment:{method:"cash",status:"confirmed"},
+    items:[{name:"Produto",qty:2,lineTotalCents:5000}]}};
+  data.shopSubscriptions = {stores:{loja1:{plan:defaults.inicial}}};
+  let dash = await call("dashboard",{days:7});
+  assert.equal(dash.reportsAdvanced,false);
+  assert.equal(dash.period.revenueCents,5000); // básico preservado
+  assert.deepEqual(dash.period.topProducts,[]);
+  assert.deepEqual(dash.origins,[]);
+  assert.deepEqual(dash.comparison.trend,[]);
+  assert.equal((await call("financeReport")).exportAllowed,false);
+  // Exceção do administrador libera sem trocar de plano.
+  data.shopSubscriptions.grants = {loja1:{features:["reports"]}};
+  dash = await call("dashboard",{days:7});
+  assert.equal(dash.reportsAdvanced,true);
+  assert.equal(dash.period.topProducts[0].name,"Produto");
+  assert.equal((await call("financeReport")).exportAllowed,true);
+  // Profissional inclui; sem contrato o acesso atual continua integral.
+  delete data.shopSubscriptions.grants;
+  data.shopSubscriptions.stores.loja1.plan = defaults.profissional;
+  assert.equal((await call("dashboard",{days:7})).reportsAdvanced,true);
+  delete data.shopSubscriptions.stores.loja1;
+  assert.equal((await call("dashboard",{days:7})).reportsAdvanced,true);
+  assert.equal((await call("financeReport")).exportAllowed,true);
+});
+
+test("4.0.8 downgrade pausa campanha, cupons e destaques públicos sem apagar", async () => {
+  const {shop,data} = setup(null,{commercialPlans:true});
+  const {defaults} = require("../shop-subscriptions");
+  const owner = (action,input={}) => shop({uid:"loja1"},{action,input});
+  data.shopSubscriptions = {stores:{loja1:{planId:"premium",plan:defaults.premium}}};
+  data.shopCoupons = {loja1:{one:{code:"ATIVO",active:true,type:"percent",value:10}}};
+  for (const [id,order] of [["d1",1],["d2",2],["d3",3]])
+    data.catalogs.loja1.products[id] = {categoryId:"cat1",name:"Destaque "+id,
+      description:"",priceCents:1000,photoUrl:"",available:true,featured:true,order};
+  const order = await shop(null,{action:"createOrder",input:orderInput({
+    customerConsent:{explicit:true,reuse:true,storeOffers:true,expressOffers:false}})});
+  const profileInput = {slug:"loja-exemplo",
+    customerToken:order.customerProfile.customerToken};
+  const profile = () => shop(null,{action:"customerProfile",input:profileInput});
+  await owner("deliveryCampaign",{segment:"second",code:"ATIVO"});
+  await shop(null,{action:"appOffers",input:{...profileInput,enabled:true}});
+  assert.equal((await profile()).highlightedCoupon.code,"ATIVO");
+  assert.equal((await profile()).coupons.length,1);
+  // Profissional mantém cupons, mas a campanha Premium deixa de ser
+  // exibida; o registro continua guardado e volta com exceção/Premium.
+  data.shopSubscriptions.stores.loja1 =
+    {planId:"profissional",plan:defaults.profissional};
+  assert.equal((await profile()).highlightedCoupon,null);
+  assert.equal((await profile()).coupons.length,1);
+  assert.equal(data.shopDeliveryCampaigns.loja1.code,"ATIVO");
+  assert.equal((await owner("myStore")).highlights.campaigns,false);
+  data.shopSubscriptions.grants = {loja1:{features:["campaigns"]}};
+  assert.equal((await profile()).highlightedCoupon.code,"ATIVO");
+  delete data.shopSubscriptions.grants;
+  // Inicial também esconde os cupons do perfil e limita os destaques
+  // públicos a 2, preservando as três estrelas para o titular.
+  data.shopSubscriptions.stores.loja1 =
+    {planId:"inicial",plan:defaults.inicial};
+  assert.equal((await profile()).highlightedCoupon,null);
+  assert.deepEqual((await profile()).coupons,[]);
+  const pub = await shop(null,{action:"getStorefront",input:{slug:"loja-exemplo"}});
+  assert.equal(pub.products.filter(p=>p.featured).length,2);
+  const mine = await owner("myStore");
+  assert.equal(mine.products.filter(p=>p.featured).length,3);
+  assert.equal(data.shopCoupons.loja1.one.code,"ATIVO");
+  // Encerrar continua permitido fora do Premium.
+  await owner("deliveryCampaign",{stop:true});
+  assert.equal(data.shopDeliveryCampaigns.loja1,undefined);
+});
+
+test("4.0.9 cota mensal de IA por plano, idempotente e sem IA paga", async () => {
+  const {shop,data} = setup(null,{commercialPlans:true});
+  const {defaults} = require("../shop-subscriptions");
+  const owner = (action,input={}) => shop({uid:"loja1"},{action,input});
+  assert.equal(defaults.inicial.aiQuota,0);
+  assert.equal(defaults.profissional.aiQuota,30);
+  assert.equal(defaults.premium.aiQuota,150);
+  // Inicial: sem IA.
+  data.shopSubscriptions = {stores:{loja1:{planId:"inicial",plan:defaults.inicial}}};
+  let r = await owner("useAssistant",{kind:"descriptions",operationId:"op0"});
+  assert.equal(r.allowed,false); assert.equal(r.quota,0); assert.equal(r.paidAI,false);
+  // Profissional: descrição consome 1, repetição não consome de novo,
+  // análise (Premium) é recusada sem consumir.
+  data.shopSubscriptions.stores.loja1 =
+    {planId:"profissional",plan:defaults.profissional};
+  r = await owner("useAssistant",{kind:"descriptions",operationId:"op1"});
+  assert.deepEqual([r.allowed,r.used,r.remaining],[true,1,29]);
+  r = await owner("useAssistant",{kind:"descriptions",operationId:"op1"});
+  assert.deepEqual([r.allowed,r.used,r.repeated],[true,1,true]);
+  r = await owner("useAssistant",{kind:"analysis",operationId:"op2"});
+  assert.equal(r.allowed,false);
+  const month = Object.keys(data.shopSubscriptions.aiUsage.loja1)[0];
+  assert.equal(data.shopSubscriptions.aiUsage.loja1[month].count,1);
+  // Cota cheia barra sem consumir; exceção do administrador amplia.
+  data.shopSubscriptions.aiUsage.loja1[month].count = 30;
+  r = await owner("useAssistant",{kind:"descriptions",operationId:"op3"});
+  assert.deepEqual([r.allowed,r.remaining],[false,0]);
+  data.shopSubscriptions.grants = {loja1:{aiQuota:31}};
+  r = await owner("useAssistant",{kind:"descriptions",operationId:"op3"});
+  assert.deepEqual([r.allowed,r.used,r.remaining],[true,31,0]);
+  // Premium libera análise; titular vê o uso do mês.
+  delete data.shopSubscriptions.grants;
+  data.shopSubscriptions.stores.loja1 =
+    {planId:"premium",plan:defaults.premium};
+  r = await owner("useAssistant",{kind:"analysis",operationId:"op4"});
+  assert.deepEqual([r.allowed,r.quota],[true,150]);
+  const mine = await owner("mySubscription");
+  assert.equal(mine.current.ai.used,32);
+  assert.equal(mine.current.ai.quota,150);
+  assert.equal(mine.current.ai.paidAI,false);
+  assert.equal(mine.activation.paidAI,false);
+});
+
+test("4.0.10 permissões personalizadas por funcionário são do Premium e pausam no downgrade", async () => {
+  const {shop,data} = setup(null,{commercialPlans:true});
+  const {defaults} = require("../shop-subscriptions");
+  const owner = (action,input={}) => shop({uid:"loja1"},{action,input});
+  const staff = (action,input={}) => shop(
+    {uid:"u1",token:{email:"atendente@example.invalid"}},
+    {action,input:{slug:"loja-exemplo",...input}});
+  data.shopTeam = {loja1:{revision:0,members:{m1:{id:"m1",uid:"u1",
+    role:"attendant",status:"active",email:"atendente@example.invalid",
+    name:"Atendente",expires:NOW+1000}}}};
+  // Profissional: personalizar é Premium.
+  data.shopSubscriptions = {stores:{loja1:{planId:"profissional",plan:defaults.profissional}}};
+  await assert.rejects(owner("teamGrants",{id:"m1",grants:["stock"],revision:0}),
+    /permissões/);
+  // Premium: titular troca preparo/retirada por estoque.
+  data.shopSubscriptions.stores.loja1 = {planId:"premium",plan:defaults.premium};
+  await assert.rejects(owner("teamGrants",{id:"m1",grants:["financeiro"],revision:0}),
+    /Permissões inválidas/);
+  await owner("teamGrants",{id:"m1",grants:["stock","stock"],revision:0});
+  assert.deepEqual(data.shopTeam.loja1.members.m1.grants,["stock"]);
+  let list = await owner("teamList");
+  assert.deepEqual(list.members[0].grants,["stock"]);
+  assert.deepEqual(list.members[0].customGrants,["stock"]);
+  assert.equal(list.customRoles,true);
+  let desk = await staff("teamDesk");
+  assert.equal(desk.canPrepare,false);
+  assert.ok(Array.isArray(desk.stock));
+  assert.equal(desk.orders,undefined);
+  // Downgrade: personalização pausa (vale a função) sem apagar.
+  data.shopSubscriptions.stores.loja1 = {planId:"profissional",plan:defaults.profissional};
+  list = await owner("teamList");
+  assert.deepEqual(list.members[0].grants,["prepare","serve"]);
+  assert.deepEqual(list.members[0].customGrants,["stock"]);
+  assert.equal(list.customRoles,false);
+  desk = await staff("teamDesk");
+  assert.equal(desk.canPrepare,true);
+  assert.equal(desk.stock,undefined);
+  // Exceção do administrador reativa; trocar a função limpa a personalização.
+  data.shopSubscriptions.grants = {loja1:{features:["roles"]}};
+  desk = await staff("teamDesk");
+  assert.equal(desk.canPrepare,false);
+  await owner("teamRole",{id:"m1",role:"cashier",revision:1});
+  assert.equal(data.shopTeam.loja1.members.m1.grants,undefined);
+  desk = await staff("teamDesk");
+  assert.equal(desk.canPrepare,false);
+  assert.ok(Array.isArray(desk.orders));
 });

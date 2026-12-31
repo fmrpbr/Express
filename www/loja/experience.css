@@ -74,7 +74,7 @@ button,input,select,textarea {font-family:inherit}
 #delivery-address-fields label:not(.radio-row):not([hidden]) {
   display:grid;gap:5px;font-size:.9rem;font-weight:bold;margin-top:12px
 }
-#delivery-address-fields :is(input:not([type=checkbox]),select) {
+#delivery-address-fields :is(input:not([type=checkbox]):not([type=radio]),select) {
   width:100%;padding:12px;border:1px solid #ded8d4;border-radius:13px;
   font-weight:400;font-size:16px;background:white;color:var(--ink)
 }
@@ -468,9 +468,10 @@ body:has(#merchant-links[open]) {overflow:hidden}
 .subscriptions .sub-current {display:grid;gap:5px;background:#e7f6ef;color:#126447}
 .subscriptions p {font-size:.92rem;line-height:1.48;margin:8px 0}
 .subscriptions label {display:grid;gap:6px;margin:12px 0;min-width:0;font-weight:600;font-size:.89rem}
-.subscriptions :is(input:not([type=checkbox]),select) {width:100%;min-width:0;border:1px solid #dfd6d0;border-radius:12px;background:white;padding:10px;font-size:16px;color:inherit;min-height:46px}
+.subscriptions :is(input:not([type=checkbox]):not([type=radio]),select) {width:100%;min-width:0;border:1px solid #dfd6d0;border-radius:12px;background:white;padding:10px;font-size:16px;color:inherit;min-height:46px}
 .subscriptions .sub-check {display:flex;align-items:center;gap:10px;min-height:36px}
-.subscriptions input[type=checkbox] {width:20px;height:20px;flex:none;accent-color:#c34000}
+.subscriptions label:has(>input[type=radio]) {display:flex;align-items:flex-start;gap:4px}
+.subscriptions input[type=checkbox],.subscriptions input[type=radio] {width:20px;height:20px;min-height:0;flex:none;accent-color:#c34000;vertical-align:middle;margin-right:8px}
 .subscriptions summary {padding:12px 0;font-weight:700;cursor:pointer;color:#9d3400}
 .subscriptions li {margin-block:8px}
 .subscriptions [role=alert] {color:#aa1919}

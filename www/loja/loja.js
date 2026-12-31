@@ -615,7 +615,7 @@ function discardBag() {
   try { if (bagKey) localStorage.removeItem(bagKey); } catch { /* armazenamento restrito */ }
 }
 function updateBag() {
-  if (!bagKey || mode !== "real") return;
+  if (!bagKey || mode !== "real" || realStore?.recovery === false) return;
   if (cart.length) $("#resume-bag").hidden = true;
   if (!$("#remember-items").checked) return;
   if (!cart.length) return discardBag();
@@ -648,7 +648,8 @@ function offerBag(slug) {
   bagKey = slug ? "express.delivery.bag.v1."+slug : "";
   lastBag = "";
   $("#remember-items").checked = false;
-  $("#resume-bag").hidden = !bagKey || !readBag();
+  // Sem o recurso no plano, não oferece nem apaga a sacola já salva.
+  $("#resume-bag").hidden = !bagKey || realStore?.recovery === false || !readBag();
 }
 $("#remember-items").onchange = e => {
   showBagInMarket = e.target.checked;
@@ -743,7 +744,8 @@ function renderMinimum(totals) {
 }
 
 function renderCart() {
-  $("#save-bag").hidden = mode !== "real" || !bagKey || !cart.length;
+  $("#save-bag").hidden = mode !== "real" || !bagKey || !cart.length ||
+    realStore?.recovery === false;
   const storeLine = $("#cart-store-name");
   const shopImage = $("#store-logo img");
   const bagLogo = $("#bag-logo");
@@ -1663,7 +1665,7 @@ const DASH_SECTIONS = [
   ["promocoes", "Promoções"], ["fidelidade", "Fidelidade"],
   ["relatorios", "Relatórios"],
   ["divulgacao", "Marketing e divulgação"],
-  ["config", "Configurações"], ["assinaturas", "Planos e assinaturas"], ["aprovacoes", "Lojas e aprovações"],
+  ["config", "Configurações"], ["assinaturas", "Meu plano"], ["aprovacoes", "Lojas e aprovações"],
 ];
 /* Aprovações só aparece para administrador (claim admin) logado; conta
  * admin sem loja própria vê só essa seção. */
@@ -2127,7 +2129,7 @@ const merchantHints = {
   entrega:"Retirada, taxas e regiões atendidas", cupons:"Criar códigos de desconto",
   promocoes:"Ofertas por produto e horário", fidelidade:"Recompensas e benefícios",
   divulgacao:"Compartilhar a loja e campanhas", config:"Som, notificações e alertas de pedidos",
-  assinaturas:"Ver planos, limites e benefícios", aprovacoes:"Revisar lojas"
+  assinaturas:"Meu plano, limites, benefícios e assinaturas", aprovacoes:"Revisar lojas"
 };
 function merchantLinks() {
   const dialog = $("#merchant-links");
@@ -2390,7 +2392,7 @@ function renderDashAlert() {
         ? `<strong>Último dia do teste gratuito</strong> do plano ${esc(trial.planName)} (termina em ${when}).`
         : `<strong>Teste gratuito terminando:</strong> faltam ${trial.daysRemaining} dias do plano ${esc(trial.planName)} (termina em ${when}).`;
     notes.push(`<div class="dash-notice warn" data-trial-notice><p>${text}</p>
-      <button type="button" class="btn-soft" data-action="section" data-section="assinaturas">${trial.phase === "expired" ? "Escolher meu plano" : "Ver planos e assinaturas"}</button></div>`);
+      <button type="button" class="btn-soft" data-action="section" data-section="assinaturas">${trial.phase === "expired" ? "Escolher meu plano" : "Ver meu plano"}</button></div>`);
   }
   if (dash.alert) notes.push(`<div class="dash-notice warn"><p>${esc(dash.alert)}</p></div>`);
   box.innerHTML = notes.join("");
@@ -3173,7 +3175,7 @@ function catalogListHtml() {
         ${productThumbHtml(p)}
         <span class="grow"><strong>${esc(p.name)}</strong>
           ${p.featured ? `<span class="badge-featured">destaque</span>` : ""}
-          <small>${(p.optionGroups?.length) ? `a partir de ${centsMoney(p.priceCents)} · ${p.optionGroups.length} grupo(s) de opções` : centsMoney(p.priceCents)}${p.available === false ? " · pausado" : ""}</small></span>
+          <small>${(p.optionGroups?.length) ? `a partir de ${centsMoney(p.priceCents)} · ${p.optionGroups.length} grupo(s) de opções` : centsMoney(p.priceCents)}${p.available === false ? (p.archivedByPlanAt ? " · arquivado pelo plano" : " · pausado") : ""}</small></span>
         <div class="product-controls"><button class="star-btn ${p.featured ? "on" : ""}" type="button" data-action="product-star"
           data-id="${esc(p.id)}" aria-label="${p.featured ? "Tirar destaque de" : "Destacar"} ${esc(p.name)}"
           aria-pressed="${Boolean(p.featured)}">★</button>
@@ -3391,6 +3393,7 @@ function renderCatalogo() {
     <div class="panel">
       <div class="panel-head"><h2>Produtos</h2>
         <button class="btn-ghost" type="button" data-action="product-new">+ Novo produto</button></div>
+      ${dash.products.some(p=>p.archivedByPlanAt) ? `<p class="fine">${dash.products.filter(p=>p.archivedByPlanAt).length} produto(s) arquivado(s) pelo plano, salvos no cardápio. <button type="button" class="btn-ghost" data-action="reactivate-archived">Reativar arquivados</button></p>` : ""}
       ${dash.highlights ? `<p class="fine">★ ${dash.products.filter(p=>p.featured).length} de ${dash.highlights.limit} destaques. Toque na estrela para colocar o produto no início da categoria ou retirar o destaque.</p>` : ""}
       ${importHtml()}
       <label class="search-box"><span class="sr-only">Buscar produto</span>
@@ -3919,7 +3922,7 @@ function campaignHtml() {
   const coupons = dash.coupons.filter(c => c.active !== false && !c.firstOrderOnly);
   return `<div class="panel"><div class="panel-head"><h2>Marketing · Express Club</h2></div>
     <p class="fine">Destaque um cupom por até sete dias para clientes que autorizaram ofertas no aplicativo. O público usa o histórico de pedidos guardados. O cupom continua público. Sem disparos externos.</p>
-    ${current?.end > Date.now() ? `<p><strong>${esc(current.code)}</strong> · ${esc(campaignSegments[current.segment])} · até ${fmtDate(current.end)}</p>
+    ${current?.end > Date.now() ? `<p><strong>${esc(current.code)}</strong> · ${esc(campaignSegments[current.segment])} · até ${fmtDate(current.end)}${dash.highlights?.campaigns === false ? " · pausada pelo plano atual, sem exibição aos clientes" : ""}</p>
       <button type="button" class="btn-ghost" data-action="campaign-stop">Encerrar campanha</button>`
       : dash.highlights?.campaigns === false ? "Campanhas disponíveis no Premium."
       : coupons.length ? `<form class="dash-form" data-form="campaign">
@@ -4112,8 +4115,9 @@ function renderRelatorios() {
         <div class="stat-card"><span>Fidelidade (custo da loja)</span><strong>${centsMoney(stats.period.loyaltyDiscountCents || 0)}</strong><small>${stats.period.loyaltyOrders || 0} pedido(s) com benefício no período${stats.period.loyaltyGiftOrders ? ` · ${stats.period.loyaltyGiftOrders} com brinde` : ""}</small></div>
         <div class="stat-card"><span>Promoções (combos e descontos)</span><strong>${centsMoney(stats.period.promotionDiscountCents || 0)}</strong><small>${stats.period.promotionOrders || 0} pedido(s) com promoção no período · custo da loja</small></div>
       </div>
-      ${commercialHtml(stats)}
-      ${salesInsights(stats)}
+      ${stats.reportsAdvanced === false
+        ? '<div class="panel"><p class="fine">Relatórios avançados (evolução, origens, mais pedidos e exportação) fazem parte do plano Profissional. O básico acima continua no seu plano.</p></div>'
+        : `${commercialHtml(stats)}${salesInsights(stats)}`}
       ${window.ShopAssistant?.panel("analysis") || ""}
       <div class="panel"><div class="panel-head"><h2>Por forma de pagamento · retirada x entrega</h2></div>
         ${paymentReportHtml(stats.period)}</div>
@@ -5742,6 +5746,16 @@ const dashActions = {
         toast(`${product.name} excluído.`);
       }
       dash.productDraft = null;
+      renderSection("catalogo");
+    } catch (error) { dashError(error); }
+  },
+  "reactivate-archived": async () => {
+    if (isDemoDash()) { demoToast("Reativação disponível na loja real."); return; }
+    try {
+      const r = await callShop("reactivateArchived", {});
+      toast(r.reactivated ? `${r.reactivated} produto(s) reativado(s).${r.remaining ? ` ${r.remaining} continua(m) arquivado(s) pelo limite do plano.` : ""}`
+        : "Nenhum arquivado reativado: sem vaga no limite do plano.");
+      applyMyStore(await callShop("myStore", {}));
       renderSection("catalogo");
     } catch (error) { dashError(error); }
   },
@@ -8317,8 +8331,8 @@ window.DeliverySession.watch(()=>{
 });
 
 window.ShopAssistant?.install({
-  review:async()=>isDemoDash() ? ["analysis","descriptions"] :
-    (await callShop("myPlanReview",{})).current.features,
+  review:async(kind,operationId)=>isDemoDash() ? {allowed:true,quota:null} :
+    callShop("useAssistant",{kind,operationId}),
   stats:()=>dash.stats,
   products:()=>dash.products || [],
 });

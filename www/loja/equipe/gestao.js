@@ -4,7 +4,7 @@ window.ShopTeam = function(panel,{call,esc,toast,active}) {
   panel.replaceChildren(root);
   const alive = () => active() && root.isConnected;
   const titles = {suspended:"Suspenso pelo plano",active:"Ativo",pending:"Convite pendente",expired:"Expirado",revoked:"Revogado"};
-  const events = {teamPrioritize:"Vaga priorizada",teamInvite:"Convite criado",teamRole:"Função alterada",teamRevoke:"Acesso revogado",teamAccept:"Convite aceito"};
+  const events = {teamPrioritize:"Vaga priorizada",teamInvite:"Convite criado",teamRole:"Função alterada",teamGrants:"Permissões alteradas",teamRevoke:"Acesso revogado",teamAccept:"Convite aceito"};
   const portal = slug => new URL("./equipe/?loja="+encodeURIComponent(slug),location.href).href;
   let data, busy = false, link = "";
   function roles(selected) {
@@ -17,7 +17,15 @@ window.ShopTeam = function(panel,{call,esc,toast,active}) {
       ${m.status === "pending" ? "<p>Expira em "+new Date(m.expires).toLocaleString("pt-BR")+"</p>" : ""}
       ${m.status === "active" ? `<form data-team="teamRole" data-id="${esc(m.id)}">
         <label>Alterar função<select name="role">${roles(m.role)}</select></label>
-        <button class="btn-soft">Salvar função</button></form>` : ""}
+        <button class="btn-soft">Salvar função</button></form>
+      <form data-team="teamGrants" data-id="${esc(m.id)}">
+        <fieldset><legend>Permissões deste funcionário${m.customGrants ? " (personalizadas)" : ""}</legend>
+        ${Object.entries(data.grantLabels || {}).map(([id,label]) =>
+          `<label><input type="checkbox" name="grants" value="${esc(id)}" ${(m.grants || []).includes(id) ? "checked" : ""}> ${esc(label)}</label>`).join("")}
+        </fieldset>
+        ${data.customRoles ? '<button class="btn-soft">Salvar permissões</button>'
+          : "<p>Permissões personalizadas são do Premium; vale a função acima.</p>"}
+      </form>` : ""}
       ${m.status === "suspended" && data.staffSeats > 0 ? `<button type="button" class="btn-soft" data-prioritize="${esc(m.id)}">Manter este acesso ativo</button>` : ""}
       <button type="button" data-revoke="${esc(m.id)}" class="btn-ghost">${["active","suspended"].includes(m.status)?"Revogar acesso":"Cancelar convite"}</button></article>`;
   }
@@ -77,6 +85,9 @@ window.ShopTeam = function(panel,{call,esc,toast,active}) {
     e.preventDefault();
     const form = e.target;
     const input = Object.fromEntries(new FormData(form));
+    if (form.dataset.team === "teamGrants")
+      input.grants = [...form.querySelectorAll('input[name="grants"]:checked')]
+        .map(box => box.value);
     if (form.dataset.id) input.id = form.dataset.id;
     change(form.dataset.team,input);
   };

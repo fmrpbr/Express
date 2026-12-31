@@ -56,6 +56,24 @@ function invoices(s,uid,now) {
   });
 }
 
+// 4.0.5: resumo somente leitura para a central financeira do titular.
+// Não cria linhas nem altera faturas; status derivado como em invoices().
+function summarizeWeeklyFees(state,now,month) {
+  const s=state||{enabled:false};
+  const bills=invoices(s,"resumo",now);
+  const totals={open:0,due:0,overdue:0,reported:0,review:0,paid:0,waived:0};
+  let deliveries=0,paidMonthCents=0;
+  for(const bill of bills){
+    if(Object.hasOwn(totals,bill.status)) totals[bill.status]+=bill.cents;
+    deliveries+=bill.lines.length;
+    if(bill.status==="paid" && bill.due.startsWith(month)) paidMonthCents+=bill.cents;
+  }
+  const w=latest(s);
+  return {enabled:Boolean(s.enabled),active:Boolean(s.enabled && w && !w.end),
+    deliveries,paidMonthCents,...totals,
+    dueCents:totals.due+totals.overdue+totals.review};
+}
+
 module.exports=async function weeklyFees({read,transact,approvedStore,requireAdmin,fail,key,clock,validPixKey,commercialPlans},auth,input={}) {
   const op=input.operation||"view";
   const admin=input.storeUid!==undefined;
@@ -190,3 +208,5 @@ module.exports=async function weeklyFees({read,transact,approvedStore,requireAdm
     receiver:admin||bills.some(b=>b.brCode)?receiver?.pix||"":"" ,
     events:admin?Object.values(s.events||{}).reverse().slice(0,50):[]};
 };
+
+module.exports.summarizeWeeklyFees=summarizeWeeklyFees;
