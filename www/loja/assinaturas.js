@@ -33,6 +33,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
   };
   const summary = c => `<div class="sub-current"><b>${c.founder ? "★ Fundador · " : ""}${esc(c.name)}</b>
     <span>${esc(c.phase)} · ${brl(c.cents)}/mês em simulação</span>
+    ${c.commercialState ? `<span>Estado comercial: <strong>${esc(c.commercialState.label)}</strong>${c.commercialState.acceptsOrders ? "" : " · novos pedidos pausados"}</span>` : ""}
     ${c.discount ? "<span>Desconto de " + c.discount + "%</span>" : ""}
     ${trialLine(c)}
     ${!c.trial && c.trialEnd ? "<span>Fim do teste em " + date(c.trialEnd) + "</span>" : ""}
@@ -320,6 +321,46 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
       };
     };
   }
+  function bindTrialExtend(s) {
+    const box = root.querySelector("#trial-extend");
+    if (!box) return;
+    let decisionId = null;
+    box.querySelector("[data-extend-confirm]").onclick = () => {
+      const days = Number(box.querySelector("#extend-days").value);
+      const reason = box.querySelector("#extend-reason").value.trim();
+      const out = box.querySelector("#extend-confirmation");
+      if (!Number.isInteger(days) || days < 1 || days > 90) {
+        out.textContent = "Informe de 1 a 90 dias."; return;
+      }
+      if (!reason) { out.textContent = "Informe o motivo da prorrogação."; return; }
+      decisionId = decisionId || (crypto.randomUUID ? crypto.randomUUID()
+        : "prorrogacao-" + Date.now() + "-" + Math.random().toString(36).slice(2));
+      const newEnd = Math.max(Date.now(), s.trial.trialEnd) + days * 86400000;
+      out.innerHTML = `<div class="panel"><h4>Confirmar prorrogação</h4>
+        <p><b>${esc(s.name)}</b> · teste até ${dateTime(s.trial.trialEnd)} passa a
+        terminar em <strong>${dateTime(newEnd)}</strong> (+${days} dias), sem
+        mensalidade nem taxa no período.</p>
+        <p>Motivo: ${esc(reason)}</p>
+        <button type="button" class="btn-primary" data-extend-save>Confirmar prorrogação</button>
+        <button type="button" class="btn-ghost" data-extend-cancel>Cancelar</button>
+        <p role="alert"></p></div>`;
+      out.querySelector("[data-extend-cancel]").onclick = () => out.replaceChildren();
+      out.querySelector("[data-extend-save]").onclick = async e => {
+        const button = e.currentTarget;
+        if (button.disabled) return;
+        button.disabled = true;
+        try {
+          await call("adminExtendTrial", {uid:s.uid, days, reason, decisionId,
+            expectedTrialEnd:s.trial.trialEnd});
+          if (alive()) { toast("Teste prorrogado."); await load(); }
+        } catch (err) {
+          out.querySelector("[role=alert]").textContent =
+            err.message || "Não foi possível prorrogar. Atualize o painel.";
+          button.disabled = false;
+        }
+      };
+    };
+  }
   function trialPendencies() {
     const rows = data.trialReviews || [];
     if (!rows.length) return "";
@@ -334,7 +375,19 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
     const slot = root.querySelector("#sub-store");
     if (!s) { slot.replaceChildren(); return; }
     const r = s.record;
-    slot.innerHTML = `${summary(s.current)}
+    slot.innerHTML = `${summary({...s.current, commercialState:s.commercialState})}
+      ${s.trial?.trialEnd && !s.planId ? `<section class="panel" id="trial-extend">
+        <h3>Prorrogar teste gratuito</h3>
+        <p>Período atual: ${trialDates(s.trial)}. A prorrogação soma dias a partir
+        do fim atual (ou de hoje, se já venceu), sem mensalidade nem taxa no teste,
+        e fica registrada com motivo. Não cria teste novo nem altera contrato.</p>
+        <label>Dias de prorrogação (1 a 90)<input id="extend-days" type="number"
+          inputmode="numeric" min="1" max="90" value="7"></label>
+        <label>Motivo (obrigatório)<input id="extend-reason" maxlength="160"
+          placeholder="Sem dados pessoais"></label>
+        <button type="button" class="btn-primary" data-extend-confirm>Conferir antes de prorrogar</button>
+        <div id="extend-confirmation" role="status"></div>
+      </section>` : ""}
       ${trialReviewBox(s)}
       <details><summary>Definir nova condição</summary>
       <form data-task="adminAssignSubscription">
@@ -372,6 +425,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
     if (founder) founder.onchange = toggle;
     toggle();
     bindTrialReview(s);
+    bindTrialExtend(s);
     slot.insertAdjacentHTML("beforeend",review);
     bindReview();
   }

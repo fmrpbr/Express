@@ -4950,7 +4950,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "adminSavePlan":
       case "adminAssignSubscription":
       case "adminTrialCandidates":
-      case "adminTrialReviewDecision": return subscription(auth, action, input);
+      case "adminTrialReviewDecision":
+      case "adminExtendTrial": return subscription(auth, action, input);
       case "getStorefront": return getStorefront(input);
       case "museStore": return getStorefront(input);
       case "quoteCart": return quoteCart(input);

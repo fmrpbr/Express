@@ -177,4 +177,31 @@ async function aliasSlug({ transact, uid, slug }) {
   });
 }
 
-module.exports = { claimTrial, aliasSlug, identityKeys, trialNotice, validCnpj, periodOf, ROOT, DAY };
+// Estado comercial formal do ciclo (4.0.2), derivado no servidor a partir
+// de aprovação, contrato e teste — nunca gravado como fonte de verdade, para
+// não divergir. Suspensão comercial por inadimplência é etapa posterior
+// (chave delinquencySuspension desligada) e não nasce aqui; bloqueio
+// administrativo continua independente deste estado.
+function commercialState({ approvalStatus, contract, trial, now }) {
+  if (approvalStatus && approvalStatus !== "approved") {
+    return approvalStatus === "blocked"
+      ? { id: "bloqueada", label: "Bloqueada pelo administrador", acceptsOrders: false }
+      : { id: "aguardando-aprovacao", label: "Aguardando aprovação", acceptsOrders: false };
+  }
+  if (contract) {
+    if (contract.exempt) return { id: "isento", label: "Isento", acceptsOrders: true };
+    if (contract.end && now >= contract.end) {
+      return { id: "periodo-encerrado", label: "Período encerrado", acceptsOrders: true };
+    }
+    const planId = contract.planId || "plano";
+    return { id: planId, label: contract.plan?.name || planId, acceptsOrders: true };
+  }
+  if (trial?.trialEnd) {
+    return now < trial.trialEnd
+      ? { id: "teste", label: "Teste gratuito", acceptsOrders: true }
+      : { id: "aguardando-escolha", label: "Aguardando escolha do plano", acceptsOrders: false };
+  }
+  return { id: "sem-adesao", label: "Sem adesão", acceptsOrders: true };
+}
+
+module.exports = { claimTrial, aliasSlug, identityKeys, trialNotice, validCnpj, periodOf, commercialState, ROOT, DAY };

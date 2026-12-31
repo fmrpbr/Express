@@ -157,14 +157,20 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
           statement(await read(ROOT+"/records/"+m+"/"+uid),m,today)));
         return {billing:false,activation:commercialActivation(),history:history.filter(Boolean)};
       }
-      const [plans, contract] = await Promise.all([read(ROOT + "/plans"), storeContract ? storeContract(uid) : read(ROOT + "/stores/" + uid)]);
+      const [plans, contract, rawContract, storefront] = await Promise.all([
+        read(ROOT + "/plans"),
+        storeContract ? storeContract(uid) : read(ROOT + "/stores/" + uid),
+        read(ROOT + "/stores/" + uid), read("storefronts/" + uid)]);
       const awaiting = contract?.commercialDemo && now >= contract.trialEnd;
+      const commercialState = require("./shop-trial").commercialState({
+        approvalStatus: storefront?.approvalStatus, contract: rawContract,
+        trial: storefront?.commercialTrial, now});
       // Aviso de teste só sem contrato: após a adesão ele some. O servidor
       // calcula término, dias restantes e fase (7 dias/último dia/vencido).
       const trial = contract?.commercialDemo
         ? require("./shop-trial").trialNotice(contract, now) : null;
-      return { ...shared, plans: normalizePlans(plans), current: awaiting ? {name:"Escolha seu plano", cents:0, phase:"Aguardando escolha", trial} :
-        {...project(contract, now), planId:contract?.planId || null, trial,
+      return { ...shared, plans: normalizePlans(plans), current: awaiting ? {name:"Escolha seu plano", cents:0, phase:"Aguardando escolha", trial, commercialState} :
+        {...project(contract, now), planId:contract?.planId || null, trial, commercialState,
           canChange:Boolean(contract && !contract.commercialDemo && contract.plan &&
             (!contract.end || now < contract.end))} };
     }
@@ -174,6 +180,68 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         {read, transact, requireAdmin, key, text, fail, clock, defaults});
       return action === "adminTrialCandidates"
         ? review.candidates(auth, input) : review.decide(auth, input);
+    }
+    if (action === "adminExtendTrial") {
+      // Prorrogação administrativa do teste (4.0.2): só loja aprovada, sem
+      // contrato, com período registrado. Idempotente por decisionId e
+      // barrada se a tela estiver desatualizada (expectedTrialEnd). Atualiza
+      // elegibilidade e histórico numa transação e depois o cadastro da
+      // loja; repetir a mesma decisão reaplica o mesmo fim sem prorrogar
+      // de novo. Não cria teste para quem não tem nem mexe em contrato,
+      // Fundador ou isenção.
+      fail(input && typeof input === "object", "Dados inválidos.");
+      const uid = key(input.uid, "Loja");
+      const days = intIn(input.days, 1, 90, "Dias de prorrogação");
+      const reason = text(input.reason, 160, true);
+      const decisionId = text(input.decisionId, 80, true);
+      fail(/^[A-Za-z0-9][A-Za-z0-9_-]{2,79}$/.test(decisionId), "Decisão inválida.");
+      const expected = intIn(input.expectedTrialEnd, 1, 4102444800000, "Fim atual do teste");
+      const shop = await read("storefronts/" + uid);
+      fail(shop && !Object.hasOwn(Object.prototype, uid), "Loja inválida.");
+      fail(shop.approvalStatus === "approved", "A prorrogação exige uma loja aprovada.");
+      fail(shop.commercialTrial?.trialEnd, "Esta loja não tem período de teste registrado.");
+      let outcome;
+      const result = await transact(ROOT, previous => {
+        const state = previous && typeof previous === "object" ? previous : {};
+        state.history ||= {}; state.trialExtensions ||= {};
+        const done = state.trialExtensions[decisionId];
+        if (done) {
+          fail(done.uid === uid, "Decisão já usada para outra loja.");
+          outcome = { ...done, duplicated: true };
+          return state;
+        }
+        fail(!state.stores?.[uid], "Loja com contrato não prorroga teste.");
+        const records = Object.values(state.trialEligibility || {})
+          .filter(r => r?.storeUids?.[uid]);
+        const currentEnd = records.length
+          ? Math.max(...records.map(r => r.trialEnd || 0)) : expected;
+        fail(currentEnd === expected && shop.commercialTrial.trialEnd === expected,
+          "O teste mudou. Atualize o painel antes de prorrogar.");
+        const newTrialEnd = Math.max(now, expected) + days * DAY;
+        for (const record of Object.values(state.trialEligibility || {})) {
+          if (record?.storeUids?.[uid]) record.trialEnd = newTrialEnd;
+        }
+        outcome = { uid, days, reason, by: auth.uid, at: now,
+          previousTrialEnd: expected, newTrialEnd, duplicated: false };
+        state.trialExtensions[decisionId] = outcome;
+        state.revision = (state.revision || 0) + 1;
+        state.history["r" + state.revision] = { at: now, by: auth.uid, reason,
+          uid, label: (shop.name || uid) + " · Prorrogação do teste (" + days + " dias)",
+          trialExtension: { decisionId, days, previousTrialEnd: expected, newTrialEnd } };
+        return state;
+      });
+      fail(result.committed && outcome, "Não foi possível prorrogar. Atualize o painel.");
+      await transact("storefronts/" + uid, current => {
+        fail(current, "Loja inválida.");
+        if (!current.commercialTrial || current.commercialTrial.trialEnd >= outcome.newTrialEnd) {
+          return current;
+        }
+        return { ...current, updatedAt: now, commercialTrial: {
+          ...current.commercialTrial, trialEnd: outcome.newTrialEnd,
+          lastExtension: { days: outcome.days, at: outcome.at, by: outcome.by } } };
+      });
+      return { uid, days: outcome.days, previousTrialEnd: outcome.previousTrialEnd,
+        trialEnd: outcome.newTrialEnd, duplicated: outcome.duplicated };
     }
     const period = input?.period ?? today.slice(0,7);
     fail(typeof period === "string" && /^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(period), "Mês inválido.");
@@ -189,6 +257,9 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         trialReviewVersion: state?.trialReviews?.[uid]?.version || 0,
         trialReviewStatus: state?.trialReviews?.[uid]?.status || null,
         planId: state?.stores?.[uid]?.planId || "", usedFounder: !!state?.founders?.[uid],
+        commercialState: require("./shop-trial").commercialState({
+          approvalStatus: s.approvalStatus, contract: state?.stores?.[uid],
+          trial: s.commercialTrial, now}),
       })).sort((a,b) => a.name.localeCompare(b.name, "pt-BR"));
       const trialReviews = await require("./shop-trial-review")
         .createTrialReview({read, transact, requireAdmin, key, text, fail, clock, defaults})

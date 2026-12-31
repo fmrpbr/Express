@@ -275,6 +275,7 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   await trialNotice.locator('button').click();
   await expect(dash.locator('[data-panel=assinaturas]')).toContainText('Plano em teste');
   await expect(dash.locator('[data-panel=assinaturas]')).toContainText('Faltam 3 dias');
+  await expect(dash.locator('[data-panel=assinaturas]')).toContainText('Estado comercial: Teste gratuito');
   await db.ref('storefronts/'+uid+'/commercialTrial').set({start:now-31*86400000,trialEnd:now-86400000});
   await dash.reload();
   await expect(dash.locator('[data-trial-notice]')).toHaveCount(1);
@@ -521,6 +522,21 @@ test('Admin: revisão do teste vincula ao prazo anterior com confirmação',asyn
   const review=(await db.ref('shopSubscriptions/trialReviews/'+uid).get()).val();
   expect(review).toMatchObject({status:'linked',previousUid:prevUid,
     decidedBy:manager.uid,trialStart:start,trialEnd});
+  // 4.0.2: prorrogação administrativa pelo painel, com confirmação.
+  const extendBox=frame.locator('#trial-extend');
+  await expect(extendBox).toContainText('Prorrogar teste gratuito');
+  await extendBox.locator('#extend-days').fill('7');
+  await extendBox.locator('#extend-reason').fill('Mais tempo combinado no emulador');
+  await extendBox.locator('[data-extend-confirm]').click();
+  await expect(extendBox.locator('#extend-confirmation')).toContainText('Confirmar prorrogação');
+  await page.screenshot({path:test.info().outputPath('prorrogacao-teste-confirmacao.png'),fullPage:true});
+  await extendBox.locator('[data-extend-save]').click();
+  await expect.poll(async()=>(await db.ref('storefronts/'+uid+'/commercialTrial').get()).val()?.trialEnd,
+    {timeout:20000}).toBe(trialEnd+7*86400000);
+  const extended=(await db.ref('storefronts/'+uid+'/commercialTrial').get()).val();
+  expect(extended.start).toBe(start);
+  expect(extended.trialEnd).toBe(trialEnd+7*86400000);
+  console.log('trial-extension-evidence',JSON.stringify({trialEnd,extendedEnd:extended.trialEnd}));
   console.log('trial-review-evidence',JSON.stringify({start,trialEnd,
     startBr:new Date(start).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}),
     trialEndBr:new Date(trialEnd).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}));
@@ -533,6 +549,8 @@ test('Admin: revisão do teste vincula ao prazo anterior com confirmação',asyn
    ['shopSlugs/anterior-'+stamp]:null,['shopSlugs/recadastro-'+stamp]:null,
    ['shopSubscriptions/trialReviews/'+uid]:null};
   for(const [id,h] of Object.entries(history)) if(h.uid===uid) cleanup['shopSubscriptions/history/'+id]=null;
+  const extensions=(await db.ref('shopSubscriptions/trialExtensions').get()).val()||{};
+  for(const [id,e] of Object.entries(extensions)) if(e.uid===uid) cleanup['shopSubscriptions/trialExtensions/'+id]=null;
   for(const [id,r] of Object.entries(eligibility))
    if(r?.storeUids?.[uid]||r?.storeUids?.[prevUid]) cleanup['shopSubscriptions/trialEligibility/'+id]=null;
   await db.ref().update(cleanup);

@@ -1318,6 +1318,76 @@ test("aviso de vencimento segue o relógio do servidor e some após a adesão", 
   assert.equal(current.canChange,true);
 });
 
+test("4.0.2 prorrogação admin do teste e estado comercial formal", async () => {
+  const {shop,data,setNow} = setup(null,{commercialPlans:true});
+  const admin = {uid:"admin1",token:{admin:true}};
+  const owner = {uid:"loja1"};
+  const call = (auth,action,input={}) => shop(auth,{action,input});
+  data.storefronts.loja1.approvalStatus = "pending";
+  // Aguardando aprovação: estado formal sem pedidos, antes de qualquer teste.
+  let adminView = await call(admin,"adminSubscriptions");
+  assert.equal(adminView.stores.find(s=>s.uid==="loja1").commercialState.id,
+    "aguardando-aprovacao");
+  await call(admin,"approveStore",{storeUid:"loja1",approvalStatus:"approved"});
+  const end = NOW + 30 * 86400000;
+  let current = (await call(owner,"mySubscription")).current;
+  assert.equal(current.commercialState.id,"teste");
+  assert.equal(current.commercialState.acceptsOrders,true);
+  const extend = (input={}) => call(admin,"adminExtendTrial",
+    {uid:"loja1",days:7,reason:"Loja pediu mais tempo",decisionId:"prorrogacao-1",
+     expectedTrialEnd:end,...input});
+  // Lojista não prorroga; dias/motivo validados no servidor.
+  await assert.rejects(call(owner,"adminExtendTrial",
+    {uid:"loja1",days:7,reason:"x",decisionId:"prorrogacao-x",expectedTrialEnd:end}),
+    /administrador/);
+  await assert.rejects(extend({days:0}),/Dias de prorrogação/);
+  await assert.rejects(extend({days:91}),/Dias de prorrogação/);
+  await assert.rejects(extend({reason:""}),/Texto inválido/);
+  const done = await extend();
+  assert.equal(done.trialEnd,end + 7 * 86400000);
+  assert.equal(done.duplicated,false);
+  assert.equal(data.storefronts.loja1.commercialTrial.trialEnd,end + 7 * 86400000);
+  assert.equal(data.storefronts.loja1.commercialTrial.start,NOW);
+  const records = Object.values(data.shopSubscriptions.trialEligibility)
+    .filter(r=>r.storeUids?.loja1);
+  assert.ok(records.length && records.every(r=>r.trialEnd===end + 7 * 86400000));
+  // Repetir a mesma decisão não prorroga de novo; tela desatualizada barra.
+  const again = await extend();
+  assert.equal(again.duplicated,true);
+  assert.equal(again.trialEnd,end + 7 * 86400000);
+  await assert.rejects(extend({decisionId:"prorrogacao-2"}),/teste mudou/);
+  const history = Object.values(data.shopSubscriptions.history)
+    .filter(e=>e.trialExtension);
+  assert.equal(history.length,1);
+  assert.equal(history[0].by,"admin1");
+  // No fim prorrogado ainda é teste; depois, aguardando escolha sem pedidos.
+  setNow(end + 7 * 86400000 - 1);
+  current = (await call(owner,"mySubscription")).current;
+  assert.equal(current.commercialState.id,"teste");
+  setNow(end + 7 * 86400000);
+  current = (await call(owner,"mySubscription")).current;
+  assert.equal(current.commercialState.id,"aguardando-escolha");
+  assert.equal(current.commercialState.acceptsOrders,false);
+  // Prorrogar depois do vencimento conta de hoje e reabre o teste.
+  const reopened = await call(admin,"adminExtendTrial",
+    {uid:"loja1",days:3,reason:"Retomada combinada",decisionId:"prorrogacao-3",
+     expectedTrialEnd:end + 7 * 86400000});
+  assert.equal(reopened.trialEnd,end + 10 * 86400000);
+  current = (await call(owner,"mySubscription")).current;
+  assert.equal(current.commercialState.id,"teste");
+  // Com contrato, prorrogação de teste é recusada e o estado é o plano.
+  setNow(end + 10 * 86400000);
+  const offer = await call(owner,"previewPlanChoice");
+  const plan = offer.plans.find(p=>p.id==="inicial");
+  await call(owner,"choosePlan",{planId:"inicial",version:plan.version,
+    activeIds:offer.items.map(p=>p.id).slice(0,30),terms:offer.terms,accepted:true});
+  current = (await call(owner,"mySubscription")).current;
+  assert.equal(current.commercialState.id,"inicial");
+  await assert.rejects(call(admin,"adminExtendTrial",
+    {uid:"loja1",days:7,reason:"x",decisionId:"prorrogacao-4",
+     expectedTrialEnd:end + 10 * 86400000}),/contrato/);
+});
+
 test("um teste por estabelecimento: recadastro, titular, slug, CNPJ e filiais", async () => {
   const {shop,data,setNow} = setup(null,{commercialPlans:true});
   const admin = {uid:"admin1",token:{admin:true}};
