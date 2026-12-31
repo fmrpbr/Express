@@ -17,6 +17,8 @@
     box.className = `feedback ${kind}`.trim();
   }
   function show(section) {
+    const entry = $("#public-entry");
+    if (entry) entry.hidden = section === "areas";
     $("#central-loading").hidden = section !== "loading";
     $("#central-login").hidden = section !== "login";
     $("#central-areas").hidden = section !== "areas";
@@ -98,6 +100,11 @@
     show("areas");
   }
 
+  document.querySelectorAll('a[href="#central-login"]').forEach((link) => {
+    link.addEventListener("click", () => {
+      if (!$("#central-login").hidden) $("#central-email").focus({ preventScroll: true });
+    });
+  });
   $("#central-login-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const email = $("#central-email").value.trim();

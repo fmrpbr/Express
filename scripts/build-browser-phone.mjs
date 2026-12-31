@@ -20,8 +20,8 @@ await writeFile(out+'/index.html',central);
 // com o painel e /entregas/ sem reescrever caminhos — assets 404 e login
 // indevido. O build confere o resultado antes de qualquer deploy.
 const painelFinal=await readFile(out+'/entregas/index.html','utf8');
-if(!central.includes('Central do lojista')||central.includes('id="login-screen"'))
-  throw Error('Raiz do Hosting precisa ser a Central do lojista, não o painel Entregas.');
+if(!central.includes('Entregas locais em Aracruz, sem complicação.')||!central.includes('id="central-login"')||central.includes('id="login-screen"'))
+  throw Error('Raiz do Hosting precisa ser a entrada pública com login da Central, não o painel Entregas.');
 if(/(?:href|src)="\.\//.test(painelFinal))
   throw Error('/entregas/index.html com caminho ./ sem reescrever: assets dariam 404.');
 if(!painelFinal.includes('../vendor/firebase.bundle.js')||!painelFinal.includes('../icons/motoboy-192.png'))

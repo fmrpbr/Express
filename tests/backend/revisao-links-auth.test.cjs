@@ -29,11 +29,17 @@ test('ajuda aponta para /ajuda/ existente, sem tópicos 404',()=>{
 
 test('build do Hosting: raiz Central, /entregas/ reescrito, SW no painel',()=>{
   const build=read('scripts/build-browser-phone.mjs');
-  assert.match(build,/Raiz do Hosting precisa ser a Central/);
+  assert.match(build,/Raiz do Hosting precisa ser a entrada pública/);
   assert.match(build,/sem reescrever: assets dariam 404/);
   assert.match(build,/Service worker cacheando a raiz/);
   const central=read('www/central/index.html');
-  assert.match(central,/Central do lojista/);
+  assert.match(central,/Entregas locais em Aracruz, sem complicação\./);
+  assert.match(central,/Quero pedir nas lojas/);
+  assert.match(central,/Sou lojista/);
+  assert.match(central,/Sou motoboy/);
+  assert.match(central,/Rastrear entrega/);
+  assert.match(central,/Express Delivery<\/strong> é a vitrine para clientes/);
+  assert.doesNotMatch(read('www/index.html'),/2\.2 Beta/);
   assert.doesNotMatch(central,/id="login-screen"/);
 });
 

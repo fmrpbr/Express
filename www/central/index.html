@@ -5,16 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#081c3a">
 <meta name="robots" content="noindex, nofollow">
-<title>Central do lojista — Express Entregas e Express Delivery</title>
-<meta name="description" content="Loja própria, pedidos, Pix e cartão direto para você e motoboy no mesmo sistema. Nos testes, participar é grátis: você paga só a corrida, direto ao motoboy. Cadastre sua loja!">
+<title>Express em Aracruz — Lojas, lojistas e motoboys</title>
+<meta name="description" content="Entregas locais em Aracruz: clientes pedem nas lojas da cidade, lojistas chamam motoboys e motoboys recebem corridas.">
 <meta property="og:type" content="website"><meta property="og:locale" content="pt_BR">
-<meta property="og:title" content="Express Parceiros — Sua loja vendendo e entregando em Aracruz 🏪">
-<meta property="og:description" content="Loja própria, pedidos, Pix e cartão direto para você e motoboy no mesmo sistema. Nos testes, participar é grátis: você paga só a corrida, direto ao motoboy. Cadastre sua loja!">
+<meta property="og:title" content="Express em Aracruz — Lojas, lojistas e motoboys">
+<meta property="og:description" content="Entregas locais em Aracruz: clientes pedem nas lojas da cidade, lojistas chamam motoboys e motoboys recebem corridas.">
 <meta property="og:url" content="https://www.expressentregas.com.br/">
 <meta property="og:image" content="https://www.expressentregas.com.br/icons/parceiros-512.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Express Parceiros — Sua loja vendendo e entregando em Aracruz 🏪">
-<meta name="twitter:description" content="Loja própria, pedidos, Pix e cartão direto para você e motoboy no mesmo sistema. Nos testes, participar é grátis: você paga só a corrida, direto ao motoboy. Cadastre sua loja!">
+<meta name="twitter:title" content="Express em Aracruz — Lojas, lojistas e motoboys">
+<meta name="twitter:description" content="Entregas locais em Aracruz: clientes pedem nas lojas da cidade, lojistas chamam motoboys e motoboys recebem corridas.">
 <meta name="twitter:image" content="https://www.expressentregas.com.br/icons/parceiros-512.png">
 <link rel="manifest" href="../parceiros.webmanifest">
 <link rel="icon" href="../icons/parceiros-32.png" sizes="32x32" type="image/png">
@@ -30,7 +30,8 @@
   .brand{display:flex;align-items:center;gap:12px;margin:8px 0 4px}
   .brand img{width:48px;height:48px;border-radius:12px}
   .brand h1{margin:0;font-size:26px;letter-spacing:-.03em}
-  .brand h1 span{color:#e74802}
+  .brand strong{font-size:18px;letter-spacing:-.02em}.brand strong span{color:#e74802}
+  .entry{margin:18px 0 22px}.entry h1{font-size:clamp(32px,9vw,48px);line-height:1.05;letter-spacing:-.04em;margin:0 0 12px}.entry .lead{font-size:18px;line-height:1.5;color:#334155;margin:0 0 12px}.entry .products{background:#fff;border:1px solid #e9ddd3;border-radius:14px;padding:13px 15px;line-height:1.5;margin:0 0 16px}.entry-actions{display:grid;gap:10px}.entry-actions .btn{min-height:52px;display:flex;align-items:center;justify-content:center}.entry-actions .secondary{background:#fff;color:#152335;border:1px solid #d8c9bb}.entry-actions .track{background:transparent;color:#9f3609;border:1px solid #e9ddd3}.entry-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:380px){.entry-grid{grid-template-columns:1fr}.wrap{padding-left:14px;padding-right:14px}.card{padding:18px}}
   .sub{color:#465568;margin:6px 0 20px;line-height:1.5}
   .card{background:#fffdfb;border:1px solid #e9ddd3;border-radius:20px;padding:22px;box-shadow:0 12px 40px #63381214}
   .field{display:grid;gap:6px;margin-bottom:14px}
@@ -68,11 +69,25 @@
 </head>
 <body>
 <main class="wrap">
-  <div class="brand">
-    <img src="../icons/parceiros-192.png" alt="" width="48" height="48">
-    <h1>Central do <span>lojista</span></h1>
-  </div>
-  <p class="sub">Uma conta só para os dois serviços: <strong>Express Entregas</strong> para pedir motoboy e <strong>Express Delivery</strong> para os pedidos da sua loja. Entre uma vez e escolha a área.</p>
+  <section id="public-entry" class="entry" aria-labelledby="public-title">
+    <div class="brand">
+      <img src="../icons/parceiros-192.png" alt="" width="48" height="48">
+      <strong>Express <span>em Aracruz</span></strong>
+      <a class="btn soft" style="width:auto;margin:0 0 0 auto;padding:10px 16px" href="#central-login" id="public-login-link">Entrar</a>
+    </div>
+    <h1 id="public-title">Entregas locais em Aracruz, sem complicação.</h1>
+    <p class="lead">Lojistas chamam motoboys, motoboys recebem corridas e clientes pedem nas lojas da cidade.</p>
+    <p class="products"><strong>Express Delivery</strong> é a vitrine para clientes. <strong>Express Entregas</strong> é a área de lojistas e motoboys.</p>
+    <nav class="entry-actions" aria-label="Escolha como usar a Express">
+      <a class="btn primary" href="../loja/vitrine/">Quero pedir nas lojas</a>
+      <div class="entry-grid">
+        <a class="btn secondary" href="../entregas/?cadastro=lojista">Sou lojista</a>
+        <a class="btn secondary" href="../motoboys/">Sou motoboy</a>
+      </div>
+      <a class="btn track" href="../rastreio/">Rastrear entrega</a>
+    </nav>
+    <p class="sub" style="margin:16px 0 0">Já tem conta de lojista ou motoboy? <a href="#central-login">Entrar</a> abaixo. A Central do lojista reúne Express Entregas e Express Delivery.</p>
+  </section>
 
   <p id="central-loading" role="status">Verificando sua conta…</p>
 
@@ -127,6 +142,6 @@
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
 <script src="./central-logica.js?v=3-admin-links"></script>
-<script src="./central.js?v=4-admin-links"></script>
+<script src="./central.js?v=5-entrada-publica"></script>
 </body>
 </html>

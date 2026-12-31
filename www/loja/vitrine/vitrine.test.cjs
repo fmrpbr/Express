@@ -183,10 +183,12 @@ test("cadastro antigo reconhecido nao parece deslogado (Fabio 2026-12-26)", () =
 });
 
 test("auditoria 2026-12-26: titulo lojas, estados, rodape legal e SEO", () => {
-  // Topo limpo (Fabio, 2026-12-29): so Express Delivery e a pergunta;
-  // "Lojas de Aracruz" fica no <title> SEO, nao duplicado na tela.
+  // Entrada publica (Fabio, 2026-12-31): lojas primeiro, H1 claro e
+  // perfil apenas como navegacao secundaria.
   assert.match(html, /<title>Lojas de Aracruz — Express Delivery/);
-  assert.match(html, /<h1 class="discovery-title">O que você deseja pedir hoje\?<\/h1>/);
+  assert.match(html, /<h1 class="discovery-title">Lojas em Aracruz<\/h1>/);
+  assert.match(html, /O que você deseja pedir hoje\?/);
+  assert.match(html, /conta de cliente da Express Delivery, diferente da conta de lojista e motoboy/);
   assert.doesNotMatch(html, /vitrine da Express Entregas<\/small>/);
   assert.doesNotMatch(html, /Peça pelo link, sem baixar aplicativo/);
   assert.match(html, /rel="canonical" href="https:\/\/www\.expressentregas\.com\.br\/loja\/vitrine\/"/);
@@ -198,7 +200,7 @@ test("auditoria 2026-12-26: titulo lojas, estados, rodape legal e SEO", () => {
   assert.match(html, /wa\.me\/5527997042327/);
   assert.match(html, /href="\.\.\/\.\.\/central\/">Entrar como lojista/);
   assert.match(html, /href="\/cadastro\/">Cadastrar minha loja/);
-  assert.match(js, /Nenhuma loja aberta agora em Aracruz/);
+  assert.match(js, /Nenhuma loja disponível no momento\. Volte em instantes\./);
   assert.match(js, /data-retry-vitrine/);
   assert.match(js, /Carregando lojas de Aracruz/);
   assert.match(css, /\.view\[hidden\]\{display:none!important\}/);
