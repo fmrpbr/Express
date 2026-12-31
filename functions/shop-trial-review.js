@@ -15,6 +15,7 @@ const REASONS = {
   "cnpj-ja-utilizado": "CNPJ já usado em outro cadastro — conferir se é o mesmo estabelecimento",
   "legado-sem-identificacao": "Cadastro antigo sem teste registrado — conferir o período anterior",
   "registro-ambiguo": "Registros de teste divergentes — vale o período mais antigo",
+  "sem-identidade-confiavel": "Nova conta e novo endereço sem identidade confiável — confirmar primeiro cadastro ou vincular o anterior",
   "identidade-insuficiente": "Sem CNPJ nem endereço da loja para identificar o estabelecimento",
   manual: "Conferência manual do administrador",
 };

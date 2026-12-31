@@ -248,8 +248,8 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
             ${storeLine(c)}</label>`).join("") : ""}
       </div>
       <fieldset><legend>Decisão</legend>
-        <label><input type="radio" name="trial-decision" value="link"> É o mesmo estabelecimento — usar o período anterior</label>
-        <label><input type="radio" name="trial-decision" value="distinct"> É outro estabelecimento — manter/conceder o teste próprio</label>
+        <label><input type="radio" name="trial-decision" value="link"> Vincular cadastro anterior — usar o período anterior, sem novo teste</label>
+        <label><input type="radio" name="trial-decision" value="distinct"> Primeiro cadastro — conceder 30 dias a partir da decisão (ou manter o período próprio)</label>
         ${pending ? `<label><input type="radio" name="trial-decision" value="postpone"> Revisar depois — manter pendente</label>` : ""}
       </fieldset>
       <label>Motivo da decisão (obrigatório)<input id="trial-reason" required maxlength="160"

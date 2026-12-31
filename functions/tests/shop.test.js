@@ -1261,7 +1261,7 @@ test("plano Inicial limita ativação, cupom e importação; exceções individu
   assert.equal((await call("saveCoupon",coupon)).code,"TESTE");
 });
 
-test("aprovação concede 30 dias uma vez, preserva pedidos e isenta a taxa no teste", async () => {
+test("aprovação sem identidade confiável aguarda revisão; primeiro cadastro concede 30 dias uma vez", async () => {
   const {shop,data,setNow} = setup(null, {commercialPlans:true});
   const call = (auth,action,input={}) => shop(auth,{action,input});
   const admin = {uid:"admin1",token:{admin:true}};
@@ -1269,6 +1269,16 @@ test("aprovação concede 30 dias uma vez, preserva pedidos e isenta a taxa no t
   data.storefronts.loja1.approvalStatus = "pending";
   const approve = () => call(admin,"approveStore",{storeUid:"loja1",approvalStatus:"approved"});
   await approve();
+  // Sem CNPJ nem vínculo confiável, aprovar não concede teste.
+  assert.equal(data.storefronts.loja1.commercialTrial,undefined);
+  assert.equal(data.storefronts.loja1.commercialTrialReview,"sem-identidade-confiavel");
+  let pendingView = (await call(owner,"mySubscription")).current;
+  assert.equal(pendingView.trial,null);
+  assert.equal(pendingView.trialReview.status,"pending");
+  assert.equal(pendingView.commercialState.id,"teste-em-revisao");
+  await call(admin,"adminTrialReviewDecision",{uid:"loja1",decision:"distinct",
+    reason:"Primeiro cadastro conferido",decisionId:"primeiro-loja1",
+    expectedVersion:data.shopSubscriptions.trialReviews.loja1.version});
   const end = NOW + 30 * 86400000;
   assert.equal(data.storefronts.loja1.commercialTrial.trialEnd,end);
   assert.equal((await call(owner,"mySubscription")).current.name,"Profissional");
@@ -1329,6 +1339,10 @@ test("4.0.2 prorrogação admin do teste e estado comercial formal", async () =>
   assert.equal(adminView.stores.find(s=>s.uid==="loja1").commercialState.id,
     "aguardando-aprovacao");
   await call(admin,"approveStore",{storeUid:"loja1",approvalStatus:"approved"});
+  assert.equal(data.storefronts.loja1.commercialTrial,undefined);
+  await call(admin,"adminTrialReviewDecision",{uid:"loja1",decision:"distinct",
+    reason:"Primeiro cadastro conferido",decisionId:"primeiro-prorrogacao",
+    expectedVersion:data.shopSubscriptions.trialReviews.loja1.version});
   const end = NOW + 30 * 86400000;
   let current = (await call(owner,"mySubscription")).current;
   assert.equal(current.commercialState.id,"teste");
@@ -1400,8 +1414,14 @@ test("um teste por estabelecimento: recadastro, titular, slug, CNPJ e filiais", 
       whatsapp:"27999990000",pickupAddress:"Rua Igual, 1",createdAt:NOW,updatedAt:NOW};
     data.shopSlugs[slug] = uid;
   };
+  const confirmFirst = uid => call(admin,"adminTrialReviewDecision",
+    {uid,decision:"distinct",reason:"Primeiro cadastro conferido",
+     decisionId:"primeiro-"+uid,
+     expectedVersion:data.shopSubscriptions.trialReviews[uid].version});
   data.storefronts.loja1.approvalStatus = "pending";
   await approve("loja1");
+  assert.equal(data.storefronts.loja1.commercialTrial,undefined);
+  await confirmFirst("loja1");
   const originalEnd = NOW + 30 * 86400000;
   assert.equal(data.storefronts.loja1.commercialTrial.trialEnd,originalEnd);
   // Nova conta/titular com o mesmo endereço, dez dias depois: mesmo prazo.
@@ -1414,6 +1434,8 @@ test("um teste por estabelecimento: recadastro, titular, slug, CNPJ e filiais", 
   addStore("lojaDistinta","loja-distinta");
   data.storefronts.lojaDistinta.name = data.storefronts.loja1.name;
   await approve("lojaDistinta");
+  assert.equal(data.storefronts.lojaDistinta.commercialTrial,undefined);
+  await confirmFirst("lojaDistinta");
   assert.equal(data.storefronts.lojaDistinta.commercialTrial.trialEnd,
     NOW + 40 * 86400000);
   // Mesmo CNPJ, conta e slug novos: CNPJ não prova titularidade, então
@@ -1444,8 +1466,10 @@ test("um teste por estabelecimento: recadastro, titular, slug, CNPJ e filiais", 
   addStore("donoA","dono-a",{legal:{document:"529.982.247-25"}});
   addStore("donoB","dono-b",{legal:{document:"529.982.247-25"}});
   await approve("donoA");
+  await confirmFirst("donoA");
   setNow(NOW + 25 * 86400000);
   await approve("donoB");
+  await confirmFirst("donoB");
   assert.equal(data.storefronts.donoB.commercialTrial.trialEnd,NOW + 55 * 86400000);
   // Registro de elegibilidade sem dado pessoal.
   const registry = JSON.stringify(data.shopSubscriptions.trialEligibility);
@@ -1458,6 +1482,9 @@ test("troca de slug registra alias e recadastro com endereço novo não renova",
   const call = (auth,action,input={}) => shop(auth,{action,input});
   data.storefronts.loja1.approvalStatus = "pending";
   await call(admin,"approveStore",{storeUid:"loja1",approvalStatus:"approved"});
+  await call(admin,"adminTrialReviewDecision",{uid:"loja1",decision:"distinct",
+    reason:"Primeiro cadastro conferido",decisionId:"primeiro-slug",
+    expectedVersion:data.shopSubscriptions.trialReviews.loja1.version});
   const end = data.storefronts.loja1.commercialTrial.trialEnd;
   setNow(NOW + 5 * 86400000);
   await call({uid:"loja1"},"saveStore",{slug:"loja-renomeada"});
@@ -1523,24 +1550,55 @@ test("revisão administrativa do teste: vínculo, distinto, adiar e concorrênci
   const pendencyOf = async uid => (await call(admin,"adminSubscriptions"))
     .trialReviews.find(r=>r.uid===uid);
 
-  // Primeiro cadastro concede uma vez; nome/endereço parecidos e legítimos
-  // ganham teste próprio, sem pendência nem bloqueio por semelhança.
+  // Dia 0: aprovar sem identidade confiável não concede; "Primeiro
+  // cadastro" concede 30 dias a partir da decisão (vence no dia 30).
   data.storefronts.loja1.approvalStatus = "pending";
   data.storefronts.loja1.pickupAddress = "Rua das Flores, 10";
   await approve("loja1");
+  assert.equal(data.storefronts.loja1.commercialTrial,undefined);
+  assert.equal(data.storefronts.loja1.commercialTrialReview,"sem-identidade-confiavel");
+  await decide(admin,{uid:"loja1",decision:"distinct",
+    reason:"Primeiro cadastro conferido",decisionId:"primeiro-original",
+    expectedVersion:(await pendencyOf("loja1")).version});
   const originalEnd = NOW + 30 * 86400000;
+  assert.equal(data.storefronts.loja1.commercialTrial.start,NOW);
   assert.equal(data.storefronts.loja1.commercialTrial.trialEnd,originalEnd);
+  // Dia 10: loja legítima e distinta também aguarda revisão; confirmada
+  // como primeiro cadastro, recebe o próprio teste até o dia 40.
   setNow(NOW + 10 * 86400000);
   addStore("parecida","loja-exemplo-2","Loja Exemplo Dois");
   await approve("parecida");
+  assert.equal(data.storefronts.parecida.commercialTrial,undefined);
+  await decide(admin,{uid:"parecida",decision:"distinct",
+    reason:"Primeiro cadastro, estabelecimento distinto conferido",
+    decisionId:"primeiro-parecida",
+    expectedVersion:(await pendencyOf("parecida")).version});
+  assert.equal(data.storefronts.parecida.commercialTrial.start,NOW + 10 * 86400000);
   assert.equal(data.storefronts.parecida.commercialTrial.trialEnd,NOW + 40 * 86400000);
   assert.equal(await pendencyOf("parecida"),undefined);
 
-  // Troca de conta e slug sem CNPJ: ganha período novo até o administrador
-  // localizar o anterior por nome/endereço (só busca) e vincular com motivo.
+  // Dia 10: recadastro com outra conta e outro endereço, sem identidade
+  // confiável, NÃO recebe novo teste na aprovação. Banco e consulta de
+  // benefícios mostram a elegibilidade pendente, sem período.
   addStore("recadastro","novo-endereco","Loja Exemplo");
   await approve("recadastro");
-  assert.equal(data.storefronts.recadastro.commercialTrial.trialEnd,NOW + 40 * 86400000);
+  assert.equal(data.storefronts.recadastro.commercialTrial,undefined);
+  assert.equal(data.storefronts.recadastro.commercialTrialReview,"sem-identidade-confiavel");
+  const recadastroView = (await call({uid:"recadastro"},"mySubscription")).current;
+  assert.equal(recadastroView.trial,null);
+  assert.equal(recadastroView.trialReview.status,"pending");
+  assert.equal(recadastroView.trialReview.reasonCode,"sem-identidade-confiavel");
+  assert.equal(recadastroView.commercialState.id,"teste-em-revisao");
+  let recadastroPendency = await pendencyOf("recadastro");
+  assert.match(recadastroPendency.reasonLabel,/sem identidade confiável/);
+  assert.equal(recadastroPendency.store.trial,null);
+  // "Revisar depois" mantém a pendência e nenhum direito novo nasce.
+  await decide(admin,{uid:"recadastro",decision:"postpone",
+    reason:"Conferir com o lojista",decisionId:"adiar-recadastro",
+    expectedVersion:recadastroPendency.version});
+  assert.equal(data.storefronts.recadastro.commercialTrial,undefined);
+  recadastroPendency = await pendencyOf("recadastro");
+  assert.equal(recadastroPendency.status,"postponed");
   data.catalogs.recadastro = {categories:{},products:{p1:{name:"Item próprio",priceCents:100}}};
   data.shopOrders = {pedido1:{id:"pedido1",storeUid:"recadastro",status:"completed",totalCents:500}};
   data.storeOrders = {recadastro:{corrida1:{status:"done",fee:7,paid:true}}};
@@ -1557,12 +1615,13 @@ test("revisão administrativa do teste: vínculo, distinto, adiar e concorrênci
   const found = await call(admin,"adminTrialCandidates",{uid:"recadastro",query:"Rua das Flores"});
   assert.ok(found.candidates.some(c=>c.uid==="loja1" && c.trial.trialEnd===originalEnd));
   await assert.rejects(decide(admin,{uid:"recadastro",decision:"link",
-    previousUid:"loja1",reason:"",decisionId:"sem-motivo",expectedVersion:0}),/Texto/);
+    previousUid:"loja1",reason:"",decisionId:"sem-motivo",
+    expectedVersion:recadastroPendency.version}),/Texto/);
   const linkInput = {uid:"recadastro",decision:"link",previousUid:"loja1",
     reason:"Mesmo estabelecimento, conta nova conferida",decisionId:"vinculo-1",
-    expectedVersion:0,expectedTrialEnd:originalEnd};
+    expectedVersion:recadastroPendency.version,expectedTrialEnd:originalEnd};
   const linked = await decide(admin,linkInput);
-  assert.equal(linked.trialEnd,originalEnd); // vigente: preserva início e fim
+  assert.equal(linked.trialEnd,originalEnd); // dia 30, sem renovar para o dia 40
   assert.equal(data.storefronts.recadastro.commercialTrial.start,NOW);
   assert.equal(data.storefronts.recadastro.commercialTrial.trialEnd,originalEnd);
   // Clique duplo/repetição: idempotente, sem duplicar histórico.
@@ -1635,9 +1694,12 @@ test("revisão administrativa do teste: vínculo, distinto, adiar e concorrênci
   setNow(NOW + 45 * 86400000);
   addStore("recadastro2","endereco-tres","Loja Exemplo");
   await approve("recadastro2");
+  assert.equal(data.storefronts.recadastro2.commercialTrial,undefined);
   const expired = await decide(admin,{uid:"recadastro2",decision:"link",
     previousUid:"loja1",reason:"Mesmo estabelecimento após o vencimento",
-    decisionId:"vinculo-vencido",expectedVersion:0,expectedTrialEnd:originalEnd});
+    decisionId:"vinculo-vencido",
+    expectedVersion:(await pendencyOf("recadastro2")).version,
+    expectedTrialEnd:originalEnd});
   assert.equal(expired.trialEnd,originalEnd);
   assert.equal((await call({uid:"recadastro2"},"mySubscription")).current.phase,
     "Aguardando escolha");
@@ -1651,7 +1713,8 @@ test("revisão administrativa do teste: vínculo, distinto, adiar e concorrênci
   const contractBefore = structuredClone(data.shopSubscriptions.stores.parecida);
   await decide(admin,{uid:"parecida",decision:"link",previousUid:"loja1",
     reason:"Conferência sem mexer no contrato",decisionId:"vinculo-contrato",
-    expectedVersion:0,expectedTrialEnd:originalEnd});
+    expectedVersion:data.shopSubscriptions.trialReviews.parecida.version,
+    expectedTrialEnd:originalEnd});
   assert.deepEqual(data.shopSubscriptions.stores.parecida,contractBefore);
   assert.equal(data.shopSubscriptions.founders.parecida,NOW);
   addStore("filial","filial","Matriz Filial",{legal:{document:"11.222.333/0002-62"}});

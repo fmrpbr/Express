@@ -470,11 +470,11 @@ test('Vitrine: histórico recente, classificação por nota e rodapé compacto',
 });
 
 test('Admin: revisão do teste vincula ao prazo anterior com confirmação',async({browser})=>{
- test.setTimeout(60000);
+ test.setTimeout(120000);
  const app=admin.initializeApp({projectId,databaseURL:'https://'+projectId+'-default-rtdb.firebaseio.com'},'trial-review');
  const db=app.database();
  const stamp=Date.now();
- const prevUid='trial-prev-'+stamp, uid='trial-new-'+stamp;
+ const prevUid='trial-prev-'+stamp, uid='trial-new-'+stamp, distinctUid='trial-distinct-'+stamp;
  const start=stamp-25*86400000, trialEnd=stamp+5*86400000;
  const ctx=await isolatedContext(browser);
  try{
@@ -487,15 +487,24 @@ test('Admin: revisão do teste vincula ao prazo anterior com confirmação',asyn
   await db.ref().update({
    ['profiles/stores/'+prevUid]:{name:'Loja Anterior QA',accessStatus:'approved',city:'Aracruz'},
    ['profiles/stores/'+uid]:{name:'Loja Anterior QA',accessStatus:'approved',city:'Aracruz'},
+   ['profiles/stores/'+distinctUid]:{name:'Loja Distinta QA',accessStatus:'approved',city:'Aracruz'},
    ['storefronts/'+prevUid]:store('anterior-'+stamp,'Loja Anterior QA',
      {commercialTrial:{start,trialEnd}}),
+   // Recadastro (outra conta, outro endereço, sem identidade confiável):
+   // aprovado, mas SEM novo teste — elegibilidade pendente de revisão.
    ['storefronts/'+uid]:store('recadastro-'+stamp,'Loja Anterior QA',
-     {commercialTrialReview:'cnpj-ja-utilizado'}),
+     {commercialTrialReview:'sem-identidade-confiavel'}),
+   ['storefronts/'+distinctUid]:store('distinta-'+stamp,'Loja Distinta QA',
+     {commercialTrialReview:'sem-identidade-confiavel'}),
    ['shopSlugs/anterior-'+stamp]:prevUid,
    ['shopSlugs/recadastro-'+stamp]:uid,
+   ['shopSlugs/distinta-'+stamp]:distinctUid,
    ['shopSubscriptions/trialReviews/'+uid]:{status:'pending',
-     reasonCode:'cnpj-ja-utilizado',version:1,createdAt:stamp,updatedAt:stamp,
-     previousUids:[prevUid]},
+     reasonCode:'sem-identidade-confiavel',version:1,createdAt:stamp,updatedAt:stamp,
+     previousUids:[]},
+   ['shopSubscriptions/trialReviews/'+distinctUid]:{status:'pending',
+     reasonCode:'sem-identidade-confiavel',version:1,createdAt:stamp,updatedAt:stamp,
+     previousUids:[]},
   });
   const page=await ctx.newPage();
   await page.goto(base+'admin/#planos');
@@ -508,10 +517,17 @@ test('Admin: revisão do teste vincula ao prazo anterior com confirmação',asyn
   await expect(frame.locator('text=Precisa de atenção')).toBeVisible();
   await expect(frame.locator('text=Testes gratuitos')).toBeVisible();
   await expect(frame.locator('text=Taxa semanal R$ 1,00')).toBeVisible();
+  // Antes da decisão: recadastro sem período de teste no banco.
+  expect((await db.ref('storefronts/'+uid+'/commercialTrial').get()).val()).toBeNull();
   await frame.locator('[data-shop="'+uid+'"]').click();
   const box=frame.locator('#trial-review');
-  await expect(box).toContainText('CNPJ já usado em outro cadastro');
+  await expect(box).toContainText('sem identidade confiável');
+  await expect(box).toContainText('sem período de teste registrado');
+  await expect(box).toContainText('Vincular cadastro anterior');
+  await expect(box).toContainText('Primeiro cadastro');
   await expect(box).toContainText('não transfere propriedade');
+  await box.locator('#trial-search').fill('Loja Anterior QA');
+  await box.locator('[data-trial-search]').click();
   await box.locator('[name=trial-previous][value="'+prevUid+'"]').check();
   await box.locator('[name=trial-decision][value=link]').check();
   await box.locator('#trial-reason').fill('Mesmo estabelecimento conferido no emulador');
@@ -547,6 +563,22 @@ test('Admin: revisão do teste vincula ao prazo anterior com confirmação',asyn
   const extended=(await db.ref('storefronts/'+uid+'/commercialTrial').get()).val();
   expect(extended.start).toBe(start);
   expect(extended.trialEnd).toBe(trialEnd+7*86400000);
+  // Loja legítima e distinta: "Primeiro cadastro" concede 30 dias da decisão.
+  await frame.locator('[data-shop="'+distinctUid+'"]').first().click();
+  const distinctBox=frame.locator('#trial-review');
+  await expect(distinctBox).toContainText('sem período de teste registrado');
+  await distinctBox.locator('[name=trial-decision][value=distinct]').check();
+  await distinctBox.locator('#trial-reason').fill('Primeiro cadastro conferido no emulador');
+  await distinctBox.locator('[data-trial-confirm]').click();
+  await expect(distinctBox.locator('#trial-confirmation'))
+    .toContainText('30 dias a partir da confirmação');
+  const distinctBefore=Date.now();
+  await distinctBox.locator('[data-trial-save]').click();
+  await expect.poll(async()=>(await db.ref('storefronts/'+distinctUid+'/commercialTrial').get()).val()?.trialEnd,
+    {timeout:20000}).toBeGreaterThanOrEqual(distinctBefore+30*86400000-60000);
+  const distinctTrial=(await db.ref('storefronts/'+distinctUid+'/commercialTrial').get()).val();
+  expect(distinctTrial.trialEnd-distinctTrial.start).toBe(30*86400000);
+  console.log('trial-distinct-evidence',JSON.stringify(distinctTrial));
   console.log('trial-extension-evidence',JSON.stringify({trialEnd,extendedEnd:extended.trialEnd}));
   console.log('trial-review-evidence',JSON.stringify({start,trialEnd,
     startBr:new Date(start).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}),
@@ -556,14 +588,18 @@ test('Admin: revisão do teste vincula ao prazo anterior com confirmação',asyn
   const history=(await db.ref('shopSubscriptions/history').get()).val()||{};
   const eligibility=(await db.ref('shopSubscriptions/trialEligibility').get()).val()||{};
   const cleanup={['profiles/stores/'+prevUid]:null,['profiles/stores/'+uid]:null,
+   ['profiles/stores/'+distinctUid]:null,
    ['storefronts/'+prevUid]:null,['storefronts/'+uid]:null,
+   ['storefronts/'+distinctUid]:null,
    ['shopSlugs/anterior-'+stamp]:null,['shopSlugs/recadastro-'+stamp]:null,
-   ['shopSubscriptions/trialReviews/'+uid]:null};
-  for(const [id,h] of Object.entries(history)) if(h.uid===uid) cleanup['shopSubscriptions/history/'+id]=null;
+   ['shopSlugs/distinta-'+stamp]:null,
+   ['shopSubscriptions/trialReviews/'+uid]:null,
+   ['shopSubscriptions/trialReviews/'+distinctUid]:null};
+  for(const [id,h] of Object.entries(history)) if(h.uid===uid||h.uid===distinctUid) cleanup['shopSubscriptions/history/'+id]=null;
   const extensions=(await db.ref('shopSubscriptions/trialExtensions').get()).val()||{};
   for(const [id,e] of Object.entries(extensions)) if(e.uid===uid) cleanup['shopSubscriptions/trialExtensions/'+id]=null;
   for(const [id,r] of Object.entries(eligibility))
-   if(r?.storeUids?.[uid]||r?.storeUids?.[prevUid]) cleanup['shopSubscriptions/trialEligibility/'+id]=null;
+   if(r?.storeUids?.[uid]||r?.storeUids?.[prevUid]||r?.storeUids?.[distinctUid]) cleanup['shopSubscriptions/trialEligibility/'+id]=null;
   await db.ref().update(cleanup);
   await app.delete();
  }

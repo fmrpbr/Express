@@ -162,17 +162,24 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
           statement(await read(ROOT+"/records/"+m+"/"+uid),m,today)));
         return {billing:false,activation:commercialActivation(),history:history.filter(Boolean)};
       }
-      const [plans, contract, rawContract, storefront, monthlyRecord, aiUsage, grants] = await Promise.all([
+      const [plans, contract, rawContract, storefront, monthlyRecord, aiUsage, grants, trialReviewRecord] = await Promise.all([
         read(ROOT + "/plans"),
         storeContract ? storeContract(uid) : read(ROOT + "/stores/" + uid),
         read(ROOT + "/stores/" + uid), read("storefronts/" + uid),
         read(ROOT + "/records/" + today.slice(0,7) + "/" + uid),
         read(ROOT + "/aiUsage/" + uid + "/" + today.slice(0,7)),
-        read(ROOT + "/grants/" + uid)]);
+        read(ROOT + "/grants/" + uid),
+        read(ROOT + "/trialReviews/" + uid)]);
       const awaiting = contract?.commercialDemo && now >= contract.trialEnd;
       const commercialState = require("./shop-trial").commercialState({
         approvalStatus: storefront?.approvalStatus, contract: rawContract,
-        trial: storefront?.commercialTrial, now});
+        trial: storefront?.commercialTrial,
+        trialReview: storefront?.commercialTrialReview || null, now});
+      const trialReview = ["pending","postponed"].includes(trialReviewRecord?.status)
+        ? {status:trialReviewRecord.status,
+           reasonCode:trialReviewRecord.reasonCode || storefront?.commercialTrialReview || null}
+        : storefront?.commercialTrialReview
+          ? {status:"pending", reasonCode:storefront.commercialTrialReview} : null;
       // Aviso de teste só sem contrato: após a adesão ele some. O servidor
       // calcula término, dias restantes e fase (7 dias/último dia/vencido).
       const trial = contract?.commercialDemo
@@ -181,8 +188,8 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
       const canChange = Boolean(contract && !contract.commercialDemo && contract.plan &&
         (!contract.end || now < contract.end));
       const current = awaiting ? {name:"Escolha seu plano", cents:0,
-        phase:"Aguardando escolha", trial, commercialState, monthly} :
-        {...project(contract, now), planId:contract?.planId || null, trial, commercialState,
+        phase:"Aguardando escolha", trial, trialReview, commercialState, monthly} :
+{...project(contract, now), planId:contract?.planId || null, trial, trialReview, commercialState,
           canChange, monthly,
           ai:{month:today.slice(0,7), used:aiUsage?.count || 0,
             quota:contract ? Math.max(normalizePlan(contract.planId,
@@ -377,7 +384,8 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         weekly: summarize(weeklyFees?.[uid], now, period),
         commercialState: require("./shop-trial").commercialState({
           approvalStatus: s.approvalStatus, contract: state?.stores?.[uid],
-          trial: s.commercialTrial, now}),
+          trial: s.commercialTrial,
+          trialReview: s.commercialTrialReview || null, now}),
       })).sort((a,b) => a.name.localeCompare(b.name, "pt-BR"));
       const trialReviews = await require("./shop-trial-review")
         .createTrialReview({read, transact, requireAdmin, key, text, fail, clock, defaults})

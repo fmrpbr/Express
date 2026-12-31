@@ -12,6 +12,10 @@
 // 2. O slug reivindicado no sistema (shopSlugs), que sobrevive a troca de
 //    titular, nova conta de acesso e mudança do nome público. Troca de slug
 //    pela mesma conta registra o novo endereço como alias do mesmo teste.
+// Conta e slug novos, sem CNPJ inédito nem vínculo confiável (mesma conta
+// ou slug já reivindicado), NÃO concedem teste na aprovação: a elegibilidade
+// fica pendente de revisão administrativa, pois o sistema não distingue um
+// primeiro cadastro de um recadastro com outra conta e outro endereço.
 // Nome, endereço e telefone coincidentes nunca bloqueiam nem fundem lojas.
 // O registro fica em shopSubscriptions/trialEligibility, sem leitura direta
 // do cliente (só funções do servidor), e sem dado pessoal.
@@ -99,6 +103,19 @@ async function claimTrial({ transact, now, uid, profile, storefront, plan, legac
         previousTrial: periodOf(cnpjOnly[0]) };
       return state;
     }
+    if (!reliable.length && !existing?.trialEnd) {
+      if (legacyReviewed) {
+        outcome = { trial: null, review: "legado-sem-identificacao" };
+        return state;
+      }
+      // Sem CNPJ inédito, não há identidade confiável: primeiro cadastro e
+      // recadastro (outra conta + outro endereço) são indistinguíveis.
+      // Nenhum período nasce antes da decisão do administrador.
+      if (!keys.some(k => k.kind === "cnpj")) {
+        outcome = { trial: null, review: "sem-identidade-confiavel" };
+        return state;
+      }
+    }
     const found = reliable;
     const periods = [...new Set(found.map(r => r.trialEnd).filter(Boolean))];
     if (existing?.trialEnd && !periods.includes(existing.trialEnd)) {
@@ -116,9 +133,6 @@ async function claimTrial({ transact, now, uid, profile, storefront, plan, legac
     } else if (found.length || existing?.trialEnd) {
       record = found[0] || { start: existing.start || existing.trialEnd - 30 * DAY,
         trialEnd: existing.trialEnd };
-    } else if (legacyReviewed) {
-      outcome = { trial: null, review: "legado-sem-identificacao" };
-      return state;
     } else {
       record = { start: now, trialEnd: now + 30 * DAY };
     }
@@ -182,7 +196,7 @@ async function aliasSlug({ transact, uid, slug }) {
 // não divergir. Suspensão comercial por inadimplência é etapa posterior
 // (chave delinquencySuspension desligada) e não nasce aqui; bloqueio
 // administrativo continua independente deste estado.
-function commercialState({ approvalStatus, contract, trial, now }) {
+function commercialState({ approvalStatus, contract, trial, trialReview, now }) {
   if (approvalStatus && approvalStatus !== "approved") {
     return approvalStatus === "blocked"
       ? { id: "bloqueada", label: "Bloqueada pelo administrador", acceptsOrders: false }
@@ -200,6 +214,10 @@ function commercialState({ approvalStatus, contract, trial, now }) {
     return now < trial.trialEnd
       ? { id: "teste", label: "Teste gratuito", acceptsOrders: true }
       : { id: "aguardando-escolha", label: "Aguardando escolha do plano", acceptsOrders: false };
+  }
+  if (trialReview) {
+    return { id: "teste-em-revisao", label: "Teste em revisão administrativa",
+      acceptsOrders: true };
   }
   return { id: "sem-adesao", label: "Sem adesão", acceptsOrders: true };
 }
