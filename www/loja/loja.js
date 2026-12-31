@@ -4115,8 +4115,9 @@ function renderRelatorios() {
         <div class="stat-card"><span>Fidelidade (custo da loja)</span><strong>${centsMoney(stats.period.loyaltyDiscountCents || 0)}</strong><small>${stats.period.loyaltyOrders || 0} pedido(s) com benefício no período${stats.period.loyaltyGiftOrders ? ` · ${stats.period.loyaltyGiftOrders} com brinde` : ""}</small></div>
         <div class="stat-card"><span>Promoções (combos e descontos)</span><strong>${centsMoney(stats.period.promotionDiscountCents || 0)}</strong><small>${stats.period.promotionOrders || 0} pedido(s) com promoção no período · custo da loja</small></div>
       </div>
-      ${commercialHtml(stats)}
-      ${salesInsights(stats)}
+      ${stats.reportsAdvanced === false
+        ? '<div class="panel"><p class="fine">Relatórios avançados (evolução, origens, mais pedidos e exportação) fazem parte do plano Profissional. O básico acima continua no seu plano.</p></div>'
+        : `${commercialHtml(stats)}${salesInsights(stats)}`}
       ${window.ShopAssistant?.panel("analysis") || ""}
       <div class="panel"><div class="panel-head"><h2>Por forma de pagamento · retirada x entrega</h2></div>
         ${paymentReportHtml(stats.period)}</div>

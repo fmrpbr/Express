@@ -60,7 +60,7 @@ function summarize(orders, days, period) {
   return totals;
 }
 
-function createFinance({db, read, transact, approvedStore, clock, fail, intIn, text, key}) {
+function createFinance({db, read, transact, approvedStore, clock, fail, intIn, text, key, commercialPlan}) {
   return async function finance(auth, action, input = {}) {
     const {uid} = await approvedStore(auth);
     fail(input && typeof input === "object","Dados inválidos.");
@@ -87,7 +87,12 @@ function createFinance({db, read, transact, approvedStore, clock, fail, intIn, t
         dueCents:weekly.dueCents+(monthly?.balance||0)};
       const days = ledger || {}, day = days[date] || {};
       const daily = summarize(orders,days,date);
-      return {date,today,daily,monthly:summarize(orders,days,month),express,
+      // 4.0.7: exportação financeira é do Profissional (recurso reports).
+      // O relatório básico e o caixa continuam no Inicial; a tela só
+      // oferece o CSV quando exportAllowed. Sem contrato, integral.
+      const plan = commercialPlan ? await commercialPlan(uid) : null;
+      const exportAllowed = !plan || plan.features.has("reports");
+      return {date,today,daily,monthly:summarize(orders,days,month),express,exportAllowed,
         revision:day.revision || 0, stamp:signature(daily),
         entries:Object.entries(day.entries || {}).map(([id,e]) => ({...e,id})).sort((a,b)=>b.at-a.at),
         closed:day.closed || null, changed:!!day.closed && day.closed.stamp !== signature(daily)};

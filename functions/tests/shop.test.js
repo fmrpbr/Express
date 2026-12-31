@@ -2100,3 +2100,33 @@ test("4.0.1 sem contrato e teste Profissional mantêm acesso; vencido cai no Ini
   assert.equal(pub.paused,true);
   assert.equal(pub.scheduling.enabled,false);
 });
+
+test("4.0.7 relatórios avançados e exportação são do Profissional; básico fica no Inicial", async () => {
+  const {shop,data} = setup(null,{commercialPlans:true});
+  const {defaults} = require("../shop-subscriptions");
+  const call = (action,input={}) => shop({uid:"loja1"},{action,input});
+  data.shopOrders = {o1:{id:"o1",storeUid:"loja1",status:"completed",createdAt:NOW,
+    totalCents:5000,fulfillment:"pickup",payment:{method:"cash",status:"confirmed"},
+    items:[{name:"Produto",qty:2,lineTotalCents:5000}]}};
+  data.shopSubscriptions = {stores:{loja1:{plan:defaults.inicial}}};
+  let dash = await call("dashboard",{days:7});
+  assert.equal(dash.reportsAdvanced,false);
+  assert.equal(dash.period.revenueCents,5000); // básico preservado
+  assert.deepEqual(dash.period.topProducts,[]);
+  assert.deepEqual(dash.origins,[]);
+  assert.deepEqual(dash.comparison.trend,[]);
+  assert.equal((await call("financeReport")).exportAllowed,false);
+  // Exceção do administrador libera sem trocar de plano.
+  data.shopSubscriptions.grants = {loja1:{features:["reports"]}};
+  dash = await call("dashboard",{days:7});
+  assert.equal(dash.reportsAdvanced,true);
+  assert.equal(dash.period.topProducts[0].name,"Produto");
+  assert.equal((await call("financeReport")).exportAllowed,true);
+  // Profissional inclui; sem contrato o acesso atual continua integral.
+  delete data.shopSubscriptions.grants;
+  data.shopSubscriptions.stores.loja1.plan = defaults.profissional;
+  assert.equal((await call("dashboard",{days:7})).reportsAdvanced,true);
+  delete data.shopSubscriptions.stores.loja1;
+  assert.equal((await call("dashboard",{days:7})).reportsAdvanced,true);
+  assert.equal((await call("financeReport")).exportAllowed,true);
+});

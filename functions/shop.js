@@ -769,7 +769,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   // referenciam a variável, preenchida antes de qualquer chamada.
   let loyalty = null;
   const {captureCost, createFinance} = require("./shop-finance");
-  const finance = createFinance({db,read,transact,approvedStore,clock,fail,intIn,text,key});
+  const finance = createFinance({db,read,transact,approvedStore,clock,fail,intIn,text,key,commercialPlan});
   const support = require("./shop-support").createSupport({read,transact,clock,fail,key,text,lookupOrder,approvedStore,requireAdmin});
   const stock = require("./shop-stock").createStock({read, transact, approvedStore, clock, fail, key, intIn, commercialPlan});
   const customers = createCustomerBase({
@@ -4889,19 +4889,25 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       if (paid(order)) bucket.revenueCents += order.totalCents || 0;
       hours[Number(hourFormat.format(order.createdAt))]++;
     }
+    // 4.0.7: relatórios avançados são do Profissional. Sem o recurso,
+    // o servidor entrega só o básico (hoje/período) e esvazia o avançado.
+    const plan = await commercialPlan(uid);
+    const reportsAdvanced = !plan || plan.features.has("reports");
     return {
-      marketing: {
+      reportsAdvanced,
+      marketing: reportsAdvanced ? {
         visits: origins.reduce((sum,o)=>sum+o.visits,0),
         linkedOrders: origins.filter(o=>o.visits && o.origin !== "muse").reduce((sum,o)=>sum+o.orders,0),
         couponOrders: paidPeriod.filter(({order})=>order.coupon).length,
         welcomeOrders: paidPeriod.filter(({order})=>order.coupon?.firstOrderOnly).length,
         couponDiscount: paidPeriod.reduce((sum,{order})=>sum+(order.coupon?.discountCents || 0),0),
-      },
-      comparison: { previousCents: revenue(previous), previousOrders: previous.length, trend,
+      } : {visits:0,linkedOrders:0,couponOrders:0,welcomeOrders:0,couponDiscount:0},
+      comparison: reportsAdvanced ? { previousCents: revenue(previous), previousOrders: previous.length, trend,
         peakHour: period.length ? hours.indexOf(Math.max(...hours)) : null,
-        cancelled: period.filter(({order}) => ["cancelled", "rejected"].includes(order.status)).length },
+        cancelled: period.filter(({order}) => ["cancelled", "rejected"].includes(order.status)).length }
+        : {previousCents:0,previousOrders:0,trend:[],peakHour:null,cancelled:0},
       reviewsSummary: await reviews.publicSummary(uid),
-      origins,
+      origins: reportsAdvanced ? origins : [],
       today: {
         orders: today.length,
         awaitingPix: today.filter(({ order }) => AWAITING.includes(order.status)).length,
@@ -4921,13 +4927,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         revenueCents: revenue(period),
         avgTicketCents: paidPeriod.length
           ? Math.round(revenue(period) / paidPeriod.length) : 0,
-        paymentMethods: paymentSums(period),
+        paymentMethods: reportsAdvanced ? paymentSums(period) : [],
         ...fulfillmentCounts(period),
         ...deliverySums(period),
         ...loyaltySums(period),
         ...promotionSums(period),
-        topProducts: [...productTotals.values()]
-          .sort((a, b) => b.qty - a.qty || b.revenueCents - a.revenueCents).slice(0, 10),
+        topProducts: reportsAdvanced ? [...productTotals.values()]
+          .sort((a, b) => b.qty - a.qty || b.revenueCents - a.revenueCents).slice(0, 10) : [],
       },
       generatedAt: now,
     };

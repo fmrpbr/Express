@@ -103,7 +103,9 @@ else window.ShopFinance = function(panel,{active,call,esc,money,parse,toast}) {
       <details><summary>Valores fora do resultado</summary>${fields.slice(15,17).map(r=>metric(...r)).join("")}
       <p>Confira manualmente os reembolsos de pedidos cancelados.</p></details>
       <p>Recebimentos pela data de confirmação. Custos de produtos pelo cadastro no pedido, sem custos extras das opções. A corrida já inclui o retorno. Confira o extrato da maquininha e lance apenas despesas ainda não descontadas.</p>
-      <button type="button" class="btn-ghost" id="fin-csv">Exportar resumo CSV</button>`;
+      ${data.exportAllowed === false
+        ? '<p class="fine">Exportação financeira em CSV faz parte do plano Profissional.</p>'
+        : '<button type="button" class="btn-ghost" id="fin-csv">Exportar resumo CSV</button>'}`;
     root.querySelectorAll("[data-review]").forEach(input => {
       input.oninput = () => {
         const key = input.dataset.review;
@@ -124,7 +126,7 @@ else window.ShopFinance = function(panel,{active,call,esc,money,parse,toast}) {
       };
     });
     root.querySelectorAll(".fin-switch button").forEach((b,i) => b.onclick = () => {monthly = !!i; report();});
-    root.querySelector("#fin-csv").onclick = () => {
+    const csvBtn = root.querySelector("#fin-csv"); if (csvBtn) csvBtn.onclick = () => {
       const period = monthly ? data.date.slice(0,7) : data.date;
       const csv = ["Período;Indicador;Valor (R$)", ...fields.concat(indicators,expressRows).map(([label,v]) =>
         [period,label,v == null ? "Incompleto" : (v/100).toFixed(2).replace(".",",")].join(";"))].join("\r\n");
