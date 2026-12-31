@@ -22,7 +22,9 @@
     const { store = null, courier = null, admin = false,
       manager = false, storefront = null } = input;
     if (admin || manager) {
-      return { kind: "admin", redirect: null, cards: [
+      /* Login de administração cai direto no dashboard admin (Fabio,
+       * 2026-12-31); a Central continua acessível com ?ficar=1. */
+      return { kind: "admin", redirect: "../admin/", cards: [
         { id: "admin", title: "Painel do Administrador",
           desc: "Lojistas, motoboys, lojas, pedidos, pagamentos, suporte e planos num lugar só.",
           status: admin ? "Administrador" : "Gestor da cidade",
@@ -45,7 +47,11 @@
               ? { status: "Loja própria aguardando aprovação",
                   cta: "Abrir o Delivery", href: "../loja/" }
               : { status: "Ativo", cta: "Abrir o Delivery", href: "../loja/" };
-      return { kind: "store", redirect: null, cards: [
+      /* Lojista aprovado cai no dashboard Express Delivery (Fabio,
+       * 2026-12-31); Entregas continua nos cartões da Central
+       * (?ficar=1) e nos links do dashboard. Pendente/bloqueado fica
+       * na Central vendo o estado da conta. */
+      return { kind: "store", redirect: storeApproved ? "../loja/" : null, cards: [
         { id: "entregas", title: "Express Entregas",
           desc: "Pedir motoboy, acompanhar corridas e ver tarifas.",
           status: statusLabel(store), href: "../entregas/", cta: "Abrir o Entregas" },
@@ -76,7 +82,7 @@
         { label: "Painel do Administrador", href: "../admin/" },
       ] }] : []),
       { title: "Áreas", links: [
-        { label: "Central do lojista", href: "../central/" },
+        { label: "Central do lojista", href: "../central/?ficar=1" },
         { label: "Express Entregas", href: "../entregas/" },
         { label: "Express Delivery (dashboard)", href: "../loja/" },
         ...(slug ? [{ label: "Abrir minha loja",

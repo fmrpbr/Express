@@ -27,9 +27,9 @@ test('ajuda aponta para /ajuda/ existente, sem tópicos 404',()=>{
     assert.doesNotMatch(read(p),/ajuda\/lojista\//,p);
 });
 
-test('build do Hosting: raiz Central, /entregas/ reescrito, SW no painel',()=>{
+test('build do Hosting: raiz vitrine, /entregas/ reescrito, SW no painel',()=>{
   const build=read('scripts/build-browser-phone.mjs');
-  assert.match(build,/Raiz do Hosting precisa ser a entrada pública/);
+  assert.match(build,/Raiz do Hosting precisa abrir a vitrine/);
   assert.match(build,/sem reescrever: assets dariam 404/);
   assert.match(build,/Service worker cacheando a raiz/);
   const central=read('www/central/index.html');
