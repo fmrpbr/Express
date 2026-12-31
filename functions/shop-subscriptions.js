@@ -427,4 +427,4 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
   }
   return handle;
 }
-module.exports = { subscriptions, project, defaults, benefits, normalizePlan, normalizePlans };
+module.exports = { subscriptions, project, defaults, benefits, normalizePlan, normalizePlans, statement };

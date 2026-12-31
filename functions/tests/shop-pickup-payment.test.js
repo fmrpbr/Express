@@ -547,6 +547,33 @@ test("financeiro: validação de data, loja e valor",async () => {
   await assert.rejects(shop(auth,{action:"financeReport",input:{date:"2026-02-30"}}),/Data/);
   await assert.rejects(shop(auth,{action:"financeEntry",input:{type:"income",label:"Venda",cash:false,amount:-1,revision:0}}),/Valor/);
 });
+test("financeiro 4.0.5: central separa Express, motoboy, provedor e comissão zero",async()=>{
+  const {shop,data} = setup();
+  data.shopOrders = {a:{storeUid:"loja1",createdAt:NOW,pixStatus:"confirmed",confirmedAt:NOW,totalCents:5000,
+    deliveryFeeCents:700,courierFeeCents:700,payment:{method:"pix",storeFeeCostCents:50},
+    productCost:{known:2000,missing:0}}};
+  data.expressWeeklyFees = {loja1:{revision:3,enabled:true,
+    windows:{w0:{start:NOW-86400000,weekday:3}},
+    rows:{r1:{code:"A",completed:NOW-1000,origin:"Delivery",due:"2026-12-23",cents:100},
+      r2:{code:"B",completed:NOW-1000,origin:"Entregas",due:"2026-12-30",cents:100},
+      r3:{code:"C",completed:NOW-1000,origin:"Delivery",due:"2026-12-16",cents:100}},
+    payments:{"2026-12-16":{status:"paid",at:NOW,txid:"x",cents:100,reason:"ref"}}}};
+  data.shopSubscriptions = {records:{"2026-12":{loja1:{due:10,grace:5,expected:2990,received:1000}}}};
+  const report = await shop(auth,{action:"financeReport"});
+  assert.equal(report.express.commissionCents,0);
+  assert.equal(report.express.weekly.active,true);
+  assert.equal(report.express.weekly.dueCents,100);
+  assert.equal(report.express.weekly.open,100);
+  assert.equal(report.express.weekly.paidMonthCents,100);
+  assert.equal(report.express.monthly.balance,1990);
+  assert.equal(report.express.dueCents,2090);
+  // Express a pagar não distorce resultado nem caixa antes do pagamento.
+  assert.equal(report.daily.net,5000-700-50);
+  assert.equal(report.daily.drawer,0);
+  const empty = setup();
+  const blank = await empty.shop(auth,{action:"financeReport"});
+  assert.deepEqual([blank.express.dueCents,blank.express.weekly.enabled,blank.express.monthly],[0,false,null]);
+});
 test("financeiro: virada de dia em Brasília, CMV de combo e custo zero conhecido",()=>{
   const {summarize,captureCost} = require("../shop-finance");
   const cost = captureCost([{qty:2,components:[{productId:"a",qty:3},{productId:"b",qty:1}]}],

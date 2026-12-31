@@ -210,6 +210,8 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   await dash.locator('#dash-nav [data-action=merchant-links]').click();
   await dash.fill('#merchant-search','financeiro');
   await menu.locator('[data-section=financeiro]').click();
+  await expect(dash.locator('[data-panel=financeiro]')).toContainText('Central financeira · fluxos separados');
+  await expect(dash.locator('[data-panel=financeiro]')).toContainText('Comissão Express sobre vendas');
   await dash.locator('[data-panel=financeiro] [data-weekly]').click();
   await expect(dash.locator('.wf-info')).toContainText('Desativada');
   for(const width of [320,360,390,430,768,1366]){
