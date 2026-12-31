@@ -159,7 +159,7 @@
   function linksHtml() {
     const site = "https://www.expressentregas.com.br";
     const items = [
-      ["Painel do Administrador", "/admin/"], ["Central do lojista", "/central/?ficar=1"],
+      ["Painel do Administrador", "/admin/"], ["Central do lojista", "/central/"],
       ["Express Entregas (lojista/motoboy)", "/entregas/"], ["Express Delivery (dashboard)", "/loja/"],
       ["Vitrine de lojas", "/loja/vitrine/"], ["Cadastro lojistas e motoboys", "/cadastro/"],
       ["Motoboys", "/motoboys/"], ["Delivery para clientes", "/delivery/"],
