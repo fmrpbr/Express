@@ -45,7 +45,7 @@
         ${button("receiver","Cadastrar chave da Express")}`}
     </details>`:"";
     const toggle=d.enabled?button("disable","Desativar só nesta loja"):
-      d.exempt?"<p>Contrato fundador ou isento protegido.</p>":d.receiver?button("enable","Habilitar só nesta loja",true):"<p>Cadastre o Pix empresarial antes de habilitar.</p>";
+      d.exempt?"<p>A loja está em período gratuito ou tem uma condição de isenção.</p>":d.receiver?button("enable","Habilitar só nesta loja",true):"<p>Cadastre o Pix empresarial antes de habilitar.</p>";
     const merchant=d.enabled && !d.change?`<label>Dia de pagamento semanal<select id="wf-day">
       <option value="">Escolha o dia</option>${days.map((day,i)=>`<option value="${i}" ${d.weekday===i?"selected":""}>${day}</option>`).join("")}</select></label>
       ${d.active?`<p>A mudança vale a partir do próximo fechamento.</p>${button("weekday","Agendar novo dia")}`:

@@ -1260,3 +1260,27 @@ test("plano Inicial limita ativação, cupom e importação; exceções individu
   assert.equal((await call("importCatalog",batch)).imported,1);
   assert.equal((await call("saveCoupon",coupon)).code,"TESTE");
 });
+
+test("aprovação concede 30 dias uma vez, preserva pedidos e isenta a taxa no teste", async () => {
+  const {shop,data,setNow} = setup(null, {commercialPlans:true});
+  const call = (auth,action,input={}) => shop(auth,{action,input});
+  const admin = {uid:"admin1",token:{admin:true}};
+  const owner = {uid:"loja1"};
+  data.storefronts.loja1.approvalStatus = "pending";
+  const approve = () => call(admin,"approveStore",{storeUid:"loja1",approvalStatus:"approved"});
+  await approve();
+  const end = NOW + 30 * 86400000;
+  assert.equal(data.storefronts.loja1.commercialTrial.trialEnd,end);
+  assert.equal((await call(owner,"mySubscription")).current.name,"Profissional");
+  assert.equal((await call(owner,"weeklyFees")).exempt,true);
+  setNow(end-1);
+  await approve();
+  data.storefronts.loja1.paymentConfig = {cash:{enabled:true}};
+  const input = orderInput({paymentMethod:"cash"});
+  await call(null,"createOrder",input);
+  setNow(end);
+  assert.equal((await call(owner,"mySubscription")).current.phase,"Aguardando escolha");
+  assert.equal((await call(null,"getStorefront",{slug:input.slug})).paused,true);
+  assert.equal((await call(null,"createOrder",input)).duplicated,true);
+  await assert.rejects(call(null,"createOrder",{...input,requestId:"novo"}),/escolha do plano/);
+});

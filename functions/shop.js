@@ -1135,7 +1135,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const areas = zonesView(areasOf(storefront, rates), rates, config, now,
       discountConfig);
     const open = openNow(storefront, now);
-    const paused = storefront.paused === true ||
+    const paused = await trialPaused(storeUid, storefront, now) || storefront.paused === true ||
       (Number(storefront.pauseUntil) > now);
     return {
       slug, name: storefront.name, description: storefront.description || "",
@@ -1190,10 +1190,30 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   // Pix/telefone/endereço. Banner editável em config/shopMarketplace
   // (title, subtitle, ctaLabel, ctaUrl); sem config, texto honesto.
   const highlights = require("./shop-highlights");
+  function effectiveContract(contract, trial) {
+    if (contract || !imageOptions.commercialPlans || !trial) return contract;
+    return {...trial, commercialDemo:true, planId:"profissional", end:trial.trialEnd};
+  }
+
+  async function storeContract(uid) {
+    const contract = await read(`shopSubscriptions/stores/${uid}`);
+    if (contract || !imageOptions.commercialPlans) return contract;
+    return effectiveContract(null, await read(`storefronts/${uid}/commercialTrial`));
+  }
+
+  function awaitingPlan(trial, contract, now) {
+    return Boolean(imageOptions.commercialPlans && trial && now >= trial.trialEnd && !contract);
+  }
+
+  async function trialPaused(uid, storefront, now) {
+    if (!awaitingPlan(storefront.commercialTrial, null, now)) return false;
+    return awaitingPlan(storefront.commercialTrial, await read(`shopSubscriptions/stores/${uid}`), now);
+  }
+
   async function commercialPlan(uid) {
     if (!imageOptions.commercialPlans) return null;
     const [record, grants] = await Promise.all([
-      read(`shopSubscriptions/stores/${uid}`),
+      storeContract(uid),
       read(`shopSubscriptions/grants/${uid}`),
     ]);
     if (!record?.plan) return null;
@@ -1222,7 +1242,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     fail(!plan || plan.features.has(feature), message, "failed-precondition");
   }
 
-  const benefits = async uid => highlights(await read(`shopSubscriptions/stores/${uid}`), clock(), await read(`shopSubscriptions/grants/${uid}`));
+  const benefits = async uid => highlights(await storeContract(uid), clock(), await read(`shopSubscriptions/grants/${uid}`));
 
   // Oferta opcional, sem débito automático. Só o administrador libera a veiculação.
   async function boostOffer() {
@@ -1276,7 +1296,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         const areas = zonesView(areasOf(st, rates), rates, config, now,
           discountConfig);
         const open = openNow(st, now);
-        const paused = st.paused === true || Number(st.pauseUntil) > now;
+        const paused = awaitingPlan(st.commercialTrial, memberships?.[uid], now) || st.paused === true || Number(st.pauseUntil) > now;
         const catalog = catalogView(catalogs?.[uid], true);
         const promotions = Promotions
           .effectivePromotions(promotionsNode?.[uid], now)
@@ -1324,7 +1344,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           rating: reviews.summaryView(ratingSummaries?.[uid]),
           productCount: catalog.products.length,
           categories: catalog.categories.map(c => c.name),
-          spotlight: st.spotlight === true && highlights(memberships?.[uid],now,grants?.[uid]).rotate,
+          spotlight: st.spotlight === true && highlights(effectiveContract(memberships?.[uid],st.commercialTrial),now,grants?.[uid]).rotate,
           sponsored: boosts?.[uid]?.until > now, sponsoredUntil: boosts?.[uid]?.until > now ? boosts[uid].until : 0, featured: st.featured === true,
           updatedAt: Number(st.updatedAt) || 0,
           link: `/loja/?loja=${st.slug}&origem=vitrine`,
@@ -2680,7 +2700,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const mp = await read(`shopMercadoPago/${storeUid}`);
     const manual = paymentMethod === "pix" && storefront[directPix];
     const open = openNow(storefront, now);
-    const paused = storefront.paused === true || Number(storefront.pauseUntil) > now;
+    const paused = await trialPaused(storeUid, storefront, now) || storefront.paused === true || Number(storefront.pauseUntil) > now;
     const warnings = [];
     if (!manual && paymentMethod !== "cash" && !mpActiveOf(mp)) {
       warnings.push("A loja ainda não conectou o Mercado Pago para " +
@@ -2915,6 +2935,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       };
     }
 
+    fail(!await trialPaused(storeUid, storefront, now),
+      "A loja aguarda a escolha do plano para receber novos pedidos.", "failed-precondition");
     if (scheduledFor) {
       fail(storefront.paused !== true,
         "A loja pausou os pedidos no momento.", "failed-precondition");
@@ -3614,8 +3636,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     fail(["approved", "blocked", "pending"].includes(input.approvalStatus),
       "Situação de aprovação inválida.", "invalid-argument");
     const now = clock();
+    const newTrial = imageOptions.commercialPlans && input.approvalStatus === "approved" &&
+      !(await read(`shopSubscriptions/stores/${storeUid}`)) ? {
+        start:now, trialEnd:now + 30 * 86400000,
+        plan:await read("shopSubscriptions/plans/profissional") || require("./shop-subscriptions").defaults.profissional,
+      } : null;
     const { value } = await transact(`storefronts/${storeUid}`, current => {
       fail(current, "Loja própria não encontrada.", "not-found");
+      if (newTrial && current.approvalStatus === "pending" && !current.reviewedAt && !current.commercialTrial) {
+        current.commercialTrial = newTrial;
+      }
       return { ...current, approvalStatus: input.approvalStatus,
         reviewedBy: auth.uid, reviewedAt: now, updatedAt: now };
     });
@@ -4711,7 +4741,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   }
 
   const subscription = require("./shop-subscriptions").subscriptions({
-    read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock, ceiling: MAX_PRODUCTS,
+    read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock, ceiling: MAX_PRODUCTS, storeContract, effectiveContract,
   });
   const tables = require("./shop-tables").createTables({read,transact,approvedStore,
     storefrontBySlug,slugFromInput,catalogView,normalizeRequestedItems,priceItemOptions,fail,clock,intIn,sha256,MAX_TOTAL_CENTS});
@@ -4756,7 +4786,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "museStore": return getStorefront(input);
       case "quoteCart": return quoteCart(input);
       case "deliveryZones": return deliveryZones(input);
-      case "weeklyFees": return require("./shop-weekly-fees")({read,transact,approvedStore,requireAdmin,fail,key,clock,validPixKey},auth,input);
+      case "weeklyFees": return require("./shop-weekly-fees")({read,transact,approvedStore,requireAdmin,fail,key,clock,validPixKey,commercialPlans:imageOptions.commercialPlans},auth,input);
       case "manageBoost": return manageBoost(auth,input);
       case "marketplace": return marketplace(input);
       case "createOrder": return createOrder(input, context);

@@ -20,13 +20,14 @@ function dueDay(w,day) {
 
 // O mesmo ID em storeOrders cobre pedidos do Delivery e corridas avulsas.
 // Somente dados gerados pelo servidor. Não copiar endereços, chaves ou telefones.
-function additions(state,uid,orders,now) {
+function additions(state,uid,orders,now,trial) {
   const windows=Object.values(state.windows||{}).sort((a,b)=>b.start-a.start);
   const rows={};
   for (const [id,o] of Object.entries(orders||{})) {
     if (!o || o.storeId!==uid || o.status!=="done" || o.kind==="route" ||
         o.fulfillment==="pickup" || !o.courierId || !Number.isSafeInteger(o.completed) ||
         !Number.isSafeInteger(o.created) || o.created>o.completed || o.completed>now) continue;
+    if (trial && o.created >= trial.start && o.created < trial.trialEnd) continue;
     const k="r"+hash(id);
     if (state.rows?.[k]) continue;
     const w=windows.find(x=>o.created>=x.start && (!x.end || o.completed<x.end));
@@ -55,7 +56,7 @@ function invoices(s,uid,now) {
   });
 }
 
-module.exports=async function weeklyFees({read,transact,approvedStore,requireAdmin,fail,key,clock,validPixKey},auth,input={}) {
+module.exports=async function weeklyFees({read,transact,approvedStore,requireAdmin,fail,key,clock,validPixKey,commercialPlans},auth,input={}) {
   const op=input.operation||"view";
   const admin=input.storeUid!==undefined;
   if(admin) requireAdmin(auth);
@@ -85,7 +86,8 @@ module.exports=async function weeklyFees({read,transact,approvedStore,requireAdm
   const initial={revision:0,enabled:false};
   const [before,receiver,contract]=await Promise.all([read(path),read(receiverPath),read("shopSubscriptions/stores/"+uid)]);
   let s=before||initial;
-  const exempt=!!(contract && (contract.exempt || contract.founder) && (!contract.end || contract.end>now));
+  const trial = commercialPlans ? await read("storefronts/"+uid+"/commercialTrial") : null;
+  const exempt = !!(trial && now < trial.trialEnd) || !!(contract && (contract.exempt || contract.founder) && (!contract.end || contract.end>now));
   if(op==="receiver"){
     requireAdmin(auth);
     fail(admin && auth.token.auth_time*1000>=now-600000,"Entre novamente como administrador para cadastrar a chave.");
@@ -97,14 +99,14 @@ module.exports=async function weeklyFees({read,transact,approvedStore,requireAdm
       fail(!old?.pix,"Já existe uma chave. A substituição requer revisão de segurança.");
       return {pix,by:auth.uid,at:now};
     });
-    return weeklyFees({read,transact,approvedStore,requireAdmin,fail,key,clock,validPixKey},auth,{storeUid:uid});
+    return weeklyFees({read,transact,approvedStore,requireAdmin,fail,key,clock,validPixKey,commercialPlans},auth,{storeUid:uid});
   }
   const orders=s.windows?await read("storeOrders/"+uid):null;
-  if(op!=="view" || Object.keys(additions(s,uid,orders,now)).length) {
+  if(op!=="view" || Object.keys(additions(s,uid,orders,now,trial)).length) {
     const result=await transact(path,raw=>{
       const state=raw||{...initial};
       if(op!=="view") fail(input.revision===state.revision,"Houve uma atualização. Abra a conta novamente.");
-      const fresh=additions(state,uid,orders,now);
+      const fresh=additions(state,uid,orders,now,trial);
       for (const row of Object.values(fresh)) {
         // Uma linha tardia não reabre uma fatura já informada ou quitada.
         if(state.payments?.[row.due]) {
@@ -121,7 +123,7 @@ module.exports=async function weeklyFees({read,transact,approvedStore,requireAdm
         requireAdmin(auth);
         fail(admin && state.enabled!==(op==="enable"),"Estado já atualizado.");
         if(op==="enable"){
-          fail(!exempt,"Contrato fundador ou isento protegido.");
+          fail(!exempt,"Período de teste, contrato fundador ou isento protegido.");
           fail(!profile.accessStatus || profile.accessStatus==="approved","Loja não aprovada.");
           fail(receiver?.pix,"Cadastre primeiro o Pix empresarial da Express.");
         }

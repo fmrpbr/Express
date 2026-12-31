@@ -25,7 +25,7 @@ function evaluate(plan, grants, usage, ceiling, benefits) {
   };
 }
 
-async function review({read, uid, now, root, benefits, defaults, ceiling}) {
+async function review({read, uid, now, root, benefits, defaults, ceiling, effectiveContract}) {
   const [shop, products, coupons, promotions, catalog, contract, exceptions, members, items, campaignEnd] =
     await Promise.all([
       read(`storefronts/${uid}`), read(`catalogs/${uid}/products`), read(`shopCoupons/${uid}`),
@@ -59,7 +59,8 @@ async function review({read, uid, now, root, benefits, defaults, ceiling}) {
     pending: values(members).filter(m=>m.status==="pending" && m.expires > now).length,
     configured:benefits.map(([id])=>id).filter(id=>configured[id])};
   const plans = catalog || defaults;
-  const current = contract?.end && now >= contract.end ? plans.inicial : contract?.plan;
+  const activeContract = effectiveContract ? effectiveContract(contract, shop?.commercialTrial) : contract;
+  const current = activeContract?.end && now >= activeContract.end ? plans.inicial : activeContract?.plan;
   const grants = exceptions || {};
   const assess = plan => evaluate(plan, grants, usage, ceiling, benefits);
   const baseline = assess(current);

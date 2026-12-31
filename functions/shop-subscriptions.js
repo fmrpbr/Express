@@ -83,7 +83,7 @@ function statement(record,period,today) {
   return {period,date,received,expected,balance,grace,until,status,
     attention:expected==null || received>expected || (balance>0 && today>until)};
 }
-function subscriptions({ read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock, ceiling }) {
+function subscriptions({ read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock, ceiling, storeContract, effectiveContract }) {
   function validatePlan(p) {
     fail(p && typeof p === "object", "Plano inválido.");
     const plan = { name: text(p.name, 40, true), features: {} };
@@ -114,7 +114,7 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         uid = key(input?.uid, "Loja");
         fail(!Object.hasOwn(Object.prototype,uid) && await read("storefronts/" + uid), "Loja inválida.");
       }
-      return require("./shop-plan-review").review({read, uid, now, root:ROOT, benefits, defaults, ceiling});
+      return require("./shop-plan-review").review({read, uid, now, root:ROOT, benefits, defaults, ceiling, effectiveContract});
     }
     const today = new Date(now - 3 * 3600000).toISOString().slice(0,10);
     if (action === "mySubscription") {
@@ -126,8 +126,8 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
           statement(await read(ROOT+"/records/"+m+"/"+uid),m,today)));
         return {billing:false,history:history.filter(Boolean)};
       }
-      const [plans, contract] = await Promise.all([read(ROOT + "/plans"), read(ROOT + "/stores/" + uid)]);
-      return { ...shared, plans: plans || defaults, current: project(contract, now) };
+      const [plans, contract] = await Promise.all([read(ROOT + "/plans"), storeContract ? storeContract(uid) : read(ROOT + "/stores/" + uid)]);
+      return { ...shared, plans: plans || defaults, current: contract?.commercialDemo && now >= contract.trialEnd ? {name:"Escolha seu plano", cents:0, phase:"Aguardando escolha"} : project(contract, now) };
     }
     requireAdmin(auth);
     const period = input?.period ?? today.slice(0,7);
