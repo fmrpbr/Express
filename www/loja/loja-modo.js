@@ -578,7 +578,13 @@
       .filter((c) => c.active !== false);
     const activeIds = new Set(categories.map((c) => String(c.id)));
     const products = (Array.isArray(data.products) ? data.products : [])
-      .filter((p) => p.available !== false && (!p.stock?.enabled || p.stock.quantity > 0) && activeIds.has(String(p.categoryId)));
+      .filter((p) => p.available !== false && (!p.stock?.enabled || p.stock.quantity > 0) && activeIds.has(String(p.categoryId)))
+      .map(p=>{
+        if (!p.primaryPhoto && !data.photoLimit) return p;
+        const photos = [...new Set([p.photoUrl,...(p.gallery || [])].filter(Boolean))];
+        const primary = photos.includes(p.primaryPhoto) ? p.primaryPhoto : photos[0];
+        return {...p,photoUrl:primary || "",gallery:photos.filter(url=>url !== primary).slice(0,(data.photoLimit || 5)-1)};
+      });
     const zones = (Array.isArray(data.zones) ? data.zones : [])
       .filter((z) => z && z.zone && Number.isFinite(Number(z.deliveryFeeCents)));
     const wanted = Array.isArray(sf.areas) ? sf.areas : [];

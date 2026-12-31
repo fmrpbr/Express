@@ -1354,3 +1354,58 @@ test("escolha retoma após falha entre arquivamento e contrato e preserva outras
   assert.equal(data.shopSubscriptions.stores[uid].choiceId,resume);
   assert.equal(Object.keys(data.shopSubscriptions.history).length,1);
 });
+
+test("redução preserva fotos, exibe principal e restaura galeria no upgrade",async()=>{
+  const {shop,data}=setup(null,{commercialPlans:true});
+  const {defaults}=require("../shop-subscriptions");
+  const owner=(action,input={})=>shop({uid:"loja1"},{action,input});
+  const storefront=()=>shop(null,{action:"getStorefront",input:{slug:"loja-exemplo"}});
+  const product=data.catalogs.loja1.products.prod1;
+  const urls=[1,2,3].map(i=>"https://example.invalid/"+i+".jpg");
+  product.photoUrl=urls[0];
+  product.gallery=urls.slice(1);
+  data.shopSubscriptions={stores:{loja1:{planId:"inicial",plan:defaults.inicial}}};
+  await owner("saveProduct",{id:"prod1",primaryPhoto:urls[2]});
+  const visible=async()=> (await storefront()).products.find(p=>p.id==="prod1");
+  assert.deepEqual([(await visible()).photoUrl,...(await visible()).gallery],[urls[2]]);
+  assert.deepEqual(data.catalogs.loja1.products.prod1.gallery,urls.slice(1));
+  await assert.rejects(owner("saveProduct",{id:"prod1",gallery:[...urls.slice(1),"https://example.invalid/4.jpg"]}),/fotos supera/);
+  data.shopSubscriptions.grants={loja1:{photos:2}};
+  assert.deepEqual((await visible()).gallery,[urls[0]]);
+  data.shopSubscriptions.stores.loja1={planId:"premium",plan:defaults.premium};
+  assert.deepEqual((await visible()).gallery,[urls[0],urls[1]]);
+});
+
+test("redução suspende acessos excedentes, permite priorizar e mantém pedidos para o titular",async()=>{
+  const {shop,data}=setup(null,{commercialPlans:true});
+  const {defaults}=require("../shop-subscriptions");
+  const owner=(action,input={})=>shop({uid:"loja1"},{action,input});
+  const staff=(id,action,input={})=>shop({uid:id,token:{email:id+"@example.invalid"}},
+    {action,input:{slug:"loja-exemplo",...input}});
+  const members={};
+  for(let i=1;i<=3;i++){
+    const id="u"+i;
+    members[id]={uid:id,id,role:"kitchen",status:"active",expires:NOW+i,email:id+"@example.invalid",name:id};
+  }
+  data.shopTeam={loja1:{members,revision:0}};
+  data.shopSubscriptions={stores:{loja1:{planId:"profissional",plan:defaults.profissional}}};
+  assert.equal((await owner("teamList")).members.find(m=>m.id==="u3").status,"suspended");
+  await assert.rejects(staff("u3","teamDesk"),/suspenso/);
+  await owner("teamPrioritize",{id:"u3",revision:0});
+  assert.equal((await staff("u3","teamDesk")).name,"u3");
+  await assert.rejects(staff("u2","teamDesk"),/suspenso/);
+  data.storefronts.loja1.paymentConfig={cash:{enabled:true}};
+  data.storefronts.loja1.pickup = {enabled:true,minutes:30};
+  data.storefronts.loja1.pickupAddress = "Rua de teste 1";
+  const order=await shop(null,{action:"createOrder",input:orderInput({paymentMethod:"cash",fulfillment:"pickup"})});
+  data.shopSubscriptions.stores.loja1={planId:"inicial",plan:defaults.inicial};
+  await assert.rejects(staff("u3","teamOrder",{orderId:order.id,step:"markPreparing"}),/suspenso/);
+  await assert.rejects(owner("teamInvite",{role:"kitchen",revision:1,name:"QA",email:"qa@example.invalid"}),/vagas/);
+  await owner("markPreparing",{orderId:order.id});
+  await owner("markReady",{orderId:order.id});
+  await owner("markPickedUp",{orderId:order.id});
+  assert.equal(data.shopOrders[order.id].status,"completed");
+  data.shopSubscriptions.stores.loja1={planId:"premium",plan:defaults.premium};
+  assert.equal((await staff("u2","teamDesk")).name,"u2");
+  assert.ok((await owner("teamList")).members.every(m=>m.status==="active"));
+});

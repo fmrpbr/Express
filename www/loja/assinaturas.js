@@ -304,7 +304,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
         function products() {
           const limit = current().limit;
           accept.checked = false;
-          list.innerHTML = `<p>Limite de ${limit} produtos ativos. Os arquivados ficam salvos no cardápio.</p>` +
+          list.innerHTML = `<p>Limite de ${limit} produtos ativos. Os arquivados ficam salvos no cardápio.</p><p>O plano exibe até ${current().photos} foto(s) por produto e permite ${current().staff} acesso(s), incluindo o titular. Fotos que ficarão guardadas: ${current().excessPhotos}. Funcionários com acesso suspenso: ${current().excessStaff}.</p>` +
             (offer.items.length > limit ? '<fieldset><legend>Selecione quais produtos manter ativos</legend><button type="button" class="btn-ghost" data-clear-selection>Limpar seleção</button>'+
               offer.items.map(p=>`<label><input type="checkbox" value="${esc(p.id)}" checked> ${esc(p.name)}</label>`).join("")+'</fieldset>' : "") +
             '<output aria-live="polite"></output>';

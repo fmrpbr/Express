@@ -882,7 +882,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     };
   }
 
-  function catalogView(catalog, onlyAvailable, promotions = []) {
+  function productPhotos(product, onlyAvailable, limit) {
+    const original = {photoUrl:product.photoUrl || "", gallery:product.gallery || []};
+    if (!onlyAvailable) return product.primaryPhoto ? {...original, primaryPhoto:product.primaryPhoto} : original;
+    if (!limit && !product.primaryPhoto) return original;
+    const urls = [...new Set([original.photoUrl, ...original.gallery].filter(Boolean))];
+    const primary = urls.includes(product.primaryPhoto) ? product.primaryPhoto : urls[0];
+    return {photoUrl:primary || "", gallery:urls.filter(url=>url !== primary).slice(0,(limit || 5)-1)};
+  }
+
+  function catalogView(catalog, onlyAvailable, promotions = [], photoLimit) {
     const categories = Object.entries(catalog?.categories || {})
       .map(([id, category]) => ({ id, ...category }))
       .filter(category => !onlyAvailable || category.active !== false)
@@ -899,7 +908,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         ...(!onlyAvailable && catalog.inventory?.items?.[product.id]
           ? {stock:catalog.inventory.items[product.id]} : {}),
         description: product.description || "", priceCents: product.priceCents,
-        gallery:product.gallery || [], photoUrl: product.photoUrl || "", available: product.available !== false,
+        ...productPhotos(product, onlyAvailable, photoLimit), available: product.available !== false,
         featured: product.featured === true,
         order: product.order || 0,
         optionGroups: optionGroupsView(product.optionGroups, onlyAvailable),
@@ -1181,7 +1190,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           "(sugerir último endereço em outra loja). Perguntar antes de " +
           "enviar customerConsent; sem resposta, omitir o campo.",
       },
-      ...catalogView(catalog, true, promotions),
+      ...catalogView(catalog, true, promotions, (await commercialPlan(storeUid))?.photos),
     };
   }
 
@@ -1216,10 +1225,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       storeContract(uid),
       read(`shopSubscriptions/grants/${uid}`),
     ]);
-    if (!record?.plan) return null;
+    return planLimits(record, grants);
+  }
+
+  function planLimits(record, grants) {
+    if (!imageOptions.commercialPlans || !record?.plan) return null;
     const plan = record.end && record.end <= clock()
       ? require("./shop-subscriptions").defaults.inicial : record.plan;
     return {
+      photos: Math.min(5,Math.max(plan.photos || 1, grants?.photos || 0)),
+      staff: Math.max(plan.staff || 1,grants?.staff || 0),
       products: grants?.unlimited || !plan.products ? MAX_PRODUCTS :
         Math.min(MAX_PRODUCTS, Math.max(plan.products, grants?.products || 0)),
       features: new Set([...Object.keys(plan.features || {}).filter(id => plan.features[id]),
@@ -1297,7 +1312,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           discountConfig);
         const open = openNow(st, now);
         const paused = awaitingPlan(st.commercialTrial, memberships?.[uid], now) || st.paused === true || Number(st.pauseUntil) > now;
-        const catalog = catalogView(catalogs?.[uid], true);
+        const limits = planLimits(effectiveContract(memberships?.[uid],st.commercialTrial),grants?.[uid]);
+        const catalog = catalogView(catalogs?.[uid], true, [], limits?.photos);
         const promotions = Promotions
           .effectivePromotions(promotionsNode?.[uid], now)
           .map(promo => Promotions.promotionView(promo, catalogs?.[uid]))
@@ -3302,6 +3318,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const { rates, config } = await ratesFor(
       storefront?.cityId || City.cityForProfile(profile), now);
     return {
+      photoLimit: (await commercialPlan(uid))?.photos || null,
       loyalty: loyalty.publicConfig(storefront),
       highlights: await benefits(uid),
       boostOffer: await boostOffer(),
@@ -3795,12 +3812,19 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     };
     fail(Number.isSafeInteger(product.priceCents), "Preço inválido.", "invalid-argument");
     const [{ limit }, plan] = await Promise.all([benefits(uid), commercialPlan(uid)]);
+    const urls = new Set([product.photoUrl,...product.gallery].filter(Boolean));
+    const primary = input.primaryPhoto ?? existing?.primaryPhoto;
+    if (primary && urls.has(primary)) product.primaryPhoto = primary;
     await transact(`catalogs/${uid}`, current => {
       fail(current && current.planChoiceReceipt === catalog.planChoiceReceipt,
         "O catálogo mudou de plano. Atualize a página.");
       current.products ||= {};
       const products = current.products;
       fail(!existing || products[id], "Produto removido. Atualize o cardápio.");
+      const previous = products[id];
+      const savedCount = new Set([previous?.photoUrl,...(previous?.gallery || [])].filter(Boolean)).size;
+      fail(!plan || urls.size <= Math.max(plan.photos,savedCount),
+        "O número de fotos supera o limite do plano.","resource-exhausted");
       checkCatalogCapacity(products, plan, products[id] ? 0 : 1,
         product.available && (!products[id] || products[id].available === false) ? 1 : 0);
       if (product.featured && !products[id]?.featured)
@@ -4490,8 +4514,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const now = clock();
     try {
       if (kind === "product") {
-        await db.ref(`catalogs/${uid}/products/${productId}`).update(
-          { photoUrl: uploaded.url, photoPath: uploaded.path, updatedAt: now });
+        const plan = await commercialPlan(uid);
+        await transact(`catalogs/${uid}/products/${productId}`, current => {
+          fail(current, "Produto removido. Atualize o cardápio.", "not-found");
+          const extra = new Set(current.gallery || []);
+          const oldCount = new Set([current.photoUrl,...extra].filter(Boolean)).size;
+          fail(!plan || extra.size+1 <= Math.max(oldCount,plan.photos),
+            "O número de fotos supera o limite do plano.","resource-exhausted");
+          previousPath = current.photoPath;
+          return {...current, photoUrl:uploaded.url, photoPath:uploaded.path, updatedAt:now};
+        });
       } else {
         await db.ref(`storefronts/${uid}`).update(kind === "logo"
           ? { logoUrl: uploaded.url, logoPath: uploaded.path, updatedAt: now }
@@ -4752,7 +4784,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   const tables = require("./shop-tables").createTables({read,transact,approvedStore,
     storefrontBySlug,slugFromInput,catalogView,normalizeRequestedItems,priceItemOptions,fail,clock,intIn,sha256,MAX_TOTAL_CENTS});
   const team = require("./shop-team").createTeam({
-    tables,
+    tables, commercialPlan,
     db,read,transact,clock,approvedStore,storefrontBySlug,slugFromInput,
     fail,key,text,intIn,sha256,lazyExpire,
     runOrder: async (storeUid,uid,orderId,step) => {
@@ -4774,6 +4806,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "teamTable":
       case "teamList":
       case "teamInvite":
+      case "teamPrioritize":
       case "teamRole":
       case "teamRevoke":
       case "teamAccept":

@@ -12,6 +12,12 @@ const mail = value => String(value || "").trim().toLowerCase();
 const members = state => Object.values(state?.members || {});
 const memberFor = (state,uid) => members(state).find(m => m.uid === uid && m.status === "active");
 const root = uid => "shopTeam/" + uid;
+function permittedMembers(state, seats) {
+  const active = members(state).filter(m=>m.status === "active").sort((a,b)=>
+    (b.priority || 0) - (a.priority || 0) ||
+    (a.expires || 0) - (b.expires || 0) || a.id.localeCompare(b.id));
+  return new Set(active.slice(0,seats).map(m=>m.id));
+}
 function buttons(m,o) {
   const actions = [];
   const pix = !o.payment || o.payment.method === "pix";
@@ -29,7 +35,7 @@ function buttons(m,o) {
   return actions;
 }
 
-function createTeam({tables,db,read,transact,clock,approvedStore,storefrontBySlug,slugFromInput,
+function createTeam({tables,db,read,transact,clock,approvedStore,storefrontBySlug,slugFromInput,commercialPlan,
   fail,key,text,intIn,sha256,lazyExpire,runOrder}) {
   async function owner(auth,action,input) {
     const {uid} = await approvedStore(auth);
@@ -37,11 +43,15 @@ function createTeam({tables,db,read,transact,clock,approvedStore,storefrontBySlu
     fail(store?.slug,"Cadastre a loja antes de convidar a equipe.");
     const path = root(uid);
     const now = clock();
+    const plan = await commercialPlan?.(uid);
+    const seats = plan ? plan.staff - 1 : Infinity;
+    const limited = Boolean(plan);
     if (action === "teamList") {
       const state = await read(path);
-      return {slug:store.slug,roles,revision:state?.revision || 0,
+      const permitted = permittedMembers(state,seats);
+      return {slug:store.slug,roles,staffSeats:limited ? seats : null,revision:state?.revision || 0,
         members:members(state).map(({id,name,email,role,status,expires}) => ({
-          id,name,email,role,status:status === "pending" && expires <= now ? "expired" : status,expires,
+          id,name,email,role,status:status === "active" && !permitted.has(id) ? "suspended" : status === "pending" && expires <= now ? "expired" : status,expires,
         })), history:Object.values(state?.history || {}).sort((a,b)=>b.revision-a.revision).slice(0,20)};
     }
     const invite = action === "teamInvite";
@@ -52,9 +62,11 @@ function createTeam({tables,db,read,transact,clock,approvedStore,storefrontBySlu
       fail(input.revision === state.revision,"A equipe mudou. Atualize o painel.");
       state.members ||= {};
       const role = input.role;
-      if (action !== "teamRevoke") fail(typeof role === "string" && Object.hasOwn(roles,role),"Função inválida.");
+      if (invite || action === "teamRole") fail(typeof role === "string" && Object.hasOwn(roles,role),"Função inválida.");
       let member;
       if (invite) {
+        const reserved = members(state).filter(m=>m.status === "active" || (m.status === "pending" && m.expires > now));
+        fail(!limited || reserved.length < seats,"Todas as vagas da equipe estão ocupadas.");
         const email = mail(text(input.email,254,true));
         fail(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email !== mail(auth.token?.email),"Informe o e-mail individual do funcionário.");
         fail(!members(state).some(m => m.email === email && (m.status === "active" ||
@@ -67,6 +79,9 @@ function createTeam({tables,db,read,transact,clock,approvedStore,storefrontBySlu
         if (action === "teamRevoke") {
           member.status = "revoked";
           delete member.hash;
+        } else if (action === "teamPrioritize") {
+          fail(limited && seats > 0 && member.status === "active","Vaga indisponível.");
+          member.priority = state.revision+1;
         } else {
           fail(action === "teamRole" && member.status === "active","Vínculo inativo.");
           member.role = role;
@@ -83,11 +98,12 @@ function createTeam({tables,db,read,transact,clock,approvedStore,storefrontBySlu
   return async function team(auth,action,input={}) {
     fail(auth?.uid,"Entre na sua conta.","unauthenticated");
     fail(input && typeof input === "object","Dados inválidos.");
-    if (["teamList","teamInvite","teamRevoke","teamRole"].includes(action)) return owner(auth,action,input);
+    if (["teamList","teamInvite","teamRevoke","teamRole","teamPrioritize"].includes(action)) return owner(auth,action,input);
     const {storeUid,storefront} = await storefrontBySlug(slugFromInput(input));
     await approvedStore({uid:storeUid});
     fail(auth.uid !== storeUid,"Use o painel do proprietário.","permission-denied");
     const path = root(storeUid);
+    const plan = await commercialPlan?.(storeUid);
     if (action === "teamAccept") {
       fail(typeof input.token === "string" && /^[a-f0-9]{64}$/.test(input.token),"Convite inválido.");
       const hash = sha256(input.token);
@@ -95,6 +111,8 @@ function createTeam({tables,db,read,transact,clock,approvedStore,storefrontBySlu
         const member = members(state).find(m => m.status === "pending" && m.hash === hash);
         fail(member && member.expires > clock() && member.email === mail(auth.token?.email) &&
           !memberFor(state,auth.uid),"Convite inválido, expirado ou de outra conta.","permission-denied");
+        fail(!plan || members(state).filter(m=>m.status === "active").length < plan.staff-1,
+          "Todas as vagas da equipe estão ocupadas.","permission-denied");
         member.uid = auth.uid;
         member.status = "active";
         delete member.hash;
@@ -105,8 +123,11 @@ function createTeam({tables,db,read,transact,clock,approvedStore,storefrontBySlu
       fail(result.committed && result.value,"Convite indisponível.");
       return {ok:true};
     }
-    const member = memberFor(await read(path),auth.uid);
+    const state = await read(path);
+    const member = memberFor(state,auth.uid);
     fail(member && member.email === mail(auth.token?.email),"Acesso da equipe indisponível.","permission-denied");
+    fail(!plan || permittedMembers(state,plan.staff-1).has(member.id),
+      "Acesso suspenso pelo limite do plano. Consulte o titular da loja.","permission-denied");
     if (action === "teamTable") return tables.handle(auth,input,{storeUid,role:member.role});
     if (action === "teamOrder") {
       const id = key(input.orderId,"Pedido");

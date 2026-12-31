@@ -1968,6 +1968,7 @@ function demoDashState() {
 /* Estado da loja a partir do myStore do servidor (campos novos podem não
  * vir enquanto o backend não é publicado: tudo tem padrão seguro). */
 function applyMyStore(data) {
+  dash.photoLimit = data?.photoLimit;
   dash.highlights = data?.highlights;
   dash.boost = data?.boost;
   dash.boostOffer = data?.boostOffer;
@@ -3226,6 +3227,7 @@ function syncProductDraftFromDom() {
   draft.priceInput = String(data.get("price") || "");
   draft.description = String(data.get("description") || "");
   draft.gallery = data.getAll("gallery");
+  draft.primaryPhoto = String(data.get("primaryPhoto") || "");
   draft.photoUrl = String(data.get("photoUrl") || "");
   draft.available = data.get("available") === "on";
   draft.featured = data.get("featured") === "on";
@@ -3272,6 +3274,9 @@ function productFormHtml() {
       <label>Descrição<textarea name="description" maxlength="500" placeholder="Ingredientes, tamanho, serve quantas pessoas…">${esc(d.description)}</textarea></label>
       ${window.ShopAssistant?.panel("descriptions") || ""}
       <details><summary>Galeria · até 4 fotos extras</summary>
+        ${productPhotos(d).length > 1 ? `<label>Foto principal na vitrine<select name="primaryPhoto">
+          ${productPhotos(d).map((url,i)=>`<option value="${esc(url)}" ${url===d.primaryPhoto?"selected":""}>Foto ${i+1}</option>`).join("")}
+        </select><small>As fotos que excedem o plano ficam salvas para uso posterior.</small></label>` : ""}
         <p class="fine">Cole links HTTPS de fotos próprias. Remova um link para retirar a foto da galeria.</p>
         ${[0,1,2,3].map(i=>`<label>Foto ${i+2}<input type="url" maxlength="500" name="gallery" value="${esc(d.gallery?.[i] || "")}" placeholder="https://"></label>`).join("")}
       </details>
@@ -5189,7 +5194,7 @@ function openProductDraft(product) {
     id: product.id, categoryId: product.categoryId, name: product.name,
     description: product.description || "",
     priceInput: Modo.centsToInput(product.priceCents),
-    gallery:product.gallery || [], photoUrl: product.photoUrl || "", available: product.available !== false,
+    primaryPhoto:product.primaryPhoto || "", gallery:product.gallery || [], photoUrl: product.photoUrl || "", available: product.available !== false,
     featured: product.featured === true, order: product.order || 0,
     optionGroups: structuredClone(product.optionGroups || []),
   } : {
@@ -5217,6 +5222,7 @@ async function saveProductFromForm(form) {
   const payload = {
     ...(dash.productDraft.id ? { id: dash.productDraft.id } : {}),
     categoryId, name, description: String(data.get("description") || "").trim(),
+    primaryPhoto:String(data.get("primaryPhoto") || ""),
     gallery:data.getAll("gallery").map(v=>v.trim()).filter(Boolean),
     priceCents, photoUrl, available: data.get("available") === "on",
     featured: data.get("featured") === "on",

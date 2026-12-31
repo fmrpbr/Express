@@ -254,7 +254,12 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   await expect(dash.locator('.wf-paid')).toBeVisible();
   await dash.locator('[data-wf=close]').click();
   const extras=Object.fromEntries(Array.from({length:31},(_,i)=>['excedente'+i,{
-    name:'Produto de homologação '+i,available:true,priceCents:200,categoryId:'qa'}]));
+    name:'Produto de homologação '+i,available:true,priceCents:200,categoryId:'cat1'}]));
+  extras.excedente0.photoUrl='https://example.invalid/foto1.jpg';
+  extras.excedente0.gallery=['https://example.invalid/foto2.jpg'];
+  extras.excedente0.primaryPhoto=extras.excedente0.gallery[0];
+  await db.ref('shopTeam/'+uid+'/members/qa').set({id:'qa',name:'Equipe QA',uid:'qa-staff',
+    email:'equipe@example.test',role:'kitchen',status:'active'});
   await db.ref('catalogs/'+uid+'/products').update(extras);
   await db.ref('storefronts/'+uid+'/commercialTrial').set({start:now-31*86400000,trialEnd:now-86400000});
   await dash.locator('#dash-nav [data-action=merchant-links]').click();
@@ -263,6 +268,8 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   await dash.locator('[data-choose-plan]').click();
   const choice=dash.locator('#sub-choice');
   await choice.locator('select').selectOption('inicial');
+  await expect(choice).toContainText('Fotos que ficarão guardadas: 1');
+  await expect(choice).toContainText('Funcionários com acesso suspenso: 1');
   await expect(choice.locator('[data-save-choice]')).toBeDisabled();
   await choice.locator('[data-clear-selection]').click();
   await choice.locator('input[value="excedente0"]').check();
@@ -273,6 +280,14 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   const preserved=(await db.ref('catalogs/'+uid+'/products').get()).val();
   expect(preserved.excedente0.available).toBe(true);
   expect(preserved.excedente1.available).toBe(false);
+  const published=(await post('http://127.0.0.1:5001/'+projectId+'/southamerica-east1/shop',
+    {data:{action:'getStorefront',input:{slug}}})).result.products.find(p=>p.id==='excedente0');
+  expect(published.photoUrl).toBe(extras.excedente0.primaryPhoto);
+  expect(published.gallery).toEqual([]);
+  await dash.locator('#dash-nav [data-action=merchant-links]').click();
+  await dash.fill('#merchant-search','equipe');
+  await menu.locator('[data-section=equipe]').click();
+  await expect(dash.locator('[data-panel=equipe]')).toContainText('Suspenso pelo plano');
   expect(preserved.excedente1.archivedByPlanAt).toBeGreaterThan(0);
   expect((await db.ref('shopSubscriptions/stores/'+uid+'/planId').get()).val()).toBe('inicial');
  }finally{

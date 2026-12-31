@@ -31,7 +31,7 @@ processPushReminders,southamerica-east1,b1d0fed3804593116a6c276b04cd02b29d9ceca0
 publicArrivalPreference,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
 publicDeliveryRoute,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,sem diferença no recorte,
 publicStoreLogo,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
-shop,southamerica-east1,5cdfad84fa0cdf19633eb57c567eb9ef4a43776a,functions,62,dependências alteradas,index.js shop-plan-choice.js shop-plan-review.js shop-subscriptions.js shop-weekly-fees.js shop.js
+shop,southamerica-east1,5cdfad84fa0cdf19633eb57c567eb9ef4a43776a,functions,62,dependências alteradas,index.js shop-plan-choice.js shop-plan-review.js shop-subscriptions.js shop-team.js shop-weekly-fees.js shop.js
 shopImage,southamerica-east1,baa77ac767d0072c17a9788edbdea412dbecde7d,functions,45,dependências alteradas,domain.js index.js payments.js shop-customers.js shop-finance.js shop-highlights.js shop-loyalty.js shop-mercadopago.js shop-pix-security.js shop-plan-choice.js shop-plan-review.js shop-promotions.js shop-reviews.js shop-stock.js shop-subscriptions.js shop-support.js shop-tables.js shop-team.js shop-weekly-fees.js shop.js
 storeTrackingLogo,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
 supportSettings,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js

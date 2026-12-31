@@ -3,8 +3,8 @@ window.ShopTeam = function(panel,{call,esc,toast,active}) {
   const root = document.createElement("div");
   panel.replaceChildren(root);
   const alive = () => active() && root.isConnected;
-  const titles = {active:"Ativo",pending:"Convite pendente",expired:"Expirado",revoked:"Revogado"};
-  const events = {teamInvite:"Convite criado",teamRole:"Função alterada",teamRevoke:"Acesso revogado",teamAccept:"Convite aceito"};
+  const titles = {suspended:"Suspenso pelo plano",active:"Ativo",pending:"Convite pendente",expired:"Expirado",revoked:"Revogado"};
+  const events = {teamPrioritize:"Vaga priorizada",teamInvite:"Convite criado",teamRole:"Função alterada",teamRevoke:"Acesso revogado",teamAccept:"Convite aceito"};
   const portal = slug => new URL("./equipe/?loja="+encodeURIComponent(slug),location.href).href;
   let data, busy = false, link = "";
   function roles(selected) {
@@ -18,12 +18,14 @@ window.ShopTeam = function(panel,{call,esc,toast,active}) {
       ${m.status === "active" ? `<form data-team="teamRole" data-id="${esc(m.id)}">
         <label>Alterar função<select name="role">${roles(m.role)}</select></label>
         <button class="btn-soft">Salvar função</button></form>` : ""}
-      <button type="button" data-revoke="${esc(m.id)}" class="btn-ghost">${m.status==="active"?"Revogar acesso":"Cancelar convite"}</button></article>`;
+      ${m.status === "suspended" && data.staffSeats > 0 ? `<button type="button" class="btn-soft" data-prioritize="${esc(m.id)}">Manter este acesso ativo</button>` : ""}
+      <button type="button" data-revoke="${esc(m.id)}" class="btn-ghost">${["active","suspended"].includes(m.status)?"Revogar acesso":"Cancelar convite"}</button></article>`;
   }
   function render() {
     const members = data.members.filter(m=>m.status !== "revoked");
     root.innerHTML = `<div class="panel-head"><h2>Equipe</h2><button type="button" class="btn-ghost" data-refresh>Atualizar</button></div>
       <p>Convide cada pessoa com seu próprio e-mail. Nunca compartilhe a senha da loja.</p>
+      ${data.staffSeats != null ? `<p>Vagas para funcionários: ${data.staffSeats}. O titular mantém acesso. Vínculos suspensos voltam a funcionar quando houver vaga.</p>` : ""}
       <div class="panel"><h3>Novo convite</h3>
       <form data-team="teamInvite"><label>Nome<input required name="name" maxlength="70" autocomplete="off"></label>
         <label>E-mail individual<input required name="email" type="email" maxlength="254" autocomplete="off"></label>
@@ -52,6 +54,9 @@ window.ShopTeam = function(panel,{call,esc,toast,active}) {
     };
     root.querySelectorAll("[data-revoke]").forEach(b=>b.onclick=()=>{
       if (confirm("Encerrar este vínculo com a loja?")) change("teamRevoke",{id:b.dataset.revoke});
+    });
+    root.querySelectorAll("[data-prioritize]").forEach(b=>b.onclick=()=>{
+      if (confirm("Ativar este funcionário e suspender o acesso de menor prioridade?")) change("teamPrioritize",{id:b.dataset.prioritize});
     });
     if (link) root.querySelector("[data-link]").scrollIntoView({block:"center"});
   }

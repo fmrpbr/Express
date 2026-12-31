@@ -16,8 +16,10 @@ function offer(state,id,items,trialEnd,uid) {
   if (!plan) return null;
   const grant = state?.grants?.[uid];
   const limit = grant?.unlimited || !plan.products ? 500 : Math.max(plan.products,grant?.products || 0);
-  return {id,name:plan.name,cents:plan.cents,limit,
-    version:hash([terms,uid,trialEnd,id,plan,limit,items])};
+  const photos = Math.min(5, Math.max(plan.photos || 1, grant?.photos || 0));
+  const staff = Math.max(plan.staff || 1,grant?.staff || 0);
+  return {id,name:plan.name,cents:plan.cents,limit,photos,staff,
+    version:hash([terms,uid,trialEnd,id,plan,limit,photos,staff,items])};
 }
 
 module.exports = function planChoice({approvedStore,read,transact,clock,fail,enabled}) {
@@ -47,7 +49,14 @@ module.exports = function planChoice({approvedStore,read,transact,clock,fail,ena
     let pending = reservation;
     if (preview) {
       if (pending) return {resume:pending.choiceId};
-      return {items,terms,plans:planIds.map(id=>offer(state,id,items,trialEnd,uid)).filter(Boolean)};
+      const members = await read("shopTeam/"+uid+"/members");
+      const staffCount = Object.values(members || {}).filter(m=>m.status === "active").length;
+      const photoCounts = Object.values(products || {}).map(p=>
+        new Set([p.photoUrl,...(p.gallery || [])].filter(Boolean)).size);
+      const offers = planIds.map(id=>offer(state,id,items,trialEnd,uid)).filter(Boolean);
+      return {items,terms,plans:offers.map(p=>({...p,
+        excessPhotos:photoCounts.reduce((n,count)=>n+Math.max(0,count-p.photos),0),
+        excessStaff:Math.max(0,staffCount+1-p.staff)}))};
     }
 
     if (!pending) {
