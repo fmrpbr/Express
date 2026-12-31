@@ -1285,6 +1285,159 @@ test("aprovação concede 30 dias uma vez, preserva pedidos e isenta a taxa no t
   await assert.rejects(call(null,"createOrder",{...input,requestId:"novo"}),/escolha do plano/);
 });
 
+test("aviso de vencimento segue o relógio do servidor e some após a adesão", async () => {
+  const {shop,data,setNow} = setup(null,{commercialPlans:true});
+  const call = (action,input={}) => shop({uid:"loja1"},{action,input});
+  const end = NOW + 30 * 86400000;
+  data.storefronts.loja1.commercialTrial = {start:NOW,trialEnd:end,
+    plan:require("../shop-subscriptions").defaults.profissional};
+  let current = (await call("mySubscription")).current;
+  assert.equal(current.trial.planName,"Profissional");
+  assert.equal(current.trial.daysRemaining,30);
+  assert.equal(current.trial.warn,false);
+  setNow(end - 7 * 86400000);
+  current = (await call("mySubscription")).current;
+  assert.equal(current.trial.phase,"last7");
+  assert.equal(current.trial.daysRemaining,7);
+  assert.equal(current.trial.warn,true);
+  setNow(end - 60000);
+  current = (await call("mySubscription")).current;
+  assert.equal(current.trial.phase,"lastDay");
+  assert.equal(current.trial.daysRemaining,1);
+  setNow(end);
+  current = (await call("mySubscription")).current;
+  assert.equal(current.phase,"Aguardando escolha");
+  assert.equal(current.trial.phase,"expired");
+  assert.equal(current.trial.awaitingChoice,true);
+  const offer = await call("previewPlanChoice");
+  const plan = offer.plans.find(p=>p.id==="profissional");
+  await call("choosePlan",{planId:"profissional",version:plan.version,
+    activeIds:offer.items.map(p=>p.id),terms:offer.terms,accepted:true});
+  current = (await call("mySubscription")).current;
+  assert.equal(current.trial,null);
+  assert.equal(current.canChange,true);
+});
+
+test("um teste por estabelecimento: recadastro, titular, slug, CNPJ e filiais", async () => {
+  const {shop,data,setNow} = setup(null,{commercialPlans:true});
+  const admin = {uid:"admin1",token:{admin:true}};
+  const call = (auth,action,input={}) => shop(auth,{action,input});
+  const approve = uid => call(admin,"approveStore",{storeUid:uid,approvalStatus:"approved"});
+  const addStore = (uid,slug,profile={}) => {
+    data.profiles.stores[uid] = {name:"Loja "+uid,accessStatus:"approved",city:"Aracruz",...profile};
+    data.storefronts[uid] = {slug,name:"Loja "+uid,hours:allWeek,paused:false,
+      areas:[Tariffs.SEDE],cityId:"aracruz",approvalStatus:"pending",
+      whatsapp:"27999990000",pickupAddress:"Rua Igual, 1",createdAt:NOW,updatedAt:NOW};
+    data.shopSlugs[slug] = uid;
+  };
+  data.storefronts.loja1.approvalStatus = "pending";
+  await approve("loja1");
+  const originalEnd = NOW + 30 * 86400000;
+  assert.equal(data.storefronts.loja1.commercialTrial.trialEnd,originalEnd);
+  // Nova conta/titular com o mesmo endereço, dez dias depois: mesmo prazo.
+  setNow(NOW + 10 * 86400000);
+  addStore("lojaNova","loja-exemplo");
+  await approve("lojaNova");
+  assert.equal(data.storefronts.lojaNova.commercialTrial.start,NOW);
+  assert.equal(data.storefronts.lojaNova.commercialTrial.trialEnd,originalEnd);
+  // Estabelecimento distinto (mesmo nome/telefone/endereço): teste próprio.
+  addStore("lojaDistinta","loja-distinta");
+  data.storefronts.lojaDistinta.name = data.storefronts.loja1.name;
+  await approve("lojaDistinta");
+  assert.equal(data.storefronts.lojaDistinta.commercialTrial.trialEnd,
+    NOW + 40 * 86400000);
+  // Mesmo CNPJ, slug novo: restaura. Filial (CNPJ 0002): período próprio.
+  addStore("matriz","matriz",{legal:{document:"11.222.333/0001-81"}});
+  await approve("matriz");
+  const matrizEnd = data.storefronts.matriz.commercialTrial.trialEnd;
+  addStore("matrizNova","matriz-nova",{legal:{document:"11222333000181"}});
+  await approve("matrizNova");
+  assert.equal(data.storefronts.matrizNova.commercialTrial.trialEnd,matrizEnd);
+  addStore("filial","filial",{legal:{document:"11.222.333/0002-62"}});
+  setNow(NOW + 20 * 86400000);
+  await approve("filial");
+  assert.equal(data.storefronts.filial.commercialTrial.trialEnd,NOW + 50 * 86400000);
+  // CPF do titular não funde lojas distintas do mesmo dono.
+  addStore("donoA","dono-a",{legal:{document:"529.982.247-25"}});
+  addStore("donoB","dono-b",{legal:{document:"529.982.247-25"}});
+  await approve("donoA");
+  setNow(NOW + 25 * 86400000);
+  await approve("donoB");
+  assert.equal(data.storefronts.donoB.commercialTrial.trialEnd,NOW + 55 * 86400000);
+  // Registro de elegibilidade sem dado pessoal.
+  const registry = JSON.stringify(data.shopSubscriptions.trialEligibility);
+  assert.ok(!registry.includes("11222333") && !registry.includes("529982247"));
+});
+
+test("troca de slug registra alias e recadastro com endereço novo não renova", async () => {
+  const {shop,data,setNow} = setup(null,{commercialPlans:true});
+  const admin = {uid:"admin1",token:{admin:true}};
+  const call = (auth,action,input={}) => shop(auth,{action,input});
+  data.storefronts.loja1.approvalStatus = "pending";
+  await call(admin,"approveStore",{storeUid:"loja1",approvalStatus:"approved"});
+  const end = data.storefronts.loja1.commercialTrial.trialEnd;
+  setNow(NOW + 5 * 86400000);
+  await call({uid:"loja1"},"saveStore",{slug:"loja-renomeada"});
+  data.profiles.stores.outra = {name:"Outra",accessStatus:"approved",city:"Aracruz"};
+  data.storefronts.outra = {...data.storefronts.loja1,approvalStatus:"pending",
+    reviewedAt:null,commercialTrial:null,slug:"loja-renomeada"};
+  await call(admin,"approveStore",{storeUid:"outra",approvalStatus:"approved"});
+  assert.equal(data.storefronts.outra.commercialTrial.trialEnd,end);
+});
+
+test("aprovações simultâneas concedem um único período", async () => {
+  const {shop,data} = setup(null,{commercialPlans:true});
+  const admin = {uid:"admin1",token:{admin:true}};
+  const call = uid => shop(admin,{action:"approveStore",
+    input:{storeUid:uid,approvalStatus:"approved"}});
+  for (const uid of ["simA","simB"]) {
+    data.profiles.stores[uid] = {name:uid,accessStatus:"approved",city:"Aracruz",
+      legal:{document:"11.222.333/0001-81"}};
+    data.storefronts[uid] = {slug:uid.toLowerCase(),name:uid,hours:allWeek,
+      areas:[Tariffs.SEDE],cityId:"aracruz",approvalStatus:"pending",
+      createdAt:NOW,updatedAt:NOW};
+  }
+  await Promise.all([call("simA"),call("simB")]);
+  assert.equal(data.storefronts.simA.commercialTrial.trialEnd,NOW + 30 * 86400000);
+  assert.equal(data.storefronts.simB.commercialTrial.trialEnd,NOW + 30 * 86400000);
+  const records = Object.values(data.shopSubscriptions.trialEligibility);
+  assert.equal(new Set(records.map(r=>r.trialEnd)).size,1);
+});
+
+test("legado sem identificação preserva a situação e sinaliza revisão", async () => {
+  const {shop,data} = setup(null,{commercialPlans:true});
+  const admin = {uid:"admin1",token:{admin:true}};
+  data.storefronts.loja1.approvalStatus = "pending";
+  data.storefronts.loja1.reviewedAt = NOW - 86400000;
+  await shop(admin,{action:"approveStore",
+    input:{storeUid:"loja1",approvalStatus:"approved"}});
+  assert.equal(data.storefronts.loja1.commercialTrial,undefined);
+  assert.equal(data.storefronts.loja1.commercialTrialReview,"legado-sem-identificacao");
+  const queue = await shop(admin,{action:"listStoreApprovals",
+    input:{approvalStatuses:["approved"]}});
+  assert.equal(queue.stores.find(s=>s.storeUid==="loja1").commercialTrialReview,
+    "legado-sem-identificacao");
+});
+
+test("pedido aberto antes do vencimento conclui depois dele", async () => {
+  const {shop,data,setNow} = setup(null,{commercialPlans:true});
+  const owner = (action,input={}) => shop({uid:"loja1"},{action,input});
+  const end = NOW + 86400000;
+  data.storefronts.loja1.commercialTrial = {start:NOW-29*86400000,trialEnd:end,
+    plan:require("../shop-subscriptions").defaults.profissional};
+  data.storefronts.loja1.paymentConfig = {cash:{enabled:true}};
+  data.storefronts.loja1.pickup = {enabled:true,minutes:30};
+  data.storefronts.loja1.pickupAddress = "Rua de teste 1";
+  const order = await shop(null,{action:"createOrder",
+    input:orderInput({paymentMethod:"cash",fulfillment:"pickup"})});
+  setNow(end + 1000);
+  await owner("markPreparing",{orderId:order.id});
+  await owner("markReady",{orderId:order.id});
+  await owner("markPickedUp",{orderId:order.id});
+  assert.equal(data.shopOrders[order.id].status,"completed");
+  assert.equal((await owner("mySubscription")).current.trial.phase,"expired");
+});
+
 for (const planId of ["inicial","profissional","premium"]) {
   test("escolha após teste preserva catálogo, exige aceite e reabre a loja · "+planId, async () => {
     const {shop,data} = setup(null,{commercialPlans:true});

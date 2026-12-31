@@ -18,10 +18,24 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
   const save = title => `<label>Motivo do registro<input name="reason" required maxlength="160" placeholder="Sem dados pessoais"></label>
     <button type="submit" class="btn-primary">${title}</button><p role="alert"></p>`;
   let data, uid = "", period, busy = false;
+  const dateTime = ms => new Date(ms).toLocaleString("pt-BR",
+    {timeZone:"America/Sao_Paulo", day:"2-digit", month:"2-digit", year:"numeric",
+     hour:"2-digit", minute:"2-digit"});
+  const trialLine = c => {
+    const t = c.trial;
+    if (!t) return "";
+    if (t.phase === "expired") return `<span><strong>Teste encerrado em ${dateTime(t.trialEnd)}.</strong>
+      Novos pedidos ficam pausados até a escolha do plano; pedidos em andamento continuam acessíveis.</span>`;
+    const left = t.phase === "lastDay" ? "Último dia do teste"
+      : t.daysRemaining === 1 ? "Falta 1 dia" : "Faltam " + t.daysRemaining + " dias";
+    return `<span>Plano em teste: <strong>${esc(t.planName)}</strong> · termina em
+      ${dateTime(t.trialEnd)} · <strong>${left}</strong></span>`;
+  };
   const summary = c => `<div class="sub-current"><b>${c.founder ? "★ Fundador · " : ""}${esc(c.name)}</b>
     <span>${esc(c.phase)} · ${brl(c.cents)}/mês em simulação</span>
     ${c.discount ? "<span>Desconto de " + c.discount + "%</span>" : ""}
-    ${c.trialEnd ? "<span>Fim do teste em " + date(c.trialEnd) + "</span>" : ""}
+    ${trialLine(c)}
+    ${!c.trial && c.trialEnd ? "<span>Fim do teste em " + date(c.trialEnd) + "</span>" : ""}
     ${c.promoCents != null ? "<span>Oferta de " + brl(c.promoCents) + "/mês até " + date(c.promoEnd) + "</span>" : ""}
     ${c.regularCents !== undefined && c.regularCents !== c.cents ? "<span>Preço mensal após a oferta · " + brl(c.regularCents) + "</span>" : ""}
     ${c.end ? "<span>Fim do período em " + date(c.end) + "</span>" : ""}</div>`;
@@ -183,6 +197,8 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
     if (!s) { slot.replaceChildren(); return; }
     const r = s.record;
     slot.innerHTML = `${summary(s.current)}
+      ${s.trialReview ? `<p role="alert">Teste gratuito a revisar: ${esc(s.trialReview)}.
+        Confira a identidade do estabelecimento antes de conceder período.</p>` : ""}
       <details><summary>Definir nova condição</summary>
       <form data-task="adminAssignSubscription">
         <p>Substitui a condição anterior a partir de hoje. Para retirar a simulação, selecione Sem adesão.</p>

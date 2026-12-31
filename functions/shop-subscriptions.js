@@ -50,7 +50,9 @@ function annualEnd(start) {
 }
 function project(contract, now) {
   if (!contract) return { name: "Acesso integral", cents: 0, phase: "Sem adesão" };
-  const { plan, trialEnd, founder, discount, exempt, end } = contract;
+  const { trialEnd, founder, exempt, end } = contract;
+  const discount = contract.discount || 0;
+  const plan = contract.plan || defaults.profissional;
   const promoEnd = founder ? annualEnd(trialEnd) : null;
   if (end && now >= end) return { name: "Inicial", cents: 0, phase: "Período encerrado" };
   const trial = now < trialEnd;
@@ -128,8 +130,12 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
       }
       const [plans, contract] = await Promise.all([read(ROOT + "/plans"), storeContract ? storeContract(uid) : read(ROOT + "/stores/" + uid)]);
       const awaiting = contract?.commercialDemo && now >= contract.trialEnd;
-      return { ...shared, plans: plans || defaults, current: awaiting ? {name:"Escolha seu plano", cents:0, phase:"Aguardando escolha"} :
-        {...project(contract, now), planId:contract?.planId || null,
+      // Aviso de teste só sem contrato: após a adesão ele some. O servidor
+      // calcula término, dias restantes e fase (7 dias/último dia/vencido).
+      const trial = contract?.commercialDemo
+        ? require("./shop-trial").trialNotice(contract, now) : null;
+      return { ...shared, plans: plans || defaults, current: awaiting ? {name:"Escolha seu plano", cents:0, phase:"Aguardando escolha", trial} :
+        {...project(contract, now), planId:contract?.planId || null, trial,
           canChange:Boolean(contract && !contract.commercialDemo && contract.plan &&
             (!contract.end || now < contract.end))} };
     }
@@ -141,6 +147,7 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
       const stores = Object.entries(shops || {}).map(([uid, s]) => ({
         statement:statement(state?.records?.[period]?.[uid],period,today),
         record: state?.records?.[period]?.[uid] || null, uid, slug: s.slug || uid, name: s.name || s.slug || uid, current: project(state?.stores?.[uid], now),
+        trialReview: s.commercialTrialReview || null,
         planId: state?.stores?.[uid]?.planId || "", usedFounder: !!state?.founders?.[uid],
       })).sort((a,b) => a.name.localeCompare(b.name, "pt-BR"));
       return { ...shared, stores, period, today,
