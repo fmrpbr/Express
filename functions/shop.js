@@ -3682,6 +3682,12 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       if (claimed) next.commercialTrialReview = claimed.review;
       return next;
     });
+    if (claimed?.review) {
+      await require("./shop-trial-review").createTrialReview({
+        read, transact, requireAdmin, key, text, fail, clock,
+        defaults: require("./shop-subscriptions").defaults,
+      }).ensureReview(storeUid, claimed, now);
+    }
     fail(value, "Loja própria não encontrada.", "not-found");
     return { storeUid, approvalStatus: value.approvalStatus };
   }
@@ -4838,7 +4844,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "adminSubscriptions":
       case "adminSubscriptionRecord":
       case "adminSavePlan":
-      case "adminAssignSubscription": return subscription(auth, action, input);
+      case "adminAssignSubscription":
+      case "adminTrialCandidates":
+      case "adminTrialReviewDecision": return subscription(auth, action, input);
       case "getStorefront": return getStorefront(input);
       case "museStore": return getStorefront(input);
       case "quoteCart": return quoteCart(input);

@@ -140,6 +140,12 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
             (!contract.end || now < contract.end))} };
     }
     requireAdmin(auth);
+    if (action === "adminTrialCandidates" || action === "adminTrialReviewDecision") {
+      const review = require("./shop-trial-review").createTrialReview(
+        {read, transact, requireAdmin, key, text, fail, clock, defaults});
+      return action === "adminTrialCandidates"
+        ? review.candidates(auth, input) : review.decide(auth, input);
+    }
     const period = input?.period ?? today.slice(0,7);
     fail(typeof period === "string" && /^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(period), "Mês inválido.");
     if (action === "adminSubscriptions") {
@@ -148,9 +154,17 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         statement:statement(state?.records?.[period]?.[uid],period,today),
         record: state?.records?.[period]?.[uid] || null, uid, slug: s.slug || uid, name: s.name || s.slug || uid, current: project(state?.stores?.[uid], now),
         trialReview: s.commercialTrialReview || null,
+        trial: s.commercialTrial?.trialEnd ? {start:s.commercialTrial.start || null,
+          trialEnd:s.commercialTrial.trialEnd} : null,
+        address: s.pickupAddress || "", approvalStatus: s.approvalStatus || "pending",
+        trialReviewVersion: state?.trialReviews?.[uid]?.version || 0,
+        trialReviewStatus: state?.trialReviews?.[uid]?.status || null,
         planId: state?.stores?.[uid]?.planId || "", usedFounder: !!state?.founders?.[uid],
       })).sort((a,b) => a.name.localeCompare(b.name, "pt-BR"));
-      return { ...shared, stores, period, today,
+      const trialReviews = await require("./shop-trial-review")
+        .createTrialReview({read, transact, requireAdmin, key, text, fail, clock, defaults})
+        .pendencies(state, shops);
+      return { ...shared, stores, period, today, trialReviews,
         received: stores.reduce((v,s) => v + (s.record?.received || 0), 0),
         tokens: stores.reduce((v,s) => v + (s.record?.tokens || 0), 0),
         plans: state?.plans || defaults, revision: state?.revision || 0,
@@ -160,7 +174,7 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         founders: Object.keys(state?.founders || {}).length,
         monthlyCents: stores.reduce((v,s) => v + s.current.cents, 0),
         changes: Object.values(state?.history || {}).sort((a,b) => a.at - b.at).slice(-20).reverse()
-          .map(({ at, label, reason }) => ({ at, label, reason })) };
+          .map(({ at, label, reason, by, trialReview }) => ({ at, label, reason, by: by || null, trialReview: trialReview || null })) };
     }
     fail(input && typeof input === "object", "Dados inválidos.");
     const reason = text(input.reason, 160, true);

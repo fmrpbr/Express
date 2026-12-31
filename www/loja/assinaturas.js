@@ -191,14 +191,136 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
     };
   }
   const review = '<details id="plan-review"><summary>Comparar limites e recursos</summary><div></div></details>';
+
+  const trialDates = t => t?.trialEnd
+    ? dateTime(t.start || t.trialEnd - 30 * 86400000) + " até " + dateTime(t.trialEnd) +
+      (Date.now() >= t.trialEnd ? " (vencido)" : " (vigente)")
+    : "sem período de teste registrado";
+  const storeLine = s => `<b>${esc(s.name)}</b> · /${esc(s.slug || "")}` +
+    (s.address ? " · " + esc(s.address) : "") + (s.city ? " · " + esc(s.city) : "") +
+    `<br>Teste: ${trialDates(s.trial)}` +
+    (s.contract ? `<br>Contrato atual: ${esc(s.contract.planName || s.contract.planId || "")}` +
+      (s.contract.founder ? " · Fundador" : "") + (s.contract.exempt ? " · Isenção" : "") : "");
+  function trialReviewBox(s) {
+    const pending = (data.trialReviews || []).find(r => r.uid === s.uid);
+    return `<section class="panel" id="trial-review">
+      <h3>Teste de 30 dias ${pending ? "a revisar" : "· conferência manual"}</h3>
+      ${pending ? `<p role="alert">${esc(pending.reasonLabel)}.` +
+        (pending.status === "postponed" ? " Revisão adiada" +
+          (pending.postponedAt ? " em " + dateTime(pending.postponedAt) : "") +
+          (pending.postponeReason ? ": " + esc(pending.postponeReason) : "") + "." : "") +
+        ` O direito fica pendente até a decisão; nenhum período novo é concedido antes.</p>` : ""}
+      <p>Cadastro atual<br>${storeLine({name:s.name, slug:s.slug, address:s.address,
+        trial:s.trial, contract:null})}</p>
+      <p>Nome e endereço servem só para localizar o cadastro anterior. CNPJ válido,
+        sozinho, não prova que é o mesmo estabelecimento. Vincular aplica só o
+        período anterior: não transfere propriedade, clientes, pedidos, catálogo,
+        saldo nem permissões, e não dá acesso à outra loja. Contrato vigente,
+        Fundador, isenções, pedidos e Entregas são preservados.</p>
+      <label>Buscar cadastro anterior por nome, endereço ou slug
+        <input id="trial-search" maxlength="80" placeholder="Ex.: nome parecido ou rua"></label>
+      <button type="button" class="btn-ghost" data-trial-search>Buscar</button>
+      <div id="trial-candidates" role="status">
+        ${pending?.previous?.length ? "<p>Localizado pelo sistema:</p>" +
+          pending.previous.map(c => `<label><input type="radio" name="trial-previous"
+            value="${esc(c.uid)}" data-trial-end="${c.trial?.trialEnd || ""}">
+            ${storeLine(c)}</label>`).join("") : ""}
+      </div>
+      <fieldset><legend>Decisão</legend>
+        <label><input type="radio" name="trial-decision" value="link"> É o mesmo estabelecimento — usar o período anterior</label>
+        <label><input type="radio" name="trial-decision" value="distinct"> É outro estabelecimento — manter/conceder o teste próprio</label>
+        ${pending ? `<label><input type="radio" name="trial-decision" value="postpone"> Revisar depois — manter pendente</label>` : ""}
+      </fieldset>
+      <label>Motivo da decisão (obrigatório)<input id="trial-reason" required maxlength="160"
+        placeholder="Sem dados pessoais"></label>
+      <button type="button" class="btn-primary" data-trial-confirm>Conferir antes de confirmar</button>
+      <div id="trial-confirmation" role="status"></div>
+    </section>`;
+  }
+  function bindTrialReview(s) {
+    const box = root.querySelector("#trial-review");
+    if (!box) return;
+    const pending = (data.trialReviews || []).find(r => r.uid === s.uid);
+    const version = pending ? pending.version : (s.trialReviewVersion || 0);
+    let candidates = pending?.previous || [];
+    let decisionId = null;
+    box.querySelector("[data-trial-search]").onclick = async () => {
+      const out = box.querySelector("#trial-candidates");
+      const query = box.querySelector("#trial-search").value.trim();
+      out.textContent = "Buscando…";
+      try {
+        const result = await call("adminTrialCandidates", {uid:s.uid, query});
+        if (!alive() || !box.isConnected) return;
+        candidates = result.candidates;
+        out.innerHTML = candidates.length ? candidates.map(c =>
+          `<label><input type="radio" name="trial-previous" value="${esc(c.uid)}"
+            data-trial-end="${c.trial?.trialEnd || ""}">${storeLine(c)}</label>`).join("")
+          : "<p>Nenhum cadastro encontrado com essa busca.</p>";
+      } catch (e) { out.textContent = e.message || "Busca indisponível."; }
+    };
+    box.querySelector("[data-trial-confirm]").onclick = () => {
+      const decision = box.querySelector("[name=trial-decision]:checked")?.value;
+      const reason = box.querySelector("#trial-reason").value.trim();
+      const chosen = box.querySelector("[name=trial-previous]:checked");
+      const previous = candidates.find(c => c.uid === chosen?.value);
+      const out = box.querySelector("#trial-confirmation");
+      if (!decision) { out.textContent = "Escolha a decisão."; return; }
+      if (!reason) { out.textContent = "Informe o motivo da decisão."; return; }
+      if (decision === "link" && !previous?.trial?.trialEnd) {
+        out.textContent = "Selecione o cadastro anterior com período registrado."; return;
+      }
+      decisionId = decisionId || (crypto.randomUUID ? crypto.randomUUID()
+        : "decisao-" + Date.now() + "-" + Math.random().toString(36).slice(2));
+      const effect = decision === "link"
+        ? "O teste deste cadastro passa a ser " + trialDates(previous.trial) +
+          ", sem novo período. Se já venceu, novos pedidos do Delivery ficam pausados até a escolha do plano; pedidos em andamento e Entregas continuam."
+        : decision === "distinct"
+        ? (s.trial?.trialEnd ? "O período próprio atual é mantido: " + trialDates(s.trial) + "."
+          : "Serão concedidos 30 dias a partir da confirmação.")
+        : "Nada muda agora: o direito continua pendente e o caso volta à lista de revisão.";
+      out.innerHTML = `<div class="panel"><h4>Confirmar decisão</h4>
+        <p>Cadastro atual<br>${storeLine({name:s.name, slug:s.slug, address:s.address, trial:s.trial, contract:null})}</p>
+        ${previous && decision === "link" ? `<p>Cadastro anterior<br>${storeLine(previous)}</p>` : ""}
+        <p><strong>Efeito:</strong> ${esc(effect)}</p>
+        <p>Motivo: ${esc(reason)}</p>
+        <button type="button" class="btn-primary" data-trial-save>Confirmar</button>
+        <button type="button" class="btn-ghost" data-trial-cancel>Cancelar</button>
+        <p role="alert"></p></div>`;
+      out.querySelector("[data-trial-cancel]").onclick = () => out.replaceChildren();
+      out.querySelector("[data-trial-save]").onclick = async e => {
+        const button = e.currentTarget;
+        if (button.disabled) return;
+        button.disabled = true;
+        try {
+          await call("adminTrialReviewDecision", {uid:s.uid, decision, reason,
+            decisionId, expectedVersion:version,
+            previousUid: decision === "link" ? previous.uid : undefined,
+            expectedTrialEnd: decision === "link" ? previous.trial.trialEnd : undefined});
+          if (alive()) { toast("Decisão registrada."); await load(); }
+        } catch (err) {
+          out.querySelector("[role=alert]").textContent =
+            err.message || "Não foi possível registrar. Atualize o painel.";
+          button.disabled = false;
+        }
+      };
+    };
+  }
+  function trialPendencies() {
+    const rows = data.trialReviews || [];
+    if (!rows.length) return "";
+    return `<div class="panel"><h3>Testes de 30 dias a revisar (${rows.length})</h3>
+      ${rows.map(r => `<button type="button" class="sub-due" data-shop="${esc(r.uid)}">
+        <b>${esc(r.store.name)}</b><span>${esc(r.reasonLabel)}` +
+        (r.status === "postponed" ? " · revisão adiada" : "") +
+        ` · teste atual: ${trialDates(r.store.trial)}</span></button>`).join("")}</div>`;
+  }
   function editStore() {
     const s = data.stores.find(x => x.uid === uid);
     const slot = root.querySelector("#sub-store");
     if (!s) { slot.replaceChildren(); return; }
     const r = s.record;
     slot.innerHTML = `${summary(s.current)}
-      ${s.trialReview ? `<p role="alert">Teste gratuito a revisar: ${esc(s.trialReview)}.
-        Confira a identidade do estabelecimento antes de conceder período.</p>` : ""}
+      ${trialReviewBox(s)}
       <details><summary>Definir nova condição</summary>
       <form data-task="adminAssignSubscription">
         <p>Substitui a condição anterior a partir de hoje. Para retirar a simulação, selecione Sem adesão.</p>
@@ -234,6 +356,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
     plan.onchange = toggle;
     if (founder) founder.onchange = toggle;
     toggle();
+    bindTrialReview(s);
     slot.insertAdjacentHTML("beforeend",review);
     bindReview();
   }
@@ -371,6 +494,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
         <div class="panel">Fundadores<strong>${data.founders} · limite ${founderLimit()}</strong>
           <small>${availableFounders() ? "Vagas restantes · " + availableFounders() : "Vagas esgotadas"}</small></div>
       </div>
+      ${trialPendencies()}
       <div class="panel"><h3>Gestão por loja</h3>
         <label>Mês de conferência<input type="month" id="sub-period" value="${esc(data.period)}"></label>
         <p>Registros manuais · ${brl(data.received)} recebidos · ${data.tokens} tokens de IA</p>
@@ -384,7 +508,10 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
         <label>Catálogo<select id="sub-plan">${option("","Novo plano")}${planOptions()}</select></label>
         <div id="sub-editor"></div></details>
       <details class="panel"><summary>Últimas alterações</summary>
-        ${data.changes.map(e => `<p>${date(e.at)} · <b>${esc(e.label)}</b><br>${esc(e.reason)}</p>`).join("") || "<p>Nenhuma alteração.</p>"}</details>`
+        ${data.changes.map(e => `<p>${dateTime(e.at)} · <b>${esc(e.label)}</b><br>${esc(e.reason)}` +
+          (e.by ? "<br>Registrado por " + esc(e.by) : "") +
+          (e.trialReview?.trialEnd ? "<br>Prazo do teste: " + trialDates({start:e.trialReview.trialStart, trialEnd:e.trialReview.trialEnd}) : "") +
+          "</p>").join("") || "<p>Nenhuma alteração.</p>"}</details>`
         : summary(data.current) + (data.current.phase === "Aguardando escolha" ? '<button type="button" class="btn-primary" data-choose-plan>Escolher meu plano</button><section id="sub-choice"></section>' :
           data.current.canChange ? '<button type="button" class="btn-primary" data-choose-plan>Alterar plano</button><section id="sub-choice"></section>' : "") + '<details id="sub-history"><summary>Histórico financeiro · 12 meses</summary><p>Simulação e registros manuais. Sem débito automático.</p><div role="status"></div></details>' + review}
       <h3>Planos previstos</h3><p>Hoje cada loja pode cadastrar até ${data.ceiling} produtos com até cinco fotos por item. Os limites dos planos são simulados.</p>

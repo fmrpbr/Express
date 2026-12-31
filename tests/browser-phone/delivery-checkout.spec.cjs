@@ -460,3 +460,82 @@ test('Vitrine: histórico recente, classificação por nota e rodapé compacto',
   await expect(page.locator('#merchant-invite')).toBeHidden();
  }finally{await context.close();}
 });
+
+test('Admin: revisão do teste vincula ao prazo anterior com confirmação',async({browser})=>{
+ test.setTimeout(60000);
+ const app=admin.initializeApp({projectId,databaseURL:'https://'+projectId+'-default-rtdb.firebaseio.com'},'trial-review');
+ const db=app.database();
+ const stamp=Date.now();
+ const prevUid='trial-prev-'+stamp, uid='trial-new-'+stamp;
+ const start=stamp-25*86400000, trialEnd=stamp+5*86400000;
+ const ctx=await isolatedContext(browser);
+ try{
+  const email='admin-trial-'+stamp+'@example.test';
+  const manager=await app.auth().createUser({email,password});
+  await app.auth().setCustomUserClaims(manager.uid,{admin:true});
+  const store=(slug,name,extra={})=>({slug,name,cityId:'aracruz',city:'Aracruz',
+   approvalStatus:'approved',paused:false,hours:{},areas:[SEDE],
+   pickupAddress:'Rua de Teste, 10',createdAt:start,updatedAt:stamp,...extra});
+  await db.ref().update({
+   ['profiles/stores/'+prevUid]:{name:'Loja Anterior QA',accessStatus:'approved',city:'Aracruz'},
+   ['profiles/stores/'+uid]:{name:'Loja Anterior QA',accessStatus:'approved',city:'Aracruz'},
+   ['storefronts/'+prevUid]:store('anterior-'+stamp,'Loja Anterior QA',
+     {commercialTrial:{start,trialEnd}}),
+   ['storefronts/'+uid]:store('recadastro-'+stamp,'Loja Anterior QA',
+     {commercialTrialReview:'cnpj-ja-utilizado'}),
+   ['shopSlugs/anterior-'+stamp]:prevUid,
+   ['shopSlugs/recadastro-'+stamp]:uid,
+   ['shopSubscriptions/trialReviews/'+uid]:{status:'pending',
+     reasonCode:'cnpj-ja-utilizado',version:1,createdAt:stamp,updatedAt:stamp,
+     previousUids:[prevUid]},
+  });
+  const page=await ctx.newPage();
+  await page.goto(base+'admin/#planos');
+  await page.fill('#email',email);
+  await page.fill('#password',password);
+  await page.click('#login-form button[type=submit]');
+  const frame=page.frameLocator('#embed');
+  await expect(frame.locator('text=Testes de 30 dias a revisar')).toBeVisible({timeout:20000});
+  await frame.locator('[data-shop="'+uid+'"]').click();
+  const box=frame.locator('#trial-review');
+  await expect(box).toContainText('CNPJ já usado em outro cadastro');
+  await expect(box).toContainText('não transfere propriedade');
+  await box.locator('[name=trial-previous][value="'+prevUid+'"]').check();
+  await box.locator('[name=trial-decision][value=link]').check();
+  await box.locator('#trial-reason').fill('Mesmo estabelecimento conferido no emulador');
+  await box.locator('[data-trial-confirm]').click();
+  const confirmation=box.locator('#trial-confirmation');
+  await expect(confirmation).toContainText('Confirmar decisão');
+  await expect(confirmation).toContainText('Cadastro anterior');
+  await expect(confirmation).toContainText('(vigente)');
+  await expect(confirmation).toContainText('sem novo período');
+  await page.setViewportSize({width:390,height:900});
+  await page.screenshot({path:test.info().outputPath('revisao-teste-confirmacao-celular.png'),fullPage:true});
+  await page.setViewportSize({width:1366,height:900});
+  await page.screenshot({path:test.info().outputPath('revisao-teste-confirmacao-notebook.png'),fullPage:true});
+  await confirmation.locator('[data-trial-save]').click();
+  await expect(frame.locator('#trial-review')).toContainText('conferência manual',{timeout:20000});
+  const saved=(await db.ref('storefronts/'+uid+'/commercialTrial').get()).val();
+  expect(saved.start).toBe(start);
+  expect(saved.trialEnd).toBe(trialEnd);
+  const review=(await db.ref('shopSubscriptions/trialReviews/'+uid).get()).val();
+  expect(review).toMatchObject({status:'linked',previousUid:prevUid,
+    decidedBy:manager.uid,trialStart:start,trialEnd});
+  console.log('trial-review-evidence',JSON.stringify({start,trialEnd,
+    startBr:new Date(start).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}),
+    trialEndBr:new Date(trialEnd).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}));
+ }finally{
+  await ctx.close();
+  const history=(await db.ref('shopSubscriptions/history').get()).val()||{};
+  const eligibility=(await db.ref('shopSubscriptions/trialEligibility').get()).val()||{};
+  const cleanup={['profiles/stores/'+prevUid]:null,['profiles/stores/'+uid]:null,
+   ['storefronts/'+prevUid]:null,['storefronts/'+uid]:null,
+   ['shopSlugs/anterior-'+stamp]:null,['shopSlugs/recadastro-'+stamp]:null,
+   ['shopSubscriptions/trialReviews/'+uid]:null};
+  for(const [id,h] of Object.entries(history)) if(h.uid===uid) cleanup['shopSubscriptions/history/'+id]=null;
+  for(const [id,r] of Object.entries(eligibility))
+   if(r?.storeUids?.[uid]||r?.storeUids?.[prevUid]) cleanup['shopSubscriptions/trialEligibility/'+id]=null;
+  await db.ref().update(cleanup);
+  await app.delete();
+ }
+});

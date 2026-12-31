@@ -4,12 +4,12 @@ chatBridge,southamerica-east1,cd49b2fcaa9e24ab80d1f69951bdab2fa291fdbe,functions
 courierArrivalPoint,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
 courierProfilePhoto,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
 declineAndroidOffer,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
-expireShopOrders,southamerica-east1,22d79938e843e5e1ff7cef4778ab79653d61aa1e,functions,57,dependências alteradas,index.js shop-customers.js shop-finance.js shop-highlights.js shop-mercadopago.js shop-pix-security.js shop-plan-choice.js shop-plan-review.js shop-subscriptions.js shop-support.js shop-tables.js shop-team.js shop-trial.js shop-weekly-fees.js shop.js
+expireShopOrders,southamerica-east1,22d79938e843e5e1ff7cef4778ab79653d61aa1e,functions,57,dependências alteradas,index.js shop-customers.js shop-finance.js shop-highlights.js shop-mercadopago.js shop-pix-security.js shop-plan-choice.js shop-plan-review.js shop-subscriptions.js shop-support.js shop-tables.js shop-team.js shop-trial-review.js shop-trial.js shop-weekly-fees.js shop.js
 expressRouteEstimate,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
 ihubCourier,southamerica-east1,2d661efa01a448aa78c4470de4e4d26a2c776118,functions,42,dependências alteradas,domain.js payments.js
 ihubIntegration,southamerica-east1,38d80de91e34ae66959e94fd57f34179b2e288c8,functions-ihub,5,pacote igual,
 ihubWebhook,southamerica-east1,38d80de91e34ae66959e94fd57f34179b2e288c8,functions-ihub,5,pacote igual,
-mercadoPagoWebhook,southamerica-east1,802b914aa9b8b8617fa21056f359da870abfd07a,functions,59,dependências alteradas,index.js shop-highlights.js shop-plan-choice.js shop-plan-review.js shop-subscriptions.js shop-tables.js shop-team.js shop-trial.js shop-weekly-fees.js shop.js
+mercadoPagoWebhook,southamerica-east1,802b914aa9b8b8617fa21056f359da870abfd07a,functions,59,dependências alteradas,index.js shop-highlights.js shop-plan-choice.js shop-plan-review.js shop-subscriptions.js shop-tables.js shop-team.js shop-trial-review.js shop-trial.js shop-weekly-fees.js shop.js
 notificationTools,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
 onAlertCreated,us-central1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
 onCourierAvailabilityChanged,us-central1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,sem diferença no recorte,
@@ -31,7 +31,7 @@ processPushReminders,southamerica-east1,b1d0fed3804593116a6c276b04cd02b29d9ceca0
 publicArrivalPreference,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
 publicDeliveryRoute,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,sem diferença no recorte,
 publicStoreLogo,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
-shop,southamerica-east1,5cdfad84fa0cdf19633eb57c567eb9ef4a43776a,functions,62,dependências alteradas,index.js shop-plan-choice.js shop-plan-review.js shop-subscriptions.js shop-team.js shop-trial.js shop-weekly-fees.js shop.js
-shopImage,southamerica-east1,baa77ac767d0072c17a9788edbdea412dbecde7d,functions,45,dependências alteradas,domain.js index.js payments.js shop-customers.js shop-finance.js shop-highlights.js shop-loyalty.js shop-mercadopago.js shop-pix-security.js shop-plan-choice.js shop-plan-review.js shop-promotions.js shop-reviews.js shop-stock.js shop-subscriptions.js shop-support.js shop-tables.js shop-team.js shop-trial.js shop-weekly-fees.js shop.js
+shop,southamerica-east1,5cdfad84fa0cdf19633eb57c567eb9ef4a43776a,functions,62,dependências alteradas,index.js shop-plan-choice.js shop-plan-review.js shop-subscriptions.js shop-team.js shop-trial-review.js shop-trial.js shop-weekly-fees.js shop.js
+shopImage,southamerica-east1,baa77ac767d0072c17a9788edbdea412dbecde7d,functions,45,dependências alteradas,domain.js index.js payments.js shop-customers.js shop-finance.js shop-highlights.js shop-loyalty.js shop-mercadopago.js shop-pix-security.js shop-plan-choice.js shop-plan-review.js shop-promotions.js shop-reviews.js shop-stock.js shop-subscriptions.js shop-support.js shop-tables.js shop-team.js shop-trial-review.js shop-trial.js shop-weekly-fees.js shop.js
 storeTrackingLogo,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
 supportSettings,southamerica-east1,151190228a926190b9c35b5a3ed3e3a8d87b2108,functions,42,dependências alteradas,domain.js payments.js
