@@ -438,7 +438,28 @@
       field.required = registering && !store && field.type !== 'file';
     }
     document.getElementById('auth-courier-neighborhood').disabled = !registering || store;
+    var legalType = document.getElementById('auth-legal-type');
+    var autonomo = legalType.value === 'autonomo';
+    document.getElementById('label-legal-document').textContent = autonomo ? 'CPF' : 'CNPJ';
+    document.getElementById('auth-legal-document').placeholder = autonomo ? 'Ex.: 123.456.789-09' : 'Ex.: 12.345.678/0001-90';
+    document.getElementById('field-razao-social').hidden = autonomo;
+    for (var legalField of document.querySelectorAll('#registration-legal-fields input, #registration-legal-fields select')) {
+      legalField.disabled = !registering;
+      legalField.required = registering && legalField.id !== 'auth-razao-social' || registering && !autonomo && legalField.id === 'auth-razao-social';
+    }
+    legalType.querySelector('option[value="empresa"]').disabled = !store;
+    if (!store && legalType.value === 'empresa') { legalType.value = 'autonomo'; updateRegistrationFields(); return; }
+    var courierDocuments = document.getElementById('registration-courier-documents');
+    courierDocuments.hidden = !registering || store;
+    document.getElementById('field-cpf').hidden = store || autonomo;
+    for (var docField of courierDocuments.querySelectorAll('input, select')) {
+      docField.disabled = !registering || store;
+      docField.required = registering && !store && docField.id !== 'auth-cpf' || registering && !store && !autonomo && docField.id === 'auth-cpf';
+    }
   }
+  document.addEventListener('change', function(event){
+    if (event.target && event.target.id === 'auth-legal-type') updateRegistrationFields();
+  });
 
   function setAuthTabLocal(mode){
     window.__expressAuthMode = mode;
@@ -641,14 +662,21 @@
       </div>
       <div id="registration-city-fields" class="registration-city-fields full" hidden>
         <div class="field"><label for="auth-city">Cidade de operação</label><select id="auth-city" name="cityId"><option value="">Carregando cidades…</option></select></div>
+        <div class="registration-store-fields" id="registration-legal-fields">
+          <div class="field"><label for="auth-legal-type">Tipo de cadastro</label><select id="auth-legal-type" name="legalType"><option value="autonomo">Autônomo (CPF)</option><option value="mei">MEI (CNPJ)</option><option value="empresa">Empresa (CNPJ)</option></select></div>
+          <div class="field"><label id="label-legal-document" for="auth-legal-document">CPF</label><input id="auth-legal-document" name="legalDocument" inputmode="numeric" autocomplete="off" maxlength="18" placeholder="Somente números"></div>
+          <div class="field" id="field-razao-social" hidden><label for="auth-razao-social">Razão social</label><input id="auth-razao-social" name="razaoSocial" autocomplete="organization" maxlength="120"></div>
+        </div>
         <div class="registration-store-fields" id="registration-store-fields" hidden>
           <div class="field"><label for="auth-responsible">Nome completo do responsável</label><input id="auth-responsible" name="responsibleName" autocomplete="name" maxlength="100" data-registration-required></div>
           <div class="field"><label for="auth-street">Rua da retirada</label><input id="auth-street" name="street" autocomplete="address-line1" maxlength="120" data-registration-required></div>
           <div class="field"><label for="auth-number">Número ou s/n</label><input id="auth-number" name="number" maxlength="20" data-registration-required></div>
           <div class="field"><label for="auth-neighborhood">Bairro</label><input id="auth-neighborhood" name="neighborhood" maxlength="100" data-registration-required></div>
+          <div class="field"><label for="auth-cep">CEP da retirada</label><input id="auth-cep" name="cep" autocomplete="postal-code" inputmode="numeric" maxlength="9" data-registration-required></div>
           <details class="registration-extra full"><summary>Complemento e informações de retirada</summary>
             <div class="registration-store-fields">
-              <div class="field"><label for="auth-cep">CEP</label><input id="auth-cep" name="cep" autocomplete="postal-code" inputmode="numeric" maxlength="9"></div>
+              <div class="field"><label for="auth-pix-key">Chave Pix da loja (opcional)</label><input id="auth-pix-key" name="registrationPixKey" autocomplete="off" maxlength="254"></div>
+              <div class="field"><label for="auth-pix-holder">Titular da chave Pix (opcional)</label><input id="auth-pix-holder" name="registrationPixHolder" maxlength="120"></div>
               <div class="field"><label for="auth-complement">Complemento</label><input id="auth-complement" name="complement" maxlength="100"></div>
               <div class="field"><label for="auth-reference">Ponto de referência</label><input id="auth-reference" name="reference" maxlength="150"></div>
               <div class="field"><label for="auth-pickup-hours">Horário de retirada</label><input id="auth-pickup-hours" name="pickupHours" maxlength="100"></div>
@@ -658,11 +686,22 @@
           </details>
         </div>
         <div class="field" id="registration-courier-field" hidden><label for="auth-courier-neighborhood">Bairro de referência (opcional)</label><input id="auth-courier-neighborhood" name="neighborhood" maxlength="100"></div>
+        <div class="registration-store-fields" id="registration-courier-documents" hidden>
+          <div class="field" id="field-cpf" hidden><label for="auth-cpf">CPF do motoboy</label><input id="auth-cpf" name="cpf" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="Ex.: 123.456.789-09"></div>
+          <div class="field"><label for="auth-birth-date">Data de nascimento (21 anos ou mais)</label><input id="auth-birth-date" name="birthDate" type="date"></div>
+          <div class="field"><label for="auth-cnh-number">Número da CNH</label><input id="auth-cnh-number" name="cnhNumber" inputmode="numeric" autocomplete="off" maxlength="11"></div>
+          <div class="field"><label for="auth-cnh-category">Categoria da CNH</label><select id="auth-cnh-category" name="cnhCategory"><option value="A">A</option><option value="AB">AB</option><option value="AC">AC</option><option value="AD">AD</option><option value="AE">AE</option></select></div>
+          <div class="field"><label for="auth-cnh-expires">Validade da CNH</label><input id="auth-cnh-expires" name="cnhExpiresAt" type="date"></div>
+          <div class="field"><label for="auth-courier-pix-type">Tipo da chave Pix</label><select id="auth-courier-pix-type" name="registrationPixType"><option value="cpf">CPF</option><option value="phone">Telefone</option><option value="email">E-mail</option><option value="random">Aleatória</option><option value="cnpj">CNPJ</option></select></div>
+          <div class="field"><label for="auth-courier-pix-key">Sua chave Pix</label><input id="auth-courier-pix-key" name="registrationPixKey" autocomplete="off" maxlength="254"></div>
+          <div class="field"><label for="auth-courier-pix-holder">Titular da chave Pix</label><input id="auth-courier-pix-holder" name="registrationPixHolder" maxlength="120"></div>
+          <label class="legal-check full"><input type="checkbox" id="auth-motofrete-course" name="motofreteCourseDeclared"> Declaro que concluí o curso especializado de motofrete exigido pela Lei nº 12.009/2009, quando aplicável, e que minha CNH está regular.</label>
+        </div>
         <div class="registration-store-fields" id="registration-courier-vehicle" hidden>
           <div class="field"><label for="auth-vehicle-manufacturer">Fabricante</label><input id="auth-vehicle-manufacturer" name="manufacturer" data-preserve-case list="express-moto-manufacturers" maxlength="40" placeholder="Selecione ou digite"></div>
           <div class="field"><label for="auth-vehicle-model">Modelo</label><input id="auth-vehicle-model" name="model" data-preserve-case maxlength="60" placeholder="Ex.: CG 160"></div>
           <div class="field"><label for="auth-vehicle-plate">Placa</label><input id="auth-vehicle-plate" name="plate" maxlength="8" placeholder="ABC1D23" autocapitalize="characters" autocomplete="off" spellcheck="false" pattern="[A-Za-z]{3}(?:-| )?[0-9][A-Za-z0-9][0-9]{2}"></div>
-          <div class="field"><label for="auth-courier-photo">Foto de perfil (opcional)</label><input id="auth-courier-photo" type="file" accept="image/jpeg,image/png,image/webp"></div>
+          <div class="field"><label for="auth-courier-photo">Foto de perfil (obrigatória para aprovação)</label><input id="auth-courier-photo" type="file" accept="image/jpeg,image/png,image/webp"></div>
           <p class="full">O link da corrida mostra seu primeiro nome e os dados do veículo durante o atendimento. A foto é privada.</p>
         </div>
         <datalist id="express-moto-manufacturers">
@@ -765,7 +804,7 @@
   var note = document.createElement('p');
   note.id = 'registration-entry-note';
   note.className = 'info';
-  note.textContent = 'Pré-cadastro de ' + selected + '. Após criar a conta, aguarde a aprovação do administrador para usar o sistema.';
+  note.textContent = profile === 'courier' ? 'Cadastro de motoboy: informe CPF, nascimento, CNH e sua chave Pix. A foto é obrigatória para aprovação. Após criar a conta, aguarde a conferência da identificação e a aprovação do administrador.' : 'Cadastro de lojista: após criar a conta, aguarde a conferência da identificação e a aprovação do administrador para usar o sistema.';
   document.getElementById('auth-form').before(note);
 })();
 </script>
@@ -1019,12 +1058,13 @@
     <h2 id="legal-registration-title" tabindex="-1">Termos e privacidade</h2>
     <p>Confira os documentos antes de criar sua conta.</p>
     <div class="legal-tabs">
-      <button type="button" class="btn secondary tiny" data-legal-tab="terms">Termos de Utilização</button>
+      <button type="button" class="btn secondary tiny" data-legal-tab="terms">Termos de Utilização v1.1</button>
       <button type="button" class="btn secondary tiny" data-legal-tab="privacy">Política de Privacidade</button>
     </div>
     <section class="legal-reader" tabindex="0" aria-label="Documento selecionado"></section>
-    <label class="legal-check"><input type="checkbox" name="terms"> Li e aceito os Termos de Utilização.</label>
+    <label class="legal-check"><input type="checkbox" name="terms"> Li e aceito os <a href="./termos/index.html" target="_blank" rel="noopener">Termos de Utilização, versão 1.1</a>.</label>
     <label class="legal-check"><input type="checkbox" name="privacy"> Estou ciente da Política de Privacidade.</label>
+    <label class="legal-check" id="legal-authority-check" hidden><input type="checkbox" name="authority"> Declaro que tenho autoridade para cadastrar este estabelecimento e representá-lo no Express.</label>
     <p data-legal-feedback role="status"></p>
     <div class="dialog-actions">
       <button class="btn secondary" value="back">Voltar ao cadastro</button>
@@ -1112,7 +1152,7 @@
   const simulationMode = window.ExpressSimulation === true;
   document.querySelectorAll("[data-app-version]").forEach(el=>el.textContent="Versão 2.2 Beta");
   const { initializeApp, getDatabase, ref, set, update, push, get, onValue, query, orderByChild, equalTo, limitToFirst, limitToLast, startAt, endAt, onDisconnect, serverTimestamp,
-    getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, getIdTokenResult, sendPasswordResetEmail, setPersistence, browserLocalPersistence,
+    getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, getIdTokenResult, sendPasswordResetEmail, sendEmailVerification, setPersistence, browserLocalPersistence,
     getFunctions, httpsCallable, connectDatabaseEmulator, connectAuthEmulator, connectFunctionsEmulator } = window.ExpressFirebase;
 
 
@@ -2656,7 +2696,7 @@
     try {
       if (registering) {
         const vehicle = registrationRole === "courier" ? readCourierVehicle(registration) : undefined;
-        const legalAcceptance = await window.ExpressLegalRegistration.confirm();
+        const legalAcceptance = await window.ExpressLegalRegistration.confirm(registrationRole);
         if (!legalAcceptance) return;
         submit.textContent = "Aguarde...";
         setAuthFeedback("Criando sua conta...", "info");
@@ -2674,6 +2714,11 @@
           if (!ownStore.exists() && !ownCourier.exists()) {
             const { manufacturer, model, plate, ...profileFields } = registration;
             await command("createProfile", null, { ...profileFields, name, phone, role: registrationRole, legalAcceptance, ...(vehicle && { vehicle }) });
+            // Confirmação de e-mail pelo Firebase Auth (sem custo e sem
+            // bloquear o cadastro): o link vai para o e-mail cadastrado.
+            if (sendEmailVerification && !credential.user.emailVerified) {
+              try { await sendEmailVerification(credential.user); } catch (_) {}
+            }
             if (photoFile) {
               try { await changeCourierPhoto({ action: "save", photo: await compactProfileImage(photoFile) }); }
               catch (_) { photoFailed = true; }
@@ -6534,8 +6579,36 @@
       const actions=p.deletionPending?[]:state==='pending'?[['approved','Aprovar'],['rejected','Reprovar']]:state==='approved'?[['blocked','Bloquear acesso']]:[['approved','Liberar acesso']];
       const receipt=role==='admin' && p.legalAcceptance;
       const acceptance=receipt ? '<small>Aceite em '+esc(new Date(receipt.acceptedAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}))+
-        ' · Termos '+esc(receipt.terms.version)+' · Privacidade '+esc(receipt.privacy.version)+'</small>' : '';
-      return '<article class="registry-entry"><b>'+esc(p.name)+'</b><span class="tag '+(state==='approved'?'green':'orange')+'">'+esc(labels[state]||state)+'</span><small>'+esc(p.email||'')+' · '+esc(p.phone||'')+'</small>'+acceptance+(p.accessReason?'<p>'+esc(p.accessReason)+'</p>':'')+'<div class="buttons">'+actions.map(([status,label])=>'<button type="button" class="btn '+(status==='approved'?'primary':'danger')+' tiny" data-action="account-access" data-id="'+esc(p.id)+'" data-account-role="'+kind+'" data-status="'+status+'" data-expected="'+state+'">'+label+'</button>').join('')+(role==='admin'?'<button type="button" class="btn danger tiny" data-action="admin-delete-account" data-id="'+esc(p.id)+'" data-account-role="'+kind+'">'+(p.deletionPending?'Concluir exclusão':'Excluir definitivamente')+'</button>':'')+'</div></article>';
+        ' · Termos '+esc(receipt.terms.version)+' · Privacidade '+esc(receipt.privacy.version)+
+        (kind==='store' ? ' · Autoridade declarada: '+(receipt.authorityDeclared?'sim':'não registrada') : '')+'</small>' : '';
+      const legal=p.legal;
+      const legalLine=role!=='admin' ? '' : legal ?
+        '<small>Cadastro legalizado: '+esc({empresa:'Empresa',mei:'MEI',autonomo:'Autônomo'}[legal.type]||legal.type)+' · '+
+        esc((legal.documentKind||'').toUpperCase())+' '+esc(legal.document)+(legal.razaoSocial?' · Razão social: '+esc(legal.razaoSocial):'')+'</small>' :
+        '<small><b>Pendência:</b> sem CPF/CNPJ cadastrado (cadastro anterior ao cadastro legalizado). Confira a identificação antes de aprovar.</small>';
+      const pixLine=role==='admin' && p.registrationPix ?
+        '<small>Chave Pix da loja (conferência futura): '+esc(p.registrationPix.key)+' · Titular: '+esc(p.registrationPix.holder)+'</small>' :
+        role==='admin' && kind==='courier' && p.pix ?
+        '<small>Chave Pix do motoboy: '+esc(p.pix.key)+' · Titular: '+esc(p.pix.holder)+'</small>' : '';
+      let courierLine='';
+      if (role==='admin' && kind==='courier') {
+        const today=new Date().toISOString().slice(0,10);
+        const in30=new Date(Date.now()+30*86400000).toISOString().slice(0,10);
+        const cnhAlert=!p.cnh?.expiresAt ? '<b>Pendência:</b> CNH não cadastrada. ' :
+          p.cnh.expiresAt<today ? '<b>Alerta: CNH vencida em '+esc(p.cnh.expiresAt)+'.</b> ' :
+          p.cnh.expiresAt<=in30 ? '<b>Alerta: CNH vence em '+esc(p.cnh.expiresAt)+'.</b> ' : '';
+        courierLine='<small>'+cnhAlert+
+          (p.birthDate?'Nascimento: '+esc(p.birthDate)+' · ':'<b>Pendência:</b> nascimento não cadastrado · ')+
+          (p.cnh?'CNH '+esc(p.cnh.number)+' categoria '+esc(p.cnh.category)+' validade '+esc(p.cnh.expiresAt)+' · ':'')+
+          'Curso de motofrete declarado: '+(p.motofreteCourseDeclared?'sim':'não registrado')+' · '+
+          'Foto: '+(p.photoRegisteredAt?'enviada':'<b>pendente (obrigatória para aprovação)</b>')+'</small>';
+      }
+      const identification=p.identificationCheckedAt ?
+        '<small>Identificação conferida em '+esc(new Date(p.identificationCheckedAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}))+'</small>' :
+        '<small><b>Etapa 1 pendente:</b> conferir a identificação antes de aprovar.</small>';
+      const identifyButton=!p.deletionPending && !p.identificationCheckedAt && ['admin','manager'].includes(role) ?
+        '<button type="button" class="btn secondary tiny" data-action="confirm-identification" data-id="'+esc(p.id)+'" data-account-role="'+kind+'">1. Confirmar identificação</button>' : '';
+      return '<article class="registry-entry"><b>'+esc(p.name)+'</b><span class="tag '+(state==='approved'?'green':'orange')+'">'+esc(labels[state]||state)+'</span><small>'+esc(p.email||'')+' · '+esc(p.phone||'')+'</small>'+legalLine+pixLine+courierLine+acceptance+identification+(p.accessReason?'<p>'+esc(p.accessReason)+'</p>':'')+'<div class="buttons">'+identifyButton+actions.map(([status,label])=>'<button type="button" class="btn '+(status==='approved'?'primary':'danger')+' tiny" data-action="account-access" data-id="'+esc(p.id)+'" data-account-role="'+kind+'" data-status="'+status+'" data-expected="'+state+'">'+(status==='approved'?'2. ':'')+label+'</button>').join('')+(role==='admin'?'<button type="button" class="btn danger tiny" data-action="admin-delete-account" data-id="'+esc(p.id)+'" data-account-role="'+kind+'">'+(p.deletionPending?'Concluir exclusão':'Excluir definitivamente')+'</button>':'')+'</div></article>';
     }).join('')+'</section>';
     const units=Object.values(cityUnits).map(unit=>'<article class="registry-entry"><b>'+esc(unit.name)+' · '+esc(unit.city)+'</b><span class="tag gray">'+esc(labels[unit.status]||unit.status)+'</span><p>'+esc(unit.address)+'</p>'+
       (unit.status==='pending'?'<div class="buttons">'+[['approved','Aprovar unidade'],['rejected','Reprovar unidade']].map(([status,label])=>'<button type="button" class="btn secondary tiny" data-action="unit-access" data-id="'+esc(unit.id)+'" data-owner="'+esc(unit.owner)+'" data-city="'+esc(unit.cityId)+'" data-status="'+status+'">'+label+'</button>').join('')+'</div>':'')+'</article>').join('');
@@ -6866,6 +6939,14 @@
         await command("deleteAccountPermanently", null, { uid: id, role: kind, expectedCreated: Number(target.created || 0), confirm: true });
         toast("Cadastro e conta de acesso excluídos.");
         return;
+      }
+      if(action==='confirm-identification'){
+        if(!['admin','manager'].includes(role))throw Error('Acesso administrativo necessário.');
+        const kind=trigger?.dataset.accountRole;
+        const target=(kind==='store'?data.stores:data.couriers).find(p=>p.id===id);
+        if(!await confirmInApp('Conferir identificação','Você conferiu tipo de cadastro, CPF/CNPJ e razão social de '+(target?.name||'este cadastro')+'?'))return;
+        await command('confirmIdentification',null,{uid:id,role:kind});
+        toast('Identificação conferida. Agora aprove o acesso (etapa 2).');return;
       }
       if(action==='account-access'){
         if(!['admin','manager'].includes(role))throw Error('Acesso administrativo necessário.');
