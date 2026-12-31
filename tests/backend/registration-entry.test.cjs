@@ -14,3 +14,9 @@ test('link de lojista abre pré-cadastro existente e informa aprovação',()=>{c
 test('link de motoboy seleciona perfil antes do carregamento do módulo Firebase',()=>{const s=entry('?cadastro=motoboy');assert.equal(s.profile,'courier');assert.equal(s.mode,'register');assert.equal(s.extra.style.display,'grid');assert.equal(s.notes[0].id,'registration-entry-note');assert.match(s.notes[0].textContent,/Cadastro de motoboy.*foto é obrigatória para aprovação/);});
 test('acesso comum e parâmetros inválidos preservam o login padrão',()=>{for(const q of ['', '?cadastro=admin','?cadastro=motoboyX','?cadastro=','?cadastro=%3Cscript%3E']){const s=entry(q);assert.equal(s.profile,'store');assert.equal(s.mode,'login');assert.equal(s.notes.length,0);assert.equal(s.extra.style.display,'none');}});
 test('links não encerram a sessão existente nem preenchem dados vindos da URL',()=>{const s=entry('?cadastro=motoboy&email=someone@example.test&admin=true');assert.equal(s.authenticatedUid,'existing-user');assert.equal(s.notes.length,1);assert.ok(!s.notes[0].textContent.includes('someone'));});
+test('checkbox de aceite tem tamanho fixo e não herda o input largo do login',()=>{
+ const css=fs.readFileSync('www/legal.css','utf8');
+ assert.match(css,/#login-screen \.login-form \.legal-check input\[type="checkbox"\][^{]*\{[^}]*width: 20px; height: 20px; min-height: 0;/);
+ assert.match(css,/\.legal-check \{[^}]*grid-column: 1 \/ -1;/);
+ assert.match(css,/\.legal-check\[hidden\] \{ display: none; \}/);
+});
