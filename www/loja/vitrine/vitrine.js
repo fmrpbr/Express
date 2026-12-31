@@ -125,7 +125,7 @@ function meta(st) {
 function rail(el, list) {
   el.innerHTML = list.length
     ? list.map((st) => `<a class="store" href="${esc(st.link)}">${logo(st)}<b>${esc(st.name)}</b><small>${meta(st)}</small></a>`).join("")
-    : '<p class="muted">Nenhuma loja disponível no momento. Volte em instantes.</p>';
+    : '<p class="muted">Nenhuma loja aprovada ainda.</p>';
 }
 
 const FAV_KEY = "express-delivery-favoritas";
@@ -243,10 +243,10 @@ function render() {
           aria-label="Favoritar ${esc(st.name)}">${svg(ICON.heart)}</button>
         <span class="chev">${svg(ICON.chev)}</span></div>`).join("")
     : stores.length && filter === "abertas" && !q && !category
-      ? `<div class="state-box"><strong>Nenhuma loja disponível no momento. Volte em instantes.</strong><p>As lojas aprovadas aparecem aqui com o horário de funcionamento. Tem uma loja na cidade?</p><a class="btn state-cta" href="/cadastro/">Cadastrar minha loja</a></div>`
+      ? `<div class="state-box"><strong>Nenhuma loja aberta agora em Aracruz</strong><p>As lojas aprovadas aparecem aqui com o horário de funcionamento. Tem uma loja na cidade?</p><a class="btn state-cta" href="/cadastro/">Cadastrar minha loja</a></div>`
       : stores.length
         ? `<div class="state-box"><strong>Nenhuma loja encontrada${category ? ` em ${esc(category)}` : ""}</strong><p>Tente outra busca ou categoria.</p></div>`
-        : `<div class="state-box"><strong>Nenhuma loja disponível no momento. Volte em instantes.</strong><p>Novas lojas aparecem aqui após aprovação. Tem uma loja na cidade?</p><a class="btn state-cta" href="/cadastro/">Cadastrar minha loja</a></div>`;
+        : `<div class="state-box"><strong>Nenhuma loja aberta agora em Aracruz</strong><p>Novas lojas aparecem aqui após aprovação. Tem uma loja na cidade?</p><a class="btn state-cta" href="/cadastro/">Cadastrar minha loja</a></div>`;
   document.querySelectorAll("[data-filter]").forEach((b) =>
     b.setAttribute("aria-pressed", String(b.dataset.filter === filter && (filter || !category))));
   document.querySelectorAll("[data-cat]").forEach((b) =>
@@ -1062,6 +1062,7 @@ async function load() {
     const d = await callShop("marketplace", {});
     stores = d.stores || [];
     const city = d.cityName || "Aracruz";
+    $("titulo-lojas").textContent = "Lojas em " + city;
     $("bairro").options[0].textContent = city;
     render();
     const queue = [...stores];
