@@ -324,26 +324,9 @@ main{max-width:1090px;padding-inline:3%}
 /* Blocos sem conteudo nao aparecem: display:grid do .panel nao vence hidden (print Fabio 2026-12-29) */
 #saved-bags[hidden],#personal[hidden],#compare[hidden],.panel[hidden]{display:none!important}
 
-#city-highlights {min-width:0;margin:12px 0 20px}
-#city-rail {display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x proximity;padding:6px 1px}
-.city-card {flex:0 0 min(88%,340px);min-width:0;color:#231c1a;text-decoration:none;scroll-snap-align:start;background:white;border-radius:18px;border:1px solid #efe6df;overflow:hidden;overflow-wrap:anywhere}
-.city-card:only-child {flex-basis:100%}
-.city-photo {display:block;position:relative;height:clamp(90px,22vw,155px);background:linear-gradient(120deg,#ac3700,#ff921d)}
-.city-photo img {width:100%;height:100%;object-fit:cover}
-.city-photo b {position:absolute;top:10px;left:10px;background:#281a14ed;color:white;font-size:12px;padding:5px 10px;border-radius:20px}
-.city-name {display:flex;align-items:center;gap:10px;padding:10px 14px 4px}
-.city-name :is(.logo,.avatar) {width:38px;height:38px;flex:none;border-radius:12px;object-fit:cover}
-.city-card .meta {display:block;white-space:normal;padding:4px 14px 14px;font-size:13px}
+.discovery-subtitle{font-size:17px;font-weight:700;margin:0 0 12px;color:var(--muted)}
+.operator-access{margin:10px 0 0;font-size:14px;color:var(--muted)}.operator-access a{color:var(--red);font-weight:800;display:inline-flex;min-height:44px;align-items:center}
+button,a,input,select{scroll-margin-top:12px}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #e87b1566;outline-offset:2px}
+@media(max-width:360px){main{overflow-x:hidden}.chips{max-width:100%}.card{min-width:0}}
 
-#ultimas-sec {padding:0 14px;margin:18px 0}
-#recent-count {margin-left:auto;border-radius:20px;padding:3px 9px;font-size:12px;background:#fff0e6;color:#943500}
-#ultimas a {display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line);text-decoration:none;color:inherit;overflow-wrap:anywhere}
-#ultimas :is(.logo,.avatar) {width:42px;height:42px;border-radius:12px;object-fit:cover}
-#ultimas small,#merchant-invite small {display:block;color:#625853;font-size:13px;margin-top:3px}
-#clear-recent {border:0;background:none;min-height:44px;font-size:13px;color:#953600;cursor:pointer}
-#merchant-invite:not([hidden]) {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-top:22px;padding:16px;background:#fff3e8;border:1px solid #f6dfc9;border-radius:18px}
-#merchant-invite strong {font-size:17px;letter-spacing:-.4px}
-#merchant-invite div+div {display:flex;gap:4px 14px;flex-wrap:wrap;align-items:center}
-#merchant-invite a {display:inline-flex;align-items:center;min-height:42px;color:#903000;font-weight:700;font-size:13px}
-#merchant-invite a:first-child {background:#ab3900;color:white;padding:0 14px;border-radius:13px;text-decoration:none}
-.delivery-market .site-footer {margin-bottom:14px}
+.brand-sub{display:block;font-size:11px;color:var(--muted);font-weight:600}.btn-entrar{background:var(--red,#e87b15);color:#fff!important;padding:0 18px;border-radius:999px}.skeleton{display:grid;gap:12px}.skeleton span{display:block;height:96px;border-radius:16px;background:linear-gradient(90deg,#eee,#f7f7f7,#eee);background-size:200% 100%;animation:sk 1.2s infinite}@keyframes sk{to{background-position:-200% 0}}section:has(>.rail:empty),section:has(>.cats:empty){display:none}

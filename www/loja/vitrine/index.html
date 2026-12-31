@@ -4,35 +4,35 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#e87b15">
-<title>Lojas de Aracruz — Express Delivery, da Express Entregas</title>
+<title>Express Delivery | Lojas de Aracruz</title>
 <meta name="robots" content="index,follow">
-<link rel="canonical" href="https://www.expressentregas.com.br/loja/vitrine/">
+<link rel="canonical" href="https://www.expressentregas.com.br/">
 <meta property="og:type" content="website"><meta property="og:locale" content="pt_BR">
 <meta property="og:title" content="Express Delivery — Peça das lojas de Aracruz 🛍️">
 <meta property="og:description" content="Suas lojas favoritas de Aracruz na palma da mão: escolha, peça pelo celular, pague no Pix, cartão ou dinheiro e acompanhe seu pedido até a entrega. Peça agora!">
-<meta property="og:url" content="https://www.expressentregas.com.br/loja/vitrine/">
+<meta property="og:url" content="https://www.expressentregas.com.br/">
 <meta property="og:image" content="https://www.expressentregas.com.br/loja/icons/delivery-512.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Express Delivery — Peça das lojas de Aracruz 🛍️">
 <meta name="twitter:description" content="Suas lojas favoritas de Aracruz na palma da mão: escolha, peça pelo celular, pague no Pix, cartão ou dinheiro e acompanhe seu pedido até a entrega. Peça agora!">
 <meta name="twitter:image" content="https://www.expressentregas.com.br/loja/icons/delivery-512.png">
-<link rel="manifest" href="../manifest.webmanifest">
-<script defer src="../pwa.js"></script>
+<link rel="manifest" href="/loja/manifest.webmanifest">
+<script defer src="/loja/pwa.js"></script>
 <meta name="description" content="Suas lojas favoritas de Aracruz na palma da mão: escolha, peça pelo celular, pague no Pix, cartão ou dinheiro e acompanhe seu pedido até a entrega. Peça agora!">
-<link rel="icon" href="../icons/delivery-32.png" sizes="32x32" type="image/png">
-<link rel="icon" href="../icons/delivery-192.png" sizes="192x192" type="image/png">
-<link rel="apple-touch-icon" href="../icons/delivery-180.png">
+<link rel="icon" href="/loja/icons/delivery-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="/loja/icons/delivery-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="/loja/icons/delivery-180.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Delivery">
-<link rel="stylesheet" href="vitrine.css?v=auditoria-vitrine-1-cliente33-sem-cards-vazios1-topo-texto1-logos1-city47">
-<link rel="stylesheet" href="../experience.css?v=7-central-min-journey-help-app47">
+<link rel="stylesheet" href="/loja/vitrine/vitrine.css?v=raiz-delivery1">
+<link rel="stylesheet" href="/loja/experience.css?v=7-central-min-journey-help">
 </head>
-<body class="delivery-market">
+<body>
 <header class="top">
   <div class="brand">
-    <img class="brand-logo" src="../icons/delivery-192.png" alt="" width="192" height="192">
-    <div><strong>Express Delivery</strong></div>
+    <img class="brand-logo" src="/loja/icons/delivery-192.png" alt="" width="192" height="192">
+    <div><strong>Express Delivery</strong><small class="brand-sub">um serviço da Express Entregas</small></div>
     <button data-view="pedidos" aria-label="Acompanhar pedidos"><svg viewBox="0 0 24 24"><path d="M4 18h16l-2-4V9a6 6 0 0 0-12 0v5zM10 21h4M12 2v1"/></svg></button>
     <button data-view="perfil" aria-label="Abrir perfil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-8 16-8 16 0q-8 3-16 0Z"/></svg></button>
   </div>
@@ -46,64 +46,61 @@
 <main>
   <section id="view-inicio" class="view">
     <div class="hero">
-      <h1 class="discovery-title">O que você deseja pedir hoje?</h1>
+      <h1 class="discovery-title">Lojas em Aracruz</h1>
+      <p class="discovery-subtitle">O que você deseja pedir hoje?</p>
       <div class="search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="busca" type="search" placeholder="Buscar loja, produto ou categoria" aria-label="Buscar loja, produto ou categoria">
         <button id="voz" type="button" aria-label="Pesquisar por voz" hidden><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
       </div>
       <nav id="atalhos" class="chips" aria-label="Atalhos de categorias"></nav>
+      <p class="operator-access"><a class="btn-entrar" href="/central/">Entrar</a> <span>Lojista ou motoboy</span></p>
     </div>
 
 
 
 
-    <details id="saved-bags" class="panel" hidden>
-      <summary style="cursor:pointer;font-weight:700;color:#9d3900;overflow-wrap:anywhere"></summary>
-      <div></div>
-    </details>
     <section id="personal" hidden><h2>Suas favoritas</h2><div class="rail" id="favorites-rail"></div></section>
     <section id="compare" class="panel" aria-live="polite" hidden></section>
     <section id="lojas" aria-labelledby="titulo-lojas">
       <div class="chips" role="group" aria-label="Filtrar lojas">
         <button type="button" data-filter="" aria-pressed="true">Todas</button>
-        <button type="button" data-filter="abertas" aria-pressed="false" aria-label="Abertas agora">Abertas</button>
-        <button type="button" data-filter="ofertas" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 14 14 3h7v7L10 21Z"/><circle cx="17" cy="7" r="1"/></svg>Ofertas</button>
-        <label class="sort"><svg viewBox="0 0 24 24"><path d="M2 6h20M2 12h20M2 18h20"/><g fill="white"><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="6" cy="18" r="2"/></g></svg><span id="sort-label">Ordenar</span> ﹀
+        <button type="button" data-filter="abertas" aria-pressed="false">Abertas agora</button>
+        <button type="button" data-filter="ofertas" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 14 14 3h7v7L10 21Z"/><circle cx="17" cy="7" r="1"/></svg>Com promoção</button>
+        <label class="sort"><svg viewBox="0 0 24 24"><path d="M2 6h20M2 12h20M2 18h20"/><g fill="white"><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="6" cy="18" r="2"/></g></svg>Ordenar ﹀
         <select id="ordenar" aria-label="Ordenar lojas">
           <option value="relevancia">Relevância</option>
           <option value="abertas">Abertas primeiro</option>
           <option value="gratis">Entrega grátis primeiro</option>
           <option value="taxa">Menor taxa</option>
           <option value="tempo">Menor preparo</option>
-          <option value="avaliacao">Mais bem avaliadas</option>
           <option value="nome">Nome</option>
         </select>
         </label>
       </div>
-      <section id="city-highlights" hidden aria-labelledby="city-heading">
-        <h2 id="city-heading">Destaques da cidade</h2>
-        <div id="city-rail"></div>
-      </section>
       <div class="row">
-        <h2 id="titulo-lojas">Lojas em Aracruz</h2>
+        <h2 id="titulo-lojas">Escolha uma loja</h2>
         <button id="todas">Ver todas <span>›</span></button>
       </div>
-      <div id="active-search" hidden><span></span><button type="button" id="clear-search">Limpar filtros</button></div>
       <div id="lista" class="list" aria-live="polite"><p class="muted" role="status">Carregando lojas de Aracruz…</p></div>
       <noscript><div class="state-box"><strong>Lojas de Aracruz na Express Delivery</strong><p>Para ver as lojas aprovadas e fazer seu pedido, ative o JavaScript neste navegador. Tem uma loja em Aracruz? <a href="/cadastro/">Cadastre sua loja</a>.</p></div></noscript>
     </section>
 
-    <details id="ultimas-sec" class="more-info" hidden>
-      <summary>Suas últimas lojas <span id="recent-count"></span></summary>
-      <div id="ultimas"></div>
-      <button id="clear-recent" type="button">Limpar histórico deste aparelho</button>
+    <details class="more-info">
+      <summary>Categorias, top lojas e suas últimas lojas</summary>
+    <section aria-labelledby="titulo-categorias">
+      <h2 id="titulo-categorias">Categorias</h2>
+      <div id="categorias" class="cats"></div>
+    </section>
+    <section aria-labelledby="titulo-top">
+      <h2 id="titulo-top">Top lojas</h2>
+      <div id="top" class="rail"></div>
+    </section>
+    <section id="ultimas-sec" hidden aria-labelledby="titulo-ultimas">
+      <h2 id="titulo-ultimas">Suas últimas lojas</h2>
+      <div id="ultimas" class="rail"></div>
+    </section>
     </details>
-    <aside id="merchant-invite" aria-label="Para lojistas">
-      <div><strong>Venda no Express</strong><small>Receba pedidos e divulgue sua loja.</small></div>
-      <div><a href="/cadastro/">Cadastrar minha loja</a>
-      <a href="https://wa.me/5527997042327?text=Quero%20saber%20como%20anunciar%20minha%20loja%20no%20Express%20Delivery" target="_blank" rel="noopener noreferrer">Anunciar no Express</a></div>
-    </aside>
 
   </section>
 
@@ -136,7 +133,7 @@
     <h2 id="titulo-perfil" class="view-title">Meu perfil</h2>
     <section id="account-access" class="panel" aria-labelledby="account-title">
       <h3 id="account-title">Conta Express Delivery</h3>
-      <p class="muted" id="account-intro">Entre com celular e senha ou crie sua conta fora do pedido. Ela vale para todas as lojas e guarda nome e endereço para finalizar mais rápido.</p>
+      <p class="muted" id="account-intro">Esta é a conta de cliente da Express Delivery, diferente da conta de lojista e motoboy. Entre com celular e senha ou crie sua conta fora do pedido. Ela vale para todas as lojas e guarda nome e endereço para finalizar mais rápido.</p>
       <div id="account-auth">
         <div class="account-tabs" role="tablist" aria-label="Conta do cliente">
           <button type="button" data-account-tab="login" aria-selected="true">Entrar</button>
@@ -179,7 +176,7 @@
               <li>guardar nome, celular, senha protegida e endereço na sua conta Express Delivery;</li>
               <li>usar seu cadastro e endereço nas lojas da Express, sem cadastrar de novo em cada uma;</li>
               <li>receber ofertas das lojas e da Express Delivery no seu WhatsApp;</li>
-              <li>os <a href="../../termos/" target="_blank" rel="noopener">Termos de Utilização</a> e a <a href="../../privacidade/" target="_blank" rel="noopener">Política de Privacidade</a>.</li>
+              <li>os <a href="/termos/" target="_blank" rel="noopener">Termos de Utilização</a> e a <a href="/privacidade/" target="_blank" rel="noopener">Política de Privacidade</a>.</li>
             </ul>
             <p>Você pode alterar consentimentos, trocar a senha ou apagar a conta no Meu perfil.</p>
           </details>
@@ -206,20 +203,19 @@
       <p id="account-status" role="status" aria-live="polite"></p>
     </section>
     <div id="perfil-conteudo"></div>
+    <details class="more-info">
+      <summary>Sobre a Express Delivery e área do lojista</summary>
+      <p class="note">Vitrine em fase de testes: aparecem somente lojas reais aprovadas. A loja de demonstração fica separada e identificada.</p>
+      <p class="links"><a href="/central/">Entrar (lojista ou motoboy)</a> · <a href="/cadastro/">Cadastrar minha loja</a></p>
+    </details>
   </section>
 </main>
 
 <footer class="site-footer">
-  <nav aria-label="Ajuda e informações legais">
-    <a href="../../ajuda/">Ajuda</a><a href="../../termos/">Termos de uso</a><a href="../../privacidade/">Privacidade</a>
-  </nav>
-  <details>
-    <summary>Sobre a Express Delivery e área do lojista</summary>
-    <p>Express Delivery está em fase de testes em Aracruz. A loja vende e recebe o pagamento. Express Entregas realiza as entregas solicitadas pela loja.</p>
-    <p>Dimension Solutions LTDA · CNPJ 67.731.179/0001-28 · Aracruz/ES</p>
-    <p><a href="https://wa.me/5527997042327" target="_blank" rel="noopener noreferrer">WhatsApp (27) 99704-2327</a></p>
-    <p><a href="../../central/">Entrar como lojista</a> · <a href="/cadastro/">Cadastrar minha loja</a> · <a href="../../lojista/">Pix e cartão para lojistas</a></p>
-  </details>
+  <p><strong>Express Delivery</strong> reúne as lojas de Aracruz, com entrega pela <strong>Express Entregas</strong>, em fase de testes. Aparecem somente lojas reais aprovadas; a loja de demonstração fica separada e identificada.</p>
+  <p class="links"><a href="/central/">Entrar (lojista ou motoboy)</a> · <a href="/cadastro/">Cadastrar minha loja</a> · <a href="/lojista/">Pix e cartão automáticos para lojistas</a> · <a href="/termos/">Termos de uso</a> · <a href="/privacidade/">Privacidade</a> · <a href="https://wa.me/5527997042327" target="_blank" rel="noopener">Contato no WhatsApp (27) 99704-2327</a></p>
+  <p>Dimension Solutions LTDA · CNPJ 67.731.179/0001-28 · Aracruz/ES</p>
+  <p>Sua conta guarda nome, celular e endereço para finalizar pedidos. Veja como tratamos esses dados na <a href="/privacidade/">Política de Privacidade</a> e nos <a href="/termos/">Termos de uso</a>.</p>
 </footer>
 
 <nav class="bottom" aria-label="Navegação da Express Delivery">
@@ -241,13 +237,13 @@
   </button>
 </nav>
 
-<script src="../../firebase-config.js"></script>
-<script src="../loja-modo.js?v=dinheiro-mp-cartao-1-bag38-nomes1"></script>
-<script src="../avaliacao.js?v=20261225-navegacao-simples"></script>
-<script src="account.bundle.js?v=conta-celular-senha-1"></script>
-<script src="../atendimento.js?v=2"></script>
-<script src="../acompanhamento.js?v=3"></script>
-<script src="../sessao-cliente.js?v=1"></script>
-<script src="vitrine.js?v=dinheiro-mp-cartao-journey-help-1-priv32-cliente33-nomes1-bag38-app47"></script>
+<script src="/firebase-config.js"></script>
+<script src="/loja/loja-modo.js?v=pix-modos-1-nomes1"></script>
+<script src="/loja/avaliacao.js?v=20261225-navegacao-simples"></script>
+<script src="/loja/vitrine/account.bundle.js?v=conta-celular-senha-1"></script>
+<script src="/loja/atendimento.js?v=2"></script>
+<script src="/loja/acompanhamento.js?v=2"></script>
+<script src="/loja/sessao-cliente.js?v=1"></script>
+<script src="/loja/vitrine/vitrine.js?v=raiz-delivery1"></script>
 </body>
 </html>

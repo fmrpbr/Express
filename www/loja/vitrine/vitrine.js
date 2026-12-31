@@ -13,11 +13,10 @@ const EXPRESS_TOKEN_KEY = "express-delivery-cliente-express";
 
 async function callShop(action, input = {}) {
   const r = await fetch(SHOP_URL, {
-    method: "POST", keepalive: action === "trackVisit",
+    method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ data: { action, input } }),
-    ...(action==="customerAccount" && input.operation==="logout" && window.AbortSignal?.timeout
-      ? {signal:AbortSignal.timeout(8000)} : {}),
+    ...(window.AbortSignal?.timeout ? {signal:AbortSignal.timeout(action==="marketplace"?12000:8000)} : {}),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw Object.assign(new Error(j.error?.message || "indisponível agora"),
@@ -65,6 +64,9 @@ const iconKey = (category) => {
 const iconFor = category => ICON[iconKey(category)];
 const svg = (paths) => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
 
+const CATEGORIES = ["Restaurantes", "Farmácias", "Pets", "Bebidas", "Mercados",
+  "Açaí", "Hambúrguer", "Pizzas", "Doces", "Assistência Técnica"];
+
 let stores = [];
 let filter = "";
 let category = "";
@@ -83,8 +85,7 @@ function paymentSummary(st) {
     if (m.enabled === false) continue;
     const short = m.method === "cash" ? "Dinheiro"
       : m.method === "pix" ? "Pix"
-      : m.method === "credit" ? "Cartão de crédito"
-      : m.method === "debito" ? "Cartão de débito" : "";
+      : m.method === "credit" ? "Cartão de crédito" : "";
     if (short && !parts.includes(short)) parts.push(short);
   }
   return parts.join(" · ");
@@ -123,12 +124,12 @@ function meta(st) {
 function rail(el, list) {
   el.innerHTML = list.length
     ? list.map((st) => `<a class="store" href="${esc(st.link)}">${logo(st)}<b>${esc(st.name)}</b><small>${meta(st)}</small></a>`).join("")
-    : '<p class="muted">Nenhuma loja aprovada ainda.</p>';
+    : '<p class="muted">Nenhuma loja disponível no momento. Volte em instantes.</p>';
 }
 
 const FAV_KEY = "express-delivery-favoritas";
 function favoriteSlugs() {
-  try { const list = JSON.parse(localStorage.getItem(FAV_KEY) || "[]"); return Array.isArray(list) ? list : []; }
+  try { return JSON.parse(localStorage.getItem(FAV_KEY) || "[]"); }
   catch { return []; }
 }
 function toggleFavorite(slug) {
@@ -194,30 +195,6 @@ function matchesCategory(st) {
   return !category || tags.some(t => aliases[norm(category)]?.test(t) || t.includes(norm(category)));
 }
 
-const recentKey = "express-delivery-ultimas";
-function recentSlugs() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(recentKey));
-    if (Array.isArray(saved)) return [...new Set(saved.filter(s=>typeof s==="string"))].slice(0,8);
-  } catch { /* Navegação privada. */ }
-  return [];
-}
-function recentStores() {
-  const box = $("ultimas-sec");
-  const recent = recentSlugs().map(slug=>stores.find(s=>s.slug===slug)).filter(Boolean);
-  box.hidden = !recent.length || !$("active-search").hidden;
-  if (box.hidden) box.open = false;
-  $("recent-count").textContent = recent.length;
-  $("ultimas").innerHTML = recent.map(st=>`<a href="${esc(st.link)}">
-    ${logo(st)}<span><strong>${esc(st.name)}</strong><small>${st.acceptingOrders?"Aberta agora":"Não aceita pedidos agora"}</small></span>
-    <span aria-hidden="true">›</span></a>`).join("");
-}
-$("clear-recent").onclick = ()=>{
-  if (!confirm("Limpar as lojas visitadas neste aparelho? Seus pedidos e favoritos serão mantidos.")) return;
-  try { localStorage.removeItem(recentKey); recentStores(); }
-  catch { alert("Não foi possível limpar o histórico neste aparelho."); }
-};
-window.addEventListener("pageshow",event=>{if(event.persisted) recentStores();});
 function recommendations(list, query) {
   const favs = favoriteSlugs();
   const chosen = list.filter(st => favs.includes(st.slug));
@@ -239,94 +216,6 @@ function recommendations(list, query) {
       <b>${brl(price)}</b></a>`).join("")}`;
 }
 
-let bagExpiry;
-function renderSavedBags() {
-  const box = $("saved-bags");
-  if (!box || !window.LojaModo?.savedBags) return;
-  clearTimeout(bagExpiry);
-  let bags = [];
-  try { bags = window.LojaModo.savedBags(localStorage,stores,Date.now()); } catch { /* bloqueado */ }
-  box.hidden = !bags.length;
-  const body = box.querySelector("div");
-  body.replaceChildren();
-  if (!bags.length) {
-    box.querySelector("summary").textContent = "";
-    box.open = false;
-    return;
-  }
-  box.querySelector("summary").textContent = bags.length===1
-    ? "Continuar pedido · "+bags[0].store.name : bags.length+" sacolas salvas neste aparelho";
-  for (const {store,key,expires,count} of bags) {
-    const row = document.createElement("div");
-    row.className = "relationship-row";
-    const link = document.createElement("a");
-    link.href = "/loja/?loja="+encodeURIComponent(store.slug)+"&origem=vitrine#resume-bag";
-    link.style.overflowWrap = "anywhere";
-    const until = new Date(expires).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
-    link.textContent = store.name+" · "+count+(count===1?" item":" itens");
-    const info = document.createElement("small");
-    info.style.display = "block";
-    info.textContent = "Revisar até "+until;
-    link.append(info);
-    const remove = document.createElement("button");
-    remove.className = "btn-soft";
-    remove.textContent = "Apagar";
-    remove.setAttribute("aria-label","Apagar sacola de "+store.name);
-    remove.onclick = () => {
-      try { localStorage.removeItem(key); renderSavedBags(); }
-      catch { window.alert("Não foi possível apagar a sacola neste aparelho."); }
-    };
-    row.append(link,remove);
-    body.append(row);
-  }
-  bagExpiry = setTimeout(renderSavedBags,Math.max(1,bags.at(-1).expires-Date.now()));
-}
-window.addEventListener("pageshow",renderSavedBags);
-window.addEventListener("storage",e=>{
-  if (!e.key || e.key.startsWith("express.delivery.bag.v1.")) renderSavedBags();
-});
-
-const eventsSent = new Set();
-function measure(card, metric) {
-  const {slug, origin} = card.dataset;
-  const key = [slug,origin,metric,Math.floor((Date.now()-10800000)/86400000)].join("/");
-  if (eventsSent.has(key)) return;
-  try {
-    let visitorId = localStorage.getItem("express-loja-visitante");
-    if (!visitorId) {
-      visitorId = crypto.randomUUID();
-      localStorage.setItem("express-loja-visitante",visitorId);
-    }
-    eventsSent.add(key);
-    callShop("trackVisit",{slug,origin,visitorId,metric}).catch(()=>eventsSent.delete(key));
-  } catch { /* A navegação funciona mesmo sem armazenamento. */ }
-}
-const visibleHighlight = typeof IntersectionObserver === "function" && new IntersectionObserver(entries=>{
-  for (const entry of entries) if (entry.isIntersecting && entry.intersectionRatio >= .5 && !document.hidden)
-    measure(entry.target,"views");
-},{threshold:.5});
-function cityHighlights(list, featured, enabled) {
-  const rail = $("city-rail");
-  visibleHighlight?.disconnect?.();
-  const ads = enabled ? list.filter(st=>st.sponsoredUntil > Date.now() && st.acceptingOrders && st.productCount) : [];
-  if (ads.length) ads.push(...ads.splice(0,Math.floor(Date.now()/900000)%ads.length));
-  const cards = featured && !ads.includes(featured) ? [featured,...ads] : ads;
-  $("city-highlights").hidden = !cards.length;
-  rail.innerHTML = cards.map(st=>{
-    const origin = ads.includes(st) ? "patrocinado" : "destaque";
-    return `<a class="city-card" data-slug="${esc(st.slug)}" data-origin="${origin}"
-      href="/loja/?loja=${encodeURIComponent(st.slug)}&amp;origem=${origin}">
-      <span class="city-photo">${st.coverUrl ? `<img alt="" src="${esc(st.coverUrl)}" loading="lazy">` : ""}
-        <b>${ads.includes(st) ? "Patrocinado" : "Destaque"}${st.hasPromotion ? " · Com oferta" : ""}</b></span>
-      <span class="city-name">${logo(st)}<strong>${esc(st.name)}</strong></span>
-      <span class="meta">${cardInfo(st)}</span></a>`;
-  }).join("");
-  for (const card of rail.children) {
-    visibleHighlight?.observe?.(card);
-    card.onclick = ()=>measure(card,"clicks");
-  }
-}
-let rotationSlot = -1;
 function render() {
   const q = norm($("busca").value.trim());
   const list = stores.filter((st) =>
@@ -335,35 +224,17 @@ function render() {
     (filter !== "abertas" || st.acceptingOrders) &&
     (filter !== "ofertas" || st.hasPromotion || st.freeDelivery));
   const ord = $("ordenar").value;
-  const sort = $("ordenar");
-  sort.closest(".chips").classList.toggle("sorted", ord !== "relevancia");
-  $("sort-label").textContent = ord === "relevancia" ? "Ordenar" : sort.selectedOptions[0].textContent;
-  const summary = $("active-search");
-  summary.hidden = !(q || filter || category || ord !== "relevancia");
-  summary.querySelector("span").textContent = [list.length === 1 ? "1 loja" : list.length + " lojas", category].filter(Boolean).join(" · ");
-  recentStores();
-  $("merchant-invite").hidden = !summary.hidden || !stores.length;
-  const score = st => st.rating?.count > 0 && Number.isFinite(st.rating.average) ? st.rating.average : -1;
   const free = st => listedFee(st) === 0 || (st.freeDelivery && ($("bairro").selectedIndex <= 0 || Boolean(deliveryArea(st))));
   list.sort((a, b) => ord === "gratis" ? Number(free(b)) - Number(free(a))
-    : ord === "avaliacao" ? score(b)-score(a) || (b.rating?.count||0)-(a.rating?.count||0) || a.name.localeCompare(b.name,"pt-BR")
     : ord === "nome" ? a.name.localeCompare(b.name)
     : ord === "taxa" ? (listedFee(a) ?? 1e9) - (listedFee(b) ?? 1e9)
     : ord === "tempo" ? (a.prepMinutes ?? 999) - (b.prepMinutes ?? 999)
     : Number(b.acceptingOrders) - Number(a.acceptingOrders) || b.productCount - a.productCount);
-  // Uma vaga por intervalo de 15 minutos, respeitando a busca e as ordenações explícitas.
-  const eligible = list.filter(s=>s.spotlight && s.acceptingOrders && s.productCount)
-    .sort((a,b)=>a.slug.localeCompare(b.slug));
-  const featured = ord==="relevancia" && !q && eligible.length
-    ? eligible[Math.floor(Date.now()/900000)%eligible.length] : null;
-  if (featured) list.unshift(...list.splice(list.indexOf(featured),1));
-  rotationSlot = Math.floor(Date.now()/900000);
-  cityHighlights(list,featured,ord==="relevancia" && !q);
   recommendations(list, q);
   $("lista").innerHTML = list.length
     ? list.map((st) => `<div class="card">${logo(st)}
         <a class="card-main" href="${esc(st.link)}"><span class="card-body"><h3>${esc(st.name)}</h3>
-        <span class="desc">${st===featured ? "<b>Destaque · </b>" : ""}${esc(st.description || st.category)}</span>
+        <span class="desc">${esc(st.description || st.category)}</span>
         <span class="meta">${cardInfo(st)}</span>
         </span><span class="tag" data-kind="${iconKey(st.category)}">${svg(iconFor(st.category))}${esc(st.category)}</span></a>
         <button type="button" class="fav-btn${favoriteSlugs().includes(st.slug) ? " on" : ""}"
@@ -371,10 +242,10 @@ function render() {
           aria-label="Favoritar ${esc(st.name)}">${svg(ICON.heart)}</button>
         <span class="chev">${svg(ICON.chev)}</span></div>`).join("")
     : stores.length && filter === "abertas" && !q && !category
-      ? `<div class="state-box"><strong>Nenhuma loja aberta agora em Aracruz</strong><p>As lojas aprovadas aparecem aqui com o horário de funcionamento. Tem uma loja na cidade?</p><a class="btn state-cta" href="/cadastro/">Cadastrar minha loja</a></div>`
+      ? `<div class="state-box"><strong>Nenhuma loja disponível no momento. Volte em instantes.</strong><p>As lojas aprovadas aparecem aqui com o horário de funcionamento. Tem uma loja na cidade?</p><a class="btn state-cta" href="/cadastro/">Cadastrar minha loja</a></div>`
       : stores.length
         ? `<div class="state-box"><strong>Nenhuma loja encontrada${category ? ` em ${esc(category)}` : ""}</strong><p>Tente outra busca ou categoria.</p></div>`
-        : `<div class="state-box"><strong>Nenhuma loja aberta agora em Aracruz</strong><p>Novas lojas aparecem aqui após aprovação. Tem uma loja na cidade?</p><a class="btn state-cta" href="/cadastro/">Cadastrar minha loja</a></div>`;
+        : `<div class="state-box"><strong>Nenhuma loja disponível no momento. Volte em instantes.</strong><p>Novas lojas aparecem aqui após aprovação. Tem uma loja na cidade?</p><a class="btn state-cta" href="/cadastro/">Cadastrar minha loja</a></div>`;
   document.querySelectorAll("[data-filter]").forEach((b) =>
     b.setAttribute("aria-pressed", String(b.dataset.filter === filter && (filter || !category))));
   document.querySelectorAll("[data-cat]").forEach((b) =>
@@ -780,12 +651,12 @@ function orderCard({ slug, storeName, order, phone }) {
     <p><span class="status">${esc(order.code)}</span>${order.at || order.createdAt ? ` · ${esc(fmtDate(order.at || order.createdAt))}` : ""}${order.totalCents != null ? ` · ${brl(order.totalCents)}` : ""}</p>
     ${items ? `<p class="repeat-items">${esc(items)}</p>` : ""}
     ${order.fulfillment === "pickup" ? `<p><span class="pickup-badge">Retirada no local</span></p>` : ""}
-    ${order.payment?.method || order.payment?.label ? `<p class="muted">Pagamento: ${esc({cash:"Dinheiro",pix:"Pix",credit:"Cartão de crédito",debito:"Cartão de débito",debit:"Cartão de débito"}[order.payment.method] || String(order.payment.label).replace("Pix automático","Pix").replace("Cartão online","Cartão de crédito").replace("Cartão de crédito online","Cartão de crédito"))}</p>` : ""}
+    ${order.payment?.method || order.payment?.label ? `<p class="muted">Pagamento: ${esc({cash:"Dinheiro",pix:"Pix",credit:"Cartão de crédito",debit:"Cartão de débito"}[order.payment.method] || String(order.payment.label).replace("Pix automático","Pix").replace("Cartão online","Cartão de crédito").replace("Cartão de crédito online","Cartão de crédito"))}</p>` : ""}
     <div class="order-status"></div>
     <div class="order-review" hidden></div>
     <div class="btn-row">
       <button type="button" class="btn-soft" data-track>Acompanhar</button>
-      <a class="btn-soft" href="../?loja=${encodeURIComponent(slug)}&origem=vitrine">Pedir de novo</a>
+      <a class="btn-soft" href="/loja/?loja=${encodeURIComponent(slug)}&origem=vitrine">Pedir de novo</a>
       ${items ? '<button type="button" class="btn-soft" data-copy-items>Copiar itens</button>' : ""}
     </div>
     <div class="muted" role="status" data-copy-feedback>
@@ -1047,7 +918,7 @@ async function renderPerfil() {
     (sum, entry) => sum + (entry.loyalty.benefits || []).length, 0);
   const favStores = favs.map((slug) =>
     stores.find((st) => st.slug === slug) || { slug, name: slug,
-      link: `../?loja=${encodeURIComponent(slug)}&origem=vitrine` });
+      link: `/loja/?loja=${encodeURIComponent(slug)}&origem=vitrine` });
   const menuRow = (icon, label, badge) =>
     `<summary><span class="menu-ico">${svg(icon)}</span>
       <span class="menu-label">${esc(label)}</span>
@@ -1166,13 +1037,7 @@ async function renderPerfil() {
 }
 
 /* ---------- Navegação ---------- */
-function showView(name, navigate = true) {
-  if (navigate) {
-    const next = new URL(location.href);
-    if (name === "inicio") next.searchParams.delete("aba");
-    else next.searchParams.set("aba", name);
-    if (next.href !== location.href) history.pushState(null, "", next);
-  }
+function showView(name) {
   const target = name === "lojas" ? "inicio" : name;
   for (const view of ["inicio", "pedidos", "perfil"]) {
     $(`view-${view}`).hidden = view !== target;
@@ -1190,34 +1055,40 @@ function showView(name, navigate = true) {
   if (name === "perfil") renderPerfil();
 }
 
-async function loadZones(city) {
-  try {
-    const z = await callShop("deliveryZones", {});
-    $("bairro").innerHTML = "<option>" + esc(city) + "</option>" +
-      (z.areas || []).map((a) => `<option>${esc(a.zone)}</option>`).join("");
-    fillAccountZones(z.areas || []);
-  } catch { /* localização continua Aracruz */ }
-}
-
 async function load() {
-  $("lista").innerHTML = '<p class="muted" role="status">Carregando lojas de Aracruz…</p>';
+  $("lista").innerHTML = '<div class="skeleton" role="status" aria-label="Carregando lojas de Aracruz"><span></span><span></span><span></span></div>';
   try {
     const d = await callShop("marketplace", {});
     stores = d.stores || [];
-    renderSavedBags();
     const city = d.cityName || "Aracruz";
-    $("titulo-lojas").textContent = "Lojas em " + city;
     $("bairro").options[0].textContent = city;
     render();
     const queue = [...stores];
     Promise.all([loadDetails(queue), loadDetails(queue)]).then(render);
-    loadZones(city);
+    try {
+      const z = await callShop("deliveryZones", {});
+      $("bairro").innerHTML = "<option>" + esc(city) + "</option>" +
+        (z.areas || []).map((a) => `<option>${esc(a.zone)}</option>`).join("");
+      fillAccountZones(z.areas || []);
+    } catch { /* localização continua Aracruz */ }
+    rail($("top"), stores.slice(0, 10));
+    let last = [];
+    try { last = JSON.parse(localStorage.getItem("express-delivery-ultimas") || "[]"); } catch { last = []; }
+    const ultimas = stores.filter((st) => last.includes(st.slug));
+    if (ultimas.length) {
+      $("ultimas-sec").hidden = false;
+      rail($("ultimas"), ultimas);
+    }
+    const cats = [...new Set([...CATEGORIES, ...(d.categories || [])])];
     $("atalhos").innerHTML = ["Restaurantes", "Farmácias", "Pets", "Eletrônicos", "Mercado"]
       .map((c) => `<button type="button" data-cat="${esc(c)}" aria-pressed="false">${svg(c === "Restaurantes" ? ICON.hamburguer : iconFor(c))}${esc(c)}</button>`).join("");
+    $("categorias").innerHTML = cats.map((c) =>
+      `<button type="button" class="cat" data-cat="${esc(c)}" aria-pressed="false">
+         <span class="icon">${svg(iconFor(c))}</span>${esc(c)}</button>`).join("");
     render();
   } catch {
     $("lista").innerHTML = `<div class="state-box" role="alert"><strong>Não foi possível carregar as lojas agora</strong><p>Confira sua conexão e tente novamente.</p><button type="button" class="btn state-cta" data-retry-vitrine>Tentar novamente</button></div>`;
-    $("ultimas-sec").hidden = true;
+    rail($("top"), []);
   }
 }
 
@@ -1365,13 +1236,16 @@ document.addEventListener("click", async (e) => {
   if (storeLink) {
     try {
       const slug = new URL(storeLink.href).searchParams.get("loja");
-      if (slug) localStorage.setItem(recentKey,JSON.stringify([slug,...recentSlugs().filter(s=>s!==slug)].slice(0,8)));
+      const last = [slug, ...JSON.parse(
+        localStorage.getItem("express-delivery-ultimas") || "[]")
+        .filter((x) => x !== slug)].slice(0, 8);
+      localStorage.setItem("express-delivery-ultimas", JSON.stringify(last));
     } catch { /* ok */ }
   }
 });
 
 $("bairro").addEventListener("change", render);
-$("clear-search").onclick = $("todas").onclick = () => {
+$("todas").onclick = () => {
   $("busca").value = category = filter = "";
   $("ordenar").selectedIndex = 0;
   render();
@@ -1718,22 +1592,13 @@ $("account-register-form")?.addEventListener("input", (e) => {
   }
 });
 
-function restoreView() {
-  const aba = new URLSearchParams(location.search).get("aba");
-  showView((aba === "perfil" || aba === "pedidos" || aba === "lojas") ? aba : "inicio", false);
-}
-window.addEventListener("popstate", restoreView);
-if (new URLSearchParams(location.search).has("aba")) restoreView();
+const aba = new URLSearchParams(location.search).get("aba");
+if (aba === "perfil" || aba === "pedidos" || aba === "lojas") showView(aba);
 load();
 
 window.DeliverySession.watch(()=>location.replace("./?aba=perfil"));
 
-function rotateHighlights() {
-  if (document.hidden || !stores.length) return;
-  const now = Date.now();
-  const expired = stores.filter(s=>s.sponsoredUntil && s.sponsoredUntil <= now);
-  for (const store of expired) store.sponsoredUntil = 0;
-  if (expired.length || rotationSlot !== Math.floor(now/900000)) render();
-}
-document.addEventListener("visibilitychange",rotateHighlights);
-setInterval(rotateHighlights,30000);
+// Lojista/motoboy já logado na raiz: acesso claro à própria área
+// (a Central redireciona pelo perfil confirmado no servidor).
+try{const logged=Object.keys(localStorage).some(k=>k.startsWith("firebase:authUser:"));
+if(logged){const b=document.querySelector(".btn-entrar");if(b){b.textContent="Minha área";b.nextElementSibling&&(b.nextElementSibling.textContent="Dashboard ou área do motoboy");}}}catch{}

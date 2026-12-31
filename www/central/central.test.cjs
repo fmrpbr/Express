@@ -25,10 +25,17 @@ test("lojista pendente não promete Delivery ativo", () => {
   assert.match(r.cards[1].status, /após a aprovação/);
 });
 
-test("motoboy cai direto na área dele; admin vê só o Painel do Administrador", () => {
+test("login direciona por perfil: lojista Delivery, motoboy Entregas, admin Admin", () => {
   assert.equal(areasFor({ courier: {} }).redirect, "../entregas/");
+  assert.equal(areasFor({ admin: true }).redirect, "../admin/");
+  assert.equal(areasFor({ manager: true }).redirect, "../admin/");
   assert.deepEqual(areasFor({ admin: true }).cards.map((c) => [c.id, c.href]),
     [["admin", "../admin/"]]);
+  assert.equal(areasFor({ store: { accessStatus: "approved" } }).redirect, "../loja/");
+  assert.equal(areasFor({ store: {} }).redirect, "../loja/");
+  // Pendente/bloqueado fica na Central vendo o estado, sem ricochete.
+  assert.equal(areasFor({ store: { accessStatus: "pending" } }).redirect, null);
+  assert.equal(areasFor({ store: { accessStatus: "blocked" } }).redirect, null);
   assert.equal(areasFor({}).kind, "none");
 });
 
@@ -37,31 +44,38 @@ test("erro de login não vaza existência da conta", () => {
     authErrorMessage({ code: "auth/wrong-password" }));
 });
 
-test("página central: login único, sem seletor de perfil, noindex", () => {
+test("entrada pública: caminhos, login único, sem seletor de perfil, noindex na Central", () => {
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-  assert.match(html, /Central do/);
+  assert.match(html, /<h1 id="public-title">Entregas locais em Aracruz, sem complicação\.<\/h1>/);
+  assert.match(html, /Quero pedir nas lojas/);
+  assert.match(html, /Sou lojista/);
+  assert.match(html, /Sou motoboy/);
+  assert.match(html, /Rastrear entrega/);
   assert.match(html, /name="robots" content="noindex, nofollow"/);
   assert.doesNotMatch(html, /data-login-role|btn-login-store|btn-login-courier/);
   assert.match(html, /Dimension Solutions LTDA · CNPJ 67\.731\.179\/0001-28/);
-  assert.match(html, /og:title" content="Express Parceiros — Sua loja vendendo e entregando em Aracruz 🏪"/);
-  assert.match(html, /og:description" content="Loja própria, pedidos, Pix e cartão direto para você e motoboy no mesmo sistema\. Nos testes, participar é grátis: você paga só a corrida, direto ao motoboy\. Cadastre sua loja!"/);
+  assert.match(html, /og:title" content="Express em Aracruz — Lojas, lojistas e motoboys"/);
+  assert.match(html, /og:description" content="Entregas locais em Aracruz:/);
   assert.match(html, /og:image" content="https:\/\/www\.expressentregas\.com\.br\/icons\/parceiros-512\.png"/);
-  assert.match(html, /twitter:title" content="Express Parceiros — Sua loja vendendo e entregando em Aracruz 🏪"/);
+  assert.match(html, /twitter:title" content="Express em Aracruz — Lojas, lojistas e motoboys"/);
   assert.match(html, /twitter:image" content="https:\/\/www\.expressentregas\.com\.br\/icons\/parceiros-512\.png"/);
 });
 
-test("raiz do site abre a central e painel Entregas fica em /entregas/", () => {
+test("raiz do site abre a vitrine e painel Entregas fica em /entregas/", () => {
   const build = fs.readFileSync(path.join(__dirname, "..", "..", "scripts", "build-browser-phone.mjs"), "utf8");
   assert.ok(build.includes("out+'/entregas'"));
-  assert.match(build, /central\/index\.html/);
-  assert.match(build, /canonical/);
+  assert.match(build, /source:'\/loja\/vitrine\/',destination:'\/',type:302/);
+  assert.match(build, /loja\/vitrine\/index\.html/);
+  assert.ok(fs.readFileSync(path.join(__dirname,'..','loja','vitrine','index.html'),'utf8').includes('rel="canonical" href="https://www.expressentregas.com.br/"'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "parceiros.webmanifest"), "utf8"));
+  assert.equal(manifest.start_url, "./central/");
 });
 
 test("todos os links: grupos completos e minha loja só com slug real", () => {
   const sem = linksFor({});
   assert.deepEqual(sem.map((g) => g.title), ["Áreas", "Páginas públicas", "Suporte"]);
   const hrefs = sem.flatMap((g) => g.links.map((l) => l.href));
-  for (const h of ["../central/", "../entregas/", "../loja/", "../loja/vitrine/",
+  for (const h of ["../central/?ficar=1", "../entregas/", "../loja/", "../loja/vitrine/",
     "../cadastro/", "../motoboys/", "../delivery/", "../download/", "../lojista/",
     "../rastreio/", "../ajuda/", "../termos/", "../privacidade/"])
     assert.ok(hrefs.includes(h), h);

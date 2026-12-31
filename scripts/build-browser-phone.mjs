@@ -3,25 +3,21 @@ const out='browser-dist';await rm(out,{recursive:true,force:true});await mkdir(o
 // Public tracking page (built by build:tracking, part of build:web) also lives on
 // the panel domain at /rastreio/; without this copy the published site 404s there.
 await cp('public-tracking/rastreio',out+'/rastreio',{recursive:true});
-// Raiz do site = Central do lojista (Fabio, 2026-12-27). Só no Hosting:
-// www/index.html continua sendo o painel Entregas e a fonte do Android.
-// O painel passa a viver em /entregas/ com caminhos relativos um nível acima.
+// Raiz do site = vitrine do Express Delivery (Fabio, 2026-12-31):
+// a raiz serve a própria vitrine (marca principal, Entregas como
+// assinatura); /loja/vitrine/ redireciona para a raiz preservando
+// parâmetros. Painel em /entregas/, Central/login em /central/.
 const painel=await readFile(out+'/index.html','utf8');
 await mkdir(out+'/entregas',{recursive:true});
 await writeFile(out+'/entregas/index.html',painel.replaceAll('"./','"../').replaceAll("'./","'../"));
-const central=(await readFile(out+'/central/index.html','utf8'))
-  .replace('<meta name="robots" content="noindex, nofollow">',
-    '<link rel="canonical" href="https://www.expressentregas.com.br/">')
-  .replaceAll('./central-logica.js','./central/central-logica.js')
-  .replaceAll('./central.js','./central/central.js')
-  .replaceAll('../','./');
+const central=await readFile(out+'/loja/vitrine/index.html','utf8');
 await writeFile(out+'/index.html',central);
 // Trava (Fabio, 2026-12-29): publicação cirúrgica já sobrescreveu a raiz
 // com o painel e /entregas/ sem reescrever caminhos — assets 404 e login
 // indevido. O build confere o resultado antes de qualquer deploy.
 const painelFinal=await readFile(out+'/entregas/index.html','utf8');
-if(!central.includes('Central do lojista')||central.includes('id="login-screen"'))
-  throw Error('Raiz do Hosting precisa ser a Central do lojista, não o painel Entregas.');
+if(!central.includes('Express Delivery | Lojas de Aracruz')||central.includes('id="login-screen"')||central.includes('id="central-login"'))
+  throw Error('Raiz do Hosting precisa abrir a vitrine do Express Delivery, não o painel nem a Central.');
 if(/(?:href|src)="\.\//.test(painelFinal))
   throw Error('/entregas/index.html com caminho ./ sem reescrever: assets dariam 404.');
 if(!painelFinal.includes('../vendor/firebase.bundle.js')||!painelFinal.includes('../icons/motoboy-192.png'))
@@ -29,7 +25,7 @@ if(!painelFinal.includes('../vendor/firebase.bundle.js')||!painelFinal.includes(
 // Service worker do painel: shell e clique de push apontam para /entregas/.
 const sw=await readFile(out+'/service-worker.js','utf8');
 const swFinal=sw.replaceAll("'./index.html'","'./entregas/index.html'");
-if(swFinal.includes("'./index.html'"))throw Error('Service worker cacheando a raiz (Central) como painel.');
+if(swFinal.includes("'./index.html'"))throw Error('Service worker cacheando a raiz (vitrine) como painel.');
 await writeFile(out+'/service-worker.js',swFinal);
 const config=JSON.parse(await readFile('firebase.json','utf8'));
 const rules=JSON.parse(await readFile('database.rules.json','utf8'));
@@ -49,6 +45,7 @@ const rewrites=[
   {source:'/webhook/ifood',function:{functionId:'ihubWebhook',region:'southamerica-east1'}},
   {source:'/rastreio/rota',function:{functionId:'publicDeliveryRoute',region:'southamerica-east1'}},
 ];
-await writeFile('firebase.browser.json',JSON.stringify({database:{rules:'browser/database.rules.json'},hosting:{site:'express-v2-web-fmrpbr',public:out,ignore:['**/.*','**/*.test.cjs','**/*.test.js','**/firebase-config.example.js'],rewrites,headers:[{source:'**',headers:[{key:'Cache-Control',value:'no-cache'},{key:'X-Content-Type-Options',value:'nosniff'}]}]}},null,2)+'\n');
+const redirects=[{source:'/loja/vitrine/',destination:'/',type:302},{source:'/loja/vitrine',destination:'/',type:302}];
+await writeFile('firebase.browser.json',JSON.stringify({database:{rules:'browser/database.rules.json'},hosting:{site:'express-v2-web-fmrpbr',public:out,ignore:['**/.*'],redirects,rewrites,headers:[{source:'**',headers:[{key:'Cache-Control',value:'no-cache'},{key:'X-Content-Type-Options',value:'nosniff'}]}]}},null,2)+'\n');
 const release=JSON.parse(await readFile('release.json','utf8'));
 console.log('Navegador '+release.version+' gerado a partir da mesma fonte do Android.');

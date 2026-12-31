@@ -22,8 +22,7 @@
 <meta name="apple-mobile-web-app-title" content="Parceiros">
 <link rel="stylesheet" href="../login.css">
 <link rel="stylesheet" href="./loja.css?v=experience-3.0-alpha3-logo-loja1">
-<link rel="stylesheet" href="./mesas.css?v=37">
-<link rel="stylesheet" href="./experience.css?v=19-topo-compacto-planos35-v36-links1-admin2-conta-motoboy-previa-isolada-app47">
+<link rel="stylesheet" href="./experience.css?v=22-previa-isolada">
 <style>body.admin-embed .topbar,body.admin-embed #dash-nav,body.admin-embed .merchant-menu-open,body.admin-embed .merchant-head{display:none!important}body.admin-embed .dash-wrap{max-width:none!important}html.admin-embed-pending:not(.admin-embed-ready) body{visibility:hidden}html.admin-embed-pending:not(.admin-embed-ready)::before{content:"Carregando área…";position:fixed;inset:0;display:grid;place-items:center;font:700 16px system-ui;color:#5b6b82;background:#fff;z-index:9999}</style>
 <script>if(new URLSearchParams(location.search).get("adminEmbed")==="1")document.documentElement.classList.add("admin-embed-pending");</script>
 </head>
@@ -92,7 +91,7 @@
           </div>
           <div class="login-account">
             <span>Entregas e Delivery juntos?</span>
-            <a class="login-link" href="../central/">Central do lojista</a>
+            <a class="login-link" href="../central/?ficar=1">Central do lojista</a>
           </div>
           <div class="login-account">
             <span>Quer só conhecer?</span>
@@ -129,6 +128,7 @@
       <a href="vitrine/?aba=pedidos" aria-label="Meus pedidos"><svg viewBox="0 0 24 24"><path d="M4 18h16l-2-4V9a6 6 0 0 0-12 0v5zM10 21h4M12 2v1"/></svg></a>
       <a href="vitrine/?aba=perfil" aria-label="Meu perfil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-8 16-8 16 0q-8 3-16 0Z"/></svg></a>
     </div>
+    <nav class="module-switch" id="module-switch" aria-label="Módulos da plataforma" hidden><a class="module-btn active" href="./" aria-current="page">Express Delivery</a><a class="module-btn" href="../entregas/">Express Entregas</a></nav>
     <nav class="view-switch" id="view-switch" aria-label="Alternar visão cliente e lojista">
       <button id="tab-cliente" class="switch-btn active" type="button" aria-pressed="true">Visão do cliente</button>
       <button id="tab-lojista" class="switch-btn" type="button" aria-pressed="false">Visão do lojista</button>
@@ -159,11 +159,6 @@
 <main id="view-cliente">
   <section class="store-hero">
     <div class="hero-cover" aria-hidden="true"><span class="hero-pattern"></span></div>
-    <div id="shop-actions" hidden>
-      <a href="vitrine/" aria-label="Voltar às lojas"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></a>
-      <button type="button" id="shop-favorite" aria-label="Favoritar loja" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 21 3 12C-2 5 7 0 12 6 17 0 26 5 21 12Z"/></svg></button>
-      <button type="button" id="shop-share" aria-label="Compartilhar loja"><svg viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M5 12H3v9h18v-9h-2"/></svg></button>
-    </div>
     <div class="hero-card">
       <div class="store-logo" id="store-logo" aria-hidden="true"></div>
       <div class="store-meta">
@@ -185,7 +180,7 @@
 
   <section class="catalog-wrap" aria-labelledby="catalog-heading">
     <aside id="resume-bag" hidden>
-      <b tabindex="-1" id="bag-title">Sua sacola salva</b><p>Confira os preços atuais e informe novamente as observações.</p>
+      <b>Sua sacola salva</b><p>Confira os preços atuais e informe novamente as observações.</p>
       <button type="button" class="btn-soft" id="resume-items">Revisar sacola</button>
       <button type="button" class="btn-ghost" id="discard-items">Descartar</button>
     </aside>
@@ -199,9 +194,6 @@
     <p class="empty" id="catalog-empty" hidden>Nenhum item encontrado. Tente outra busca.</p>
   </section>
 
-  <dialog id="shop-dialog" aria-labelledby="shop-dialog-title">
-    <form method="dialog"><h2 id="shop-dialog-title">Informações da loja</h2><button aria-label="Fechar informações">×</button></form>
-  </dialog>
   <details class="more-info">
     <summary>Como funciona, avaliações e pedir pelo Muse</summary>
   <section class="store-reviews" id="store-reviews" hidden></section>
@@ -210,7 +202,7 @@
     <h2>Como funciona</h2>
     <ol>
       <li><strong>Monte o pedido</strong><span>Escolha os itens e entrega ou retirada no local (quando a loja oferece).</span></li>
-      <li><strong>Pague para a loja</strong><span>Dinheiro na entrega/retirada, Pix ou cartão de crédito, conforme a configuração da loja. Taxa de processamento, se houver, aparece antes de fechar.</span></li>
+      <li><strong>Pague para a loja</strong><span>Dinheiro na entrega/retirada, Pix ou cartão de crédito, conforme a configuração da loja. Qualquer adicional aparece antes de fechar.</span></li>
       <li><strong>Acompanhe</strong><span>A loja confirma e prepara; o motoboy Express leva até você ou você retira no local.</span></li>
     </ol>
     <p class="how-note" id="how-note">Você compra direto da loja. A Express cuida da entrega. Participação gratuita durante a fase de testes em Aracruz.</p>
@@ -227,7 +219,6 @@
   </details>
 </main>
 
-<span id="bag-feedback" class="sr-only" role="status"></span>
 <button id="cart-bar" class="cart-bar" type="button" hidden>
   <span id="cart-bar-count">0 itens</span><strong>Ver sacola</strong><span id="cart-bar-total">R$ 0,00</span>
 </button>
@@ -241,15 +232,14 @@
 
   <div id="step-cart">
     <div class="fulfillment-switch" role="group" aria-label="Entrega ou retirada">
-      <button type="button" data-cart-fulfillment="delivery" aria-pressed="true"><svg class="bag-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17h10V6H3z M13 10h5l3 4v3h-8 M8 18a2 2 0 1 1-4 0 M20 18a2 2 0 1 1-4 0"/></svg>Entrega</button>
-      <button type="button" data-cart-fulfillment="pickup" aria-pressed="false"><svg class="bag-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16l1 13H3z M8 10V7a4 4 0 0 1 8 0v3"/></svg>Retirada</button>
+      <button type="button" data-cart-fulfillment="delivery" aria-pressed="true">Entrega</button>
+      <button type="button" data-cart-fulfillment="pickup" aria-pressed="false">Retirada</button>
     </div>
     <p class="fine fulfillment-switch-note" id="cart-fulfillment-note"></p>
-    <div class="bag-brand"><span id="bag-logo" aria-hidden="true"></span><p class="cart-store" id="cart-store-name"></p></div>
+    <p class="cart-store" id="cart-store-name"></p>
     <ul class="cart-items" id="cart-items"></ul>
-    <details id="cart-suggestions" hidden><summary>Mais opções da loja</summary><div></div></details>
     <label id="save-bag" hidden><input id="remember-items" type="checkbox">
-      <span>Guardar sacola neste aparelho por 24 horas<small>Mostrar lembrete na vitrine. Só itens e opções, sem observações. Evite em aparelhos compartilhados.</small></span>
+      <span>Guardar sacola neste aparelho por 24 horas<small>Somente itens e opções. Evite em aparelhos compartilhados.</small></span>
     </label>
     <div id="cart-minimum" hidden>
       <div role="status" id="minimum-label"></div>
@@ -260,7 +250,7 @@
     <section class="flow-section" aria-label="Preferências">
       <h3>Preferências</h3>
       <button class="flow-row" type="button" id="cart-message-row" aria-expanded="false">
-        <span><svg class="bag-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v13H9l-5 4z M8 9h8 M8 13h5"/></svg>Mensagem para a loja</span><span class="flow-row-value" id="cart-message-value">Opcional</span><span class="flow-chev" aria-hidden="true">›</span>
+        <span>Mensagem para a loja</span><span class="flow-row-value" id="cart-message-value">Opcional</span><span class="flow-chev" aria-hidden="true">›</span>
       </button>
       <label id="cart-message-wrap" hidden><span class="sr-only">Mensagem para a loja (opcional)</span>
         <input id="cart-message" placeholder="Ex.: sem cebola, ponto da carne…" autocomplete="off"></label>
@@ -268,7 +258,7 @@
     <section class="flow-section" aria-label="Cupons">
       <h3>Cupons</h3>
       <button class="flow-row" type="button" id="cart-coupon-row" aria-expanded="false">
-        <span><svg class="bag-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13 13 3h8v8L11 21z M16 8h1"/></svg>Adicionar cupom</span><span class="flow-row-value" id="cart-coupon-value"></span><span class="flow-chev" aria-hidden="true">›</span>
+        <span>Adicionar cupom</span><span class="flow-row-value" id="cart-coupon-value"></span><span class="flow-chev" aria-hidden="true">›</span>
       </button>
       <label id="cart-coupon-wrap" hidden><span class="sr-only">Cupom de desconto</span>
         <input id="cart-coupon" placeholder="Ex.: BEMVINDO10" autocomplete="off" style="text-transform:uppercase"></label>
@@ -365,12 +355,9 @@
       <fieldset class="schedule-box" id="payment-box">
         <legend>Forma de pagamento</legend>
         <div id="payment-methods" class="payment-methods"></div>
-        <div id="change-row" hidden>
-          <label class="toggle-row"><span>Precisa de troco?</span><input type="checkbox" id="needs-change"><span class="toggle" aria-hidden="true"></span></label>
-          <label id="change-input" hidden>Troco para quanto?
+        <label id="change-row" hidden>Troco para quanto? (opcional)
           <input id="change-for" name="trocoPara" inputmode="decimal" placeholder="Ex.: 50,00">
-          </label>
-        </div>
+        </label>
         <p class="fine" id="payment-fine"></p>
       </fieldset>
       <!-- Cupom fica só no carrinho; aqui só o valor sincronizado. -->
@@ -541,7 +528,6 @@
         <p class="dash-subtitle" id="dash-subtitle" hidden></p>
       </div>
       <div class="dash-head-actions">
-        <div id="desk-inbox" hidden></div>
         <button class="dash-head-btn" type="button" data-action="view-customer">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>
           Ver como cliente</button>
@@ -556,13 +542,9 @@
     <header><h2 id="merchant-links-title">Menu do lojista</h2>
       <form method="dialog"><button type="submit" aria-label="Fechar menu" autofocus>×</button></form>
     </header>
-    <div class="merchant-finder">
-      <input id="merchant-search" type="search" aria-label="Buscar no menu" placeholder="Buscar produto, Pix, motoboy…" autocomplete="off">
-      <p id="merchant-empty" role="status" hidden>Nenhum atalho encontrado. Tente outra palavra.</p>
-    </div>
     <nav aria-label="Atalhos do lojista"></nav>
   </dialog>
-
+  <div id="desk-inbox" hidden></div>
   <div id="dash-auth"></div>
   <div id="dash-alert"></div>
 
@@ -575,7 +557,6 @@
     <section class="dash-section" data-panel="clientes" aria-label="Clientes" hidden></section>
     <section class="dash-section" data-panel="loja" aria-label="Loja" hidden></section>
     <section class="dash-section" data-panel="horarios" aria-label="Horários" hidden></section>
-    <section class="dash-section" data-panel="mesas" aria-label="Mesas e comandas" hidden></section>
     <section class="dash-section team-panel" data-panel="equipe" aria-label="Equipe" hidden></section>
     <section class="dash-section fin-panel" data-panel="financeiro" aria-label="Financeiro" hidden></section>
     <section class="dash-section stock-panel" data-panel="estoque" aria-label="Estoque" hidden></section>
@@ -589,17 +570,14 @@
     <section class="dash-section" data-panel="divulgacao" aria-label="Divulgação" hidden></section>
     <section class="dash-section" data-panel="config" aria-label="Configurações" hidden></section>
     <section class="dash-section subscriptions" data-panel="assinaturas" aria-label="Planos e assinaturas" hidden></section>
+    <section class="dash-section" data-panel="mesas" aria-label="Mesas e comandas" hidden></section>
     <section class="dash-section" data-panel="aprovacoes" aria-label="Aprovação de lojas" hidden></section>
   </div>
 </main>
 
 <footer class="footer">
-  <nav aria-label="Ajuda e informações legais"><a href="../ajuda/">Ajuda</a><a href="../termos/">Termos de uso</a><a href="../privacidade/">Privacidade</a></nav>
-  <details>
-    <summary>Sobre a loja e a entrega</summary>
-    <p id="footer-line">Express Delivery · Aracruz, ES · Entrega pela <strong>Express Entregas</strong>.</p>
-    <p>A loja é responsável pela venda e pelo recebimento do pagamento.</p>
-  </details>
+  <p id="footer-line"><strong>Express Delivery</strong> · Aracruz, ES · sua loja, seu cliente, seu pagamento. Entrega pela <strong>Express Entregas</strong> ou retirada no local.</p>
+  <p>Participação gratuita durante a fase de testes. Quem vende e recebe é a loja; a Express organiza a entrega quando você escolhe entrega.</p>
 </footer>
 
 <div id="merchant-preview-bar" class="merchant-preview-bar" role="region" aria-label="Prévia da loja como cliente" hidden>
@@ -619,24 +597,20 @@
      para a demonstração identificada (ver loja.js). -->
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
-<script src="./loja-modo.js?v=marketing-journey-help-1-pay340-v36-bag38-nomes1-unificado1"></script>
+<script src="./loja-modo.js?v=pix-modos-journey-help-1-nomes1"></script>
 <script src="./qr.js?v=20261225-checkout-essencial"></script>
 <script src="./avaliacao.js?v=20261225-checkout-essencial"></script>
 <script src="../payments.js?v=conta-motoboy1"></script>
-<script src="./central.js?v=4-pedidos-grade-quadro-filas33-comercial-v42-conta-motoboy"></script>
+<script src="./central.js?v=5-conta-motoboy"></script>
 <script src="./equipe/gestao.js?v=1"></script>
-<link rel="stylesheet" href="./taxas.css?v=1"><script src="./taxas.js?v=1"></script>
-<script src="./financeiro.js?v=3-taxas"></script>
+<script src="./financeiro.js?v=2-conferencia33"></script>
 <script src="./estoque.js?v=1"></script>
-<script src="./assinaturas.js?v=3-fundadores-planos35-v36-v37-v39-v40-v41"></script>
-<script src="./atendimento.js?v=2-compact331"></script>
-<script src="./acompanhamento.js?v=3"></script>
+<script src="./assinaturas.js?v=3-fundadores"></script>
+<script src="./atendimento.js?v=2"></script>
+<script src="./acompanhamento.js?v=2"></script>
 <script src="./sessao-cliente.js?v=1"></script>
-<script src="./qrcode.js?v=1.4.4"></script>
-<script src="./mesas.js?v=37"></script>
-<script src="./assistente-local.js?v=39"></script>
-<script src="./loja.js?v=marketing-admin-ops-push-alertas-journey-help-pedidos-grade-quadro-1-priv32-filas33-comercial-monitor-compact331-pay340-v37-bag38-v39-v42-nomes1-auth1-links1-admin2-logo-loja1-conta-motoboy1-previa-isolada1-paineis2-app46"></script>
-<script src="./chat-loja.js?v=marketing-1-pay340-nomes1"></script>
-<script src="./chat-loja-ui.js?v=dinheiro-mp-cartao-1-pay340-nomes1"></script>
+<script src="./loja.js?v=pix-modos-pedidos-grade-quadro-1-priv32-filas33-comercial-monitor-nomes1-auth1-links1-admin2-logo-loja1-conta-motoboy1-previa-isolada1"></script>
+<script src="./chat-loja.js?v=pix-modos-journey-help-1-nomes1"></script>
+<script src="./chat-loja-ui.js?v=pix-modos-journey-help-1-nomes1"></script>
 </body>
 </html>
