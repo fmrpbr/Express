@@ -3175,7 +3175,7 @@ function catalogListHtml() {
         ${productThumbHtml(p)}
         <span class="grow"><strong>${esc(p.name)}</strong>
           ${p.featured ? `<span class="badge-featured">destaque</span>` : ""}
-          <small>${(p.optionGroups?.length) ? `a partir de ${centsMoney(p.priceCents)} · ${p.optionGroups.length} grupo(s) de opções` : centsMoney(p.priceCents)}${p.available === false ? " · pausado" : ""}</small></span>
+          <small>${(p.optionGroups?.length) ? `a partir de ${centsMoney(p.priceCents)} · ${p.optionGroups.length} grupo(s) de opções` : centsMoney(p.priceCents)}${p.available === false ? (p.archivedByPlanAt ? " · arquivado pelo plano" : " · pausado") : ""}</small></span>
         <div class="product-controls"><button class="star-btn ${p.featured ? "on" : ""}" type="button" data-action="product-star"
           data-id="${esc(p.id)}" aria-label="${p.featured ? "Tirar destaque de" : "Destacar"} ${esc(p.name)}"
           aria-pressed="${Boolean(p.featured)}">★</button>
@@ -3393,6 +3393,7 @@ function renderCatalogo() {
     <div class="panel">
       <div class="panel-head"><h2>Produtos</h2>
         <button class="btn-ghost" type="button" data-action="product-new">+ Novo produto</button></div>
+      ${dash.products.some(p=>p.archivedByPlanAt) ? `<p class="fine">${dash.products.filter(p=>p.archivedByPlanAt).length} produto(s) arquivado(s) pelo plano, salvos no cardápio. <button type="button" class="btn-ghost" data-action="reactivate-archived">Reativar arquivados</button></p>` : ""}
       ${dash.highlights ? `<p class="fine">★ ${dash.products.filter(p=>p.featured).length} de ${dash.highlights.limit} destaques. Toque na estrela para colocar o produto no início da categoria ou retirar o destaque.</p>` : ""}
       ${importHtml()}
       <label class="search-box"><span class="sr-only">Buscar produto</span>
@@ -5744,6 +5745,16 @@ const dashActions = {
         toast(`${product.name} excluído.`);
       }
       dash.productDraft = null;
+      renderSection("catalogo");
+    } catch (error) { dashError(error); }
+  },
+  "reactivate-archived": async () => {
+    if (isDemoDash()) { demoToast("Reativação disponível na loja real."); return; }
+    try {
+      const r = await callShop("reactivateArchived", {});
+      toast(r.reactivated ? `${r.reactivated} produto(s) reativado(s).${r.remaining ? ` ${r.remaining} continua(m) arquivado(s) pelo limite do plano.` : ""}`
+        : "Nenhum arquivado reativado: sem vaga no limite do plano.");
+      applyMyStore(await callShop("myStore", {}));
       renderSection("catalogo");
     } catch (error) { dashError(error); }
   },

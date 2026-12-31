@@ -74,7 +74,9 @@ module.exports = function planChoice({approvedStore,read,transact,clock,fail,ena
       if (existing?.exempt) notes.push("Isenção preservada na troca.");
       if (existing?.discount) notes.push("Desconto de "+existing.discount+"% preservado na troca.");
       if (existing && trialEnd && now < trialEnd) notes.push("Período de teste preservado, sem nova degustação.");
-      return {items,terms,mode:existing ? "change" : "first",notes,
+      const archivedCount = Object.values(products || {})
+        .filter(p=>p.available === false && p.archivedByPlanAt).length;
+      return {items,archivedCount,terms,mode:existing ? "change" : "first",notes,
         current:existing ? {planId:existing.planId,name:existing.plan.name,
           cents:project(existing,now).cents,start:existing.start || null,
           trialEnd:trialEnd || null,end:existing.end || null} : null,

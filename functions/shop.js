@@ -909,6 +909,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           ? {stock:catalog.inventory.items[product.id]} : {}),
         description: product.description || "", priceCents: product.priceCents,
         ...productPhotos(product, onlyAvailable, photoLimit), available: product.available !== false,
+        ...(!onlyAvailable && product.archivedByPlanAt
+          ? {archivedByPlanAt: product.archivedByPlanAt} : {}),
         featured: product.featured === true,
         order: product.order || 0,
         optionGroups: optionGroupsView(product.optionGroups, onlyAvailable),
@@ -3927,6 +3929,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         ? validOptionGroups(input.optionGroups)
         : (existing?.optionGroups || []),
       createdAt: existing?.createdAt || clock(), updatedAt: clock(),
+      // Arquivado pelo plano continua identificado enquanto pausado;
+      // reativar (available) limpa a marca. Editar não apaga o rastro.
+      ...(existing?.archivedByPlanAt && !(input.available !== undefined
+        ? input.available === true : existing?.available !== false)
+        ? {archivedByPlanAt: existing.archivedByPlanAt} : {}),
     };
     fail(Number.isSafeInteger(product.priceCents), "Preço inválido.", "invalid-argument");
     const [benefitLimit, plan] = await Promise.all([benefits(uid), commercialPlan(uid)]);
@@ -3953,6 +3960,34 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       return current;
     });
     return { id, ...product };
+  }
+
+  // Reativa em lote os arquivados pelo plano (ex.: após upgrade), até o
+  // limite efetivo de produtos ativos. Idempotente: sem arquivados ou sem
+  // vaga, devolve quantos voltaram sem erro. Nunca mexe em pausados manuais.
+  async function reactivateArchived(auth) {
+    const { uid } = await approvedStore(auth);
+    const plan = await commercialPlan(uid);
+    let reactivated = 0, remaining = 0;
+    await transact(`catalogs/${uid}`, current => {
+      if (!current?.products) return current;
+      const entries = Object.values(current.products);
+      const active = entries.filter(p => p.available !== false).length;
+      let slots = plan ? Math.max(0, plan.products - active) : Infinity;
+      reactivated = 0; remaining = 0;
+      for (const product of entries) {
+        if (product.available === false && product.archivedByPlanAt) {
+          if (slots > 0) {
+            product.available = true;
+            delete product.archivedByPlanAt;
+            product.updatedAt = clock();
+            slots--; reactivated++;
+          } else remaining++;
+        }
+      }
+      return current;
+    });
+    return { reactivated, remaining };
   }
 
   async function deleteProduct(auth, input = {}) {
@@ -4377,6 +4412,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       usedCount: existing?.usedCount || 0,
       active: input.active !== undefined ? input.active === true : existing?.active !== false,
       createdAt: existing?.createdAt || clock(), updatedAt: clock(),
+      // Arquivado pelo plano continua identificado enquanto pausado;
+      // reativar (available) limpa a marca. Editar não apaga o rastro.
+      ...(existing?.archivedByPlanAt && !(input.available !== undefined
+        ? input.available === true : existing?.available !== false)
+        ? {archivedByPlanAt: existing.archivedByPlanAt} : {}),
     };
     await db.ref(`shopCoupons/${uid}/${id}`).set(coupon);
     return { id, ...coupon };
@@ -4417,6 +4457,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       ...promo,
       usedCount: existing?.usedCount || 0,
       createdAt: existing?.createdAt || clock(), updatedAt: clock(),
+      // Arquivado pelo plano continua identificado enquanto pausado;
+      // reativar (available) limpa a marca. Editar não apaga o rastro.
+      ...(existing?.archivedByPlanAt && !(input.available !== undefined
+        ? input.available === true : existing?.available !== false)
+        ? {archivedByPlanAt: existing.archivedByPlanAt} : {}),
     };
     await db.ref(`shopPromotions/${uid}/${id}`).set(saved);
     return Promotions.promotionView({ id, ...saved }, catalog,
@@ -5011,6 +5056,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "listStock": return stock.list(auth);
       case "saveStock": return stock.save(auth,input);
       case "saveProduct": return saveProduct(auth, input);
+      case "reactivateArchived": return reactivateArchived(auth);
       case "deleteProduct": return deleteProduct(auth, input);
       case "listOrders": return listOrders(auth, input);
       case "confirmPix": return confirmPix(auth, input);

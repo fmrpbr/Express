@@ -1816,6 +1816,39 @@ test("troca para plano menor arquiva excedentes escolhidos e preserva contrato e
   assert.equal(data.catalogs.loja1.products[archivedId].available,true);
 });
 
+test("4.0.3 arquivado pelo plano é identificado e reativa em lote até o limite",async()=>{
+  const {shop,data}=setup(null,{commercialPlans:true});
+  const {defaults}=require("../shop-subscriptions");
+  const owner=(action,input={})=>shop({uid:"loja1"},{action,input});
+  const products=data.catalogs.loja1.products;
+  for(let i=0;i<29;i++) products["ativo"+i]={...products.prod1,name:"Ativo "+i,available:true};
+  for(let i=0;i<3;i++) products["arq"+i]={...products.prod1,name:"Arquivado "+i,
+    available:false,archivedByPlanAt:NOW-1000};
+  products.pausado={...products.prod1,name:"Pausado manual",available:false};
+  data.shopSubscriptions={revision:1,stores:{loja1:{choiceId:"origem",planId:"inicial",
+    plan:defaults.inicial,start:NOW-86400000,discount:0,terms:"express-demo-v1",acceptedBy:"loja1"}}};
+  // Titular vê a marca; público não.
+  const mine=await owner("myStore");
+  assert.equal(mine.products.find(p=>p.id==="arq0").archivedByPlanAt,NOW-1000);
+  assert.equal(mine.products.find(p=>p.id==="pausado").archivedByPlanAt,undefined);
+  // Editar arquivado sem reativar preserva a marca.
+  await owner("saveProduct",{id:"arq0",name:"Arquivado editado"});
+  assert.equal(data.catalogs.loja1.products.arq0.archivedByPlanAt,NOW-1000);
+  assert.equal(data.catalogs.loja1.products.arq0.available,false);
+  // Prévia informa arquivados; sem vaga no Inicial, lote não reativa.
+  assert.equal((await owner("previewPlanChoice")).archivedCount,3);
+  assert.deepEqual(await owner("reactivateArchived"),{reactivated:0,remaining:3});
+  // Upgrade (contrato simulado) abre vaga: lote reativa os 3, limpa a
+  // marca e não toca no pausado manual; repetir é idempotente.
+  data.shopSubscriptions.stores.loja1.planId="profissional";
+  data.shopSubscriptions.stores.loja1.plan=defaults.profissional;
+  assert.deepEqual(await owner("reactivateArchived"),{reactivated:3,remaining:0});
+  assert.equal(data.catalogs.loja1.products.arq1.available,true);
+  assert.equal(data.catalogs.loja1.products.arq1.archivedByPlanAt,undefined);
+  assert.equal(data.catalogs.loja1.products.pausado.available,false);
+  assert.deepEqual(await owner("reactivateArchived"),{reactivated:0,remaining:0});
+});
+
 test("troca preserva isenção, desconto e Fundador com preço simulado da loja",async()=>{
   const {defaults}=require("../shop-subscriptions");
   for(const special of [{exempt:true,discount:0},{exempt:false,discount:50},
