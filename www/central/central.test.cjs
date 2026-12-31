@@ -64,9 +64,9 @@ test("entrada pública: caminhos, login único, sem seletor de perfil, noindex n
 test("raiz do site abre a vitrine e painel Entregas fica em /entregas/", () => {
   const build = fs.readFileSync(path.join(__dirname, "..", "..", "scripts", "build-browser-phone.mjs"), "utf8");
   assert.ok(build.includes("out+'/entregas'"));
-  assert.match(build, /source:'\/loja\/vitrine\/',destination:'\/',type:302/);
-  assert.match(build, /loja\/vitrine\/index\.html/);
-  assert.ok(fs.readFileSync(path.join(__dirname,'..','loja','vitrine','index.html'),'utf8').includes('rel="canonical" href="https://www.expressentregas.com.br/"'));
+  assert.match(build, /destination:'\/loja\/vitrine\/',type:302/);
+  assert.match(build, /location\.replace\('\/loja\/vitrine\/'/);
+  assert.match(build, /canonical" href="https:\/\/www\.expressentregas\.com\.br\/loja\/vitrine\//);
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "parceiros.webmanifest"), "utf8"));
   assert.equal(manifest.start_url, "./central/");
 });

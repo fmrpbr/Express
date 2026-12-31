@@ -2031,7 +2031,6 @@ function renderDashboardStoreButton() {
   const logged = dash?.mode === "real" &&
     !Modo.slugFromUrl(location.search, location.pathname);
   btn.hidden = !logged || merchantPreview;
-  const ms = $("#module-switch"); if (ms) ms.hidden = !logged || merchantPreview;
   const count = logged ? awaitingCount() : 0;
   const badge = $("#dashboard-store-count");
   if (badge) {
@@ -2178,7 +2177,7 @@ function renderDashExpressLink() {
   const box = $("#dash-express");
   if (!box) return;
   if (dash.mode !== "real") { box.innerHTML = ""; return; }
-  box.innerHTML = `<a class="dash-head-btn" href="/entregas/" target="_blank" rel="noopener"
+  box.innerHTML = `<a class="dash-head-btn" href="https://www.expressentregas.com.br/entregas/" target="_blank" rel="noopener"
     aria-label="Entregas Express — Pedir motoboy (nova aba)">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="17" r="3.2"/><circle cx="18.5" cy="17" r="3.2"/><path d="M5.5 17 9 10h4l2.5 7M13 10l2-3h2.5M9 10H6.5"/></svg>
     Entregas</a>`;
@@ -4022,7 +4021,7 @@ function renderConfig() {
         <h3 class="sub">Pedir pelo chat com a Muse</h3>
         <p class="fine">No painel da Express você vincula a sua loja ao chat: aí dá para pedir motoboy conversando, sem abrir o painel. Os pedidos da loja própria aparecem aqui e a entrega segue a mesma fila de motoboys.</p>
         ${dash.mode === "real"
-          ? `<div class="btn-row"><a class="btn-soft" href="/entregas/" target="_blank" rel="noopener">Entregas Express — Pedir motoboy</a></div>`
+          ? `<div class="btn-row"><a class="btn-soft" href="https://www.expressentregas.com.br/entregas/" target="_blank" rel="noopener">Entregas Express — Pedir motoboy</a></div>`
           : ""}
         <h3 class="sub">Suporte</h3>
         <p class="fine">Dúvida sobre a loja, pedidos ou entregas? Fale com a Express.</p>

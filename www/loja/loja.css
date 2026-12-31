@@ -906,5 +906,3 @@ body.dash-open{background:var(--paper)}
 .order-card .order-copy{min-width:44px;min-height:44px}
 @media(min-width:1100px){.orders-summary{gap:16px}.summary-card{padding:20px 12px}.order-card{padding:22px}.order-card .order-primary{max-width:100%}}
 @media(max-width:380px){#step-cart .cart-items li.cart-line{grid-template-columns:48px minmax(0,1fr);gap:8px}#step-cart .cart-thumb{width:48px;height:48px}.order-card .order-items-line{flex-wrap:wrap}.order-card .order-total{margin-left:auto}}
-
-.module-switch{display:flex;background:#eef0ec;border-radius:999px;padding:4px}.module-switch[hidden]{display:none}.module-btn{padding:10px 14px;border-radius:999px;font-weight:800;color:var(--ink,#1a1a1a);text-decoration:none;min-height:44px;display:inline-flex;align-items:center}.module-btn.active{background:var(--red,#ed1726);color:#fff}@media(max-width:640px){.module-switch{flex:1}.module-btn{flex:1;justify-content:center;font-size:.85rem}}

@@ -328,5 +328,3 @@ main{max-width:1090px;padding-inline:3%}
 .operator-access{margin:10px 0 0;font-size:14px;color:var(--muted)}.operator-access a{color:var(--red);font-weight:800;display:inline-flex;min-height:44px;align-items:center}
 button,a,input,select{scroll-margin-top:12px}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #e87b1566;outline-offset:2px}
 @media(max-width:360px){main{overflow-x:hidden}.chips{max-width:100%}.card{min-width:0}}
-
-.brand-sub{display:block;font-size:11px;color:var(--muted);font-weight:600}.btn-entrar{background:var(--red,#e87b15);color:#fff!important;padding:0 18px;border-radius:999px}.skeleton{display:grid;gap:12px}.skeleton span{display:block;height:96px;border-radius:16px;background:linear-gradient(90deg,#eee,#f7f7f7,#eee);background-size:200% 100%;animation:sk 1.2s infinite}@keyframes sk{to{background-position:-200% 0}}section:has(>.rail:empty),section:has(>.cats:empty){display:none}
