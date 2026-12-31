@@ -54,6 +54,7 @@ const shop = createShop(db, Date.now, execute, () => openPrivateMediaBucket(), {
   baseUrl: process.env.EXPRESS_SHOP_IMAGE_BASE_URL ||
     `https://southamerica-east1-${projectId}.cloudfunctions.net/shopImage`,
   lookupOwner: uid => admin.auth().getUser(uid),
+  commercialPlans: process.env.FUNCTIONS_EMULATOR === "true" && projectId.startsWith("demo-express-entregas"),
   debitOnline: process.env.SHOP_DEBIT_ONLINE === "enabled",
   pixSecurity: process.env.SHOP_PIX_SECURITY === "enabled",
   mpNotificationUrl:

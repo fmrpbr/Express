@@ -134,12 +134,12 @@ const orderInput = (overrides = {}) => ({
   ...overrides,
 });
 
-function setup(execute = null) {
+function setup(execute = null, options = {}) {
   const data = seed();
   let now = NOW;
   const mp = fakeMercadoPagoFetch();
   const shop = createShop(fakeDb(data), () => now, execute, null,
-    { mercadoPagoFetch: mp.fetchImpl });
+    { mercadoPagoFetch: mp.fetchImpl, ...options });
   const confirmPaid = async order => {
     const paymentId = order.pix?.paymentId ||
       Object.values(data.shopOrders).find(o => o.id === order.id)?.pix?.paymentId;
@@ -1236,4 +1236,27 @@ test("Pix consolidado só usa corridas abertas do mesmo titular e da própria lo
     data.storeOrders.loja1.b={...order,...patch};
     await assert.rejects(pix());
   }
+});
+
+test("plano Inicial limita ativação, cupom e importação; exceções individuais são respeitadas", async () => {
+  const {shop,data} = setup(null, {commercialPlans:true});
+  const {defaults} = require("../shop-subscriptions");
+  const call = (action,input) => shop({uid:"loja1"},{action,input});
+  data.shopSubscriptions = {stores:{loja1:{plan:defaults.inicial}}};
+  const products = data.catalogs.loja1.products;
+  const base = {categoryId:"cat1",name:"Produto",priceCents:100};
+  for (const product of Object.values(products)) product.available = false;
+  for (let i = 0; i < 30; i++) products["active"+i] = {...base,available:true};
+  await assert.rejects(call("saveProduct",base),/30 produtos ativos/);
+  const paused = await call("saveProduct",{...base,available:false});
+  await assert.rejects(call("saveProduct",{id:paused.id,available:true}),/30 produtos ativos/);
+  const coupon = {code:"TESTE",type:"percent",value:10};
+  await assert.rejects(call("saveCoupon",coupon),/não inclui cupons/);
+  const batch = {rows:[{name:"Novo",priceCents:123}]};
+  await assert.rejects(call("importCatalog",batch),/não inclui importação/);
+  data.shopSubscriptions.grants = {loja1:{features:["import","coupons"]}};
+  await assert.rejects(call("importCatalog",batch),/30 produtos ativos/);
+  data.shopSubscriptions.grants.loja1.products = 31;
+  assert.equal((await call("importCatalog",batch)).imported,1);
+  assert.equal((await call("saveCoupon",coupon)).code,"TESTE");
 });

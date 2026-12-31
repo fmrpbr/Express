@@ -1190,6 +1190,38 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   // Pix/telefone/endereço. Banner editável em config/shopMarketplace
   // (title, subtitle, ctaLabel, ctaUrl); sem config, texto honesto.
   const highlights = require("./shop-highlights");
+  async function commercialPlan(uid) {
+    if (!imageOptions.commercialPlans) return null;
+    const [record, grants] = await Promise.all([
+      read(`shopSubscriptions/stores/${uid}`),
+      read(`shopSubscriptions/grants/${uid}`),
+    ]);
+    if (!record?.plan) return null;
+    const plan = record.end && record.end <= clock()
+      ? require("./shop-subscriptions").defaults.inicial : record.plan;
+    return {
+      products: grants?.unlimited || !plan.products ? MAX_PRODUCTS :
+        Math.min(MAX_PRODUCTS, Math.max(plan.products, grants?.products || 0)),
+      features: new Set([...Object.keys(plan.features || {}).filter(id => plan.features[id]),
+        ...(grants?.features || [])]),
+    };
+  }
+
+  function checkCatalogCapacity(products, plan, added, activated) {
+    const entries = Object.values(products);
+    if (added > 0) fail(entries.length + added <= MAX_PRODUCTS,
+      "Limite de produtos atingido.", "resource-exhausted");
+    if (plan && activated > 0) {
+      const active = entries.filter(p => p.available !== false).length;
+      fail(active + activated <= plan.products,
+        `Seu plano permite ${plan.products} produtos ativos.`, "resource-exhausted");
+    }
+  }
+
+  function requireCommercialFeature(plan, feature, message) {
+    fail(!plan || plan.features.has(feature), message, "failed-precondition");
+  }
+
   const benefits = async uid => highlights(await read(`shopSubscriptions/stores/${uid}`), clock(), await read(`shopSubscriptions/grants/${uid}`));
 
   // Oferta opcional, sem débito automático. Só o administrador libera a veiculação.
@@ -2362,6 +2394,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       "Benefício de fidelidade não acumula com cupom. Escolha um dos dois.",
       "failed-precondition");
     if (couponCode) {
+      requireCommercialFeature(await commercialPlan(storeUid), "coupons", "Cupons indisponíveis neste plano.");
       const coupons = await read(`shopCoupons/${storeUid}`);
       const entry = Object.entries(coupons || {})
         .find(([, c]) => c.code === couponCode);
@@ -3731,10 +3764,12 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       createdAt: existing?.createdAt || clock(), updatedAt: clock(),
     };
     fail(Number.isSafeInteger(product.priceCents), "Preço inválido.", "invalid-argument");
-    const { limit } = await benefits(uid);
+    const [{ limit }, plan] = await Promise.all([benefits(uid), commercialPlan(uid)]);
     await transact(`catalogs/${uid}/products`, current => {
       const products = current || {};
       fail(!existing || products[id], "Produto removido. Atualize o cardápio.");
+      checkCatalogCapacity(products, plan, products[id] ? 0 : 1,
+        product.available && (!products[id] || products[id].available === false) ? 1 : 0);
       if (product.featured && !products[id]?.featured)
         fail(Object.values(products).filter(p => p.featured).length < limit,
           "Limite de " + limit + " destaques. Retire outra estrela primeiro.");
@@ -4128,6 +4163,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const existing = coupons?.[id];
     fail(existing || Object.keys(coupons || {}).length < 100,
       "Limite de cupons atingido.", "resource-exhausted");
+    if (!existing || input.active !== false) {
+      requireCommercialFeature(await commercialPlan(uid), "coupons", "Seu plano não inclui cupons.");
+    }
     const code = text(input.code ?? existing?.code, 40, true).toUpperCase();
     fail(/^[A-Z0-9][A-Z0-9_-]{1,39}$/.test(code),
       "Código do cupom inválido. Use letras, números, hífen ou sublinhado.", "invalid-argument");
@@ -4362,30 +4400,35 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     });
     fail(Object.keys(catalog?.products || {}).length + rows.length <= MAX_PRODUCTS,
       "Limite de produtos atingido.", "resource-exhausted");
-    const categoryIds = new Map(Object.entries(catalog?.categories || {})
-      .map(([id, category]) => [category.name.trim().toLowerCase(), id]));
-    const updates = {};
-    let categoriesCreated = 0;
+    const plan = await commercialPlan(uid);
+    requireCommercialFeature(plan, "import", "Seu plano não inclui importação de catálogo.");
     const now = clock();
-    for (const row of rows) {
-      let categoryId = categoryIds.get(row.category.toLowerCase());
-      if (!categoryId) {
-        categoryId = `cat_${crypto.randomBytes(6).toString("hex")}`;
-        categoryIds.set(row.category.toLowerCase(), categoryId);
-        updates[`catalogs/${uid}/categories/${categoryId}`] = {
-          name: row.category, order: categoryIds.size, active: true, updatedAt: now,
-        };
-        categoriesCreated += 1;
+    let categoriesCreated;
+    await transact(`catalogs/${uid}`, current => {
+      const next = current || {};
+      next.products ||= {};
+      next.categories ||= {};
+      checkCatalogCapacity(next.products, plan, rows.length, rows.length);
+      const names = new Set(Object.values(next.products).map(p => p.name.trim().toLowerCase()));
+      const categoryIds = new Map(Object.entries(next.categories)
+        .map(([id, category]) => [category.name.trim().toLowerCase(), id]));
+      categoriesCreated = 0;
+      for (const {category, ...item} of rows) {
+        fail(!names.has(item.name.trim().toLowerCase()), "Produto duplicado na importação.", "already-exists");
+        const name = category.toLowerCase();
+        let categoryId = categoryIds.get(name);
+        if (!categoryId) {
+          categoryId = `cat_${crypto.randomBytes(6).toString("hex")}`;
+          categoryIds.set(name, categoryId);
+          next.categories[categoryId] = {name:category, order:categoryIds.size, active:true, updatedAt:now};
+          categoriesCreated++;
+        }
+        const id = `prod_${crypto.randomBytes(6).toString("hex")}`;
+        next.products[id] = {...item, categoryId, available:true, featured:false, order:0,
+          createdAt:now, updatedAt:now};
       }
-      const productId = `prod_${crypto.randomBytes(6).toString("hex")}`;
-      updates[`catalogs/${uid}/products/${productId}`] = {
-        categoryId, name: row.name, description: row.description,
-        priceCents: row.priceCents, photoUrl: row.photoUrl, available: true,
-        featured: false, order: 0, optionGroups: row.optionGroups,
-        createdAt: now, updatedAt: now,
-      };
-    }
-    await db.ref().update(updates);
+      return next;
+    });
     return { imported: rows.length, categoriesCreated };
   }
 
