@@ -44,3 +44,15 @@ test('logout e motoboy direto preservados (PR #95)',()=>{
   assert.match(read('www/loja/loja.js'),/location\.replace\("\/central\/"\)/);
   assert.match(read('www/central/central-logica.js'),/kind: "courier", redirect: "\.\.\/entregas\/"/);
 });
+
+test('card do motoboy: sem valor em aberto não pede pagamento de novo',()=>{
+  const loja=read('www/loja/loja.js');
+  const card=loja.slice(loja.indexOf('function courierAccountHtml()'));
+  const waiting=card.slice(0,card.indexOf('const urgent'));
+  assert.match(waiting,/if \(!s\.openCount\)/);
+  assert.match(waiting,/Pagamento informado — aguardando confirmação/);
+  assert.match(waiting,/Nenhum valor em aberto para pagar/);
+  assert.match(waiting,/já informou o pagamento/);
+  assert.doesNotMatch(waiting,/Ver e pagar|Pague todas/);
+  assert.match(card,/O valor aguardando confirmação já foi informado/);
+});
