@@ -261,10 +261,27 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   await db.ref('shopTeam/'+uid+'/members/qa').set({id:'qa',name:'Equipe QA',uid:'qa-staff',
     email:'equipe@example.test',role:'kitchen',status:'active'});
   await db.ref('catalogs/'+uid+'/products').update(extras);
+  // Aviso de vencimento: últimos dias, captura e caminho até a escolha.
+  await db.ref('storefronts/'+uid+'/commercialTrial').set({start:Date.now()-27*86400000,trialEnd:Date.now()+3*86400000});
+  await dash.reload();
+  const trialNotice=dash.locator('[data-trial-notice]');
+  await expect(trialNotice).toHaveCount(1);
+  await expect(trialNotice).toContainText('faltam 3 dias');
+  await dash.screenshot({path:test.info().outputPath('teste-aviso-celular.png')});
+  await dash.setViewportSize({width:1366,height:900});
+  await expect(trialNotice).toBeVisible();
+  await dash.screenshot({path:test.info().outputPath('teste-aviso-notebook.png')});
+  await dash.setViewportSize({width:393,height:852});
+  await trialNotice.locator('button').click();
+  await expect(dash.locator('[data-panel=assinaturas]')).toContainText('Plano em teste');
+  await expect(dash.locator('[data-panel=assinaturas]')).toContainText('Faltam 3 dias');
   await db.ref('storefronts/'+uid+'/commercialTrial').set({start:now-31*86400000,trialEnd:now-86400000});
-  await dash.locator('#dash-nav [data-action=merchant-links]').click();
-  await dash.fill('#merchant-search','assinaturas');
-  await menu.locator('[data-section=assinaturas]').click();
+  await dash.reload();
+  await expect(dash.locator('[data-trial-notice]')).toHaveCount(1);
+  await expect(dash.locator('[data-trial-notice]')).toContainText('Novos pedidos ficam pausados');
+  await dash.screenshot({path:test.info().outputPath('teste-vencido-celular.png')});
+  await dash.locator('[data-trial-notice] button').click();
+  await expect(dash.locator('[data-panel=assinaturas]')).toContainText('Teste encerrado');
   await dash.locator('[data-choose-plan]').click();
   const choice=dash.locator('#sub-choice');
   await choice.locator('select').selectOption('inicial');

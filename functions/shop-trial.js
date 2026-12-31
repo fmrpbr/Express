@@ -1,0 +1,154 @@
+"use strict";
+
+// Um teste de 30 dias por estabelecimento (Express 4.0, só homologação).
+// Identidade estável disponível no backend, nesta ordem:
+// 1. CNPJ válido gravado no perfil (legal.document/document/taxId/cnpj),
+//    com dígito verificador conferido — filial tem CNPJ próprio (0002...),
+//    então cada filial é um estabelecimento. CPF é da pessoa, não da loja,
+//    e nunca identifica estabelecimento (o mesmo titular pode ter lojas
+//    distintas). O documento nunca é gravado: só o hash.
+// 2. O slug reivindicado no sistema (shopSlugs), que sobrevive a troca de
+//    titular, nova conta de acesso e mudança do nome público. Troca de slug
+//    pela mesma conta registra o novo endereço como alias do mesmo teste.
+// Nome, endereço e telefone coincidentes nunca bloqueiam nem fundem lojas.
+// O registro fica em shopSubscriptions/trialEligibility, sem leitura direta
+// do cliente (só funções do servidor), e sem dado pessoal.
+const crypto = require("node:crypto");
+const DAY = 86400000;
+const ROOT = "shopSubscriptions/trialEligibility";
+const hash = value => crypto.createHash("sha256").update(value).digest("hex").slice(0, 40);
+
+function validCnpj(raw) {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (!/^\d{14}$/.test(digits) || /^(\d)\1{13}$/.test(digits)) return null;
+  const nums = digits.split("").map(Number);
+  const digit = (slice, start) => {
+    let weight = start, sum = 0;
+    for (const n of slice) { sum += n * weight; weight = weight === 2 ? 9 : weight - 1; }
+    const rest = sum % 11;
+    return rest < 2 ? 0 : 11 - rest;
+  };
+  return digit(nums.slice(0, 12), 5) === nums[12] &&
+    digit(nums.slice(0, 13), 6) === nums[13] ? digits : null;
+}
+
+function identityKeys(profile, storefront) {
+  const keys = [];
+  const cnpj = validCnpj(profile?.legal?.document ?? profile?.document ??
+    profile?.taxId ?? profile?.cnpj);
+  if (cnpj) keys.push({ key: "cnpj_" + hash("cnpj:" + cnpj), kind: "cnpj" });
+  const slug = String(storefront?.slug || "").trim().toLowerCase();
+  if (/^[a-z0-9][a-z0-9-]{1,60}$/.test(slug)) {
+    keys.push({ key: "slug_" + hash("slug:" + slug), kind: "slug", slug });
+  }
+  return keys;
+}
+
+// Estado do teste calculado pelo servidor para o painel do titular.
+// Fuso da plataforma: America/Sao_Paulo (UTC-3, sem horário de verão).
+function trialNotice(trial, now) {
+  if (!trial?.trialEnd) return null;
+  const end = trial.trialEnd;
+  const dayBr = ms => new Date(ms - 3 * 3600000).toISOString().slice(0, 10);
+  const expired = now >= end;
+  const lastDay = !expired && dayBr(now) === dayBr(end - 1);
+  return {
+    planName: trial.plan?.name || "Profissional",
+    start: trial.start || null,
+    trialEnd: end,
+    daysRemaining: expired ? 0 : Math.ceil((end - now) / DAY),
+    phase: expired ? "expired" : lastDay ? "lastDay" :
+      end - now <= 7 * DAY ? "last7" : "active",
+    warn: expired || end - now <= 7 * DAY,
+    awaitingChoice: expired,
+  };
+}
+
+// Concede ou restaura o teste original do estabelecimento. Devolve
+// { trial, review } — review sinaliza ambiguidade para o administrador sem
+// bloquear a loja nem conceder período novo por engano.
+// legacyReviewed: cadastro já revisado antes (reaprovação/legado). Sem
+// registro de elegibilidade e sem teste gravado, preserva a situação atual.
+async function claimTrial({ transact, now, uid, profile, storefront, plan, legacyReviewed }) {
+  const keys = identityKeys(profile, storefront);
+  const existing = storefront?.commercialTrial;
+  if (!keys.length) {
+    return existing?.trialEnd
+      ? { trial: existing, review: "identidade-insuficiente" }
+      : { trial: null, review: "identidade-insuficiente" };
+  }
+  let outcome;
+  await transact(ROOT, previous => {
+    const state = previous && typeof previous === "object" ? previous : {};
+    const found = [];
+    for (const { key } of keys) if (state[key]) found.push(state[key]);
+    // Mesma conta com slug novo: o registro antigo conhece o uid.
+    for (const record of Object.values(state)) {
+      if (record?.storeUids?.[uid] && !found.includes(record)) found.push(record);
+    }
+    const periods = [...new Set(found.map(r => r.trialEnd).filter(Boolean))];
+    if (existing?.trialEnd && !periods.includes(existing.trialEnd)) {
+      periods.push(existing.trialEnd);
+    }
+    let record;
+    let review = null;
+    if (periods.length > 1) {
+      // Registros divergentes: vale o período original (o mais antigo) e o
+      // caso vai para revisão administrativa. Nenhum período novo nasce.
+      const trialEnd = Math.min(...periods);
+      record = found.find(r => r.trialEnd === trialEnd) ||
+        { start: existing.start || trialEnd - 30 * DAY, trialEnd };
+      review = "registro-ambiguo";
+    } else if (found.length || existing?.trialEnd) {
+      record = found[0] || { start: existing.start || existing.trialEnd - 30 * DAY,
+        trialEnd: existing.trialEnd };
+    } else if (legacyReviewed) {
+      outcome = { trial: null, review: "legado-sem-identificacao" };
+      return state;
+    } else {
+      record = { start: now, trialEnd: now + 30 * DAY };
+    }
+    record = {
+      start: record.start || record.trialEnd - 30 * DAY,
+      trialEnd: record.trialEnd,
+      identity: keys[0].kind,
+      storeUids: { ...(record.storeUids || {}), [uid]: true },
+      slugs: { ...(record.slugs || {}),
+        ...Object.fromEntries(keys.filter(k => k.slug).map(k => [k.slug, true])) },
+      ...(review ? { review } : {}),
+    };
+    for (const { key } of keys) state[key] = record;
+    // Aliases antigos da mesma conta apontam para o mesmo período.
+    for (const [key, value] of Object.entries(state)) {
+      if (value?.storeUids?.[uid]) state[key] = record;
+    }
+    outcome = {
+      trial: { start: record.start, trialEnd: record.trialEnd, plan },
+      review,
+    };
+    return state;
+  });
+  return outcome;
+}
+
+// Troca de slug pela mesma conta: o endereço novo vira alias do teste já
+// concedido, para um recadastro futuro com ele não ganhar período novo.
+async function aliasSlug({ transact, uid, slug }) {
+  const clean = String(slug || "").trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]{1,60}$/.test(clean)) return;
+  const key = "slug_" + hash("slug:" + clean);
+  await transact(ROOT, previous => {
+    const state = previous && typeof previous === "object" ? previous : {};
+    const record = Object.values(state).find(r => r?.storeUids?.[uid]);
+    if (!record || state[key]?.trialEnd === record.trialEnd) return state;
+    if (state[key]) return state; // endereço já pertence a outro teste
+    const next = { ...record, slugs: { ...(record.slugs || {}), [clean]: true } };
+    for (const [k, value] of Object.entries(state)) {
+      if (value?.storeUids?.[uid]) state[k] = next;
+    }
+    state[key] = next;
+    return state;
+  });
+}
+
+module.exports = { claimTrial, aliasSlug, identityKeys, trialNotice, validCnpj, ROOT };

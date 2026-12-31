@@ -3505,6 +3505,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       if (existing?.slug && existing.slug !== slug) {
         await transact(`shopSlugs/${existing.slug}`,
           current => (current === uid ? null : undefined));
+        if (imageOptions.commercialPlans) {
+          await require("./shop-trial").aliasSlug({ transact, uid, slug });
+        }
       }
     } catch (error) {
       // Não deixa slug novo órfão se a gravação falhar.
@@ -3561,6 +3564,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         city: storefront.city || "",
         category: storefront.category || "",
         approvalStatus: storefront.approvalStatus || "pending",
+        commercialTrialReview: storefront.commercialTrialReview || null,
         createdAt: storefront.createdAt || null,
         updatedAt: storefront.updatedAt || null,
         productCount: Object.keys(catalog?.products || {}).length,
@@ -3653,18 +3657,30 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     fail(["approved", "blocked", "pending"].includes(input.approvalStatus),
       "Situação de aprovação inválida.", "invalid-argument");
     const now = clock();
-    const newTrial = imageOptions.commercialPlans && input.approvalStatus === "approved" &&
-      !(await read(`shopSubscriptions/stores/${storeUid}`)) ? {
-        start:now, trialEnd:now + 30 * 86400000,
-        plan:await read("shopSubscriptions/plans/profissional") || require("./shop-subscriptions").defaults.profissional,
-      } : null;
+    // Um teste por estabelecimento: a aprovação concede ou restaura o
+    // período original registrado (shop-trial.js). Contrato vigente,
+    // Fundador e isenção são preservados sem novo período.
+    let claimed = null;
+    if (imageOptions.commercialPlans && input.approvalStatus === "approved" &&
+        !(await read(`shopSubscriptions/stores/${storeUid}`))) {
+      const [storefront, profile, plan] = await Promise.all([
+        read(`storefronts/${storeUid}`), read(`profiles/stores/${storeUid}`),
+        read("shopSubscriptions/plans/profissional"),
+      ]);
+      fail(storefront, "Loja própria não encontrada.", "not-found");
+      claimed = await require("./shop-trial").claimTrial({
+        transact, now, uid: storeUid, profile, storefront,
+        plan: plan || require("./shop-subscriptions").defaults.profissional,
+        legacyReviewed: Boolean(storefront.reviewedAt && !storefront.commercialTrial),
+      });
+    }
     const { value } = await transact(`storefronts/${storeUid}`, current => {
       fail(current, "Loja própria não encontrada.", "not-found");
-      if (newTrial && current.approvalStatus === "pending" && !current.reviewedAt && !current.commercialTrial) {
-        current.commercialTrial = newTrial;
-      }
-      return { ...current, approvalStatus: input.approvalStatus,
+      const next = { ...current, approvalStatus: input.approvalStatus,
         reviewedBy: auth.uid, reviewedAt: now, updatedAt: now };
+      if (claimed?.trial) next.commercialTrial = claimed.trial;
+      if (claimed) next.commercialTrialReview = claimed.review;
+      return next;
     });
     fail(value, "Loja própria não encontrada.", "not-found");
     return { storeUid, approvalStatus: value.approvalStatus };

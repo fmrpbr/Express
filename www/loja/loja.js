@@ -2380,6 +2380,18 @@ function renderDashAlert() {
     if (low.length) notes.push(`<div class="dash-notice warn"><p>Estoque baixo ou esgotado · ${itemCountLabel(low.length,"produto")}</p>
       <button type="button" class="btn-soft" data-action="section" data-section="estoque">Ver estoque</button></div>`);
   }
+  const trial = dash.mode === "real" && !dash.adminOnly ? dash.trialNotice : null;
+  if (trial?.warn && dash.section !== "assinaturas") {
+    const when = new Date(trial.trialEnd).toLocaleDateString("pt-BR",
+      {timeZone:"America/Sao_Paulo"});
+    const text = trial.phase === "expired"
+      ? "<strong>Seu teste gratuito terminou.</strong> Novos pedidos ficam pausados até escolher o plano; pedidos em andamento continuam acessíveis."
+      : trial.phase === "lastDay"
+        ? `<strong>Último dia do teste gratuito</strong> do plano ${esc(trial.planName)} (termina em ${when}).`
+        : `<strong>Teste gratuito terminando:</strong> faltam ${trial.daysRemaining} dias do plano ${esc(trial.planName)} (termina em ${when}).`;
+    notes.push(`<div class="dash-notice warn" data-trial-notice><p>${text}</p>
+      <button type="button" class="btn-soft" data-action="section" data-section="assinaturas">${trial.phase === "expired" ? "Escolher meu plano" : "Ver planos e assinaturas"}</button></div>`);
+  }
   if (dash.alert) notes.push(`<div class="dash-notice warn"><p>${esc(dash.alert)}</p></div>`);
   box.innerHTML = notes.join("");
 }
@@ -4627,6 +4639,7 @@ function renderDashboard() {
     dash.section = dash.adminOnly ? "aprovacoes" : "pedidos";
   }
   renderDashHeader(); renderDashAuth(); renderDashAlert(); renderDashExpressLink(); renderDashNav(); syncMerchantPreview(); renderDashboardStoreButton();
+  loadTrialNotice();
   DASH_SECTIONS.forEach(([name]) => {
     dashPanel(name).hidden = name !== dash.section || !visible.includes(name);
     if (visible.includes(name)) renderSection(name);
@@ -4835,6 +4848,26 @@ function updateSoundAlert() {
  * própria loja (storeOrders/{uid}) ao abrir e ao atualizar manualmente
  * — sem polling novo. O pagamento continua no Entregas (Relatório →
  * Conta do motoboy por dia): lojista informa, motoboy confirma. */
+/* Aviso único do teste gratuito: o servidor calcula término e fase; o
+ * painel só mostra nos últimos sete dias (ou vencido), sem acumular. */
+async function loadTrialNotice() {
+  if (dash?.mode !== "real" || dash.adminOnly ||
+      ["loading","ready"].includes(dash.trialNoticeState)) return;
+  const owner = dash;
+  owner.trialNoticeState = "loading";
+  try {
+    const fb = initFirebase();
+    if (!fb?.callShop) throw new Error("indisponível");
+    const result = await fb.callShop("mySubscription", {});
+    if (dash !== owner) return;
+    owner.trialNotice = result?.current?.trial || null;
+    owner.trialNoticeState = "ready";
+  } catch {
+    if (dash !== owner) return;
+    owner.trialNoticeState = "error";
+  }
+  renderDashAlert();
+}
 async function loadCourierAccount() {
   if (dash?.mode !== "real" || dash.adminOnly || !dash.user?.uid) return;
   const owner = dash;
@@ -6932,6 +6965,7 @@ async function loadRealDashboard(user, force = false) {
     startOrderPolling();
     renderDashboard();
     loadCourierAccount();
+    loadTrialNotice();
     if (dash.isAdmin) await loadAdminStores();
   } catch (error) {
     if (dash !== session) return;
