@@ -22,3 +22,17 @@ if(!html.includes(`const APP_VERSION="${release.version}";`) || !html.includes(`
 if(!readFileSync("scripts/prepare-android.mjs","utf8").includes("release.version"))throw Error("Android sem versão compartilhada");
 if(!readFileSync("scripts/service-worker.template.js","utf8").includes("./brand.css"))throw Error("Tema ausente do cache offline");
 console.log("Versão compartilhada e tema offline: OK");
+
+// Documentos legais: o cadastro confere o hash do arquivo publicado; se o
+// arquivo mudar (ex.: ícone) sem atualizar legal-release.json, o aceite
+// quebra em produção. Trava a divergência aqui.
+import { createHash } from 'node:crypto';
+const legalWeb = JSON.parse(readFileSync('www/legal-release.json', 'utf8'));
+const legalServer = JSON.parse(readFileSync('functions/legal-release.json', 'utf8'));
+if (JSON.stringify(legalWeb) !== JSON.stringify(legalServer)) throw Error('legal-release.json divergente entre www e functions');
+for (const document of Object.values(legalWeb)) {
+  const content = readFileSync('www/' + document.path, 'utf8').replace(/\r\n/g, '\n');
+  const sha256 = createHash('sha256').update(content).digest('hex');
+  if (sha256 !== document.sha256) throw Error(`Hash divergente em ${document.path}: atualize legal-release.json (www e functions)`);
+}
+console.log('Documentos legais e hashes do aceite: OK');

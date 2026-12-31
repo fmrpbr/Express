@@ -1,12 +1,12 @@
 {
   "terms": {
-    "version": "1.0",
+    "version": "1.1",
     "path": "termos/index.html",
-    "sha256": "dd20de94080c769ac73798ba191d59a29addbb9dea25444bad356c5c553440a5"
+    "sha256": "70a4d1433461a7b043bc690332cb1085798c6a122a36b69a318116d46826c447"
   },
   "privacy": {
     "version": "1.1",
     "path": "privacidade/index.html",
-    "sha256": "bce108da03a33a0baae595f5ce74a3d42dcd2abe69f5e5eee564a4abe778cc67"
+    "sha256": "a7f1cc753f192202893b4997af7df3a4fc86d17843bcf702ace9de307cf953da"
   }
 }

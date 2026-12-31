@@ -35,3 +35,19 @@ test('records version, authenticated actor and server timestamp in each pending 
       { now, fingerprint: 'pending' }), /Acesso pendente/);
   }
 });
+
+test('current terms are 1.1 and the previous 1.0 acceptance is recorded as 1.0', () => {
+  assert.equal(documents.terms.version, '1.1');
+  const previousTerms = { version: '1.0', path: 'termos/index.html',
+    sha256: 'dd20de94080c769ac73798ba191d59a29addbb9dea25444bad356c5c553440a5' };
+  const previousPrivacyIcon = { version: '1.1', path: 'privacidade/index.html',
+    sha256: 'bce108da03a33a0baae595f5ce74a3d42dcd2abe69f5e5eee564a4abe778cc67' };
+  // Aplicativo Android instalado ainda apresenta os documentos anteriores:
+  // o cadastro não quebra e o recibo grava o que foi realmente aceito.
+  const { state } = create('courier', { ...acceptance, channel: 'android',
+    terms: previousTerms, privacy: previousPrivacyIcon });
+  const receipt = state.profiles.couriers[user.uid].legalAcceptance;
+  assert.deepEqual(receipt.terms, previousTerms);
+  assert.deepEqual(receipt.privacy, previousPrivacyIcon);
+  assert.equal(receipt.acceptedAt, now);
+});
