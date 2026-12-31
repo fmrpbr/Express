@@ -4,36 +4,19 @@ const out='browser-dist';await rm(out,{recursive:true,force:true});await mkdir(o
 // the panel domain at /rastreio/; without this copy the published site 404s there.
 await cp('public-tracking/rastreio',out+'/rastreio',{recursive:true});
 // Raiz do site = vitrine do Express Delivery (Fabio, 2026-12-31):
-// quem digita o domínio cai nas lojas. Só no Hosting: www/index.html
-// continua sendo o painel Entregas e a fonte do Android; o painel vive
-// em /entregas/ e a Central/login em /central/. O redirect 302 do
-// Hosting (abaixo) é o caminho principal; esta página é a reserva caso
-// o redirect não esteja aplicado.
+// a raiz serve a própria vitrine (marca principal, Entregas como
+// assinatura); /loja/vitrine/ redireciona para a raiz preservando
+// parâmetros. Painel em /entregas/, Central/login em /central/.
 const painel=await readFile(out+'/index.html','utf8');
 await mkdir(out+'/entregas',{recursive:true});
 await writeFile(out+'/entregas/index.html',painel.replaceAll('"./','"../').replaceAll("'./","'../"));
-const central=`<!doctype html>
-<html lang="pt-BR">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Express Delivery — Peça das lojas de Aracruz</title>
-<meta name="description" content="Suas lojas favoritas de Aracruz na palma da mão: escolha, peça pelo celular, pague no Pix, cartão ou dinheiro e acompanhe seu pedido até a entrega.">
-<link rel="canonical" href="https://www.expressentregas.com.br/loja/vitrine/">
-<meta http-equiv="refresh" content="0; url=/loja/vitrine/">
-<script>location.replace('/loja/vitrine/' + location.search + location.hash);</script>
-</head>
-<body>
-<p><a href="/loja/vitrine/">Ver as lojas de Aracruz no Express Delivery</a></p>
-</body>
-</html>
-`;
+const central=await readFile(out+'/loja/vitrine/index.html','utf8');
 await writeFile(out+'/index.html',central);
 // Trava (Fabio, 2026-12-29): publicação cirúrgica já sobrescreveu a raiz
 // com o painel e /entregas/ sem reescrever caminhos — assets 404 e login
 // indevido. O build confere o resultado antes de qualquer deploy.
 const painelFinal=await readFile(out+'/entregas/index.html','utf8');
-if(!central.includes("location.replace('/loja/vitrine/'")||central.includes('id="login-screen"')||central.includes('id="central-login"'))
+if(!central.includes('Express Delivery | Lojas de Aracruz')||central.includes('id="login-screen"')||central.includes('id="central-login"'))
   throw Error('Raiz do Hosting precisa abrir a vitrine do Express Delivery, não o painel nem a Central.');
 if(/(?:href|src)="\.\//.test(painelFinal))
   throw Error('/entregas/index.html com caminho ./ sem reescrever: assets dariam 404.');
@@ -62,7 +45,7 @@ const rewrites=[
   {source:'/webhook/ifood',function:{functionId:'ihubWebhook',region:'southamerica-east1'}},
   {source:'/rastreio/rota',function:{functionId:'publicDeliveryRoute',region:'southamerica-east1'}},
 ];
-const redirects=[{source:'/',destination:'/loja/vitrine/',type:302}];
+const redirects=[{source:'/loja/vitrine/',destination:'/',type:302},{source:'/loja/vitrine',destination:'/',type:302}];
 await writeFile('firebase.browser.json',JSON.stringify({database:{rules:'browser/database.rules.json'},hosting:{site:'express-v2-web-fmrpbr',public:out,ignore:['**/.*'],redirects,rewrites,headers:[{source:'**',headers:[{key:'Cache-Control',value:'no-cache'},{key:'X-Content-Type-Options',value:'nosniff'}]}]}},null,2)+'\n');
 const release=JSON.parse(await readFile('release.json','utf8'));
 console.log('Navegador '+release.version+' gerado a partir da mesma fonte do Android.');

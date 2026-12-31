@@ -16,8 +16,7 @@ async function callShop(action, input = {}) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ data: { action, input } }),
-    ...(action==="customerAccount" && input.operation==="logout" && window.AbortSignal?.timeout
-      ? {signal:AbortSignal.timeout(8000)} : {}),
+    ...(window.AbortSignal?.timeout ? {signal:AbortSignal.timeout(action==="marketplace"?12000:8000)} : {}),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw Object.assign(new Error(j.error?.message || "indisponível agora"),
@@ -657,7 +656,7 @@ function orderCard({ slug, storeName, order, phone }) {
     <div class="order-review" hidden></div>
     <div class="btn-row">
       <button type="button" class="btn-soft" data-track>Acompanhar</button>
-      <a class="btn-soft" href="../?loja=${encodeURIComponent(slug)}&origem=vitrine">Pedir de novo</a>
+      <a class="btn-soft" href="/loja/?loja=${encodeURIComponent(slug)}&origem=vitrine">Pedir de novo</a>
       ${items ? '<button type="button" class="btn-soft" data-copy-items>Copiar itens</button>' : ""}
     </div>
     <div class="muted" role="status" data-copy-feedback>
@@ -919,7 +918,7 @@ async function renderPerfil() {
     (sum, entry) => sum + (entry.loyalty.benefits || []).length, 0);
   const favStores = favs.map((slug) =>
     stores.find((st) => st.slug === slug) || { slug, name: slug,
-      link: `../?loja=${encodeURIComponent(slug)}&origem=vitrine` });
+      link: `/loja/?loja=${encodeURIComponent(slug)}&origem=vitrine` });
   const menuRow = (icon, label, badge) =>
     `<summary><span class="menu-ico">${svg(icon)}</span>
       <span class="menu-label">${esc(label)}</span>
@@ -1057,7 +1056,7 @@ function showView(name) {
 }
 
 async function load() {
-  $("lista").innerHTML = '<p class="muted" role="status">Carregando lojas de Aracruz…</p>';
+  $("lista").innerHTML = '<div class="skeleton" role="status" aria-label="Carregando lojas de Aracruz"><span></span><span></span><span></span></div>';
   try {
     const d = await callShop("marketplace", {});
     stores = d.stores || [];
@@ -1598,3 +1597,8 @@ if (aba === "perfil" || aba === "pedidos" || aba === "lojas") showView(aba);
 load();
 
 window.DeliverySession.watch(()=>location.replace("./?aba=perfil"));
+
+// Lojista/motoboy já logado na raiz: acesso claro à própria área
+// (a Central redireciona pelo perfil confirmado no servidor).
+try{const logged=Object.keys(localStorage).some(k=>k.startsWith("firebase:authUser:"));
+if(logged){const b=document.querySelector(".btn-entrar");if(b){b.textContent="Minha área";b.nextElementSibling&&(b.nextElementSibling.textContent="Dashboard ou área do motoboy");}}}catch{}
