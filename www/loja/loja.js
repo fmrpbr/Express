@@ -4671,6 +4671,20 @@ function courierAccountHtml() {
       <span>Nenhum valor em aberto para pagar.</span></div>
       <a class="btn-ghost" href="${link}">Ver conta</a></div>`;
   }
+  /* Sem nada em aberto, o que resta é só confirmação do motoboy:
+   * o lojista já pagou/informou, então o card não pode pedir
+   * pagamento de novo (Fabio, 2026-12-31). */
+  if (!s.openCount) {
+    return `<div class="courier-account-card waiting" role="status">
+    <div class="courier-account-main">
+      <strong>⏳ Pagamento informado — aguardando confirmação</strong>
+      <span class="courier-account-total">${money(s.reported)} <small>· ${rides(s.reportedCount)} aguardando confirmação do motoboy</small></span>
+      <span class="courier-account-detail">Nenhum valor em aberto para pagar.</span>
+      <span class="courier-account-note">Você já informou o pagamento. Falta só o motoboy confirmar o recebimento no app.</span>
+    </div>
+    <a class="btn-soft courier-account-action" href="${link}">Ver conta</a>
+  </div>`;
+  }
   const urgent = s.overdueCount > 0;
   return `<div class="courier-account-card ${urgent ? "overdue" : "open"}" role="alert">
     <div class="courier-account-main">
@@ -4681,7 +4695,10 @@ function courierAccountHtml() {
         ${s.overdueCount ? ` · Dias anteriores: ${rides(s.overdueCount)} · ${money(s.overdue)}` : ""}
         ${s.reportedCount ? ` · Aguardando confirmação do motoboy: ${rides(s.reportedCount)} · ${money(s.reported)}` : ""}
       </span>
-      <span class="courier-account-note">Pague todas as corridas hoje, via Pix ou dinheiro, e informe no Entregas.</span>
+      <span class="courier-account-note">${urgent
+        ? "Pague o valor em aberto agora, via Pix ou dinheiro, e informe no Entregas."
+        : "Pague todas as corridas em aberto hoje, via Pix ou dinheiro, e informe no Entregas."}${s.reportedCount
+        ? " O valor aguardando confirmação já foi informado." : ""}</span>
     </div>
     <a class="btn-primary courier-account-action" href="${link}">Ver e pagar</a>
   </div>`;
