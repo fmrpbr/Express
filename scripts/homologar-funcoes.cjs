@@ -10,7 +10,8 @@ const host = process.env.FIREBASE_DATABASE_EMULATOR_HOST
 assert.match(host||'',/^(127\.0\.0\.1|localhost):\d+$/)
 const target = fs.readFileSync('docs/RECONCILIACAO.csv','utf8').split('\n')
   .filter(row=>row.includes(',dependências alteradas,')).map(row=>row.split(',')[0])
-assert.equal(target.length,25)
+assert.equal(target.length,26)
+assert.ok(target.includes('shop'))
 
 async function exercise(folder,names){
   const fn=require(path.resolve(folder,'index.js'))
@@ -115,7 +116,7 @@ async function main(){
     const current=check('functions',target)
     assert.deepEqual(current,baseline)
     for(const name of target)console.log(name,current[name])
-    console.log('25 contratos comparados com as revisões de origem')
+    console.log(target.length, 'contratos comparados com as revisões de origem')
   }finally{fs.rmSync(root,{recursive:true,force:true})}
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1})

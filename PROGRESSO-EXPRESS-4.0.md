@@ -22,10 +22,18 @@ O pacote 4.0.1 está homologado na Cloud. Após o primeiro build completo, execu
 
 A comparação SHA-256 dos 159 arquivos antes e depois da montagem completa e das quatro montagens individuais produziu a mesma lista de caminhos e conteúdos. Os cinco testes específicos de rotas, sessão e montagem passaram, assim como a verificação de unificação.
 
-4.0.2 deve implementar a autorização dos planos no servidor. Dois casos de regressão prioritários são o cadastro do 31º produto ativo e a criação de cupom no Inicial. O teste de 30 dias começa na aprovação com o Profissional, mensalidade e taxa de entrega isentas. No vencimento, a loja escolhe um plano ou pausa novos pedidos do Delivery. Para reduzir ao Inicial, o lojista seleciona até 30 produtos ativos e o restante fica arquivado. Preserve o histórico, pedidos em curso e acesso ao Entregas.
+Os commits b7db1cd e 4219179 iniciam os pacotes 4.0.2 e 4.0.3. O servidor local valida vagas de produtos ativos em cadastro, reativação e importação, a permissão de importação e criação e uso de cupom. O ensaio de aprovação congela a condição Profissional por 30 dias, preserva a data em aprovação repetida, isenta taxas no período e pausa novos pedidos no vencimento sem contrato. A vitrine, a conta da loja e o checkout consultam o estado comercial. Um pedido já aceito pode ser consultado novamente com a mesma chave. O modo comercial está limitado aos emuladores demo. O teste de 30 dias começa na aprovação com o Profissional, mensalidade e taxa de entrega isentas. No vencimento, a loja escolhe um plano ou pausa novos pedidos do Delivery. Para reduzir ao Inicial, o lojista seleciona até 30 produtos ativos e o restante fica arquivado. Preserve o histórico, pedidos em curso e acesso ao Entregas.
 
 As próximas etapas abrangem assinaturas, taxa semanal seletiva, painel comercial, benefícios dos planos, equipe e migração gradual. A publicação final requer ensaio da migração sobre dados de teste, conferência da produção vigente, backup com restauração validada e ativação seletiva.
 
 ## Validação do pacote 4.0.0
 
 633 testes aprovados na Cloud (558 de lógica, 62 de regras e integração, 2 de regras do cliente e 11 de navegador). A reconciliação comparou 25 contratos. A primeira execução identificou duas dependências do endereço público na vitrine de teste. Após a correção, os 11 testes de navegador passaram. A prévia respondeu HTTP 200 nas cinco rotas principais, na configuração demo e no script da vitrine. A consulta real à função local retornou uma lista vazia no banco descartável. O verificador aceitou o projeto demo local e recusou quatro configurações incompatíveis.
+
+## Próximo ponto de implementação comercial
+
+Implementar a seleção do plano pelo lojista e a prévia da redução ao Inicial. Validar titularidade, escolha dos produtos ativos, total de fotos e acessos e aceite da condição. Atribuição administrativa de contrato já existe. Hoje a recuperação da loja após o teste depende dessa atribuição. O teste novo cobre a pausa na fronteira dos 30 dias e a preservação do pedido anterior. Completar avisos de vencimento, prevenção de novo teste por estabelecimento e as demais permissões dos 25 recursos. O contador da simulação antiga ainda considera os produtos pausados. Integrar a contagem de ativos na interface de escolha.
+
+Manter a taxa semanal com chave empresarial, ativação seletiva e aceite. A primeira cobrança elegível após o teste depende dessas condições. Antes de habilitar o ciclo fora do emulador, validar também redução concorrente, prorrogação, mensalidades e retorno de versão. Usar o histórico do Git para retomar o trabalho a partir do último pacote validado.
+
+Validação desta revisão em emuladores e Chromium: 560 testes de lógica, 62 de regras e integração, 2 de regras do cliente e 11 de navegador aprovados. A reconciliação agora compara 26 contratos de funções, incluindo shop. A referência de produção para comparação permanece em docs/fontes-firebase.json.
