@@ -4,7 +4,7 @@
   "short_name": "Parceiros",
   "description": "Central do lojista: Express Entregas e Express Delivery numa conta só.",
   "lang": "pt-BR",
-  "start_url": "./central/",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",

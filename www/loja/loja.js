@@ -2078,7 +2078,7 @@ function merchantLinks() {
     ${isAdmin ? `<h4>Administração</h4>
     ${link(site + "/admin/","Painel do Administrador","aprovacoes",true)}` : ""}
     <h4>Áreas</h4>
-    ${link(site + "/central/?ficar=1","Central do lojista","config",true)}
+    ${link(site + "/central/","Central do lojista","config",true)}
     ${link(site + "/entregas/","Express Entregas","entrega",true)}
     ${link(site + "/loja/","Express Delivery (dashboard)","loja",true)}
     ${storeLink ? link(storeLink,"Abrir minha loja","loja") : ""}

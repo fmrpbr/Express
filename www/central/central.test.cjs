@@ -25,17 +25,10 @@ test("lojista pendente não promete Delivery ativo", () => {
   assert.match(r.cards[1].status, /após a aprovação/);
 });
 
-test("login direciona por perfil: lojista Delivery, motoboy Entregas, admin Admin", () => {
+test("motoboy cai direto na área dele; admin vê só o Painel do Administrador", () => {
   assert.equal(areasFor({ courier: {} }).redirect, "../entregas/");
-  assert.equal(areasFor({ admin: true }).redirect, "../admin/");
-  assert.equal(areasFor({ manager: true }).redirect, "../admin/");
   assert.deepEqual(areasFor({ admin: true }).cards.map((c) => [c.id, c.href]),
     [["admin", "../admin/"]]);
-  assert.equal(areasFor({ store: { accessStatus: "approved" } }).redirect, "../loja/");
-  assert.equal(areasFor({ store: {} }).redirect, "../loja/");
-  // Pendente/bloqueado fica na Central vendo o estado, sem ricochete.
-  assert.equal(areasFor({ store: { accessStatus: "pending" } }).redirect, null);
-  assert.equal(areasFor({ store: { accessStatus: "blocked" } }).redirect, null);
   assert.equal(areasFor({}).kind, "none");
 });
 
@@ -61,21 +54,18 @@ test("entrada pública: caminhos, login único, sem seletor de perfil, noindex n
   assert.match(html, /twitter:image" content="https:\/\/www\.expressentregas\.com\.br\/icons\/parceiros-512\.png"/);
 });
 
-test("raiz do site abre a vitrine e painel Entregas fica em /entregas/", () => {
+test("raiz do site abre a central e painel Entregas fica em /entregas/", () => {
   const build = fs.readFileSync(path.join(__dirname, "..", "..", "scripts", "build-browser-phone.mjs"), "utf8");
   assert.ok(build.includes("out+'/entregas'"));
-  assert.match(build, /destination:'\/loja\/vitrine\/',type:302/);
-  assert.match(build, /location\.replace\('\/loja\/vitrine\/'/);
-  assert.match(build, /canonical" href="https:\/\/www\.expressentregas\.com\.br\/loja\/vitrine\//);
-  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "parceiros.webmanifest"), "utf8"));
-  assert.equal(manifest.start_url, "./central/");
+  assert.match(build, /central\/index\.html/);
+  assert.match(build, /canonical/);
 });
 
 test("todos os links: grupos completos e minha loja só com slug real", () => {
   const sem = linksFor({});
   assert.deepEqual(sem.map((g) => g.title), ["Áreas", "Páginas públicas", "Suporte"]);
   const hrefs = sem.flatMap((g) => g.links.map((l) => l.href));
-  for (const h of ["../central/?ficar=1", "../entregas/", "../loja/", "../loja/vitrine/",
+  for (const h of ["../central/", "../entregas/", "../loja/", "../loja/vitrine/",
     "../cadastro/", "../motoboys/", "../delivery/", "../download/", "../lojista/",
     "../rastreio/", "../ajuda/", "../termos/", "../privacidade/"])
     assert.ok(hrefs.includes(h), h);

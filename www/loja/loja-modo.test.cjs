@@ -909,7 +909,7 @@ test("dashboard app: Pedidos primeiro, barra inferior e Mais com link/conta/conf
   assert.match(js, /<h3>Todos os links<\/h3>/);
   assert.match(js, /site \+ "\/entregas\/","Express Entregas"/);
   assert.doesNotMatch(js, /site \+ "\/","Express Entregas"/);
-  for (const rota of ["/central/?ficar=1", "/loja/", "/loja/vitrine/", "/cadastro/",
+  for (const rota of ["/central/", "/loja/", "/loja/vitrine/", "/cadastro/",
     "/motoboys/", "/delivery/", "/download/", "/lojista/", "/rastreio/",
     "/ajuda/", "/termos/", "/privacidade/"])
     assert.ok(js.includes(`site + "${rota}"`), rota);
