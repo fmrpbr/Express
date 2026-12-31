@@ -499,6 +499,10 @@ test('Admin: revisão do teste vincula ao prazo anterior com confirmação',asyn
   await page.click('#login-form button[type=submit]');
   const frame=page.frameLocator('#embed');
   await expect(frame.locator('text=Testes de 30 dias a revisar')).toBeVisible({timeout:20000});
+  // 4.0.6: dashboard comercial consolidado e fila de atenção no painel real
+  await expect(frame.locator('text=Precisa de atenção')).toBeVisible();
+  await expect(frame.locator('text=Testes gratuitos')).toBeVisible();
+  await expect(frame.locator('text=Taxa semanal R$ 1,00')).toBeVisible();
   await frame.locator('[data-shop="'+uid+'"]').click();
   const box=frame.locator('#trial-review');
   await expect(box).toContainText('CNPJ já usado em outro cadastro');

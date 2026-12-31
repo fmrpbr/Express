@@ -250,7 +250,9 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
     const period = input?.period ?? today.slice(0,7);
     fail(typeof period === "string" && /^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(period), "Mês inválido.");
     if (action === "adminSubscriptions") {
-      const [state, shops] = await Promise.all([read(ROOT), read("storefronts")]);
+      const [state, shops, weeklyFees] = await Promise.all(
+        [read(ROOT), read("storefronts"), read("expressWeeklyFees")]);
+      const summarize = require("./shop-weekly-fees").summarizeWeeklyFees;
       const stores = Object.entries(shops || {}).map(([uid, s]) => ({
         statement:statement(state?.records?.[period]?.[uid],period,today),
         record: state?.records?.[period]?.[uid] || null, uid, slug: s.slug || uid, name: s.name || s.slug || uid, current: project(state?.stores?.[uid], now),
@@ -261,6 +263,9 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         trialReviewVersion: state?.trialReviews?.[uid]?.version || 0,
         trialReviewStatus: state?.trialReviews?.[uid]?.status || null,
         planId: state?.stores?.[uid]?.planId || "", usedFounder: !!state?.founders?.[uid],
+        // 4.0.6: resumo somente leitura da taxa semanal por loja para o
+        // dashboard comercial. Não cria linhas nem altera faturas.
+        weekly: summarize(weeklyFees?.[uid], now, period),
         commercialState: require("./shop-trial").commercialState({
           approvalStatus: s.approvalStatus, contract: state?.stores?.[uid],
           trial: s.commercialTrial, now}),
@@ -268,7 +273,78 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
       const trialReviews = await require("./shop-trial-review")
         .createTrialReview({read, transact, requireAdmin, key, text, fail, clock, defaults})
         .pendencies(state, shops);
-      return { ...shared, stores, period, today, trialReviews,
+      // 4.0.6: dashboard administrativo comercial consolidado, derivado
+      // na leitura (nunca gravado). Somente administrador, sem polling,
+      // sem cobrança, bloqueio ou envio externo.
+      const byState = new Map(), byPlan = new Map();
+      const dashboard = {
+        stores: stores.length,
+        approved: stores.filter(s => s.approvalStatus === "approved").length,
+        byState: [], byPlan: [],
+        trials: {active:0, expiring7:0, awaitingChoice:0,
+          reviewsPending: trialReviews.length},
+        monthly: {period, expected:0, received:0, balance:0, attention:0, records:0},
+        weekly: {enabled:0, active:0, dueCents:0, overdueCents:0,
+          paidMonthCents:0, deliveries:0},
+        conditions: {founders:Object.keys(state?.founders || {}).length,
+          founderLimit:FOUNDER_LIMIT,
+          founderRemaining:Math.max(0, FOUNDER_LIMIT -
+            Object.keys(state?.founders || {}).length),
+          exempt:0, discounted:0,
+          grants:Object.keys(state?.grants || {}).length},
+        attention: [],
+      };
+      for (const s of stores) {
+        const st = byState.get(s.commercialState.id) ||
+          {id:s.commercialState.id, label:s.commercialState.label, count:0};
+        st.count++; byState.set(st.id, st);
+        if (s.planId) byPlan.set(s.planId, (byPlan.get(s.planId) || 0) + 1);
+        const reasons = [];
+        if (s.commercialState.id === "teste") {
+          dashboard.trials.active++;
+          const days = Math.ceil((s.trial.trialEnd - now) / DAY);
+          if (s.trial.trialEnd - now <= 7 * DAY) {
+            dashboard.trials.expiring7++;
+            reasons.push(days <= 1 ? "Teste termina hoje" :
+              "Teste termina em " + days + " dias");
+          }
+        }
+        if (s.commercialState.id === "aguardando-escolha") {
+          dashboard.trials.awaitingChoice++;
+          reasons.push("Teste vencido aguardando escolha do plano");
+        }
+        if (trialReviews.some(r => r.uid === s.uid))
+          reasons.push("Revisão de elegibilidade do teste pendente");
+        if (s.statement) {
+          dashboard.monthly.records++;
+          dashboard.monthly.expected += s.statement.expected || 0;
+          dashboard.monthly.received += s.statement.received || 0;
+          dashboard.monthly.balance += s.statement.balance || 0;
+          if (s.statement.attention) {
+            dashboard.monthly.attention++;
+            reasons.push("Mensalidade do mês a revisar (" +
+              s.statement.status + ")");
+          }
+        }
+        if (s.weekly.enabled) dashboard.weekly.enabled++;
+        if (s.weekly.active) dashboard.weekly.active++;
+        dashboard.weekly.dueCents += s.weekly.dueCents;
+        dashboard.weekly.overdueCents += s.weekly.overdue;
+        dashboard.weekly.paidMonthCents += s.weekly.paidMonthCents;
+        dashboard.weekly.deliveries += s.weekly.deliveries;
+        if (s.weekly.overdue > 0) reasons.push("Taxa semanal vencida");
+        const contract = state?.stores?.[s.uid];
+        if (contract?.exempt) dashboard.conditions.exempt++;
+        if (contract?.discount) dashboard.conditions.discounted++;
+        if (reasons.length) dashboard.attention.push(
+          {uid:s.uid, name:s.name, slug:s.slug, reasons});
+      }
+      dashboard.byState = [...byState.values()]
+        .sort((a,b) => b.count - a.count || a.label.localeCompare(b.label, "pt-BR"));
+      dashboard.byPlan = [...byPlan].map(([id,count]) =>
+        ({id, name:normalizePlans(state?.plans)[id]?.name || id, count}))
+        .sort((a,b) => b.count - a.count);
+      return { ...shared, stores, period, today, trialReviews, dashboard,
         received: stores.reduce((v,s) => v + (s.record?.received || 0), 0),
         tokens: stores.reduce((v,s) => v + (s.record?.tokens || 0), 0),
         plans: normalizePlans(state?.plans), revision: state?.revision || 0,

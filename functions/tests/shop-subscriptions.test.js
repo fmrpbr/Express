@@ -373,3 +373,51 @@ test("4.0.4 confirmação de mensalidade idempotente, parcial, estorno e visão 
   assert.equal(mine.current.monthly.payments.find(p=>p.id==="pay-2").reversed,true);
   assert.equal(mine.activation.billing,false);
 });
+
+test("4.0.6 dashboard administrativo comercial consolida estados, testes, mensalidade e taxa",async()=>{
+  const {data,call,assign}=setup();
+  await assign(); // store1 Profissional
+  data.shopSubscriptions.stores.store1.start=now-40*day;
+  data.shopSubscriptions.stores.store1.trialEnd=now-40*day;
+  // store2 em teste vencendo em 3 dias, sem contrato
+  data.storefronts.store2.commercialTrial={start:now-27*day,trialEnd:now+3*day};
+  // mensalidade de janeiro em atraso na simulação (venceu dia 8, hoje dia 10)
+  data.shopSubscriptions.records={"2026-01":{store1:{due:8,tokens:0,received:1000,grace:0,expected:2990}}};
+  // taxa semanal ativa com fatura vencida e uma paga no mês
+  data.expressWeeklyFees={store1:{revision:1,enabled:true,
+    windows:{w:{start:now-60*day,weekday:1}},
+    rows:{a:{code:"A",completed:now-20*day,origin:"Delivery",due:"2025-12-29",cents:100},
+          b:{code:"B",completed:now-5*day,origin:"Delivery",due:"2026-01-05",cents:100}},
+    payments:{"2026-01-05":{status:"paid",at:now-4*day}}}};
+  const before=structuredClone(data);
+  const report=await call("adminSubscriptions");
+  const d=report.dashboard;
+  assert.equal(d.stores,2);
+  assert.equal(d.approved,2);
+  assert.deepEqual(d.byPlan,[{id:"profissional",name:"Profissional",count:1}]);
+  assert.equal(d.byState.find(s=>s.id==="teste").count,1);
+  assert.equal(d.byState.find(s=>s.id==="profissional").count,1);
+  assert.equal(d.trials.active,1);
+  assert.equal(d.trials.expiring7,1);
+  assert.equal(d.trials.awaitingChoice,0);
+  assert.equal(d.monthly.expected,2990);
+  assert.equal(d.monthly.received,1000);
+  assert.equal(d.monthly.balance,1990);
+  assert.equal(d.monthly.attention,1);
+  assert.equal(d.weekly.enabled,1);
+  assert.equal(d.weekly.active,1);
+  assert.equal(d.weekly.overdueCents,100);
+  assert.equal(d.weekly.dueCents,100);
+  assert.equal(d.weekly.paidMonthCents,100);
+  assert.equal(d.weekly.deliveries,2);
+  assert.equal(d.conditions.founderLimit,5);
+  const att1=d.attention.find(s=>s.uid==="store1");
+  assert.ok(att1.reasons.some(r=>/Mensalidade/.test(r)));
+  assert.ok(att1.reasons.some(r=>/Taxa semanal vencida/.test(r)));
+  const att2=d.attention.find(s=>s.uid==="store2");
+  assert.ok(att2.reasons.some(r=>/Teste termina em 3 dias/.test(r)));
+  // somente leitura: nada gravado, cobrança desligada
+  assert.deepEqual(data,before);
+  assert.equal(report.activation.billing,false);
+  await assert.rejects(call("adminSubscriptions",{},owner),/administrador/);
+});

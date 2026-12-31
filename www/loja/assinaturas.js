@@ -446,12 +446,15 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
   const founderLimit = () => data.founderLimit ?? 5;
   const availableFounders = () => Math.max(0, founderLimit() - data.founders);
   function trials() {
-    const stores = data.stores.filter(s => s.current.trialEnd && !s.current.exempt)
-      .sort((a,b) => a.current.trialEnd - b.current.trialEnd);
+    // Inclui o teste gratuito sem contrato (commercialTrial), que antes
+    // não aparecia nesta lista.
+    const end = s => s.current.trialEnd || (!s.planId && s.trial?.trialEnd) || null;
+    const stores = data.stores.filter(s => end(s) && !s.current.exempt)
+      .sort((a,b) => end(a) - end(b));
     if (!stores.length) return "";
     return `<details><summary>Testes em andamento (${stores.length})</summary>
       ${stores.map(s => `<button type="button" class="sub-due" data-shop="${esc(s.uid)}">
-        <b>${esc(s.name)}</b><span>Até ${date(s.current.trialEnd)}</span></button>`).join("")}</details>`;
+        <b>${esc(s.name)}</b><span>Até ${date(end(s))}</span></button>`).join("")}</details>`;
   }
   function statementText(r) {
     return [r.date ? r.date.split("-").reverse().join("/") : r.period, r.status,
@@ -459,6 +462,34 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
       "Recebido "+brl(r.received), r.balance ? "Saldo "+brl(r.balance) : "",
       r.grace && r.until ? "Carência até "+r.until.split("-").reverse().join("/") : ""]
       .filter(Boolean).map(esc).join(" · ");
+  }
+  // 4.0.6: dashboard administrativo comercial consolidado. Somente
+  // leitura, derivado no servidor; cobrança e chaves seguem desligadas.
+  function dashboard() {
+    const d = data.dashboard;
+    if (!d) return `<div class="sub-grid">
+      <div class="panel">Projeção mensal atual<strong>${brl(data.monthlyCents)}</strong></div>
+      <div class="panel">Fundadores<strong>${data.founders} · limite ${founderLimit()}</strong>
+        <small>${availableFounders() ? "Vagas restantes · " + availableFounders() : "Vagas esgotadas"}</small></div></div>`;
+    const line = rows => rows.map(r => esc(r.label || r.name) + " " + r.count).join(" · ") || "—";
+    return `<div class="sub-grid">
+      <div class="panel">Lojas<strong>${d.approved} aprovadas · ${d.stores} no total</strong>
+        <small>${line(d.byState)}</small></div>
+      <div class="panel">Planos contratados<strong>${line(d.byPlan)}</strong>
+        <small>Projeção mensal ${brl(data.monthlyCents)} em simulação</small></div>
+      <div class="panel">Testes gratuitos<strong>${d.trials.active} em andamento</strong>
+        <small>${d.trials.expiring7} vencendo em até 7 dias · ${d.trials.awaitingChoice} aguardando escolha · ${d.trials.reviewsPending} revisão(ões) pendente(s)</small></div>
+      <div class="panel">Mensalidade do mês<strong>${brl(d.monthly.received)} recebidos</strong>
+        <small>Previsto ${brl(d.monthly.expected)} · saldo ${brl(d.monthly.balance)} · ${d.monthly.attention} a revisar</small></div>
+      <div class="panel">Taxa semanal R$ 1,00<strong>${brl(d.weekly.dueCents)} a vencer/vencida</strong>
+        <small>${d.weekly.active} loja(s) ativa(s) · vencida ${brl(d.weekly.overdueCents)} · paga no mês ${brl(d.weekly.paidMonthCents)} · ${d.weekly.deliveries} entregas faturadas</small></div>
+      <div class="panel">Condições especiais<strong>Fundadores ${d.conditions.founders} · limite ${d.conditions.founderLimit}</strong>
+        <small>${d.conditions.founderRemaining ? "Vagas restantes · " + d.conditions.founderRemaining : "Vagas esgotadas"} · isentas ${d.conditions.exempt} · com desconto ${d.conditions.discounted} · benefícios individuais ${d.conditions.grants}</small></div>
+    </div>
+    ${d.attention.length ? `<details class="panel" open><summary>Precisa de atenção (${d.attention.length})</summary>
+      ${d.attention.map(s => `<button type="button" class="sub-due" data-attention-shop="${esc(s.uid)}">
+        <b>${esc(s.name)}</b><span>${s.reasons.map(esc).join(" · ")}</span></button>`).join("")}</details>`
+      : `<p>Nenhuma pendência comercial no momento.</p>`}`;
   }
   function calendar() {
     const rows = data.stores.filter(s=>s.record).sort((a,b)=>a.record.due-b.record.due);
@@ -568,11 +599,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
     root.innerHTML = `<h2>Planos e assinaturas</h2>
       <div class="sub-note"><strong>Cobrança desativada · 0% de comissão</strong>
       <p>Os limites comerciais estão em simulação. O assistente local consulta as permissões do plano. Corridas e taxas de pagamento são separadas.</p>${activationNote()}</div>
-      ${admin ? `<div class="sub-grid">
-        <div class="panel">Projeção mensal atual<strong>${brl(data.monthlyCents)}</strong></div>
-        <div class="panel">Fundadores<strong>${data.founders} · limite ${founderLimit()}</strong>
-          <small>${availableFounders() ? "Vagas restantes · " + availableFounders() : "Vagas esgotadas"}</small></div>
-      </div>
+      ${admin ? `${dashboard()}
       ${trialPendencies()}
       <div class="panel"><h3>Gestão por loja</h3>
         <label>Mês de conferência<input type="month" id="sub-period" value="${esc(data.period)}"></label>
@@ -605,9 +632,9 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
     if (!admin) { bindChoice(); bindHistory(); return bindReview(); }
     const select = root.querySelector("#sub-select");
     select.value = uid;
-    root.querySelectorAll("[data-shop]").forEach(button => {
+    root.querySelectorAll("[data-shop],[data-attention-shop]").forEach(button => {
       button.onclick = () => {
-        select.value = button.dataset.shop;
+        select.value = button.dataset.shop || button.dataset.attentionShop;
         select.onchange();
         select.focus();
         select.scrollIntoView({block:"center"});
