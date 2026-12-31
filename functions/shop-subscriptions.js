@@ -83,7 +83,7 @@ function statement(record,period,today) {
   return {period,date,received,expected,balance,grace,until,status,
     attention:expected==null || received>expected || (balance>0 && today>until)};
 }
-function subscriptions({ read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock, ceiling, storeContract, effectiveContract }) {
+function subscriptions({ read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock, ceiling, storeContract, effectiveContract, commercialPlans }) {
   function validatePlan(p) {
     fail(p && typeof p === "object", "Plano inválido.");
     const plan = { name: text(p.name, 40, true), features: {} };
@@ -114,7 +114,7 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         uid = key(input?.uid, "Loja");
         fail(!Object.hasOwn(Object.prototype,uid) && await read("storefronts/" + uid), "Loja inválida.");
       }
-      return require("./shop-plan-review").review({read, uid, now, root:ROOT, benefits, defaults, ceiling, effectiveContract});
+      return require("./shop-plan-review").review({read, uid, now, root:ROOT, benefits, defaults, ceiling, effectiveContract, commercialPlans});
     }
     const today = new Date(now - 3 * 3600000).toISOString().slice(0,10);
     if (action === "mySubscription") {

@@ -253,6 +253,9 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   await dash.locator('[data-wf=view]').click();
   await expect(dash.locator('.wf-paid')).toBeVisible();
   await dash.locator('[data-wf=close]').click();
+  const extras=Object.fromEntries(Array.from({length:31},(_,i)=>['excedente'+i,{
+    name:'Produto de homologação '+i,available:true,priceCents:200,categoryId:'qa'}]));
+  await db.ref('catalogs/'+uid+'/products').update(extras);
   await db.ref('storefronts/'+uid+'/commercialTrial').set({start:now-31*86400000,trialEnd:now-86400000});
   await dash.locator('#dash-nav [data-action=merchant-links]').click();
   await dash.fill('#merchant-search','assinaturas');
@@ -261,9 +264,16 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   const choice=dash.locator('#sub-choice');
   await choice.locator('select').selectOption('inicial');
   await expect(choice.locator('[data-save-choice]')).toBeDisabled();
+  await choice.locator('[data-clear-selection]').click();
+  await choice.locator('input[value="excedente0"]').check();
+  await expect(choice.locator('output')).toContainText('1 ativo ·');
   await choice.locator('[data-accept]').check();
   await choice.locator('[data-save-choice]').click();
   await expect(dash.locator('.sub-current b')).toHaveText('Inicial');
+  const preserved=(await db.ref('catalogs/'+uid+'/products').get()).val();
+  expect(preserved.excedente0.available).toBe(true);
+  expect(preserved.excedente1.available).toBe(false);
+  expect(preserved.excedente1.archivedByPlanAt).toBeGreaterThan(0);
   expect((await db.ref('shopSubscriptions/stores/'+uid+'/planId').get()).val()).toBe('inicial');
  }finally{
   await buyer?.close();

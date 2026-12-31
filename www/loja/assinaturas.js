@@ -123,7 +123,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
           <label>Comparar com<select id="compare-plan">${option("", "Condição atual · " + current.name)}
             ${options.map(p => option(p.id,p.name)).join("")}</select></label>
           <div class="plan-result" role="status"></div>
-          <small>Contamos produtos pausados e o acesso do proprietário. Hoje o catálogo aceita até ${ceiling} produtos e até cinco fotos por produto. Convites só contam após o aceite. A verificação não mede uso de mesas, IA, importação ou sacolas. Confira esses recursos antes de decidir.</small>
+          <small>${usage.activeProducts != null ? `O plano conta os produtos ativos. O catálogo conserva ${usage.products} produtos ao todo.` : "A simulação inclui os produtos pausados."} O proprietário ocupa um acesso. Hoje o catálogo aceita até ${ceiling} produtos e até cinco fotos por produto. Convites só contam após o aceite. A verificação não mede uso de mesas, IA, importação ou sacolas. Confira esses recursos antes de decidir.</small>
           ${grants.features?.length ? "<p>Benefícios extras · " + names(grants.features) + "</p>" : ""}
           ${admin ? `<details><summary>Benefícios individuais</summary>
             <form data-task="adminPlanGrants">
@@ -154,7 +154,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
           view.querySelector(".plan-result").innerHTML = `
             <strong>${p.compatible && !p.withInvites.excess ? "Uso medido dentro dos limites" : "Pontos para revisar"}</strong>
             <div class="sub-meters">
-              ${meter("Produtos",products,p.commercial == null ? "Sem limite comercial" : products.remaining+" vagas disponíveis")}
+              ${meter(usage.activeProducts != null ? "Produtos ativos" : "Produtos",products,p.commercial == null ? "Sem limite comercial" : products.remaining+" vagas disponíveis")}
               ${meter("Acessos",staff,usage.pending+" convite(s) pendente(s)")}
               ${meter("Fotos por produto",photos,usage.photographed+" produto(s) com foto")}
             </div>
@@ -299,7 +299,7 @@ window.ShopSubscriptions = function (panel, {admin, call, esc, toast, active}) {
         function update() {
           const count = ids().length;
           save.disabled = !accept.checked || count > current().limit;
-          list.querySelector("output").textContent = count+" ativos · "+(offer.items.length-count)+" serão arquivados";
+          list.querySelector("output").textContent = count+(count===1 ? " ativo · " : " ativos · ")+(offer.items.length-count)+" para arquivar";
         }
         function products() {
           const limit = current().limit;

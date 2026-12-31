@@ -12,7 +12,7 @@ function evaluate(plan, grants, usage, ceiling, benefits) {
     .map(([id]) => id);
   const commercial = !plan?.products || grants.unlimited ? null : Math.max(plan.products, grants.products || 0);
   const limit = Math.min(commercial ?? ceiling, ceiling);
-  const products = quota(usage.products, limit);
+  const products = quota(usage.activeProducts ?? usage.products, limit);
   const staff = quota(usage.staff, plan ? Math.max(plan.staff, grants.staff || 0) : null);
   const photos = quota(usage.photos, plan ? Math.max(plan.photos, grants.photos || 0) : null);
   const missing = usage.configured.filter(id => !features.includes(id));
@@ -25,7 +25,7 @@ function evaluate(plan, grants, usage, ceiling, benefits) {
   };
 }
 
-async function review({read, uid, now, root, benefits, defaults, ceiling, effectiveContract}) {
+async function review({read, uid, now, root, benefits, defaults, ceiling, effectiveContract, commercialPlans}) {
   const [shop, products, coupons, promotions, catalog, contract, exceptions, members, items, campaignEnd] =
     await Promise.all([
       read(`storefronts/${uid}`), read(`catalogs/${uid}/products`), read(`shopCoupons/${uid}`),
@@ -58,6 +58,7 @@ async function review({read, uid, now, root, benefits, defaults, ceiling, effect
     photos: Math.max(0,...photoCounts), staff: accounts.size + 1,
     pending: values(members).filter(m=>m.status==="pending" && m.expires > now).length,
     configured:benefits.map(([id])=>id).filter(id=>configured[id])};
+  if (commercialPlans) usage.activeProducts = values(products).filter(p => p.available !== false).length;
   const plans = catalog || defaults;
   const activeContract = effectiveContract ? effectiveContract(contract, shop?.commercialTrial) : contract;
   const current = activeContract?.end && now >= activeContract.end ? plans.inicial : activeContract?.plan;

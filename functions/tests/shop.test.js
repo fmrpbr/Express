@@ -1307,6 +1307,9 @@ for (const planId of ["inicial","profissional","premium"]) {
     assert.equal(data.shopSubscriptions.stores.loja1.planId,planId);
     const final = data.catalogs.loja1.products;
     assert.equal(Object.keys(final).length,count);
+    const review = await call("myPlanReview");
+    assert.equal(review.current.quotas.products.used,ids.length);
+    assert.equal(review.usage.products,count);
     for(const p of offer.items) {
       assert.equal(final[p.id].available!==false,ids.includes(p.id));
       if(!ids.includes(p.id)) assert.equal(final[p.id].archivedByPlanAt,NOW);
@@ -1314,3 +1317,40 @@ for (const planId of ["inicial","profissional","premium"]) {
     assert.equal((await shop(null,{action:"getStorefront",input:{slug:"loja-exemplo"}})).paused,false);
   });
 }
+
+test("escolha retoma após falha entre arquivamento e contrato e preserva outras lojas",async()=>{
+  const {data}=setup();
+  const db=fakeDb(data);
+  const choices=require("../shop-plan-choice");
+  const uid="loja1";
+  data.storefronts[uid].commercialTrial={trialEnd:NOW-1};
+  const items=data.catalogs[uid].products;
+  for(let i=0;i<35;i++) items["qa"+i]={name:"QA "+i,available:true};
+  let interrupt=true;
+  const choose=choices({approvedStore:async auth=>({uid:auth.uid}),enabled:true,clock:()=>NOW,
+    read:async path=>(await db.ref(path).once("value")).val(),
+    fail:(condition,message,code)=>{if(!condition) throw Object.assign(new Error(message),{code});},
+    transact:async(path,apply)=>{
+      const value=(await db.ref(path).once("value")).val();
+      const next=apply(value);
+      if(interrupt && path==="shopSubscriptions" && next?.stores?.[uid]) {
+        interrupt=false;
+        throw Error("interrupção simulada");
+      }
+      await db.ref(path).set(next);
+    }});
+  const owner={uid};
+  const view=await choose(owner,{},true);
+  const plan=view.plans.find(p=>p.id==="inicial");
+  const input={planId:"inicial",version:plan.version,terms:view.terms,accepted:true,
+    activeIds:view.items.slice(0,30).map(p=>p.id)};
+  await assert.rejects(choose(owner,input,false),/interrupção simulada/);
+  const {resume}=await choose(owner,{},true);
+  assert.ok(resume);
+  const archived=structuredClone(data.catalogs[uid].products);
+  await assert.rejects(choose({uid:"loja2"},{choiceId:resume},false));
+  await choose(owner,{choiceId:resume},false);
+  assert.deepEqual(data.catalogs[uid].products,archived);
+  assert.equal(data.shopSubscriptions.stores[uid].choiceId,resume);
+  assert.equal(Object.keys(data.shopSubscriptions.history).length,1);
+});

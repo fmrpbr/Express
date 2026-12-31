@@ -4747,7 +4747,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
 
   const choosePlan = require("./shop-plan-choice")({approvedStore,read,transact,clock,fail,enabled:imageOptions.commercialPlans});
   const subscription = require("./shop-subscriptions").subscriptions({
-    read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock, ceiling: MAX_PRODUCTS, storeContract, effectiveContract,
+    read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock, ceiling: MAX_PRODUCTS, storeContract, effectiveContract, commercialPlans:imageOptions.commercialPlans,
   });
   const tables = require("./shop-tables").createTables({read,transact,approvedStore,
     storefrontBySlug,slugFromInput,catalogView,normalizeRequestedItems,priceItemOptions,fail,clock,intIn,sha256,MAX_TOTAL_CENTS});
