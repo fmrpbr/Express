@@ -778,6 +778,12 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     loyaltyView: args => loyalty.profileView(args),
     purgeLoyalty: (storeUid, customerId) =>
       loyalty.purgeCustomer(storeUid, customerId),
+    // Campanha usa a mesma regra da criação (Premium/exceção); cupons
+    // usam o plano comercial vigente. Sem contrato, acesso integral.
+    marketingFeatureAllowed: async (storeUid, feature) =>
+      feature === "campaigns"
+        ? (await benefits(storeUid)).campaigns
+        : hasCommercialFeature(await commercialPlan(storeUid), feature),
   });
   const reviews = createShopReviews({
     clock, read, transact, approvedStore, orderByCode,
@@ -891,12 +897,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return {photoUrl:primary || "", gallery:urls.filter(url=>url !== primary).slice(0,(limit || 5)-1)};
   }
 
-  function catalogView(catalog, onlyAvailable, promotions = [], photoLimit) {
+  function catalogView(catalog, onlyAvailable, promotions = [], photoLimit,
+    featuredLimit) {
     const categories = Object.entries(catalog?.categories || {})
       .map(([id, category]) => ({ id, ...category }))
       .filter(category => !onlyAvailable || category.active !== false)
       .sort((a, b) => (a.order || 0) - (b.order || 0) || a.name.localeCompare(b.name));
     const activeCategoryIds = new Set(categories.map(category => category.id));
+    // Público respeita o limite de destaques do plano vigente sem
+    // apagar as estrelas guardadas; o titular continua vendo todas.
+    let featuredShown = 0;
     const products = Object.entries(catalog?.products || {})
       .map(([id, product]) => ({ id, ...product }))
       .filter(product => !onlyAvailable ||
@@ -911,7 +921,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         ...productPhotos(product, onlyAvailable, photoLimit), available: product.available !== false,
         ...(!onlyAvailable && product.archivedByPlanAt
           ? {archivedByPlanAt: product.archivedByPlanAt} : {}),
-        featured: product.featured === true,
+        featured: product.featured === true &&
+          (!onlyAvailable || featuredLimit == null ||
+            ++featuredShown <= featuredLimit),
         order: product.order || 0,
         optionGroups: optionGroupsView(product.optionGroups, onlyAvailable),
       }));
@@ -1209,7 +1221,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           "(sugerir último endereço em outra loja). Perguntar antes de " +
           "enviar customerConsent; sem resposta, omitir o campo.",
       },
-      ...catalogView(catalog, true, promotions, plan?.photos),
+      ...catalogView(catalog, true, promotions, plan?.photos,
+        plan?.featured ?? (await benefits(storeUid)).limit),
     };
   }
 

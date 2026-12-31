@@ -65,7 +65,7 @@ function createCustomerBase(deps) {
     text, fail, sha256, normalizePhone,
     // Fidelidade (shop-loyalty.js): visão no Meu perfil e faxina ao
     // revogar/excluir. Hooks opcionais para não acoplar os módulos.
-    loyaltyView, purgeLoyalty } = deps;
+    loyaltyView, purgeLoyalty, marketingFeatureAllowed } = deps;
 
   const customerIdFor = (storeUid, phone) =>
     `cust_${sha256(`${storeUid}:${phone}`).slice(0, 32)}`;
@@ -1208,7 +1208,15 @@ function createCustomerBase(deps) {
     // Promoções/cupons vigentes desta loja para o Meu perfil (só com
     // a mesma prova segura do perfil; código é o da loja, sem dados
     // de outros clientes).
-    const couponsRaw = profile ? await read(`shopCoupons/${storeUid}`) : null;
+    // Marketing segue o plano vigente também na leitura do cliente:
+    // reduzir o plano pausa a exibição sem apagar campanha/cupons.
+    const featureAllowed = async feature => !marketingFeatureAllowed ||
+      await marketingFeatureAllowed(storeUid, feature).catch(() => false);
+    const [couponsAllowed, campaignsAllowed] = profile
+      ? await Promise.all([featureAllowed("coupons"), featureAllowed("campaigns")])
+      : [false, false];
+    const couponsRaw = profile && couponsAllowed
+      ? await read(`shopCoupons/${storeUid}`) : null;
     const coupons = Object.values(couponsRaw || {})
       .filter(coupon => !coupon.firstOrderOnly && coupon.active !== false &&
         (!coupon.startsAt || now >= coupon.startsAt) &&
@@ -1218,7 +1226,8 @@ function createCustomerBase(deps) {
         value: coupon.value, minOrderCents: coupon.minOrderCents || 0,
         endsAt: coupon.endsAt || null }));
     const optedIn = profile?.inAppOffers?.granted === true && profile.inAppOffers.expiresAt > now;
-    const offer = optedIn && storefront.approvalStatus === "approved"
+    const offer = optedIn && campaignsAllowed &&
+      storefront.approvalStatus === "approved"
       ? await read(`shopDeliveryCampaigns/${storeUid}`) : null;
     const highlight = offer?.end > now && matchesAudience(profile, offer.segment, now)
       ? coupons.find(c => c.code === offer.code) : null;

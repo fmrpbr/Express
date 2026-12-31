@@ -2130,3 +2130,48 @@ test("4.0.7 relatórios avançados e exportação são do Profissional; básico 
   assert.equal((await call("dashboard",{days:7})).reportsAdvanced,true);
   assert.equal((await call("financeReport")).exportAllowed,true);
 });
+
+test("4.0.8 downgrade pausa campanha, cupons e destaques públicos sem apagar", async () => {
+  const {shop,data} = setup(null,{commercialPlans:true});
+  const {defaults} = require("../shop-subscriptions");
+  const owner = (action,input={}) => shop({uid:"loja1"},{action,input});
+  data.shopSubscriptions = {stores:{loja1:{planId:"premium",plan:defaults.premium}}};
+  data.shopCoupons = {loja1:{one:{code:"ATIVO",active:true,type:"percent",value:10}}};
+  for (const [id,order] of [["d1",1],["d2",2],["d3",3]])
+    data.catalogs.loja1.products[id] = {categoryId:"cat1",name:"Destaque "+id,
+      description:"",priceCents:1000,photoUrl:"",available:true,featured:true,order};
+  const order = await shop(null,{action:"createOrder",input:orderInput({
+    customerConsent:{explicit:true,reuse:true,storeOffers:true,expressOffers:false}})});
+  const profileInput = {slug:"loja-exemplo",
+    customerToken:order.customerProfile.customerToken};
+  const profile = () => shop(null,{action:"customerProfile",input:profileInput});
+  await owner("deliveryCampaign",{segment:"second",code:"ATIVO"});
+  await shop(null,{action:"appOffers",input:{...profileInput,enabled:true}});
+  assert.equal((await profile()).highlightedCoupon.code,"ATIVO");
+  assert.equal((await profile()).coupons.length,1);
+  // Profissional mantém cupons, mas a campanha Premium deixa de ser
+  // exibida; o registro continua guardado e volta com exceção/Premium.
+  data.shopSubscriptions.stores.loja1 =
+    {planId:"profissional",plan:defaults.profissional};
+  assert.equal((await profile()).highlightedCoupon,null);
+  assert.equal((await profile()).coupons.length,1);
+  assert.equal(data.shopDeliveryCampaigns.loja1.code,"ATIVO");
+  assert.equal((await owner("myStore")).highlights.campaigns,false);
+  data.shopSubscriptions.grants = {loja1:{features:["campaigns"]}};
+  assert.equal((await profile()).highlightedCoupon.code,"ATIVO");
+  delete data.shopSubscriptions.grants;
+  // Inicial também esconde os cupons do perfil e limita os destaques
+  // públicos a 2, preservando as três estrelas para o titular.
+  data.shopSubscriptions.stores.loja1 =
+    {planId:"inicial",plan:defaults.inicial};
+  assert.equal((await profile()).highlightedCoupon,null);
+  assert.deepEqual((await profile()).coupons,[]);
+  const pub = await shop(null,{action:"getStorefront",input:{slug:"loja-exemplo"}});
+  assert.equal(pub.products.filter(p=>p.featured).length,2);
+  const mine = await owner("myStore");
+  assert.equal(mine.products.filter(p=>p.featured).length,3);
+  assert.equal(data.shopCoupons.loja1.one.code,"ATIVO");
+  // Encerrar continua permitido fora do Premium.
+  await owner("deliveryCampaign",{stop:true});
+  assert.equal(data.shopDeliveryCampaigns.loja1,undefined);
+});

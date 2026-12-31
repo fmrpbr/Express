@@ -3922,7 +3922,7 @@ function campaignHtml() {
   const coupons = dash.coupons.filter(c => c.active !== false && !c.firstOrderOnly);
   return `<div class="panel"><div class="panel-head"><h2>Marketing · Express Club</h2></div>
     <p class="fine">Destaque um cupom por até sete dias para clientes que autorizaram ofertas no aplicativo. O público usa o histórico de pedidos guardados. O cupom continua público. Sem disparos externos.</p>
-    ${current?.end > Date.now() ? `<p><strong>${esc(current.code)}</strong> · ${esc(campaignSegments[current.segment])} · até ${fmtDate(current.end)}</p>
+    ${current?.end > Date.now() ? `<p><strong>${esc(current.code)}</strong> · ${esc(campaignSegments[current.segment])} · até ${fmtDate(current.end)}${dash.highlights?.campaigns === false ? " · pausada pelo plano atual, sem exibição aos clientes" : ""}</p>
       <button type="button" class="btn-ghost" data-action="campaign-stop">Encerrar campanha</button>`
       : dash.highlights?.campaigns === false ? "Campanhas disponíveis no Premium."
       : coupons.length ? `<form class="dash-form" data-form="campaign">
