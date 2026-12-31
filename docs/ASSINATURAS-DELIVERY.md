@@ -29,3 +29,13 @@ node --test --test-isolation=none tests/backend/*.test.cjs functions/tests/*.tes
 4. Validar em homologação. Publicar apenas functions:shop e, após validação, o Hosting confirmado com artefato completo do site e alterações restritas a www/loja. Não publicar o ZIP como site. Não alterar regras, outras funções ou Express Entregas.
 5. Em /loja/ e PWA, conferir os dois perfis autorizados, catálogo, projeção e cobrança desligada. Validar pedidos, mínimo, checkout e acesso ao Express Entregas sem criar dados fictícios em produção. Testar atribuições e lançamentos apenas em homologação. Registrar evidências e versões implantadas.
 6. Se houver regressão, reverter Hosting e a função shop às versões preservadas. Manter o nó e o histórico. Nenhuma remoção de cadastro ou pedido é necessária.
+
+## Comparação 3.5
+
+O catálogo tem 50 vagas, incluindo os três planos padrão. A última vaga pode ser ocupada apenas por uma transação com revisão atual. Após a lotação, a edição continua disponível. O administrador pode ampliar os limites previstos de acessos e fotos por loja. O valor zero remove a exceção. Clientes anteriores que não enviam esses campos preservam as exceções.
+
+A simulação conta uma vaga para o proprietário e uma por funcionário ativo distinto. Convites válidos aparecem em uma projeção separada. O indicador de fotos mede o maior número de fotos de um produto, até cinco na versão 3.6. O estoque considera produtos existentes com controle ligado. A cozinha é identificada pelo perfil de funcionário e as campanhas pelo prazo de encerramento. São sinais de configuração, não métricas de utilização. O comparador não grava dados, revoga permissões ou processa cobranças.
+
+## Vitrine 3.6
+
+Cada item mantém sua foto principal e aceita até quatro links HTTPS adicionais. A seleção de cor se aplica ao cardápio. Na ordenação por relevância, sem termo de busca, a primeira posição alterna entre lojas participantes abertas com produtos e aceitando pedidos. A seleção usa intervalos de quinze minutos calculados ao renderizar. A participação é opcional no piloto. A simulação considera a configuração individual da loja, sem reservar exclusividade comercial.

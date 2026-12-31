@@ -85,7 +85,8 @@
   function watchChanges(previous, current) {
     const alerts = [];
     for (const [key,label] of Object.entries({pendingPix:"Pix aguardando conferência",
-      waiting:"Preparo não iniciado", overdue:"Preparo atrasado"})) {
+      waiting:"Preparo não iniciado", overdue:"Preparo atrasado",
+      cardRejected:"Cartão recusado", readyDelivery:"Prontos para envio"})) {
       const count = current[key] || 0;
       if (count !== (previous?.[key] || 0)) {
         alerts.push(count ? label + " · " + count : label + " · sem pendências");

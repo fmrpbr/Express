@@ -183,6 +183,18 @@ function validSlug(value) {
     "Endereço da loja inválido ou reservado. Use letras, números e hífens.", "invalid-argument");
   return slug;
 }
+function additionalPhotos(value) {
+  if (value === undefined) return [];
+  fail(Array.isArray(value) && value.length <= 4, "Use até quatro fotos extras.", "invalid-argument");
+  const urls = value.map(url => {
+    fail(typeof url === "string" && url.length <= 500 && URL.canParse(url) &&
+      /^https:\/\//i.test(url) && !/\s/.test(url) && !new URL(url).username && !new URL(url).password,
+      "Informe um endereço HTTPS válido para cada foto.", "invalid-argument");
+    return url;
+  });
+  fail(new Set(urls).size === urls.length,"Remova fotos repetidas.","invalid-argument");
+  return urls;
+}
 function httpsUrl(value, label) {
   const url = text(value, 500);
   fail(!url || url.startsWith("https://"), `${label} deve ser um endereço https.`, "invalid-argument");
@@ -338,18 +350,12 @@ function pickupOf(storefront) {
   catch { return { enabled: false, instructions: "", minutes: 30 }; }
 }
 
-// Formas finais (Fabio, 2026-12-27): Dinheiro, Pix pela API do
-// Mercado Pago e cartão de crédito online pelo Mercado Pago.
-// Débito, maquininha e Pix manual foram removidos do checkout
-// (pedidos antigos continuam legíveis). Dinheiro não tem taxa de
-// processamento; só Pix/cartão MP têm a taxa do contrato que o
-// lojista informa. A taxa de
-// processamento é a do contrato que o lojista informa no dashboard
-// (percentual/fixa, prazo de liberação e, no crédito, adicional por
-// parcela e máximo de parcelas); a Express não inventa tarifa do
-// Mercado Pago. Quem paga: cliente (repasse exibido antes de fechar)
-// ou loja (absorve). Nunca sai do motoboy nem do piso da tabela.
+// Débito online usa "debito" para preservar o significado de "debit" (maquininha antiga).
+// A chave Pix direta é privada e tem autorização separada da configuração de taxas.
+const cardOnline = method => method === "credit" || method === "debito";
+const directPix = Symbol("directPix");
 const PAYMENT_METHODS = {
+  debito: "Débito online Mercado Pago",
   cash: "Dinheiro",
   pix: "Pix automático",
   credit: "Cartão de crédito online",
@@ -367,7 +373,7 @@ const defaultPaymentEntry = (enabled, method) => method === "cash"
       enabled, feePercentBps: 0, feeFixedCents: 0, feePayer: "store",
       releaseDays: method === "credit" ? 30 : 0,
       ...(method === "credit"
-        ? { maxInstallments: 1, installmentFeePercentBps: 0 } : { mode: "automatic" }),
+        ? { maxInstallments: 1, installmentFeePercentBps: 0 } : {}),
     };
 function validPaymentConfig(value) {
   const fallback = {
@@ -375,6 +381,7 @@ function validPaymentConfig(value) {
     cash: defaultPaymentEntry(false, "cash"),
     pix: defaultPaymentEntry(true, "pix"),
     credit: defaultPaymentEntry(true, "credit"),
+    debito: defaultPaymentEntry(false, "debito"),
   };
   if (value === undefined || value === null) return fallback;
   fail(typeof value === "object" && !Array.isArray(value),
@@ -427,12 +434,8 @@ function validPaymentConfig(value) {
         ? "Prazo de liberação do cartão: na hora, 14 ou 30 dias."
         : "Pix automático libera na hora.",
       "invalid-argument");
-    const mode = raw.mode === undefined ? "automatic" : raw.mode;
-    if (method === "pix") fail(["automatic", "manual"].includes(mode),
-      "Escolha Pix automático ou Pix manual.", "invalid-argument");
     config[method] = {
       enabled: raw.enabled === true,
-      ...(method === "pix" ? { mode } : {}),
       feePercentBps,
       feeFixedCents: raw.feeFixedCents !== undefined
         ? intIn(raw.feeFixedCents, 0, MAX_TOTAL_CENTS,
@@ -454,7 +457,7 @@ function validPaymentConfig(value) {
     };
   }
   fail(Object.values(config).some(entry => entry.enabled),
-    "Ative Dinheiro, Pix ou cartão de crédito online.",
+    "Ative Dinheiro, Pix automático ou cartão de crédito online.",
     "invalid-argument");
   return config;
 }
@@ -469,9 +472,6 @@ function processingRateBps(entry, installments = 1) {
       Math.max(0, (installments || 1) - 1);
 }
 function paymentFeeText(entry, method, installments = 1) {
-  if (method === "pix" && entry?.mode === "manual") {
-    return "sem taxa de processamento da Express/Mercado Pago · consulte seu banco · conferência manual pela loja";
-  }
   if (method === "cash") {
     return "sem taxa de processamento · pagar em dinheiro na entrega ou retirada";
   }
@@ -494,33 +494,31 @@ function paymentFeeText(entry, method, installments = 1) {
     ? `taxa de processamento de ${parts.join(" + ")} absorvida pela loja · ${release}${installmentsText}`
     : `+ ${parts.join(" + ")} de taxa de processamento · ${release}${installmentsText}`;
 }
-// Pix manual é opção explícita, não fallback automático. O token e a
-// configuração do Mercado Pago são preservados, inclusive para cartão.
-const isManualPix = entry => entry?.mode === "manual";
-const manualPixReady = pix => Boolean(pix?.manualReady === true && pix.key &&
-  pix.receiverName && pix.city);
-const manualPixEntry = entry => ({ ...entry, feePercentBps: 0, feeFixedCents: 0,
-  feePayer: "store", releaseDays: 0 });
-function paymentMethodsView(storefront, mercadoPago = null, manualReady = false) {
+// Lista pública/dashboard: Dinheiro (se a loja ligou) + Pix/cartão
+// somente com Mercado Pago ativo; cartão exige também Public Key.
+function paymentMethodsView(storefront, mercadoPago = null) {
   const config = paymentConfigOf(storefront);
+  const direct = storefront?.[directPix];
   const mpActive = Boolean(mercadoPago?.accessToken &&
     mercadoPago.enabled !== false);
   return Object.keys(PAYMENT_METHODS)
-    .filter(method => config[method].enabled &&
-      (method === "cash" || (method === "pix" && isManualPix(config.pix)
-        ? manualReady : mpActive && (method !== "credit" || mercadoPago?.publicKey))))
-    .map(method => {
-      const manual = method === "pix" && isManualPix(config.pix);
-      const entry = manual ? manualPixEntry(config.pix) : config[method];
-      return { method, label: manual ? "Pix manual" : PAYMENT_METHODS[method],
-        ...entry, enabled: true, automatic: method !== "cash" && !manual,
-        provider: method === "cash" ? null : manual ? "manual" : "mercadopago",
-        feeText: paymentFeeText(entry, method),
-        onDelivery: method === "cash" };
-    });
+    .filter(method => (method === "pix" && direct) || config[method].enabled &&
+      (method !== "debito" || mercadoPago?.debitReady) &&
+      (method === "cash" || (mpActive &&
+        (!cardOnline(method) || mercadoPago?.publicKey))))
+    .map(method => method === "pix" && direct ? {
+      method, label:"Pix direto à loja",enabled:true,automatic:false,provider:"manual",
+      version:direct.version,feeText:"Sem taxa • confirmação pela loja",feePercentBps:0,feeFixedCents:0,
+      feePayer:"store",releaseDays:0,onDelivery:false
+    } : ({
+      method, label: PAYMENT_METHODS[method], enabled: true,
+      automatic: method !== "cash",
+      provider: method === "cash" ? null : "mercadopago",
+      ...config[method],
+      feeText: paymentFeeText(config[method], method),
+      onDelivery: method === "cash",
+    }));
 }
-const pixConfiguredOf = (storefront, mp, manualReady) =>
-  paymentMethodsView(storefront, mp, manualReady).some(m => m.method === "pix");
 // Taxa de processamento sobre a base (produtos - descontos + entrega
 // cobrada do cliente). Repasse ao cliente usa gross-up do percentual:
 // o Mercado Pago cobra sobre o total cobrado, então o acréscimo cobre
@@ -528,7 +526,7 @@ const pixConfiguredOf = (storefront, mp, manualReady) =>
 // o custo estimado é percentual sobre a base + fixa. Nunca reduz o
 // motoboy/piso.
 function paymentFeeFor(entry, baseCents, installments = 1, method = "") {
-  if (method === "cash" || (method === "pix" && isManualPix(entry))) {
+  if (method === "cash") {
     return { feeCents: 0, storeFeeCostCents: 0, rateBps: 0 };
   }
   const rateBps = processingRateBps(entry, installments);
@@ -562,7 +560,7 @@ function validFulfillment(value) {
 function validPaymentMethod(value) {
   const method = text(value, 20).toLowerCase() || "pix";
   fail(Object.hasOwn(PAYMENT_METHODS, method),
-    "Formas de pagamento: Dinheiro, Pix ou cartão de " +
+    "Formas de pagamento: Dinheiro, Pix automático ou cartão de " +
     "crédito online pelo Mercado Pago da loja.", "invalid-argument");
   return method;
 }
@@ -707,16 +705,20 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     { fetchImpl: imageOptions.mercadoPagoFetch || null });
   const mpNotificationUrl = imageOptions.mpNotificationUrl ||
     "https://southamerica-east1-express-entregas-2-testes.cloudfunctions.net/mercadoPagoWebhook";
-  // Mercado Pago continua automático quando selecionado; o Pix manual
-  // exige chave confirmada e escolha explícita pelo lojista.
+  // Pix direto usa somente a configuração autorizada em duas etapas.
+  // Chave Pix manual antiga fica preservada no banco, mas não habilita
+  // checkout nem pedido novo.
+  const debitOnline = imageOptions.debitOnline === true;
   const mpActiveOf = mp =>
     Boolean(mp?.accessToken && mp.enabled !== false);
+  const availableMethods = (store,mp) => paymentMethodsView(store,mp).filter(m=>debitOnline || m.method !== "debito");
+  const activePix = uid => imageOptions.pixSecurity ? read(`shopPixSecurity/${uid}/active`) : null;
   const mpView = mp => mp?.accessToken ? {
     connected: true, enabled: mp.enabled !== false,
     nickname: mp.nickname || "", emailMasked: mp.emailMasked || "",
     tokenMasked: `***${String(mp.accessToken).slice(-4)}`,
     publicKey: mp.publicKey || "",
-    cardReady: Boolean(mp.publicKey),
+    cardReady: Boolean(mp.publicKey), debitReady:mp.debitReady === true,
     connectedAt: mp.connectedAt || null,
     lastConfirmedAt: mp.lastConfirmedAt || null,
     lastTestConfirmedAt: mp.lastTestConfirmedAt || null,
@@ -767,15 +769,21 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   // referenciam a variável, preenchida antes de qualquer chamada.
   let loyalty = null;
   const {captureCost, createFinance} = require("./shop-finance");
-  const finance = createFinance({db,read,transact,approvedStore,clock,fail,intIn,text,key});
+  const finance = createFinance({db,read,transact,approvedStore,clock,fail,intIn,text,key,commercialPlan});
   const support = require("./shop-support").createSupport({read,transact,clock,fail,key,text,lookupOrder,approvedStore,requireAdmin});
-  const stock = require("./shop-stock").createStock({read, transact, approvedStore, clock, fail, key, intIn});
+  const stock = require("./shop-stock").createStock({read, transact, approvedStore, clock, fail, key, intIn, commercialPlan});
   const customers = createCustomerBase({
     db, clock, read, transact, approvedStore, storefrontBySlug,
     text, fail, sha256, normalizePhone,
     loyaltyView: args => loyalty.profileView(args),
     purgeLoyalty: (storeUid, customerId) =>
       loyalty.purgeCustomer(storeUid, customerId),
+    // Campanha usa a mesma regra da criação (Premium/exceção); cupons
+    // usam o plano comercial vigente. Sem contrato, acesso integral.
+    marketingFeatureAllowed: async (storeUid, feature) =>
+      feature === "campaigns"
+        ? (await benefits(storeUid)).campaigns
+        : hasCommercialFeature(await commercialPlan(storeUid), feature),
   });
   const reviews = createShopReviews({
     clock, read, transact, approvedStore, orderByCode,
@@ -880,12 +888,25 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     };
   }
 
-  function catalogView(catalog, onlyAvailable, promotions = []) {
+  function productPhotos(product, onlyAvailable, limit) {
+    const original = {photoUrl:product.photoUrl || "", gallery:product.gallery || []};
+    if (!onlyAvailable) return product.primaryPhoto ? {...original, primaryPhoto:product.primaryPhoto} : original;
+    if (!limit && !product.primaryPhoto) return original;
+    const urls = [...new Set([original.photoUrl, ...original.gallery].filter(Boolean))];
+    const primary = urls.includes(product.primaryPhoto) ? product.primaryPhoto : urls[0];
+    return {photoUrl:primary || "", gallery:urls.filter(url=>url !== primary).slice(0,(limit || 5)-1)};
+  }
+
+  function catalogView(catalog, onlyAvailable, promotions = [], photoLimit,
+    featuredLimit) {
     const categories = Object.entries(catalog?.categories || {})
       .map(([id, category]) => ({ id, ...category }))
       .filter(category => !onlyAvailable || category.active !== false)
       .sort((a, b) => (a.order || 0) - (b.order || 0) || a.name.localeCompare(b.name));
     const activeCategoryIds = new Set(categories.map(category => category.id));
+    // Público respeita o limite de destaques do plano vigente sem
+    // apagar as estrelas guardadas; o titular continua vendo todas.
+    let featuredShown = 0;
     const products = Object.entries(catalog?.products || {})
       .map(([id, product]) => ({ id, ...product }))
       .filter(product => !onlyAvailable ||
@@ -897,8 +918,12 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         ...(!onlyAvailable && catalog.inventory?.items?.[product.id]
           ? {stock:catalog.inventory.items[product.id]} : {}),
         description: product.description || "", priceCents: product.priceCents,
-        photoUrl: product.photoUrl || "", available: product.available !== false,
-        featured: product.featured === true,
+        ...productPhotos(product, onlyAvailable, photoLimit), available: product.available !== false,
+        ...(!onlyAvailable && product.archivedByPlanAt
+          ? {archivedByPlanAt: product.archivedByPlanAt} : {}),
+        featured: product.featured === true &&
+          (!onlyAvailable || featuredLimit == null ||
+            ++featuredShown <= featuredLimit),
         order: product.order || 0,
         optionGroups: optionGroupsView(product.optionGroups, onlyAvailable),
       }));
@@ -933,6 +958,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         "Esta loja foi criada e está aguardando aprovação da Express. Ainda não recebe pedidos.",
         { storeStatus: "pending" });
     }
+    storefront[directPix] = await activePix(storeUid);
     return { storeUid, storefront };
   }
 
@@ -955,6 +981,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   loyalty = createLoyalty({
     db, clock, read, transact, fail, text, intIn, sha256,
     customers, brl, MAX_TOTAL_CENTS,
+    // Sem commercialPlans/sem contrato, commercialPlan é null e a
+    // fidelidade segue integral; com plano sem o recurso, não gera
+    // benefício novo (o já gerado fica preservado).
+    featureAllowed: async uid => {
+      const plan = await commercialPlan(uid);
+      return !plan || plan.features.has("loyalty");
+    },
   });
 
   // Vínculo cliente-loja pelo Muse: código = slug da loja aprovada.
@@ -1064,7 +1097,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         (order.paymentFeeCents
           ? ` (${brl(order.paymentFeeCents)} no total)` : "")
       : payment.method === "pix"
-        ? (payment.provider === "manual" ? "\nPagamento: Pix manual; pedido liberado somente após conferência pela loja." : "") + (order.paymentFeeCents
+        ? (order.paymentFeeCents
             ? `\nTaxa de pagamento (Pix): ${brl(order.paymentFeeCents)}` : "")
         : `\nPagamento: ${payment.label || paymentLabelOf(payment.method)} ${pickup ? "na retirada" : "na entrega"}` +
           (order.paymentFeeCents
@@ -1088,18 +1121,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       `\nTotal: ${brl(order.totalCents)}${scheduled}`;
     const pixMessage = payment.method === "pix" &&
         AWAITING.includes(order.status) && order.pix?.brCode
-      ? `Pague o Pix ${order.pix.provider === "manual" ? "manual" : "automático"} para a loja (${order.pix.receiverName}), ` +
+      ? `Pague o Pix automático para a loja (${order.pix.receiverName}), ` +
         `valor exato de ${brl(order.totalCents)}. Pix copia-e-cola:\n` +
         `${order.pix.brCode}\nConfira o recebedor antes de pagar. ` +
-        (order.pix.provider === "manual"
-          ? "Informe quando pagar e aguarde a conferência bancária pela loja. O aviso não libera o preparo."
-          : "A confirmação é automática pelo Mercado Pago.") +
+        (order.pix.provider === "manual" ? "Avise a loja após pagar. Aguarde a conferência." : "A confirmação é automática pelo Mercado Pago.") +
         (order.expiresAt ? ` Pague até ${dateTimeSP(order.expiresAt)}.` : "")
       : null;
     const delivery = order.delivery;
     const statusMessage =
       `Pedido ${order.code} (${order.storeName}): ` +
-      `${statusMessageOf(order)}` +
+      `${STATUS_MESSAGES[order.status] || "Pedido atualizado."}` +
       (order.scheduledFor && !["cancelled", "expired", "rejected"].includes(order.status)
         ? ` Agendado para ${dateTimeSP(order.scheduledFor)}.` : "") +
       (order.status === "completed" ? " Pedido retirado. Obrigado!"
@@ -1128,16 +1159,24 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       reviews.publicReviews(storeUid),
       read(`shopMercadoPago/${storeUid}`),
     ]);
-    // Cliente só vê promoção vigente agora (dia/hora/validade/usos).
-    const promotions = Promotions.effectivePromotions(promotionsNode, now);
-    const discountConfig = deliveryDiscountOf(storefront);
+    const plan = await commercialPlan(storeUid);
+    // Cliente só vê promoção vigente agora (dia/hora/validade/usos) e
+    // incluída no plano; sem contrato/commercialPlans, acesso integral.
+    const promotions = Promotions.effectivePromotions(promotionsNode, now)
+      .filter(promo => hasCommercialFeature(plan,
+        promo.type === "combo" ? "combos" : "promos"));
+    const discountConfig = hasCommercialFeature(plan, "freight")
+      ? deliveryDiscountOf(storefront)
+      : {type:"none", value:0, minOrderCents:0, passExtraPercent:0};
     const areas = zonesView(areasOf(storefront, rates), rates, config, now,
       discountConfig);
     const open = openNow(storefront, now);
-    const paused = storefront.paused === true ||
+    const paused = await trialPaused(storeUid, storefront, now) || storefront.paused === true ||
       (Number(storefront.pauseUntil) > now);
     return {
       slug, name: storefront.name, description: storefront.description || "",
+      accent: hasCommercialFeature(plan, "colors") ? (storefront.accent || "") : "",
+      recovery: hasCommercialFeature(plan, "recovery"),
       category: storefront.category || "", coverUrl: storefront.coverUrl || "",
       pickupAddress: storefront.pickupAddress || "", phone: storefront.phone || "",
       logoUrl: storefront.logoUrl || "", whatsapp: storefront.whatsapp || "",
@@ -1145,17 +1184,19 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       prepMinutes: storefront.prepMinutes ?? null,
       minOrderCents: storefront.minOrderCents || 0,
       deliveryDiscount: discountConfig,
-      loyalty: loyalty.publicConfig(storefront),
+      loyalty: publicLoyalty(storefront, plan),
       pickup: pickupOf(storefront),
       paymentConfig: paymentConfigOf(storefront),
-      paymentMethods: paymentMethodsView(storefront, mp, manualPixReady(pix)),
-      pixConfigured: pixConfiguredOf(storefront, mp, manualPixReady(pix)),
-      pixAutomatic: pixConfiguredOf(storefront, mp, false) && !isManualPix(paymentConfigOf(storefront).pix),
+      paymentMethods: availableMethods(storefront, mp),
+      pixConfigured: Boolean(storefront[directPix]) || mpActiveOf(mp),
+      pixAutomatic: !storefront[directPix] && mpActiveOf(mp),
       cardAutomatic: mpActiveOf(mp) && Boolean(mp?.publicKey),
       mercadoPagoPublicKey: mpActiveOf(mp) ? (mp?.publicKey || "") : "",
-      scheduling: schedulingOf(storefront),
+      scheduling: {...schedulingOf(storefront),
+        enabled: schedulingOf(storefront).enabled &&
+          hasCommercialFeature(plan, "schedule")},
       acceptingOrders: open && !paused && areas.length > 0 &&
-        paymentMethodsView(storefront, mp, manualPixReady(pix)).length > 0,
+        availableMethods(storefront, mp).length > 0,
       // Média só com avaliações reais; sem avaliação, count 0 e
       // average null (a página mostra "sem avaliações ainda").
       rating, recentReviews,
@@ -1180,7 +1221,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           "(sugerir último endereço em outra loja). Perguntar antes de " +
           "enviar customerConsent; sem resposta, omitir o campo.",
       },
-      ...catalogView(catalog, true, promotions),
+      ...catalogView(catalog, true, promotions, plan?.photos,
+        plan?.featured ?? (await benefits(storeUid)).limit),
     };
   }
 
@@ -1188,28 +1230,155 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   // Vitrine pública Express Delivery: só lojas aprovadas, resumo sem
   // Pix/telefone/endereço. Banner editável em config/shopMarketplace
   // (title, subtitle, ctaLabel, ctaUrl); sem config, texto honesto.
+  const highlights = require("./shop-highlights");
+  function effectiveContract(contract, trial) {
+    if (contract || !imageOptions.commercialPlans || !trial) return contract;
+    return {...trial, commercialDemo:true, planId:"profissional", end:trial.trialEnd,
+      plan: trial.plan || require("./shop-subscriptions").defaults.profissional};
+  }
+
+  async function storeContract(uid) {
+    const contract = await read(`shopSubscriptions/stores/${uid}`);
+    if (contract || !imageOptions.commercialPlans) return contract;
+    return effectiveContract(null, await read(`storefronts/${uid}/commercialTrial`));
+  }
+
+  function awaitingPlan(trial, contract, now) {
+    return Boolean(imageOptions.commercialPlans && trial && now >= trial.trialEnd && !contract);
+  }
+
+  async function trialPaused(uid, storefront, now) {
+    if (!awaitingPlan(storefront.commercialTrial, null, now)) return false;
+    return awaitingPlan(storefront.commercialTrial, await read(`shopSubscriptions/stores/${uid}`), now);
+  }
+
+  async function commercialPlan(uid) {
+    if (!imageOptions.commercialPlans) return null;
+    const [record, grants] = await Promise.all([
+      storeContract(uid),
+      read(`shopSubscriptions/grants/${uid}`),
+    ]);
+    return planLimits(record, grants);
+  }
+
+  // Limites efetivos na homologação: sem commercialPlans ou sem contrato
+  // (nem teste) devolve null = acesso integral atual. Teste vigente é
+  // Profissional; contrato/teste vencido cai para o Inicial. Exceções do
+  // administrador (grants) sempre ampliam/liberam, inclusive no vencido.
+  function planLimits(record, grants) {
+    if (!imageOptions.commercialPlans || !record) return null;
+    const {defaults, normalizePlan} = require("./shop-subscriptions");
+    const expired = record.end && record.end <= clock();
+    const planId = expired ? "inicial" : record.planId;
+    const rawPlan = expired ? defaults.inicial
+      : record.plan || defaults[record.planId];
+    if (!rawPlan) return null;
+    const plan = normalizePlan(planId, rawPlan);
+    const featured = Math.max(plan.featured ?? defaults[planId]?.featured ?? 2,
+      grants?.featured ?? grants?.highlights ?? 0);
+    return {
+      planId,
+      photos: Math.min(5,Math.max(plan.photos || 1, grants?.photos || 0)),
+      staff: Math.max(plan.staff || 1,grants?.staff || 0),
+      // products=0 legado/personalizado = teto técnico de 500, nunca acima.
+      products: grants?.unlimited || !plan.products ? MAX_PRODUCTS :
+        Math.min(MAX_PRODUCTS, Math.max(plan.products, grants?.products || 0)),
+      featured,
+      highlights: featured,
+      features: new Set([...Object.keys(plan.features || {}).filter(id => plan.features[id]),
+        ...(grants?.features || [])]),
+    };
+  }
+
+  function hasCommercialFeature(plan, feature) {
+    return !plan || plan.features.has(feature);
+  }
+
+  function publicLoyalty(storefront, plan) {
+    const cfg = loyalty.publicConfig(storefront);
+    return hasCommercialFeature(plan, "loyalty") ? cfg
+      : {...cfg, enabled:false, description:""};
+  }
+
+  function checkCatalogCapacity(products, plan, added, activated) {
+    const entries = Object.values(products);
+    if (added > 0) fail(entries.length + added <= MAX_PRODUCTS,
+      "Limite de produtos atingido.", "resource-exhausted");
+    if (plan && activated > 0) {
+      const active = entries.filter(p => p.available !== false).length;
+      fail(active + activated <= plan.products,
+        `Seu plano permite ${plan.products} produtos ativos.`, "resource-exhausted");
+    }
+  }
+
+  function requireCommercialFeature(plan, feature, message) {
+    fail(!plan || plan.features.has(feature), message, "failed-precondition");
+  }
+
+  const benefits = async uid => highlights(await storeContract(uid), clock(), await read(`shopSubscriptions/grants/${uid}`));
+
+  // Oferta opcional, sem débito automático. Só o administrador libera a veiculação.
+  async function boostOffer() {
+    const offer = await read("config/shopMarketplace/boost");
+    if (offer?.enabled !== true || !Number.isSafeInteger(offer.priceCents) || offer.priceCents < 1 ||
+        !Number.isInteger(offer.days) || offer.days < 1 || offer.days > 30) return null;
+    return {days:offer.days, priceCents:offer.priceCents};
+  }
+  async function manageBoost(auth, input = {}) {
+    const request = input.operation === "request";
+    if (!request) requireAdmin(auth);
+    const uid = request ? (await approvedStore(auth)).uid : key(input.storeUid,"Loja");
+    const now = clock();
+    const offer = request ? await boostOffer() : null;
+    fail((await read(`storefronts/${uid}`))?.approvalStatus === "approved","Loja indisponível.");
+    if (request) fail(offer && offer.days === input.days && offer.priceCents === input.priceCents,
+      "Oferta alterada. Atualize a página.");
+    const result = await transact("shopBoosts/"+uid, current=>{
+      if (request) {
+        fail(!current?.pending && !(current?.until > now),"Já existe uma solicitação ou anúncio ativo.");
+        return {...offer,requestedAt:now,pending:true};
+      }
+      fail(current?.pending && current.requestedAt === input.requestedAt &&
+        ["approve","decline"].includes(input.operation),"Solicitação indisponível.");
+      const approved = input.operation === "approve";
+      return {...current,pending:false,approved,reviewedAt:now,until:approved ? now+current.days*86400000 : 0};
+    });
+    return result.value;
+  }
+
   async function marketplace(input = {}) {
     const now = clock();
     const cityId = input.cityId ? text(input.cityId, 60, true) : City.PILOT;
     const [storefronts, catalogs, promotionsNode, configNode,
-      { rates, config }, ratingSummaries, mercadoPagoNode] = await Promise.all([
+      { rates, config }, ratingSummaries, mercadoPagoNode, memberships, grants, boosts] = await Promise.all([
       read("storefronts"), read("catalogs"), read("shopPromotions"),
       read("config/shopMarketplace"),
       ratesFor(cityId, now), read("shopRatingSummaries"),
-      read("shopMercadoPago"),
+      read("shopMercadoPago"), read("shopSubscriptions/stores"), read("shopSubscriptions/grants"), read("shopBoosts"),
     ]);
-    const stores = Object.entries(storefronts || {})
+    const publicStores = Object.entries(storefronts || {}).filter(([,st])=>st?.approvalStatus==="approved");
+    if (imageOptions.pixSecurity) await Promise.all(publicStores.map(async ([uid,st])=>{
+      const version = await read(`shopPixSecurity/${uid}/active/version`);
+      if (version) st[directPix] = {version};
+    }));
+    const stores = publicStores
       .filter(([, st]) => st?.approvalStatus === "approved" && st.slug && st.name &&
         (!st.cityId || st.cityId === cityId))
       .map(([uid, st]) => {
-        const discountConfig = deliveryDiscountOf(st);
+        const limits0 = planLimits(effectiveContract(memberships?.[uid],st.commercialTrial),grants?.[uid]);
+        const discountConfig = hasCommercialFeature(limits0, "freight")
+          ? deliveryDiscountOf(st)
+          : {type:"none", value:0, minOrderCents:0, passExtraPercent:0};
         const areas = zonesView(areasOf(st, rates), rates, config, now,
           discountConfig);
         const open = openNow(st, now);
-        const paused = st.paused === true || Number(st.pauseUntil) > now;
-        const catalog = catalogView(catalogs?.[uid], true);
+        const paused = awaitingPlan(st.commercialTrial, memberships?.[uid], now) || st.paused === true || Number(st.pauseUntil) > now;
+        const limits = limits0;
+        const catalog = catalogView(catalogs?.[uid], true, [], limits?.photos);
         const promotions = Promotions
           .effectivePromotions(promotionsNode?.[uid], now)
+          .filter(promo => hasCommercialFeature(limits,
+            promo.type === "combo" ? "combos" : "promos"))
           .map(promo => Promotions.promotionView(promo, catalogs?.[uid]))
           .filter(promo => promo.type !== "combo" || promo.available);
         return {
@@ -1217,7 +1386,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           category: st.category || "Loja", logoUrl: st.logoUrl || "",
           coverUrl: st.coverUrl || "", openNow: open, paused,
           acceptingOrders: open && !paused && areas.length > 0 &&
-            paymentMethodsView(st, mercadoPagoNode?.[uid], st.pixManualReady === true).length > 0,
+            availableMethods(st, mercadoPagoNode?.[uid]).length > 0,
           prepMinutes: st.prepMinutes ?? null,
           minOrderCents: st.minOrderCents || 0,
           // Cliente: menor taxa já com desconto quando ele vale sem
@@ -1230,11 +1399,12 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           minCourierBaseFeeCents: areas.length
             ? Math.min(...areas.map(a => a.courierBaseFeeCents)) : null,
           deliveryDiscount: discountConfig,
-          loyalty: loyalty.publicConfig(st),
+          recovery: hasCommercialFeature(limits, "recovery"),
+          loyalty: publicLoyalty(st, limits),
           pickup: pickupOf(st),
           pickupEnabled: pickupOf(st).enabled,
-          paymentMethods: paymentMethodsView(st, mercadoPagoNode?.[uid], st.pixManualReady === true)
-            .map(m => ({ method: m.method, label: m.label, provider: m.provider, automatic: m.automatic, feeText: m.feeText })),
+          paymentMethods: availableMethods(st, mercadoPagoNode?.[uid])
+            .map(m => ({ method: m.method, label: m.label, feeText: m.feeText })),
           freeDelivery: (discountConfig.type === "free" ||
               (discountConfig.type === "price" && discountConfig.value === 0)) &&
             !discountConfig.minOrderCents && areas.length > 0,
@@ -1254,7 +1424,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           rating: reviews.summaryView(ratingSummaries?.[uid]),
           productCount: catalog.products.length,
           categories: catalog.categories.map(c => c.name),
-          featured: st.featured === true,
+          spotlight: st.spotlight === true && highlights(effectiveContract(memberships?.[uid],st.commercialTrial),now,grants?.[uid]).rotate,
+          sponsored: boosts?.[uid]?.until > now, sponsoredUntil: boosts?.[uid]?.until > now ? boosts[uid].until : 0, featured: st.featured === true,
           updatedAt: Number(st.updatedAt) || 0,
           link: `/loja/?loja=${st.slug}&origem=vitrine`,
         };
@@ -1285,14 +1456,6 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     cancelled: "Este pedido foi cancelado.",
     expired: "Este pedido expirou sem pagamento confirmado.",
   };
-
-  function statusMessageOf(order) {
-    if (order.pix?.provider === "manual") {
-      if (order.status === "awaiting_payment") return "Pedido recebido. Pague o Pix manual e aguarde a conferência da loja.";
-      if (order.status === "awaiting_confirmation") return "Pagamento informado. A loja precisa conferir o recebimento no banco antes de liberar o pedido.";
-    }
-    return STATUS_MESSAGES[order.status] || "Pedido atualizado.";
-  }
 
   const TRACKING_BASE_URL = "https://www.expressentregas.com.br/rastreio/";
   const trackingUrlOf = delivery =>
@@ -1421,12 +1584,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       order_received: onDelivery
         ? `Pedido recebido e confirmado. Pague ${order.payment.label} ` +
           `${order.fulfillment === "pickup" ? "na retirada" : "na entrega"}.`
-        : order.payment?.method === "credit"
+        : cardOnline(order.payment?.method)
           ? "Pedido recebido. Conclua o cartão online para confirmar."
-          : order.pix?.provider === "manual" ? "Pedido recebido. Pague o Pix manual e aguarde a conferência da loja."
-            : "Pedido recebido. Pague o Pix automático para confirmar.",
-      payment_reported: order.pix?.provider === "manual" ? "Pagamento informado. Aguarde a loja verificar o banco." : "Pagamento em conferência automática.",
-      pix_confirmed: order.pix?.provider === "manual" ? "Pagamento conferido pela loja. Seu pedido foi aceito." : "Pagamento confirmado automaticamente. Seu pedido foi aceito.",
+          : order.payment?.provider === "manual" ? "Pague o Pix e avise a loja para conferência." : "Pedido recebido. Pague o Pix automático para confirmar.",
+      payment_reported: order.payment?.provider === "manual" ? "Loja avisada. Aguarde a conferência." : "Pagamento em conferência automática.",
+      pix_confirmed: order.payment?.provider === "manual" ? "Pagamento confirmado pela loja." : "Pagamento confirmado automaticamente. Seu pedido foi aceito.",
       confirmed: "Pedido confirmado pela loja. Seu pedido foi aceito.",
       completed: "Pedido retirado. Obrigado!",
       preparing: "A loja está preparando seu pedido.",
@@ -1665,15 +1827,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       id: order.id,
       code: order.code, status: order.status, pixStatus: order.pixStatus,
       message: order.scheduledFor && AWAITING.includes(order.status)
-        ? (order.pix?.provider === "manual"
-          ? "Pedido agendado recebido. Aguarde a conferência bancária da loja para confirmar o horário."
-          : "Pedido agendado recebido. Conclua o pagamento automático para confirmar o horário.")
+        ? "Pedido agendado recebido. Conclua o pagamento automático para confirmar o horário."
         : order.scheduledFor && order.payment?.method === "cash"
           ? "Pedido agendado confirmado. Pague em dinheiro na " +
             (order.fulfillment === "pickup" ? "retirada." : "entrega.")
         : order.fulfillment === "pickup" && order.status === "ready"
           ? "Pedido pronto para retirada no local."
-          : statusMessageOf(order),
+          : (STATUS_MESSAGES[order.status] || "Pedido atualizado."),
       fulfillment: order.fulfillment || "delivery",
       pickupInstructions: order.pickupInstructions || "",
       payment: order.payment || { method: "pix", label: "Pix",
@@ -1732,7 +1892,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       // código+telefone enquanto o pedido aguarda pagamento.
       pix: (!order.payment || order.payment.method === "pix") &&
         AWAITING.includes(order.status) ? order.pix : null,
-      card: order.payment?.method === "credit" &&
+      card: cardOnline(order.payment?.method) &&
           AWAITING.includes(order.status)
         ? { provider: "mercadopago",
             publicKey: order.card?.publicKey || "",
@@ -1843,7 +2003,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       "Este pedido expirou. Faça um novo pedido ou fale com a loja.", "failed-precondition");
     fail(order.status !== "rejected", "Este pedido foi recusado pela loja.", "failed-precondition");
     fail(!order.payment || order.payment.method === "pix",
-      order.payment?.method === "credit"
+      cardOnline(order.payment?.method)
         ? "Cartão online confirma automaticamente; não precisa avisar."
         : order.payment?.method === "cash"
           ? "Dinheiro é pago na entrega ou retirada; não precisa avisar."
@@ -1896,18 +2056,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const { value } = await transact(`shopOrders/${orderId}`, current => {
       if (!current) return undefined;
       const method = current.payment?.method || "pix";
-      if (current.payment?.provider !== "mercadopago" && current.pix?.provider !== "mercadopago") {
-        outcome = { applied: false, approved: false, mismatch: true };
-        return undefined;
-      }
       const expectedReference = current.id;
-      const installmentsOk = method !== "credit" ||
+      const installmentsOk = !cardOnline(method) ||
         !payment.installments ||
         payment.installments === (current.payment.installments || 1);
       if (payment.externalReference !== expectedReference ||
           payment.amountCents !== current.totalCents ||
           (method === "pix" && payment.paymentTypeId !== "bank_transfer") ||
           (method === "credit" && payment.paymentTypeId !== "credit_card") ||
+          (method === "debito" && payment.paymentTypeId !== "debit_card") ||
+          current.payment?.provider === "manual" ||
           !installmentsOk) {
         outcome = { applied: false, approved: false, mismatch: true };
         return undefined;
@@ -1932,7 +2090,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           outcome = { applied: false, approved: true, late: true };
           return { ...current, payment: { ...current.payment,
               mercadoPago: detail, lateApprovedAt: now },
-            ...(method === "credit"
+            ...(cardOnline(method)
               ? { card: { ...(current.card || {}), ...detail } } : {}),
             updatedAt: now };
         }
@@ -1959,7 +2117,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           pixStatus: "pending",
           payment: { ...current.payment, status: "pending",
             mercadoPago: detail },
-          ...(method === "credit"
+          ...(cardOnline(method)
             ? { card: { ...(current.card || {}), ...detail,
                 status: payment.status, lastError: "" } } : {}),
           updatedAt: now };
@@ -1970,9 +2128,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         return { ...current, status: "awaiting_payment",
           pixStatus: "pending",
           payment: { ...current.payment,
-            status: method === "credit" ? "rejected_attempt" : "pending",
+            status: cardOnline(method) ? "rejected_attempt" : "pending",
             mercadoPago: detail },
-          ...(method === "credit"
+          ...(cardOnline(method)
             ? { card: { ...(current.card || {}), ...detail,
                 status: "rejected",
                 lastError: cardOutcomeMessage(payment),
@@ -1995,7 +2153,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   // Número e CVV nunca chegam a este servidor.
   async function payCard(input = {}) {
     let order = await orderByCode(input.code, input.phone);
-    fail(order.payment?.method === "credit",
+    fail(cardOnline(order.payment?.method),
       "Este pedido não é de cartão de crédito online.", "invalid-argument");
     if (!AWAITING.includes(order.status)) {
       return { ...(await publicOrderView(order)),
@@ -2014,6 +2172,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       "failed-precondition");
     const token = text(input.token, 500, true);
     const paymentMethodId = text(input.paymentMethodId, 80, true);
+    fail(order.payment.method !== "debito" || debitOnline, "Débito indisponível.", "failed-precondition");
+    if (order.payment.method === "debito" || (debitOnline && mp.debitReady && (await read(`storefronts/${order.storeUid}/paymentConfig/debito/enabled`)) === true)) {
+      const methods = await mercadoPago.cardMethods(mp.accessToken);
+      const type = order.payment.method === "debito" ? "debit_card" : "credit_card";
+      fail(methods.some(m=>m.id===paymentMethodId && m.payment_type_id===type),
+        "O cartão não corresponde à modalidade escolhida.", "failed-precondition");
+    }
     const issuerId = input.issuerId === undefined || input.issuerId === null ||
         input.issuerId === "" ? null : text(String(input.issuerId), 80, true);
     const installments = intIn(input.installments ?? order.payment.installments,
@@ -2168,13 +2333,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const visitorSeed = text(input.visitorId, 80) ||
       (typeof context.ip === "string" ? context.ip : "");
     fail(visitorSeed, "Visita inválida.", "invalid-argument");
-    const visitorHash = sha256(`${storeUid}:${day}:${origin}:${visitorSeed}`).slice(0, 32);
+    const metric = ["destaque","patrocinado"].includes(origin) &&
+      ["views","clicks"].includes(input.metric) ? input.metric : "visits";
+    const group = metric === "visits" ? origin : origin + ":" + metric;
+    const visitorHash = sha256(`${storeUid}:${day}:${group}:${visitorSeed}`).slice(0, 32);
     const claim = await transact(
       `shopVisitVisitors/${storeUid}/${day}/${origin}/${visitorHash}`,
       current => (current === null ? now : undefined));
     if (!claim.committed) return { counted: false, origin };
     await transact(`shopStats/${storeUid}/${day}/${origin}`, current => ({
-      visits: (current?.visits || 0) + 1, updatedAt: now,
+      ...current, [metric]: (current?.[metric] || 0) + 1, updatedAt: now,
     }));
     return { counted: true, origin };
   }
@@ -2231,19 +2399,22 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       fail(pickupOf(storefront).enabled,
         "Esta loja não oferece retirada no local.", "failed-precondition");
     }
-    const configuredPayment = paymentConfigOf(storefront)[paymentMethod];
-    const manual = paymentMethod === "pix" && isManualPix(configuredPayment);
-    const paymentEntry = manual ? manualPixEntry(configuredPayment) : configuredPayment;
+    fail(paymentMethod !== "debito" || debitOnline, "Débito indisponível.", "failed-precondition");
+    const paymentEntry = paymentMethod === "pix" && storefront[directPix]
+      ? defaultPaymentEntry(true,"pix") : paymentConfigOf(storefront)[paymentMethod];
     fail(paymentEntry?.enabled,
       `Esta loja não aceita ${PAYMENT_METHODS[paymentMethod]} neste pedido.`,
       "failed-precondition");
     const installments = validInstallments(
       installmentsInput, paymentEntry, paymentMethod);
-    const [catalog, promotionsNode] = await Promise.all([
+    const [catalog, promotionsNode, plan] = await Promise.all([
       read(`catalogs/${storeUid}`), read(`shopPromotions/${storeUid}`),
+      commercialPlan(storeUid),
     ]);
     const promotions = Promotions
-      .effectivePromotions(promotionsNode, promotionAt);
+      .effectivePromotions(promotionsNode, promotionAt)
+      .filter(promo => hasCommercialFeature(plan,
+        promo.type === "combo" ? "combos" : "promos"));
     const pricedLines = requestedItems.map(requested => {
       if (requested.comboId) {
         const combo = promotions.find(promo =>
@@ -2326,6 +2497,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       "Benefício de fidelidade não acumula com cupom. Escolha um dos dois.",
       "failed-precondition");
     if (couponCode) {
+      requireCommercialFeature(plan, "coupons", "Cupons indisponíveis neste plano.");
       const coupons = await read(`shopCoupons/${storeUid}`);
       const entry = Object.entries(coupons || {})
         .find(([, c]) => c.code === couponCode);
@@ -2353,7 +2525,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       }
     }
     const { rates, config } = await ratesFor(storefront.cityId || City.PILOT, now);
-    const discountConfig = deliveryDiscountOf(storefront);
+    const discountConfig = hasCommercialFeature(plan, "freight")
+      ? deliveryDiscountOf(storefront)
+      : {type:"none", value:0, minOrderCents:0, passExtraPercent:0};
     const areas = zonesView(areasOf(storefront, rates), rates, config, now,
       discountConfig, itemsTotalCents);
     const returnPolicy = paymentMethod === "cash"
@@ -2423,7 +2597,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const promotionApplied = promotionsApplied.length > 0;
     let loyaltyPriced = null;
     let loyaltyNotAppliedReason = null;
-    if (loyaltyCode || (loyaltyInput?.customerToken &&
+    if ((loyaltyCode || (loyaltyInput?.customerToken &&
+        loyaltyInput?.useLoyalty !== false && !coupon)) &&
+        !hasCommercialFeature(plan, "loyalty")) {
+      loyaltyNotAppliedReason =
+        "Fidelidade indisponível no plano atual da loja; o benefício " +
+        "já gerado fica guardado e não é consumido neste pedido.";
+    } else if (loyaltyCode || (loyaltyInput?.customerToken &&
         loyaltyInput?.useLoyalty !== false && !coupon)) {
       const resolved = await loyalty.resolveBenefit({
         storeUid, storefront, code: loyaltyCode,
@@ -2527,7 +2707,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         : null,
       loyaltyDiscountCents, loyaltyProductDiscountCents,
       loyaltyDeliveryDiscountCents, loyaltyNotAppliedReason,
-      loyaltyConfig: loyalty.publicConfig(storefront),
+      loyaltyConfig: publicLoyalty(storefront, plan),
       areas,
       zone, deliveryFeeCents: deliveryFee, courierFeeCents: courierFee,
       courierBaseFeeCents: courierBaseFee, courierExtraCents: courierExtra,
@@ -2535,7 +2715,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       deliveryAdjustmentCents: deliveryAdjustment,
       deliveryDiscount: discountConfig, totalCents,
       fulfillment, pickup: pickupOf(storefront),
-      paymentMethod, paymentLabel: manual ? "Pix manual" : PAYMENT_METHODS[paymentMethod],
+      paymentMethod, paymentLabel: paymentMethod==="pix" && storefront[directPix] ? "Pix direto à loja" : PAYMENT_METHODS[paymentMethod],
       installments, paymentEntry, returnPricing,
       paymentBaseCents,
       processingRateBps: paymentFee.rateBps,
@@ -2597,6 +2777,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const paymentMethod = validPaymentMethod(input.paymentMethod);
     const neighborhood = fulfillment === "pickup" ? "" : text(input.neighborhood, 120);
     const scheduledFor = validScheduledFor(storefront, input.scheduledFor, now);
+    if (scheduledFor) requireCommercialFeature(
+      await commercialPlan(storeUid), "schedule",
+      "Agendamento indisponível no plano atual da loja.");
     const customerConsent = customers.parseConsent(input.customerConsent);
     const priced = await priceCart({
       storeUid, storefront, requestedItems, neighborhood,
@@ -2608,17 +2791,15 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     });
     const changeForCents = validChangeFor(
       input, paymentMethod, priced.totalCents);
-    const [mp, pix] = await Promise.all([read(`shopMercadoPago/${storeUid}`), read(`storefrontPix/${storeUid}`)]);
-    const manual = paymentMethod === "pix" && isManualPix(priced.paymentEntry);
+    const mp = await read(`shopMercadoPago/${storeUid}`);
+    const manual = paymentMethod === "pix" && storefront[directPix];
     const open = openNow(storefront, now);
-    const paused = storefront.paused === true || Number(storefront.pauseUntil) > now;
+    const paused = await trialPaused(storeUid, storefront, now) || storefront.paused === true || Number(storefront.pauseUntil) > now;
     const warnings = [];
-    if (manual && !manualPixReady(pix)) {
-      warnings.push("A loja ainda não confirmou a chave de recebimento do Pix manual.");
-    } else if (!manual && paymentMethod !== "cash" && !mpActiveOf(mp)) {
+    if (!manual && paymentMethod !== "cash" && !mpActiveOf(mp)) {
       warnings.push("A loja ainda não conectou o Mercado Pago para " +
         "receber Pix/cartão automático.");
-    } else if (paymentMethod === "credit" && !mp.publicKey) {
+    } else if (cardOnline(paymentMethod) && !mp.publicKey) {
       warnings.push("A loja ainda não informou a Public Key do Mercado " +
         "Pago para cartão online.");
     }
@@ -2657,7 +2838,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
                 !priced.deliveryDiscountCents
                 ? `\n${deliveryPromoText(priced.deliveryDiscount)}` : "")) +
           `\nPagamento: ${priced.paymentLabel}` +
-          (paymentMethod === "credit"
+          (cardOnline(paymentMethod)
             ? ` em ${priced.installments}x` : "") +
           (paymentMethod === "cash"
             ? `\nTaxa de processamento: nenhuma` +
@@ -2725,24 +2906,24 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           ? changeForCents - priced.totalCents : 0,
         collectBy: paymentMethod === "cash"
           ? (fulfillment === "pickup" ? "store" : "courier")
-          : manual ? "pix" : "mercadopago",
-        provider: paymentMethod === "cash" ? null : manual ? "manual" : "mercadopago",
-        automatic: paymentMethod !== "cash" && !manual,
+          : manual ? "store" : "mercadopago",
+        provider: manual ? "manual" : paymentMethod === "cash" ? null : "mercadopago",
+        automatic: !manual && paymentMethod !== "cash",
         collectAmountCents: paymentMethod === "cash"
           ? priced.totalCents : 0,
         status: paymentMethod === "cash" ? "pending_on_delivery" : "pending",
       },
-      paymentMethods: paymentMethodsView(storefront, mp, manualPixReady(pix)),
+      paymentMethods: availableMethods(storefront, mp),
       totalCents: priced.totalCents, scheduledFor,
       minOrderCents, belowMinOrderCents,
-      openNow: open, paused, pixConfigured: pixConfiguredOf(storefront, mp, manualPixReady(pix)),
+      openNow: open, paused, pixConfigured: Boolean(storefront[directPix]) || mpActiveOf(mp),
       areas: priced.areas, canOrder, warnings,
       summaryMessage,
       confirmationMessage: canOrder
         ? `${summaryMessage}\nPosso confirmar o pedido assim? ` +
           "Responda \"sim\" que eu crio o pedido" +
-          (paymentMethod === "pix" ? (manual ? " e te passo o Pix manual; a loja precisa conferir o recebimento" : " e te passo o Pix automático da loja")
-            : paymentMethod === "credit" ? " e te passo o pagamento seguro do cartão"
+          (paymentMethod === "pix" ? " e te passo o Pix da loja"
+            : cardOnline(paymentMethod) ? " e te passo o pagamento seguro do cartão"
             : " para pagar em dinheiro na " +
               (fulfillment === "pickup" ? "retirada" : "entrega")) +
           ". Se algo estiver errado, me diga o que mudar."
@@ -2848,6 +3029,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       };
     }
 
+    fail(!await trialPaused(storeUid, storefront, now),
+      "A loja aguarda a escolha do plano para receber novos pedidos.", "failed-precondition");
+    if (scheduledFor) requireCommercialFeature(
+      await commercialPlan(storeUid), "schedule",
+      "Agendamento indisponível no plano atual da loja.");
     if (scheduledFor) {
       fail(storefront.paused !== true,
         "A loja pausou os pedidos no momento.", "failed-precondition");
@@ -2858,18 +3044,17 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         "A loja pausou os pedidos no momento.", "failed-precondition");
       fail(openNow(storefront, now), "A loja está fechada neste horário.", "failed-precondition");
     }
-    const [mp, staticPix] = await Promise.all([read(`shopMercadoPago/${storeUid}`), read(`storefrontPix/${storeUid}`)]);
-    const manual = paymentMethod === "pix" && isManualPix(paymentConfigOf(storefront).pix);
-    const provider = paymentMethod === "cash" ? null : manual ? "manual" : "mercadopago";
-    fail(input.expectedPaymentProvider === undefined || input.expectedPaymentProvider === provider,
-      "A forma de pagamento mudou. Confira a nova cotação antes de confirmar.", "failed-precondition");
-    fail(!manual || manualPixReady(staticPix),
-      "A loja ainda não confirmou a chave do Pix manual.", "failed-precondition");
+    const mp = await read(`shopMercadoPago/${storeUid}`);
+    const manual = paymentMethod === "pix" && storefront[directPix];
     const mpActive = mpActiveOf(mp);
+    if (paymentMethod === "pix") fail((manual?.version || "") === (input.pixVersion || ""),
+      "O recebimento Pix mudou. Reabra a loja e confira o beneficiário.", "failed-precondition");
+    if (paymentMethod === "debito") fail(debitOnline && mp?.debitReady && (input.installments == null || input.installments === 1),
+      "Débito indisponível ou parcelado.", "failed-precondition");
     fail(manual || paymentMethod === "cash" || mpActive,
       "A loja ainda não conectou o Mercado Pago para receber " +
       "Pix/cartão automático.", "failed-precondition");
-    if (paymentMethod === "credit") {
+    if (cardOnline(paymentMethod)) {
       fail(mp.publicKey,
         "A loja ainda não informou a Public Key do Mercado Pago " +
         "para cartão online.", "failed-precondition");
@@ -2931,9 +3116,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     let brCode = null;
     let pixCharge = null;
     if (manual) {
-      try { brCode = buildPixBrCode({ key: staticPix.key,
-        receiverName: staticPix.receiverName, city: staticPix.city, amountCents: totalCents, txid }); }
-      catch (_) { throw new ShopError("failed-precondition", "Chave ou dados do Pix manual inválidos. Fale com a loja."); }
+      brCode = buildPixBrCode({...manual,amountCents:totalCents,txid});
     } else if (paymentMethod === "pix") {
       try {
         pixCharge = await mercadoPago.createPixPayment(mp.accessToken, {
@@ -2955,7 +3138,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     }
     const onDeliveryPayment = paymentMethod === "cash";
     const payment = {
-      method: paymentMethod, label: priced.paymentLabel,
+      method: paymentMethod, label: manual ? "Pix direto à loja" : PAYMENT_METHODS[paymentMethod],
       returnPricing: priced.returnPricing,
       feeCents: paymentFeeCents,
       processingFeeCents: priced.processingFeeCents,
@@ -2975,9 +3158,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       changeCents: changeForCents ? changeForCents - totalCents : 0,
       collectBy: onDeliveryPayment
         ? (fulfillment === "pickup" ? "store" : "courier")
-        : manual ? "pix" : "mercadopago",
-      provider,
-      automatic: !onDeliveryPayment && !manual,
+        : manual ? "store" : "mercadopago",
+      provider: manual ? "manual" : onDeliveryPayment ? null : "mercadopago",
+      automatic: !manual && !onDeliveryPayment,
       collectAmountCents: onDeliveryPayment ? totalCents : 0,
       status: onDeliveryPayment ? "pending_on_delivery" : "pending",
     };
@@ -3020,16 +3203,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       status: onDeliveryPayment ? "confirmed" : "awaiting_payment",
       confirmedAt: onDeliveryPayment ? now : null,
       pixStatus: onDeliveryPayment ? "on_delivery" : "pending",
-      pix: paymentMethod === "pix"
-        ? (manual ? { brCode, receiverName: staticPix.receiverName,
-            txid, amountCents: totalCents, provider: "manual",
-            keyConfirmedAt: staticPix.updatedAt || now }
-          : { brCode, receiverName: storefront.name,
+      pix: manual ? {brCode,receiverName:manual.receiverName,txid,amountCents:totalCents,provider:"manual",version:manual.version}
+        : paymentMethod === "pix"
+        ? { brCode, receiverName: storefront.name,
             txid, amountCents: totalCents, provider: "mercadopago",
             paymentId: pixCharge.paymentId,
-            ticketUrl: pixCharge.ticketUrl, mpStatus: pixCharge.status })
+            ticketUrl: pixCharge.ticketUrl, mpStatus: pixCharge.status }
         : null,
-      card: paymentMethod === "credit"
+      card: cardOnline(paymentMethod)
         ? { provider: "mercadopago", publicKey: mp.publicKey,
             installments: priced.installments,
             amountCents: totalCents, status: "awaiting_card" }
@@ -3081,6 +3262,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       }
       // Idempotência: o id determinístico + transação fazem um retry com o
       // mesmo requestId devolver o mesmo pedido, sem duplicar.
+      if (manual) fail((await activePix(storeUid))?.version === manual.version,
+        "A chave Pix mudou. Atualize a loja antes de pagar.", "failed-precondition");
       created = await transact(`shopOrders/${orderId}`,
         current => (current === null ? order : undefined));
     } catch (error) {
@@ -3204,16 +3387,23 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   async function myStore(auth) {
     const { uid, profile } = await approvedStore(auth);
     const now = clock();
-    const [storefront, pix, catalog, coupons, promotionsNode, mp] = await Promise.all([
+    const [storefront, legacyPix, catalog, coupons, promotionsNode, mp] = await Promise.all([
       read(`storefronts/${uid}`), read(`storefrontPix/${uid}`), read(`catalogs/${uid}`),
       read(`shopCoupons/${uid}`), read(`shopPromotions/${uid}`),
       read(`shopMercadoPago/${uid}`),
     ]);
+    const direct = await activePix(uid);
+    const pix = direct || legacyPix;
+    if (storefront) storefront[directPix] = direct;
     const effective = Promotions.effectivePromotions(promotionsNode, now);
     const { rates, config } = await ratesFor(
       storefront?.cityId || City.cityForProfile(profile), now);
     return {
+      photoLimit: (await commercialPlan(uid))?.photos || null,
       loyalty: loyalty.publicConfig(storefront),
+      highlights: await benefits(uid),
+      boostOffer: await boostOffer(),
+      boost: await read(`shopBoosts/${uid}`),
       campaign: await read(`shopDeliveryCampaigns/${uid}`),
       loyaltyUsage: await loyalty.usageStats(uid),
       rating: await reviews.publicSummary(uid),
@@ -3232,10 +3422,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         loyalty: loyalty.publicConfig(storefront),
         pickup: pickupOf(storefront),
         paymentConfig: paymentConfigOf(storefront),
-        paymentMethods: paymentMethodsView(storefront, mp, manualPixReady(pix)),
+        paymentMethods: availableMethods(storefront, mp),
       } : null,
-      mercadoPago: mpView(mp),
-      pix: { configured: manualPixReady(pix), automaticOnly: false,
+      mercadoPago: {...mpView(mp),debitOnline},
+      pix: { configured: Boolean(direct), securityReady: !!imageOptions.pixSecurity, automaticOnly: false,
         legacyConfigured: Boolean(pix?.key),
         keyMasked: pix?.key ? maskPixKey(pix.key) : "",
         receiverName: pix?.receiverName || "", city: pix?.city || "",
@@ -3248,6 +3438,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const { uid, profile } = await approvedStore(auth);
     const now = clock();
     const existing = await read(`storefronts/${uid}`);
+    if (input.spotlight === true && !existing?.spotlight)
+      fail((await benefits(uid)).rotate, "O destaque rotativo requer Premium.");
     // Valida TUDO antes de reivindicar o slug: erro de formulário não
     // deixa endereço órfão reservado.
     const name = text(input.name ?? existing?.name, 80, true);
@@ -3297,7 +3489,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       }
       fail(orderMinutes.urgent >= orderMinutes.reminder, "Confira os tempos de alerta.", "invalid-argument");
     }
+    fail(debitOnline || input.paymentConfig?.debito?.enabled !== true, "Débito em homologação.", "failed-precondition");
+    const accent = input.accent ?? existing?.accent ?? "";
+    fail(["","berry","ocean","forest","plum","coffee"].includes(accent),
+      "Escolha uma cor da paleta da loja.", "invalid-argument");
     const editable = {
+      accent,
+      spotlight: input.spotlight === undefined ? existing?.spotlight === true : input.spotlight === true,
       slug, name,
       description: text(input.description ?? existing?.description, 300),
       category: text(input.category ?? existing?.category, 80),
@@ -3320,9 +3518,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       pickup: input.pickup !== undefined
         ? validPickupConfig(input.pickup) : pickupOf(existing),
       paymentConfig: input.paymentConfig !== undefined
-        ? validPaymentConfig(existing?.paymentConfig?.pix?.mode === "manual" && input.paymentConfig?.pix?.mode === undefined && input.paymentConfig && typeof input.paymentConfig === "object" && !Array.isArray(input.paymentConfig)
-          ? { ...input.paymentConfig, pix: { ...input.paymentConfig.pix, mode: "manual" } }
-          : input.paymentConfig)
+        ? validPaymentConfig(input.paymentConfig)
         : paymentConfigOf(existing),
       loyalty: input.loyalty !== undefined
         ? loyalty.validConfig(input.loyalty, existing?.loyalty, now)
@@ -3339,9 +3535,35 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         ? intIn(input.scheduleMaxDays, 1, 30, "Janela do agendamento")
         : (existing?.scheduleMaxDays ?? 7),
     };
-    if (input.paymentConfig !== undefined && editable.paymentConfig.pix.enabled && isManualPix(editable.paymentConfig.pix)) {
-      fail(manualPixReady(await read(`storefrontPix/${uid}`)),
-        "Confirme a chave bancária do Pix manual antes de ativar o modo manual.", "failed-precondition");
+    // Gating de configuração: só barra ativar/alterar recurso fora do
+    // plano. Desligar, limpar e salvar sem mudar a configuração legada
+    // continuam permitidos; leitura e pedidos em andamento não são afetados.
+    {
+      const plan = await commercialPlan(uid);
+      const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+      if (editable.schedulingEnabled &&
+          (existing?.schedulingEnabled === false ||
+           editable.scheduleLeadMinutes !== (existing?.scheduleLeadMinutes ?? 60) ||
+           editable.scheduleMaxDays !== (existing?.scheduleMaxDays ?? 7)))
+        requireCommercialFeature(plan, "schedule",
+          "Seu plano não inclui agendamento de pedidos.");
+      if (editable.deliveryDiscount.type !== "none" &&
+          !same(editable.deliveryDiscount, deliveryDiscountOf(existing)))
+        requireCommercialFeature(plan, "freight",
+          "Seu plano não inclui regras de frete grátis.");
+      const loyaltyFields = cfg => cfg && ({enabled:cfg.enabled,
+        ordersRequired:cfg.ordersRequired, benefitType:cfg.benefitType,
+        value:cfg.value, giftDescription:cfg.giftDescription,
+        benefitValidityDays:cfg.benefitValidityDays,
+        minOrderCents:cfg.minOrderCents});
+      if (editable.loyalty.enabled &&
+          !same(loyaltyFields(editable.loyalty),
+            loyaltyFields(loyalty.loyaltyOf(existing))))
+        requireCommercialFeature(plan, "loyalty",
+          "Seu plano não inclui fidelidade.");
+      if (editable.accent && editable.accent !== (existing?.accent || ""))
+        requireCommercialFeature(plan, "colors",
+          "Seu plano não inclui cores personalizadas.");
     }
     const claim = await transact(`shopSlugs/${slug}`,
       current => (current === null || current === uid ? uid : undefined));
@@ -3394,6 +3616,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       if (existing?.slug && existing.slug !== slug) {
         await transact(`shopSlugs/${existing.slug}`,
           current => (current === uid ? null : undefined));
+        if (imageOptions.commercialPlans) {
+          await require("./shop-trial").aliasSlug({ transact, uid, slug });
+        }
       }
     } catch (error) {
       // Não deixa slug novo órfão se a gravação falhar.
@@ -3444,11 +3669,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       ]);
       return {
         storeUid,
+        boost: await read(`shopBoosts/${storeUid}`),
         name: storefront.name || "",
         slug: storefront.slug || "",
         city: storefront.city || "",
         category: storefront.category || "",
         approvalStatus: storefront.approvalStatus || "pending",
+        commercialTrialReview: storefront.commercialTrialReview || null,
         createdAt: storefront.createdAt || null,
         updatedAt: storefront.updatedAt || null,
         productCount: Object.keys(catalog?.products || {}).length,
@@ -3460,7 +3687,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         pixKeyMasked: pix?.key ? maskPixKey(pix.key) : "",
         rating: reviews.summaryView(ratingSummaries[storeUid]),
         areasCount: Array.isArray(storefront.areas) ? storefront.areas.length : 0,
-        pixConfigured: pixConfiguredOf(storefront, mp, manualPixReady(pix)),
+        pixConfigured: mpActiveOf(mp),
         mercadoPagoConnected: Boolean(mp?.accessToken),
         cardReady: mpActiveOf(mp) && Boolean(mp?.publicKey),
         hoursConfigured: Boolean(storefront.hours &&
@@ -3491,7 +3718,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const snapshot = await db.ref("shopOrders").orderByChild("storeUid").equalTo(uid).once("value");
     const totals = { orders: 0, accepted: 0, pickup: 0, delivery: 0, grossCents: 0 };
     const ops = { at: now, previousGross: 0, measured: 0, late: 0, overdue: 0,
-      waiting: 0, expired: 0, reportedExpired: 0, pendingPix: 0 };
+      waiting: 0, expired: 0, reportedExpired: 0, pendingPix: 0,
+      cardRejected: 0, readyDelivery: 0, dispatched: 0 };
     for (const order of Object.values(snapshot.val() || {})) {
       if (order.storeUid !== uid || !Number.isFinite(order.createdAt) ||
           order.createdAt < since - period || order.createdAt > now) continue;
@@ -3501,6 +3729,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         continue;
       }
       totals.orders++;
+      if (order.status === "awaiting_payment" && order.payment?.status === "rejected_attempt") ops.cardRejected++;
+      if (order.fulfillment !== "pickup") {
+        if (order.status === "ready") ops.readyDelivery++;
+        if (order.status === "dispatched") ops.dispatched++;
+      }
       if (order.status === "expired" && order.pixStatus === "expired") {
         if (order.pixReportedAt) ops.reportedExpired++;
         else ops.expired++;
@@ -3535,11 +3768,37 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     fail(["approved", "blocked", "pending"].includes(input.approvalStatus),
       "Situação de aprovação inválida.", "invalid-argument");
     const now = clock();
+    // Um teste por estabelecimento: a aprovação concede ou restaura o
+    // período original registrado (shop-trial.js). Contrato vigente,
+    // Fundador e isenção são preservados sem novo período.
+    let claimed = null;
+    if (imageOptions.commercialPlans && input.approvalStatus === "approved" &&
+        !(await read(`shopSubscriptions/stores/${storeUid}`))) {
+      const [storefront, profile, plan] = await Promise.all([
+        read(`storefronts/${storeUid}`), read(`profiles/stores/${storeUid}`),
+        read("shopSubscriptions/plans/profissional"),
+      ]);
+      fail(storefront, "Loja própria não encontrada.", "not-found");
+      claimed = await require("./shop-trial").claimTrial({
+        transact, now, uid: storeUid, profile, storefront,
+        plan: plan || require("./shop-subscriptions").defaults.profissional,
+        legacyReviewed: Boolean(storefront.reviewedAt && !storefront.commercialTrial),
+      });
+    }
     const { value } = await transact(`storefronts/${storeUid}`, current => {
       fail(current, "Loja própria não encontrada.", "not-found");
-      return { ...current, approvalStatus: input.approvalStatus,
+      const next = { ...current, approvalStatus: input.approvalStatus,
         reviewedBy: auth.uid, reviewedAt: now, updatedAt: now };
+      if (claimed?.trial) next.commercialTrial = claimed.trial;
+      if (claimed) next.commercialTrialReview = claimed.review;
+      return next;
     });
+    if (claimed?.review) {
+      await require("./shop-trial-review").createTrialReview({
+        read, transact, requireAdmin, key, text, fail, clock,
+        defaults: require("./shop-subscriptions").defaults,
+      }).ensureReview(storeUid, claimed, now);
+    }
     fail(value, "Loja própria não encontrada.", "not-found");
     return { storeUid, approvalStatus: value.approvalStatus };
   }
@@ -3603,25 +3862,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       "invalid-argument");
   }
 
-  async function savePix(auth, input = {}) {
-    const { uid } = await approvedStore(auth);
-    fail(input.confirmManualKey === true,
-      "Confirme que a chave pertence à conta bancária que recebe os pedidos da loja.",
-      "failed-precondition");
-    fail(await read(`storefronts/${uid}`), "Monte sua loja antes de configurar o Pix manual.");
-    const pix = {
-      key: validPixKey(input.key), receiverName: text(input.receiverName, 120, true),
-      city: text(input.city, 80, true), manualReady: true,
-      updatedAt: clock(), updatedBy: uid,
-    };
-    try { buildPixBrCode({ ...pix, amountCents: 100, txid: "TESTE" }); }
-    catch (_) { throw new ShopError("invalid-argument", "Confira chave, nome e cidade do recebedor do Pix."); }
-    await db.ref().update({
-      [`storefrontPix/${uid}`]: pix,
-      [`storefronts/${uid}/pixManualReady`]: true,
-    });
-    return { configured: true, keyMasked: maskPixKey(pix.key),
-      receiverName: pix.receiverName, city: pix.city };
+  async function savePix(auth) {
+    await approvedStore(auth);
+    throw new ShopError("failed-precondition",
+      "Pix manual foi removido. Conecte o Mercado Pago para Pix e " +
+      "cartão automáticos.");
   }
 
   async function setPaused(auth, input = {}) {
@@ -3685,6 +3930,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         ? intIn(input.priceCents, 1, MAX_TOTAL_CENTS, "Preço")
         : existing?.priceCents,
       photoUrl: httpsUrl(input.photoUrl ?? existing?.photoUrl, "Foto do produto"),
+      gallery:additionalPhotos(input.gallery === undefined ? existing?.gallery : input.gallery),
       photoPath: existing?.photoPath || null,
       available: input.available !== undefined
         ? input.available === true : existing?.available !== false,
@@ -3696,10 +3942,65 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         ? validOptionGroups(input.optionGroups)
         : (existing?.optionGroups || []),
       createdAt: existing?.createdAt || clock(), updatedAt: clock(),
+      // Arquivado pelo plano continua identificado enquanto pausado;
+      // reativar (available) limpa a marca. Editar não apaga o rastro.
+      ...(existing?.archivedByPlanAt && !(input.available !== undefined
+        ? input.available === true : existing?.available !== false)
+        ? {archivedByPlanAt: existing.archivedByPlanAt} : {}),
     };
     fail(Number.isSafeInteger(product.priceCents), "Preço inválido.", "invalid-argument");
-    await db.ref(`catalogs/${uid}/products/${id}`).set(product);
+    const [benefitLimit, plan] = await Promise.all([benefits(uid), commercialPlan(uid)]);
+    const limit = plan?.featured ?? benefitLimit.limit;
+    const urls = new Set([product.photoUrl,...product.gallery].filter(Boolean));
+    const primary = input.primaryPhoto ?? existing?.primaryPhoto;
+    if (primary && urls.has(primary)) product.primaryPhoto = primary;
+    await transact(`catalogs/${uid}`, current => {
+      fail(current && current.planChoiceReceipt === catalog.planChoiceReceipt,
+        "O catálogo mudou de plano. Atualize a página.");
+      current.products ||= {};
+      const products = current.products;
+      fail(!existing || products[id], "Produto removido. Atualize o cardápio.");
+      const previous = products[id];
+      const savedCount = new Set([previous?.photoUrl,...(previous?.gallery || [])].filter(Boolean)).size;
+      fail(!plan || urls.size <= Math.max(plan.photos,savedCount),
+        "O número de fotos supera o limite do plano.","resource-exhausted");
+      checkCatalogCapacity(products, plan, products[id] ? 0 : 1,
+        product.available && (!products[id] || products[id].available === false) ? 1 : 0);
+      if (product.featured && !products[id]?.featured)
+        fail(Object.values(products).filter(p => p.featured).length < limit,
+          "Limite de " + limit + " destaques. Retire outra estrela primeiro.");
+      products[id] = product;
+      return current;
+    });
     return { id, ...product };
+  }
+
+  // Reativa em lote os arquivados pelo plano (ex.: após upgrade), até o
+  // limite efetivo de produtos ativos. Idempotente: sem arquivados ou sem
+  // vaga, devolve quantos voltaram sem erro. Nunca mexe em pausados manuais.
+  async function reactivateArchived(auth) {
+    const { uid } = await approvedStore(auth);
+    const plan = await commercialPlan(uid);
+    let reactivated = 0, remaining = 0;
+    await transact(`catalogs/${uid}`, current => {
+      if (!current?.products) return current;
+      const entries = Object.values(current.products);
+      const active = entries.filter(p => p.available !== false).length;
+      let slots = plan ? Math.max(0, plan.products - active) : Infinity;
+      reactivated = 0; remaining = 0;
+      for (const product of entries) {
+        if (product.available === false && product.archivedByPlanAt) {
+          if (slots > 0) {
+            product.available = true;
+            delete product.archivedByPlanAt;
+            product.updatedAt = clock();
+            slots--; reactivated++;
+          } else remaining++;
+        }
+      }
+      return current;
+    });
+    return { reactivated, remaining };
   }
 
   async function deleteProduct(auth, input = {}) {
@@ -3852,11 +4153,6 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         "não confirme manualmente.");
       fail(!current.payment || current.payment.method === "pix",
         "Este pedido antigo é pago na entrega/retirada; confirme o recebimento ao entregar/retirar.");
-      if (current.pix?.provider === "manual") {
-        fail(!auth[staffActor] && input.receiptConfirmed === true,
-          "O lojista titular deve conferir o valor na conta bancária e confirmar o recebimento.",
-          "failed-precondition");
-      }
       if (["confirmed", "preparing", "ready", "dispatched"].includes(current.status)) return undefined;
       fail(AWAITING.includes(current.status),
         current.status === "expired"
@@ -3865,8 +4161,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       return { ...current, status: "confirmed", pixStatus: "confirmed",
         confirmedAt: now,
         payment: current.payment
-          ? { ...current.payment, status: "confirmed",
-              ...(current.pix?.provider === "manual" ? {confirmedAt: now, confirmedBy: uid} : {}) } : current.payment,
+          ? { ...current.payment, status: "confirmed" } : current.payment,
         pixConfirmedAt: now, pixConfirmedBy: uid, expiresAt: null };
     });
     return ownerOrderView(order);
@@ -4092,6 +4387,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const existing = coupons?.[id];
     fail(existing || Object.keys(coupons || {}).length < 100,
       "Limite de cupons atingido.", "resource-exhausted");
+    if (!existing || input.active !== false) {
+      requireCommercialFeature(await commercialPlan(uid), "coupons", "Seu plano não inclui cupons.");
+    }
     const code = text(input.code ?? existing?.code, 40, true).toUpperCase();
     fail(/^[A-Z0-9][A-Z0-9_-]{1,39}$/.test(code),
       "Código do cupom inválido. Use letras, números, hífen ou sublinhado.", "invalid-argument");
@@ -4127,6 +4425,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       usedCount: existing?.usedCount || 0,
       active: input.active !== undefined ? input.active === true : existing?.active !== false,
       createdAt: existing?.createdAt || clock(), updatedAt: clock(),
+      // Arquivado pelo plano continua identificado enquanto pausado;
+      // reativar (available) limpa a marca. Editar não apaga o rastro.
+      ...(existing?.archivedByPlanAt && !(input.available !== undefined
+        ? input.available === true : existing?.available !== false)
+        ? {archivedByPlanAt: existing.archivedByPlanAt} : {}),
     };
     await db.ref(`shopCoupons/${uid}/${id}`).set(coupon);
     return { id, ...coupon };
@@ -4156,10 +4459,22 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const promo = Promotions.validatePromotion(input, existing, catalog, {
       fail, text, intIn, key, maxTotalCents: MAX_TOTAL_CENTS,
     });
+    if (promo.active) {
+      const plan = await commercialPlan(uid);
+      requireCommercialFeature(plan, "promos",
+        "Seu plano não inclui promoções programadas.");
+      if (promo.type === "combo") requireCommercialFeature(plan, "combos",
+        "Seu plano não inclui combos.");
+    }
     const saved = {
       ...promo,
       usedCount: existing?.usedCount || 0,
       createdAt: existing?.createdAt || clock(), updatedAt: clock(),
+      // Arquivado pelo plano continua identificado enquanto pausado;
+      // reativar (available) limpa a marca. Editar não apaga o rastro.
+      ...(existing?.archivedByPlanAt && !(input.available !== undefined
+        ? input.available === true : existing?.available !== false)
+        ? {archivedByPlanAt: existing.archivedByPlanAt} : {}),
     };
     await db.ref(`shopPromotions/${uid}/${id}`).set(saved);
     return Promotions.promotionView({ id, ...saved }, catalog,
@@ -4209,7 +4524,9 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       }
     }
     const now = clock();
-    const record = { ...(existing || {}), accessToken: token,
+    const debitReady = Boolean(debitOnline && publicKey && (await mercadoPago.cardMethods(token).catch(()=>[]))
+      .some(m=>m.payment_type_id==="debit_card"));
+    const record = { ...(existing || {}), accessToken: token, debitReady,
       publicKey, enabled: true,
       accountId: account.accountId, nickname: account.nickname,
       emailMasked: account.emailMasked, siteId: account.siteId,
@@ -4324,30 +4641,37 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     });
     fail(Object.keys(catalog?.products || {}).length + rows.length <= MAX_PRODUCTS,
       "Limite de produtos atingido.", "resource-exhausted");
-    const categoryIds = new Map(Object.entries(catalog?.categories || {})
-      .map(([id, category]) => [category.name.trim().toLowerCase(), id]));
-    const updates = {};
-    let categoriesCreated = 0;
+    const plan = await commercialPlan(uid);
+    requireCommercialFeature(plan, "import", "Seu plano não inclui importação de catálogo.");
     const now = clock();
-    for (const row of rows) {
-      let categoryId = categoryIds.get(row.category.toLowerCase());
-      if (!categoryId) {
-        categoryId = `cat_${crypto.randomBytes(6).toString("hex")}`;
-        categoryIds.set(row.category.toLowerCase(), categoryId);
-        updates[`catalogs/${uid}/categories/${categoryId}`] = {
-          name: row.category, order: categoryIds.size, active: true, updatedAt: now,
-        };
-        categoriesCreated += 1;
+    let categoriesCreated;
+    await transact(`catalogs/${uid}`, current => {
+      const next = current || {};
+      fail(next.planChoiceReceipt === catalog?.planChoiceReceipt,
+        "O catálogo mudou de plano. Atualize a importação.");
+      next.products ||= {};
+      next.categories ||= {};
+      checkCatalogCapacity(next.products, plan, rows.length, rows.length);
+      const names = new Set(Object.values(next.products).map(p => p.name.trim().toLowerCase()));
+      const categoryIds = new Map(Object.entries(next.categories)
+        .map(([id, category]) => [category.name.trim().toLowerCase(), id]));
+      categoriesCreated = 0;
+      for (const {category, ...item} of rows) {
+        fail(!names.has(item.name.trim().toLowerCase()), "Produto duplicado na importação.", "already-exists");
+        const name = category.toLowerCase();
+        let categoryId = categoryIds.get(name);
+        if (!categoryId) {
+          categoryId = `cat_${crypto.randomBytes(6).toString("hex")}`;
+          categoryIds.set(name, categoryId);
+          next.categories[categoryId] = {name:category, order:categoryIds.size, active:true, updatedAt:now};
+          categoriesCreated++;
+        }
+        const id = `prod_${crypto.randomBytes(6).toString("hex")}`;
+        next.products[id] = {...item, categoryId, available:true, featured:false, order:0,
+          createdAt:now, updatedAt:now};
       }
-      const productId = `prod_${crypto.randomBytes(6).toString("hex")}`;
-      updates[`catalogs/${uid}/products/${productId}`] = {
-        categoryId, name: row.name, description: row.description,
-        priceCents: row.priceCents, photoUrl: row.photoUrl, available: true,
-        featured: false, order: 0, optionGroups: row.optionGroups,
-        createdAt: now, updatedAt: now,
-      };
-    }
-    await db.ref().update(updates);
+      return next;
+    });
     return { imported: rows.length, categoriesCreated };
   }
 
@@ -4374,8 +4698,16 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     const now = clock();
     try {
       if (kind === "product") {
-        await db.ref(`catalogs/${uid}/products/${productId}`).update(
-          { photoUrl: uploaded.url, photoPath: uploaded.path, updatedAt: now });
+        const plan = await commercialPlan(uid);
+        await transact(`catalogs/${uid}/products/${productId}`, current => {
+          fail(current, "Produto removido. Atualize o cardápio.", "not-found");
+          const extra = new Set(current.gallery || []);
+          const oldCount = new Set([current.photoUrl,...extra].filter(Boolean)).size;
+          fail(!plan || extra.size+1 <= Math.max(oldCount,plan.photos),
+            "O número de fotos supera o limite do plano.","resource-exhausted");
+          previousPath = current.photoPath;
+          return {...current, photoUrl:uploaded.url, photoPath:uploaded.path, updatedAt:now};
+        });
       } else {
         await db.ref(`storefronts/${uid}`).update(kind === "logo"
           ? { logoUrl: uploaded.url, logoPath: uploaded.path, updatedAt: now }
@@ -4526,6 +4858,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       }
     }
     const stats = await read(`shopStats/${uid}`) || {};
+    const showHighlights = (await benefits(uid)).reports;
     const originTotals = new Map();
     const originEntry = origin => {
       if (!originTotals.has(origin)) {
@@ -4536,6 +4869,10 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     for (const [day, byOrigin] of Object.entries(stats)) {
       if (day < dayKey(periodStart)) continue;
       for (const [origin, value] of Object.entries(byOrigin || {})) {
+        if (showHighlights && ["destaque","patrocinado"].includes(origin)) {
+          const row = originEntry(origin);
+          for (const key of ["views","clicks"]) row[key] = (row[key] || 0) + (value?.[key] || 0);
+        }
         originEntry(origin).visits += value?.visits || 0;
       }
     }
@@ -4565,19 +4902,25 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       if (paid(order)) bucket.revenueCents += order.totalCents || 0;
       hours[Number(hourFormat.format(order.createdAt))]++;
     }
+    // 4.0.7: relatórios avançados são do Profissional. Sem o recurso,
+    // o servidor entrega só o básico (hoje/período) e esvazia o avançado.
+    const plan = await commercialPlan(uid);
+    const reportsAdvanced = !plan || plan.features.has("reports");
     return {
-      marketing: {
+      reportsAdvanced,
+      marketing: reportsAdvanced ? {
         visits: origins.reduce((sum,o)=>sum+o.visits,0),
         linkedOrders: origins.filter(o=>o.visits && o.origin !== "muse").reduce((sum,o)=>sum+o.orders,0),
         couponOrders: paidPeriod.filter(({order})=>order.coupon).length,
         welcomeOrders: paidPeriod.filter(({order})=>order.coupon?.firstOrderOnly).length,
         couponDiscount: paidPeriod.reduce((sum,{order})=>sum+(order.coupon?.discountCents || 0),0),
-      },
-      comparison: { previousCents: revenue(previous), previousOrders: previous.length, trend,
+      } : {visits:0,linkedOrders:0,couponOrders:0,welcomeOrders:0,couponDiscount:0},
+      comparison: reportsAdvanced ? { previousCents: revenue(previous), previousOrders: previous.length, trend,
         peakHour: period.length ? hours.indexOf(Math.max(...hours)) : null,
-        cancelled: period.filter(({order}) => ["cancelled", "rejected"].includes(order.status)).length },
+        cancelled: period.filter(({order}) => ["cancelled", "rejected"].includes(order.status)).length }
+        : {previousCents:0,previousOrders:0,trend:[],peakHour:null,cancelled:0},
       reviewsSummary: await reviews.publicSummary(uid),
-      origins,
+      origins: reportsAdvanced ? origins : [],
       today: {
         orders: today.length,
         awaitingPix: today.filter(({ order }) => AWAITING.includes(order.status)).length,
@@ -4597,13 +4940,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
         revenueCents: revenue(period),
         avgTicketCents: paidPeriod.length
           ? Math.round(revenue(period) / paidPeriod.length) : 0,
-        paymentMethods: paymentSums(period),
+        paymentMethods: reportsAdvanced ? paymentSums(period) : [],
         ...fulfillmentCounts(period),
         ...deliverySums(period),
         ...loyaltySums(period),
         ...promotionSums(period),
-        topProducts: [...productTotals.values()]
-          .sort((a, b) => b.qty - a.qty || b.revenueCents - a.revenueCents).slice(0, 10),
+        topProducts: reportsAdvanced ? [...productTotals.values()]
+          .sort((a, b) => b.qty - a.qty || b.revenueCents - a.revenueCents).slice(0, 10) : [],
       },
       generatedAt: now,
     };
@@ -4624,10 +4967,14 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
     return { expired };
   }
 
+  const choosePlan = require("./shop-plan-choice")({approvedStore,read,transact,clock,fail,enabled:imageOptions.commercialPlans});
   const subscription = require("./shop-subscriptions").subscriptions({
-    read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock, ceiling: MAX_PRODUCTS,
+    read, transact, approvedStore, requireAdmin, key, text, intIn, fail, clock, ceiling: MAX_PRODUCTS, storeContract, effectiveContract, commercialPlans:imageOptions.commercialPlans,
   });
+  const tables = require("./shop-tables").createTables({read,transact,approvedStore,
+    storefrontBySlug,slugFromInput,catalogView,normalizeRequestedItems,priceItemOptions,fail,clock,intIn,sha256,MAX_TOTAL_CENTS,commercialPlan});
   const team = require("./shop-team").createTeam({
+    tables, commercialPlan,
     db,read,transact,clock,approvedStore,storefrontBySlug,slugFromInput,
     fail,key,text,intIn,sha256,lazyExpire,
     runOrder: async (storeUid,uid,orderId,step) => {
@@ -4639,26 +4986,46 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   const handler = async function shop(auth, data = {}, context = {}) {
     const { action, input } = data || {};
     switch (action) {
+      case "startDirectPix":
+      case "confirmDirectPix":
+      case "blockDirectPix":
+        fail(imageOptions.pixSecurity,"Serviço de segurança indisponível.","failed-precondition");
+        return require("./shop-pix-security").security({approvedStore,transact,clock,fail,validPixKey,
+          lookup:imageOptions.lookupOwner})(auth,action,input,context);
+      case "table": return tables.handle(auth,input);
+      case "teamTable":
       case "teamList":
       case "teamInvite":
+      case "teamPrioritize":
       case "teamRole":
+      case "teamGrants":
       case "teamRevoke":
       case "teamAccept":
       case "teamDesk":
       case "teamStock":
       case "teamOrder": return team(auth, action, input);
+      case "previewPlanChoice": return choosePlan(auth,input,true);
+      case "choosePlan": return choosePlan(auth,input,false);
       case "adminPlanGrants":
       case "adminPlanReview":
       case "myPlanReview":
+      case "useAssistant":
       case "mySubscription":
       case "adminSubscriptions":
       case "adminSubscriptionRecord":
+      case "adminConfirmMonthlyPayment":
+      case "adminReverseMonthlyPayment":
       case "adminSavePlan":
-      case "adminAssignSubscription": return subscription(auth, action, input);
+      case "adminAssignSubscription":
+      case "adminTrialCandidates":
+      case "adminTrialReviewDecision":
+      case "adminExtendTrial": return subscription(auth, action, input);
       case "getStorefront": return getStorefront(input);
       case "museStore": return getStorefront(input);
       case "quoteCart": return quoteCart(input);
       case "deliveryZones": return deliveryZones(input);
+      case "weeklyFees": return require("./shop-weekly-fees")({read,transact,approvedStore,requireAdmin,fail,key,clock,validPixKey,commercialPlans:imageOptions.commercialPlans},auth,input);
+      case "manageBoost": return manageBoost(auth,input);
       case "marketplace": return marketplace(input);
       case "createOrder": return createOrder(input, context);
       case "customerSupport":
@@ -4679,7 +5046,13 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "deleteCustomerProfile": return customers.deleteCustomerProfile(input);
       case "exportCustomerData": return customers.exportCustomerData(input);
       case "adminStoreSales": return adminStoreSales(auth, input);
-      case "deliveryCampaign": return customers.campaign(auth, input);
+      case "deliveryCampaign": {
+        if (input.stop !== true) {
+          const { uid } = await approvedStore(auth);
+          fail((await benefits(uid)).campaigns, "Campanhas requerem Premium.");
+        }
+        return customers.campaign(auth, input);
+      }
       case "appOffers": return customers.appOffers(input);
       case "deliveryAccount": return customers.deliveryAccount(auth, input);
       case "customerAccount": return customers.customerAccount(auth, input);
@@ -4706,6 +5079,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       case "listStock": return stock.list(auth);
       case "saveStock": return stock.save(auth,input);
       case "saveProduct": return saveProduct(auth, input);
+      case "reactivateArchived": return reactivateArchived(auth);
       case "deleteProduct": return deleteProduct(auth, input);
       case "listOrders": return listOrders(auth, input);
       case "confirmPix": return confirmPix(auth, input);

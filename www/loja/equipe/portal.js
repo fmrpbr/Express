@@ -135,6 +135,7 @@
     lastLayout = "";
     desk.innerHTML = `<div class="row"><div><h1>${esc(d.store)}</h1><p>${esc(d.name)} · ${esc(d.role)}</p></div>
       <button class="secondary" data-refresh>Atualizar</button></div>
+      ${window.ShopTables.board(d.tables || [])}
       ${d.canPrepare ? board(d) : d.orders ? `<h2>Pedidos · ${d.orders.length}</h2><small>Atualização a cada 15 segundos. A loja chama o motoboy pelo painel do titular.</small>
         <div class="grid">${d.orders.map(o=>ticket(o)).join("") || "<p>Nenhum pedido para sua função.</p>"}</div>` : ""}
       ${d.stock ? `<h2>Estoque</h2><div class="grid">${d.stock.map(s=>`<article>
@@ -231,6 +232,7 @@
   desk.onclick = e => {
     const b = e.target.closest("button");
     if (!b) return;
+    if (b.dataset.tableStep) return window.ShopTables.act(b,input=>change("teamTable",input));
     if (b.dataset.jump) {
       const lane = desk.querySelector(".lane."+b.dataset.jump);
       lane.scrollTop = 0;

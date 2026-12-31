@@ -247,7 +247,7 @@
   /* Retirada/pagamento da loja (contrato do servidor; sem campos =
    * só Pix + entrega, comportamento antigo). */
   const PAYMENT_LABELS = { cash: "Dinheiro", pix: "Pix",
-    credit: "Cartão de crédito" };
+    debito:"Cartão de débito", credit: "Cartão de crédito" };
   function pickupOf(store) {
     const raw = store?.pickup || {};
     return { enabled: raw.enabled === true,
@@ -260,7 +260,6 @@
       .filter((m) => PAYMENT_LABELS[m?.method] && m.enabled !== false)
       .map((m) => ({ method: m.method,
         label: PAYMENT_LABELS[m.method],
-        provider: m.method === "cash" ? null : m.provider === "manual" ? "manual" : "mercadopago",
         feePercentBps: Math.max(0, Math.round(Number(m.feePercentBps) || 0)),
         installmentFeePercentBps: Math.max(0,
           Math.round(Number(m.installmentFeePercentBps) || 0)),
@@ -276,7 +275,6 @@
     if (method?.method === "cash") {
       return "sem taxa de processamento · pagar na entrega ou retirada";
     }
-    if (method?.provider === "manual") return "conferência manual pela loja · consulte eventuais tarifas bancárias";
     if (method?.feeText && installments === 1) return method.feeText;
     const bps = (Number(method?.feePercentBps) || 0) +
       (Number(method?.installmentFeePercentBps) || 0) *
@@ -309,7 +307,7 @@
     const enabled = new Set(paymentMethodsOf(store).map((m) => m.method));
     const found = /\b(dinheiro|especie)\b/.test(t) ? "cash"
       : /\bpix\b/.test(t) ? "pix"
-      : /\b(credito|cartao)\b/.test(t) ? "credit" : null;
+      : /\bdebito\b/.test(t) ? "debito" : /\b(credito|cartao)\b/.test(t) ? "credit" : null;
     return found && enabled.has(found) ? found : null;
   }
   /* Valor em texto -> centavos ou null. */

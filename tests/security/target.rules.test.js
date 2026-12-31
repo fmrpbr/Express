@@ -32,6 +32,7 @@ beforeEach(async () => {
     await set(ref(db, "quoteBoard/quoteA"), { city: "Aracruz" });
     await set(ref(db, "courierPresence/courierA"), { registered: true, online: true, busy: false, lastSeen: now });
     await set(ref(db, "publicTracking/public-token"), { status: "run", expiresAt: Date.now()+600000, revoked: false });
+    await set(ref(db, "publicTracking/" + "a".repeat(64)), { status: "run", expiresAt: Date.now()+600000, revoked: false });
     await set(ref(db, "fcmTokens/storeA/deviceA"), { token: "fake-token-12345678901234567890", platform: "android", updatedAt: now });
   });
 });
@@ -70,8 +71,10 @@ test("motoboy pode ativar e pausar sua disponibilidade sem alterar presença onl
   await assertFails(update(ref(dbAs("storeA"), "courierPresence/courierA"), { availableForWork: true }));
   await assertFails(update(ref(dbAs("courierA"), "courierPresence/courierB"), { availableForWork: true }));
 });
-test("rastreamento continua público apenas para token existente", async () => {
-  await assertSucceeds(get(ref(anon(), "publicTracking/public-token")));
+test("rastreamento rejeita token ausente ou malformado", async () => {
+  await assertFails(get(ref(anon(), "publicTracking/public-token")));
+  await assertFails(get(ref(anon(), "publicTracking/" + "b".repeat(64))));
+  await assertSucceeds(get(ref(anon(), "publicTracking/" + "a".repeat(64))));
   await assertFails(get(ref(anon(), "publicTracking/unknown-token")));
 });
 test("token FCM permanece privado por UID", async () => {

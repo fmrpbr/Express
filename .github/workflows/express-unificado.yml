@@ -1,0 +1,32 @@
+name: Homologar Express Entregas e Delivery
+on:
+  push:
+    branches: [release/express-unificado]
+  pull_request:
+    branches: [release/express-unificado]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: homologacao-express-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  homologacao:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci && npm ci --prefix functions && npm ci --prefix tests/firebase-rules && npm ci --prefix tests/security
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: bash scripts/homologar-unificado.sh

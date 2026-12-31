@@ -10,7 +10,7 @@ with sync_playwright() as pw:
  p.on('pageerror',lambda e: errors.append(e))
  p.set_default_timeout(3000)
  p.set_viewport_size({'width':390,'height':844})
- sizes=[(320,740),(360,780),(390,844),(430,900),(768,1024),(1024,930),(1440,960)]
+ sizes=[(320,740),(360,780),(390,844),(430,900),(768,1024),(1024,930),(1150,720),(1280,720),(1366,660),(1440,960)]
  def click(q):p.locator(q).first.click()
  p.set_default_navigation_timeout(22000)
  def demo(r):
@@ -34,18 +34,38 @@ with sync_playwright() as pw:
    click('#dash-nav [data-section="mais"]')
    click(f'#more-menu [data-section="{n}"]')
  nav('pedidos')
- for w,h in sizes:
-  p.set_viewport_size(dict(width=w,height=h))
-  p.locator('[data-input=order-search]').fill("sem-resultado-xyz")
-  for queue in ["urgent","dispatch","repasse"]:
-   selector=f'.order-queues [data-filter="{queue}"]'
-   click(selector)
-   assert p.locator(selector).get_attribute('aria-pressed')=='true'
-   assert not p.locator('[data-input=order-search]').input_value()
-   assert p.locator('.desk-grid [data-ticket]').count()==int(p.locator(selector+' strong').inner_text())
-   assert p.evaluate("""()=> document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll('.order-queues button,.order-results')].every(x=>x.scrollWidth<=x.clientWidth+1)""")
+ for mode in ['grade','quadro']:
+  click('[data-action=order-view][data-view='+mode+']')
+  assert p.locator('[data-action=order-view][data-view='+mode+']').get_attribute('aria-pressed')=='true'
+  print(mode)
+  for w,h in sizes:
+   p.set_viewport_size(dict(width=w,height=h))
+   p.locator('[data-input=order-search]').fill("sem-resultado-xyz")
+   for queue in ["urgent","dispatch","repasse"]:
+    selector=f'.order-queues [data-filter="{queue}"]'
+    click(selector)
+    assert p.locator(selector).get_attribute('aria-pressed')=='true'
+    assert not p.locator('[data-input=order-search]').input_value()
+    assert p.locator('[data-panel=pedidos] [data-ticket]').count()==int(p.locator(selector+' strong').inner_text())
+    assert p.evaluate("""()=> document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll('.order-queues button,.order-results')].every(x=>x.scrollWidth<=x.clientWidth+1)""")
+   click('[data-action=reset-orders]')
+   assert p.locator('#orders-state').input_value()=='active'
+   if mode=='quadro':
+    columns=p.locator('.desk-board').evaluate("x=>getComputedStyle(x).gridTemplateColumns.split(' ').length")
+    assert columns==(4 if w>=1150 else 2 if w>=760 else 1)
+    assert p.evaluate("""()=> [...document.querySelectorAll('.desk-board,.desk-ticket,.orders-toolbar,.desk-main')].every(x=>x.scrollWidth<=x.clientWidth+1)"""),w
+   click('.desk-main [data-action=order-toggle]')
+   assert p.locator('dialog.desk-body[open]').is_visible()
+   p.evaluate("()=>{document.querySelector('dialog.desk-body').scrollTop=50;renderPedidos()}")
+   assert p.locator('dialog.desk-body[open]').is_visible()
+   p.keyboard.press('Escape')
+   assert not p.locator('dialog.desk-body[open]').count()
+   print(w,'OK')
+  p.select_option('#orders-state','scheduled')
+  assert p.locator('#orders-state').input_value()=='scheduled'
   click('[data-action=reset-orders]')
-  assert p.locator('.orders-pill[data-filter=active]').get_attribute('aria-pressed')=='true'
-  print(w,'OK')
+  click('[data-action=desk-mode]')
+  assert p.locator('#view-lojista.operating').count()
+  click('[data-action=desk-mode]')
  assert not errors,errors
  b.close()

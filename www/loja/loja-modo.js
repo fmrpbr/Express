@@ -78,11 +78,11 @@
 
   /* ---------- Retirada + formas finais de pagamento ----------
    * Dinheiro, Pix pela API do Mercado Pago e cartão online pelo
-   * Mercado Pago, ou Pix manual por opção explícita da loja. Débito/maquininha só em pedido antigo. */
-  const PAYMENT_METHOD_IDS = ["cash", "pix", "credit"];
+   * Mercado Pago. Débito/maquininha/Pix manual só em pedido antigo. */
+  const PAYMENT_METHOD_IDS = ["cash", "pix", "credit", "debito"];
   const PAYMENT_LABELS = {
     pix: "Pix", credit: "Cartão de crédito",
-    cash: "Dinheiro", debit: "Cartão de débito na maquininha",
+    debito: "Cartão de débito", cash: "Dinheiro", debit: "Cartão de débito na maquininha",
   };
   const paymentLabel = (method) => PAYMENT_LABELS[method] || String(method || "");
   function normalizePickup(cfg) {
@@ -97,7 +97,7 @@
     for (const method of PAYMENT_METHOD_IDS) {
       const raw = cfg?.[method];
       out[method] = {
-        enabled: raw ? raw.enabled === true : method !== "cash",
+        enabled: raw ? raw.enabled === true : !["cash","debito"].includes(method),
         feePercentBps: Math.min(3000,
           Math.max(0, Math.round(Number(raw?.feePercentBps) || 0))),
         feeFixedCents: Math.min(100000,
@@ -107,7 +107,6 @@
           ? ([0, 14, 30].includes(Number(raw?.releaseDays))
               ? Number(raw.releaseDays) : 30)
           : 0,
-        ...(method === "pix" ? { mode: raw?.mode === "manual" ? "manual" : "automatic" } : {}),
         ...(method === "credit" ? {
           maxInstallments: Math.min(12, Math.max(1,
             Math.round(Number(raw?.maxInstallments) || 1))),
@@ -131,9 +130,7 @@
     (Number(method?.installmentFeePercentBps) || 0) *
       Math.max(0, (Number(installments) || 1) - 1);
   function paymentFeeText(method, moneyFn, installments = 1) {
-    if (method?.method === "pix" && method.provider === "manual") {
-      return "sem taxa de processamento da Express/Mercado Pago · consulte seu banco · conferência manual pela loja";
-    }
+    if (method?.method === "pix" && method.provider === "manual") return "Pix com conferência manual";
     if (method?.method === "cash") {
       return "sem taxa de processamento · pagar em dinheiro na entrega ou retirada";
     }
@@ -163,7 +160,7 @@
           method: m.method,
           label: paymentLabel(m.method),
           enabled: true, automatic: m.method !== "cash" && m.provider !== "manual",
-          provider: m.method === "cash" ? null : (m.method === "pix" && m.provider === "manual" ? "manual" : "mercadopago"),
+          provider: m.method === "cash" ? null : m.provider || "mercadopago", version:m.version || "",
           onDelivery: m.method === "cash",
           returnPolicy: m.method === "cash"
             ? (["delivery", "store", "automatic"].includes(m.returnPolicy)
@@ -188,7 +185,7 @@
   }
   /* Prévia igual ao servidor: repasse usa gross-up do percentual. */
   function paymentFeePreviewCents(method, baseCents, installments = 1) {
-    if (!method || method.method === "cash" || method.provider === "manual" ||
+    if (!method || method.method === "cash" || (method.method === "pix" && method.provider === "manual") ||
         method.feePayer === "store") return 0;
     const base = Math.max(0, Math.round(Number(baseCents) || 0));
     const rateBps = processingRateBps(method, installments);
@@ -201,7 +198,7 @@
     const parts = [];
     for (const m of enabledPaymentMethods(store)) {
       const short = m.method === "cash" ? "Dinheiro"
-        : m.method === "pix" ? "Pix" : "Cartão de crédito";
+        : m.method === "pix" ? "Pix" : m.method==="debito" ? "Cartão de débito" : "Cartão de crédito";
       if (!parts.includes(short)) parts.push(short);
     }
     return parts.join(" · ");
@@ -211,7 +208,7 @@
     isPickupOrder(order) ? "Retirada no local" : "Entrega";
   function orderPayment(order) {
     const raw = order?.payment || {};
-    const method = ["pix", "credit", "cash", "debit"].includes(raw.method)
+    const method = ["pix", "credit", "cash", "debit", "debito"].includes(raw.method)
       ? raw.method : "pix";
     return {
       method,
@@ -305,7 +302,6 @@
       }
       config[method] = {
         enabled: row.enabled === true,
-        ...(method === "pix" ? { mode: row.mode === "manual" ? "manual" : "automatic" } : {}),
         feePercentBps: base.bps,
         feeFixedCents,
         feePayer: row.feePayer === "customer" ? "customer" : "store",
@@ -316,7 +312,7 @@
       if (config[method].enabled) enabledCount += 1;
     }
     if (!enabledCount) {
-      return { error: "Ative Dinheiro, Pix ou cartão de crédito online." };
+      return { error: "Ative Dinheiro, Pix ou cartão de crédito." };
     }
     return { input: config };
   }
@@ -582,15 +578,21 @@
       .filter((c) => c.active !== false);
     const activeIds = new Set(categories.map((c) => String(c.id)));
     const products = (Array.isArray(data.products) ? data.products : [])
-      .filter((p) => p.available !== false && (!p.stock?.enabled || p.stock.quantity > 0) && activeIds.has(String(p.categoryId)));
+      .filter((p) => p.available !== false && (!p.stock?.enabled || p.stock.quantity > 0) && activeIds.has(String(p.categoryId)))
+      .map(p=>{
+        if (!p.primaryPhoto && !data.photoLimit) return p;
+        const photos = [...new Set([p.photoUrl,...(p.gallery || [])].filter(Boolean))];
+        const primary = photos.includes(p.primaryPhoto) ? p.primaryPhoto : photos[0];
+        return {...p,photoUrl:primary || "",gallery:photos.filter(url=>url !== primary).slice(0,(data.photoLimit || 5)-1)};
+      });
     const zones = (Array.isArray(data.zones) ? data.zones : [])
       .filter((z) => z && z.zone && Number.isFinite(Number(z.deliveryFeeCents)));
     const wanted = Array.isArray(sf.areas) ? sf.areas : [];
     const areas = wanted.length
       ? zones.filter((z) => wanted.includes(z.zone))
       : zones;
-    const pixConfigured = (data.mercadoPago?.connected === true &&
-      data.mercadoPago?.enabled !== false) || (sf.paymentConfig?.pix?.mode === "manual" && data.pix?.configured === true);
+    const pixConfigured = data.mercadoPago?.connected === true &&
+      data.mercadoPago?.enabled !== false;
     const paused = sf.paused === true || Number(sf.pauseUntil) > now;
     const openNow = openNowAt(sf.hours || null, now);
     const pickup = normalizePickup(sf.pickup || data.pickup);
@@ -610,6 +612,7 @@
       description: sf.description || "", category: sf.category || "",
       logoUrl: isHttpsUrl(sf.logoUrl) ? sf.logoUrl : "",
       coverUrl: isHttpsUrl(sf.coverUrl) ? sf.coverUrl : "",
+      accent: sf.accent || "",
       hours: sf.hours || null, openNow, paused,
       approvalStatus: sf.approvalStatus || null,
       prepMinutes: sf.prepMinutes ?? null,
@@ -660,6 +663,31 @@
       options:(line.options || []).map(({groupId,optionId})=>({groupId,optionId})),
     }))};
   }
+  function savedBags(storage, stores, now) {
+    const result = [];
+    for (const store of stores) {
+      // Recuperação de sacola é recurso do plano (servidor informa);
+      // sem o campo (servidor antigo) mantém o comportamento atual.
+      if (!SLUG_RE.test(store.slug) || store.recovery === false) continue;
+      const key = "express.delivery.bag.v1."+store.slug;
+      try {
+        const raw = storage.getItem(key);
+        if (!raw) continue;
+        const bag = JSON.parse(raw);
+        if (!Number.isFinite(bag?.expires)) continue;
+        if (bag.expires <= now) {
+          if (storage.getItem(key) === raw) storage.removeItem(key);
+          continue;
+        }
+        if (bag.showInMarket !== true || bag.expires > now+86400000 ||
+            !Array.isArray(bag.lines) || !bag.lines.length || bag.lines.length>100 ||
+            !bag.lines.every(l=>typeof l?.productId==="string" && Number.isInteger(l.qty) &&
+              l.qty>=1 && l.qty<=99 && Array.isArray(l.options))) continue;
+        result.push({store,key,expires:bag.expires,count:bag.lines.reduce((n,l)=>n+l.qty,0)});
+      } catch { /* Uma entrada ilegível não impede a consulta das demais. */ }
+    }
+    return result.sort((a,b)=>b.expires-a.expires);
+  }
   function recoverCart(snapshot,products,now) {
     if (!Number.isFinite(snapshot?.expires) || snapshot.expires <= now ||
         !Array.isArray(snapshot.lines)) return [];
@@ -704,6 +732,7 @@
       promotions: Array.isArray(p.promotions) ? p.promotions : [],
       available: p.available !== false,
       featured: p.featured === true,
+      gallery: Array.isArray(p.gallery) ? p.gallery.filter(isHttpsUrl).slice(0,4) : [],
       photoUrl: /^https:\/\//.test(p.photoUrl || "") ? p.photoUrl : "",
       hue: 210,
       initials: String(p.name || "LO").slice(0, 2).toUpperCase(),
@@ -1251,7 +1280,7 @@
     }
   }
   const ORDER_ACTION_LABELS = {
-    confirmPix: "Confirmar Pix antigo recebido",
+    confirmPix: "Confirmar Pix recebido",
     rejectOrder: "Recusar pedido",
     markPreparing: "Começar preparo",
     markReady: "Pronto · chamar motoboy",
@@ -1262,7 +1291,6 @@
   /* Rótulo da ação no contexto do pedido: retirada pronta não chama
    * motoboy; recebimento diz de quem a loja recebe. */
   function orderActionLabel(action, order) {
-    if (action === "confirmPix" && orderPayment(order).provider === "manual") return "Confirmar recebimento no banco";
     if (action === "markReady" && isPickupOrder(order)) {
       return "Pronto para retirada";
     }
@@ -1670,7 +1698,7 @@
     missingSetup, setupChecklist, setupMissing, customerSetupNotice,
     approvalStatusLabel, acceptingLabel, openNowAt, ownerPreviewStore,
     customerPreviewKind,
-    cartSnapshot, recoverCart, mapCatalog, buildCreateOrderInput, buildQuoteCartInput, requestIdFor, statusStep,
+    cartSnapshot, savedBags, recoverCart, mapCatalog, buildCreateOrderInput, buildQuoteCartInput, requestIdFor, statusStep,
     gpsSuggestionFromNominatim, matchZoneForNeighborhood,
     ARACRUZ_NEIGHBORHOODS, SEDE_NEIGHBORHOODS, zoneForNeighborhood,
     cepSuggestionFromViaCep,

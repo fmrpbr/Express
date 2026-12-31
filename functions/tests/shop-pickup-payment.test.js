@@ -67,7 +67,7 @@ const allWeek = Object.fromEntries(
   [0, 1, 2, 3, 4, 5, 6].map(day => [String(day), { open: "08:00", close: "22:00" }]));
 const auth = { uid: "loja1", token: {} };
 
-function setup(execute = null) {
+function setup(execute = null, debitOnline = false) {
   const data = {
     profiles: { stores: {
       loja1: { name: "Loja Exemplo", accessStatus: "approved", city: "Aracruz" },
@@ -100,7 +100,7 @@ function setup(execute = null) {
   };
   const mp = fakeMercadoPagoFetch();
   const shop = createShop(fakeDb(data), () => NOW, execute, null,
-    { mercadoPagoFetch: mp.fetchImpl });
+    { mercadoPagoFetch: mp.fetchImpl, debitOnline });
   return { data, shop, mp,
     confirmPaid: orderId => confirmAutomaticPayment(shop, mp, data, orderId) };
 }
@@ -246,7 +246,7 @@ test("saveStore configura retirada e taxas automáticas", async () => {
   await assert.rejects(shop(auth, { action: "saveStore", input: {
     name: "Loja Exemplo", slug: "loja-exemplo",
     paymentConfig: { pix: { enabled: false }, credit: { enabled: false } },
-  } }), /Ative Dinheiro, Pix ou cartão/);
+  } }), /Ative Dinheiro, Pix automático ou cartão/);
   await assert.rejects(shop(auth, { action: "saveStore", input: {
     name: "Loja Exemplo", slug: "loja-exemplo",
     paymentConfig: { credit: { enabled: true, releaseDays: 7 } },
@@ -277,7 +277,7 @@ test("painel salva retirada sem reenviar horários em lista do Realtime Database
       "approvalStatus"]) {
       assert.deepEqual(stored[key], before[key], key);
     }
-    assert.deepEqual(stored.paymentConfig.pix, { ...before.paymentConfig.pix, mode: "automatic" });
+    assert.deepEqual(stored.paymentConfig.pix, before.paymentConfig.pix);
     assert.deepEqual(stored.paymentConfig.credit, before.paymentConfig.credit);
     assert.equal(stored.paymentConfig.cash.enabled, false);
     const publicStore = await shop(null, { action: "getStorefront",
@@ -547,6 +547,33 @@ test("financeiro: validação de data, loja e valor",async () => {
   await assert.rejects(shop(auth,{action:"financeReport",input:{date:"2026-02-30"}}),/Data/);
   await assert.rejects(shop(auth,{action:"financeEntry",input:{type:"income",label:"Venda",cash:false,amount:-1,revision:0}}),/Valor/);
 });
+test("financeiro 4.0.5: central separa Express, motoboy, provedor e comissão zero",async()=>{
+  const {shop,data} = setup();
+  data.shopOrders = {a:{storeUid:"loja1",createdAt:NOW,pixStatus:"confirmed",confirmedAt:NOW,totalCents:5000,
+    deliveryFeeCents:700,courierFeeCents:700,payment:{method:"pix",storeFeeCostCents:50},
+    productCost:{known:2000,missing:0}}};
+  data.expressWeeklyFees = {loja1:{revision:3,enabled:true,
+    windows:{w0:{start:NOW-86400000,weekday:3}},
+    rows:{r1:{code:"A",completed:NOW-1000,origin:"Delivery",due:"2026-12-23",cents:100},
+      r2:{code:"B",completed:NOW-1000,origin:"Entregas",due:"2026-12-30",cents:100},
+      r3:{code:"C",completed:NOW-1000,origin:"Delivery",due:"2026-12-16",cents:100}},
+    payments:{"2026-12-16":{status:"paid",at:NOW,txid:"x",cents:100,reason:"ref"}}}};
+  data.shopSubscriptions = {records:{"2026-12":{loja1:{due:10,grace:5,expected:2990,received:1000}}}};
+  const report = await shop(auth,{action:"financeReport"});
+  assert.equal(report.express.commissionCents,0);
+  assert.equal(report.express.weekly.active,true);
+  assert.equal(report.express.weekly.dueCents,100);
+  assert.equal(report.express.weekly.open,100);
+  assert.equal(report.express.weekly.paidMonthCents,100);
+  assert.equal(report.express.monthly.balance,1990);
+  assert.equal(report.express.dueCents,2090);
+  // Express a pagar não distorce resultado nem caixa antes do pagamento.
+  assert.equal(report.daily.net,5000-700-50);
+  assert.equal(report.daily.drawer,0);
+  const empty = setup();
+  const blank = await empty.shop(auth,{action:"financeReport"});
+  assert.deepEqual([blank.express.dueCents,blank.express.weekly.enabled,blank.express.monthly],[0,false,null]);
+});
 test("financeiro: virada de dia em Brasília, CMV de combo e custo zero conhecido",()=>{
   const {summarize,captureCost} = require("../shop-finance");
   const cost = captureCost([{qty:2,components:[{productId:"a",qty:3},{productId:"b",qty:1}]}],
@@ -720,4 +747,202 @@ test("acompanhamento usa início real e prazo de retirada salvo no pedido",async
   assert.equal(view.preparingAt,NOW);
   assert.equal(view.prepMinutes,20);
   assert.equal(view.delivery,null);
+});
+
+test("débito online exige conta habilitada, cartão de débito e parcela única",async()=>{
+  const {shop,data,mp}=setup(null,true);
+  data.storefronts.loja1.paymentConfig.debito={enabled:true};
+  const create = installments=>shop(null,{action:"createOrder",input:base({paymentMethod:"debito",installments})});
+  await assert.rejects(create(1),/Débito/);
+  data.shopMercadoPago.loja1.debitReady=true;
+  await assert.rejects(create(2),/Débito/);
+  const order=await create(1);
+  const pay=paymentMethodId=>shop(null,{action:"payCard",input:{code:order.code,phone:customer.phone,token:"token-teste",paymentMethodId,installments:1}});
+  await assert.rejects(pay("visa"),/modalidade/);
+  assert.equal((await pay("debvisa")).status,"confirmed");
+  const paymentId=data.shopOrders[order.id].card.paymentId;
+  const event={type:"payment",data:{id:paymentId}};
+  mp.payments.get(paymentId).payment_type_id="credit_card";
+  assert.equal((await shop.mercadoPagoWebhook(event)).reason,"mismatch");
+  mp.payments.get(paymentId).payment_type_id="debit_card";
+  assert.equal((await shop.mercadoPagoWebhook(event)).confirmed,true);
+});
+
+function securePix(){
+  const {data}=setup();
+  const db=fakeDb(data);
+  let now=NOW;
+  const email="owner@example.invalid";
+  const owner={uid:"loja1",token:{email,email_verified:true,auth_time:Math.floor(now/1000)}};
+  const shop=createShop(db,()=>now,null,null,{pixSecurity:true,
+    lookupOwner:async()=>({email,emailVerified:true,tokensValidAfterTime:new Date(NOW-5000).toISOString()})});
+  const call=(action,input,user=owner)=>shop(user,{action,input},{ip:"127.0.0.1"});
+  const key="pix@example.invalid";
+  const start=()=>call("startDirectPix",{key,repeatKey:key,receiverName:"Loja Teste",city:"Aracruz"});
+  async function challenge(){
+    const {id}=await start();
+    let message;
+    await require("../shop-pix-security").notify({db,uid:owner.uid,id,event:data.shopPixSecurity.loja1.events[id],
+      secret:"test",now,send:async(url,options)=>{message=JSON.parse(options.body);return {ok:true};}});
+    assert.deepEqual(message.to,[email]);
+    assert.ok(!message.text.includes(key));
+    return {id,code:message.text.match(/Código (\d{8})/)[1]};
+  }
+  return {call,data,owner,challenge,start,tick:ms=>{now+=ms;}};
+}
+
+test("Pix direto só após senha e código, sem troca pelo cliente ou confirmação automática",async()=>{
+  const {call,data,challenge}=securePix();
+  const confirmation=await challenge();
+  assert.ok(!data.shopPixSecurity.loja1.active);
+  await call("confirmDirectPix",{...confirmation,key:"outra@example.invalid"});
+  await assert.rejects(call("confirmDirectPix",confirmation));
+  delete data.shopMercadoPago;
+  const store=await call("getStorefront",{slug:"loja-exemplo"},null);
+  assert.equal(store.paymentMethods[0].provider,"manual");
+  assert.ok(!JSON.stringify(store).includes("pix@example.invalid"));
+  await assert.rejects(call("createOrder",base({paymentMethod:"pix"}),null),/mudou/);
+  const order=await call("createOrder",base({paymentMethod:"pix",pixVersion:confirmation.id}),null);
+  assert.equal(order.paymentFeeCents,0);
+  assert.equal(order.payment.automatic,false);
+  assert.match(order.pix.brCode,/pix@example.invalid/);
+  const report=await call("reportPaid",{code:order.code,phone:customer.phone},null);
+  assert.equal(report.status,"awaiting_confirmation");
+  const paid=await call("confirmPix",{orderId:order.id});
+  assert.equal(paid.status,"confirmed");
+  await call("blockDirectPix",{});
+  assert.ok(!data.shopPixSecurity.loja1.active);
+  assert.equal(data.shopOrders[order.id].pix.brCode,order.pix.brCode);
+});
+
+test("Pix direto bloqueia tentativas, sessão antiga, e-mail trocado e código expirado",async()=>{
+  const {call,owner,challenge,tick,start}=securePix();
+  const first=await challenge();
+  for(let i=0;i<5;i++) await assert.rejects(call("confirmDirectPix",{id:first.id,code:"errado"}));
+  await assert.rejects(call("confirmDirectPix",first));
+  tick(70000);
+  await assert.rejects(start(),/Aguarde/);
+  tick(900000);
+  await assert.rejects(start(),/novamente/);
+  owner.token.auth_time+=970;
+  const second=await challenge();
+  tick(601000);
+  owner.token.auth_time+=601;
+  await assert.rejects(call("confirmDirectPix",second),/expirada/);
+  owner.token.email="other@example.invalid";
+  await assert.rejects(start(),/e-mail/);
+});
+
+test("Pix direto desligado ignora configuração privada e rejeita todas as alterações",async()=>{
+  const {data,shop}=setup();
+  data.shopPixSecurity={loja1:{active:{key:"old@example.invalid",version:"old"}}};
+  for(const action of ["startDirectPix","confirmDirectPix","blockDirectPix"]){
+    await assert.rejects(shop(auth,{action,input:{}}),/indisponível/);
+  }
+  const store=await shop(null,{action:"getStorefront",input:{slug:"loja-exemplo"}});
+  assert.equal(store.paymentMethods.find(m=>m.method==="pix").provider,"mercadopago");
+  await assert.rejects(shop(null,{action:"createOrder",input:base({pixVersion:"old"})}),/mudou/);
+});
+
+test("produção sem homologação oculta e recusa débito mesmo com configuração anterior",async()=>{
+  const {shop,data}=setup();
+  data.shopMercadoPago.loja1.debitReady=true;
+  data.storefronts.loja1.paymentConfig.debito={enabled:true};
+  const store=await shop(null,{action:"getStorefront",input:{slug:"loja-exemplo"}});
+  assert.deepEqual(store.paymentMethods.map(m=>m.method),["pix","credit"]);
+  await assert.rejects(shop(null,{action:"createOrder",input:base({paymentMethod:"debito"})}),/Débito/);
+});
+
+test("galeria da loja mantém a foto principal e recusa links inseguros ou em excesso",async()=>{
+  const {shop,data}=setup();
+  const photoUrl="https://example.invalid/capa.jpg";
+  const gallery=[1,2,3,4].map(i=>"https://example.invalid/"+i+".jpg");
+  const save=fields=>shop(auth,{action:"saveProduct",input:{id:"prod1",...fields}});
+  await save({photoUrl,gallery});
+  await save({name:"Produto atualizado"});
+  const before=structuredClone(data.catalogs);
+  for(const invalid of [[...gallery,photoUrl],["javascript:void(0)"],[photoUrl,photoUrl],["http://example.invalid"],["https://x:y@example.invalid"]]){
+    await assert.rejects(save({gallery:invalid}),/foto|HTTPS/);
+  }
+  assert.deepEqual(data.catalogs,before);
+  const store=await shop(null,{action:"getStorefront",input:{slug:"loja-exemplo"}});
+  assert.deepEqual(store.products[0].gallery,gallery);
+  assert.equal(store.products[0].photoUrl,photoUrl);
+  assert.equal((await save({gallery:[]})).photoUrl,photoUrl);
+});
+
+test("cores e destaque são opcionais e persistem após edição pelo painel anterior",async()=>{
+  const {shop,data}=setup();
+  const save=input=>shop(auth,{action:"saveStore",input});
+  await assert.rejects(save({accent:"url(abc)"}),/paleta/);
+  await save({accent:"ocean",spotlight:true});
+  await save({description:"Nova descrição"});
+  assert.equal(data.storefronts.loja1.accent,"ocean");
+  const market=await shop(null,{action:"marketplace",input:{}});
+  assert.equal(market.stores[0].spotlight,true);
+  await save({accent:"",spotlight:false});
+  assert.equal(data.storefronts.loja1.spotlight,false);
+});
+
+async function tableFixture(role="kitchen"){
+  const {shop,data}=setup();
+  const {staff,invitation}=await inviteTeam(shop,role);
+  await staff("teamAccept",invitation);
+  const owner=(step,input={})=>shop(auth,{action:"table",input:{step,number:1,...input}});
+  const current=async()=>(await owner("list")).tables[0];
+  await owner("open");
+  const credentials={number:1,slug:"loja-exemplo",token:(await current()).token};
+  const guest=(step,input={})=>shop(null,{action:"table",input:{step,...credentials,...input}});
+  const req={items:[{productId:"prod1",qty:2}],amount:5000,requestId:"a".repeat(32)};
+  return {owner,current,guest,req,staff,data,shop};
+}
+test("mesa · pedido idempotente, estoque no aceite e encerramento preservado",async()=>{
+  const {owner,current,guest,req,staff,data}=await tableFixture();
+  const stock=()=>data.catalogs.loja1.inventory.items.prod1;
+  data.catalogs.loja1.inventory={items:{prod1:{enabled:true,quantity:3,revision:1}}};
+  await assert.rejects(guest("menu",{token:"fake"}),/inválido/);
+  await assert.rejects(guest("send",{...req,amount:1}),/Valor/);
+  await guest("send",req); await guest("send",req);
+  assert.equal(stock().quantity,3);
+  const t=await current();
+  assert.equal(t.items.length,1);
+  assert.equal(t.total,5000);
+  const args={number:1,line:t.items[0].id,revision:t.revision};
+  const kitchen=(await staff("teamDesk")).tables[0];
+  assert.equal(kitchen.token,undefined);
+  assert.equal(kitchen.total,undefined);
+  assert.equal(kitchen.items[0].amount,undefined);
+  await assert.rejects(staff("teamTable",{step:"close",...args}),/caixa/);
+  await assert.rejects(owner("close",args),/pendentes/);
+  await staff("teamTable",{step:"accept",...args});
+  assert.equal(stock().quantity,1);
+  await assert.rejects(owner("accept",args),/alterada/);
+  await staff("teamTable",{...args,step:"ready",revision:(await current()).revision});
+  await owner("serve",{...args,revision:(await current()).revision});
+  await guest("help");await guest("bill");
+  assert.equal((await current()).help,true);
+  await assert.rejects(guest("send",{...req,requestId:"b".repeat(32)}),/fechamento/);
+  await owner("close",{revision:(await current()).revision,method:"cash",amount:5000});
+  await assert.rejects(guest("menu"),/encerrada/);
+  await owner("open",{revision:(await current()).revision});
+  await assert.rejects(guest("menu"),/inválido/);
+  assert.equal((await current()).total,0);
+  const receipt=Object.values(data.shopTableReceipts.loja1["2026-12-23"])[0];
+  assert.equal((await owner("receipts")).total,5000);
+  await assert.rejects(staff("teamTable",{step:"receipts"}),/Sem acesso/);
+  assert.equal(receipt.total,5000);
+  assert.equal(receipt.token,undefined);
+  assert.equal(data.shopOrders,undefined);
+});
+test("mesa · sem saldo não inicia preparo e caixa não recebe itens recusados",async()=>{
+  const {owner,current,guest,req,staff,data}=await tableFixture("cashier");
+  await guest("send",req);
+  const t=await current(),args={line:t.items[0].id,revision:t.revision,number:1};
+  data.catalogs.loja1.inventory={items:{prod1:{enabled:true,quantity:1,revision:1}}};
+  await assert.rejects(staff("teamTable",{step:"accept",...args}),/permitida/);
+  await assert.rejects(owner("accept",args),/Estoque/);
+  await owner("reject",args);
+  assert.equal((await current()).total,0);
+  await staff("teamTable",{step:"close",number:1,amount:0,method:"empty",revision:(await current()).revision});
+  assert.ok((await current()).closed);
 });

@@ -26,7 +26,10 @@ function commissionEstimate(gross, rate) {
 if (typeof module !== "undefined" && module.exports) module.exports = {financeReview,reviewAmount,commissionEstimate};
 else window.ShopFinance = function(panel,{active,call,esc,money,parse,toast}) {
   const root = document.createElement("div");
-  panel.replaceChildren(root);
+  const bar = document.createElement("div");
+  bar.className="wf-tools";
+  bar.innerHTML='<button type="button" class="btn-soft" data-weekly>Taxas Express · fechamento semanal</button><a href="/entregas/#conta-motoboy">Pagar motoboys</a>';
+  panel.replaceChildren(bar,root);
   let data, busy = false, monthly = false;
   const alive = () => root.isConnected && active();
   const types = {income:"Outra receita",expense:"Despesa",deposit:"Suprimento",withdrawal:"Sangria"};
@@ -51,6 +54,15 @@ else window.ShopFinance = function(panel,{active,call,esc,money,parse,toast}) {
     const t = monthly ? data.monthly : data.daily;
     const review = financeReview(t);
     const fields = rows(t);
+    const ex = data.express || {commissionCents:0,weekly:{},monthly:null,dueCents:0};
+    const expressRows = [
+      ["Express · mensalidade do mês (saldo)",ex.monthly?.balance ?? 0],
+      ["Express · taxa semanal vencida/hoje",ex.weekly.dueCents || 0],
+      ["Express · taxa semanal em formação",ex.weekly.open || 0],
+      ["Express · taxa semanal informada",ex.weekly.reported || 0],
+      ["Express · total a pagar (mensalidade + taxa)",ex.dueCents || 0],
+      ["Comissão Express sobre vendas",ex.commissionCents || 0],
+    ];
     const indicators = [
       ...(review.ticket === null ? [] : [["Ticket médio recebido",review.ticket]]),
       ["Saldo do frete",review.freightBalance],
@@ -81,10 +93,19 @@ else window.ShopFinance = function(panel,{active,call,esc,money,parse,toast}) {
       </details>
       <details><summary>Pagamentos e adicionais</summary>${fields.slice(1,8).map(r=>metric(...r)).join("")}${metric(...fields[17])}</details>
       ${fields.slice(8,15).map(r=>metric(...r)).join("")}
+      <details open><summary>Central financeira · fluxos separados</summary>
+      <p>Venda é da loja, corrida é do motoboy, processamento é do provedor e mensalidade/taxa semanal são da Express — separados mesmo quitando juntos. Valores da Express não entram no resultado nem no caixa até o pagamento ser registrado.</p>
+      ${metric("Venda recebida (loja)",t.gross)}${metric("Corrida (motoboy)",t.courier)}
+      ${metric("Processamento absorvido (provedor)",t.fees)}
+      ${expressRows.map(r=>metric(...r)).join("")}
+      ${ex.monthly?`<p>Mensalidade: ${esc(ex.monthly.status)}${ex.monthly.date?" · vencimento "+brDate(ex.monthly.date):""}.</p>`:"<p>Sem mensalidade registrada neste mês.</p>"}
+      <p>Taxa semanal de R$ 1,00 por entrega: ${ex.weekly.active?"ativa":ex.weekly.enabled?"aguardando aceite":"desativada"}.</p></details>
       <details><summary>Valores fora do resultado</summary>${fields.slice(15,17).map(r=>metric(...r)).join("")}
       <p>Confira manualmente os reembolsos de pedidos cancelados.</p></details>
       <p>Recebimentos pela data de confirmação. Custos de produtos pelo cadastro no pedido, sem custos extras das opções. A corrida já inclui o retorno. Confira o extrato da maquininha e lance apenas despesas ainda não descontadas.</p>
-      <button type="button" class="btn-ghost" id="fin-csv">Exportar resumo CSV</button>`;
+      ${data.exportAllowed === false
+        ? '<p class="fine">Exportação financeira em CSV faz parte do plano Profissional.</p>'
+        : '<button type="button" class="btn-ghost" id="fin-csv">Exportar resumo CSV</button>'}`;
     root.querySelectorAll("[data-review]").forEach(input => {
       input.oninput = () => {
         const key = input.dataset.review;
@@ -105,9 +126,9 @@ else window.ShopFinance = function(panel,{active,call,esc,money,parse,toast}) {
       };
     });
     root.querySelectorAll(".fin-switch button").forEach((b,i) => b.onclick = () => {monthly = !!i; report();});
-    root.querySelector("#fin-csv").onclick = () => {
+    const csvBtn = root.querySelector("#fin-csv"); if (csvBtn) csvBtn.onclick = () => {
       const period = monthly ? data.date.slice(0,7) : data.date;
-      const csv = ["Período;Indicador;Valor (R$)", ...fields.concat(indicators).map(([label,v]) =>
+      const csv = ["Período;Indicador;Valor (R$)", ...fields.concat(indicators,expressRows).map(([label,v]) =>
         [period,label,v == null ? "Incompleto" : (v/100).toFixed(2).replace(".",",")].join(";"))].join("\r\n");
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob(["\ufeff",csv],{type:"text/csv;charset=utf-8"}));
