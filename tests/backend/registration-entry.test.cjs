@@ -20,3 +20,8 @@ test('checkbox de aceite tem tamanho fixo e não herda o input largo do login',(
  assert.match(css,/\.legal-check \{[^}]*grid-column: 1 \/ -1;/);
  assert.match(css,/\.legal-check\[hidden\] \{ display: none; \}/);
 });
+test('aviso azul acompanha a alternância lojista/motoboy',()=>{
+ assert.match(html,/function selectLoginRoleLocal\(r\)\{[\s\S]*?updateRegistrationNote\(\);\s*updateRegistrationFields\(\);/);
+ assert.match(html,/function updateRegistrationNote\(\)\{[\s\S]*?window\.__expressLoginRole === 'courier'[\s\S]*?Cadastro de motoboy:[\s\S]*?Cadastro de lojista:/);
+ assert.match(html,/function setAuthTabLocal\(mode\)\{[\s\S]*?updateRegistrationNote\(\);/);
+});

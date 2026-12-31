@@ -414,7 +414,24 @@
     var ln = document.getElementById("label-name"), an = document.getElementById("auth-name");
     if(ln) ln.textContent = r === "store" ? "Nome do Estabelecimento" : "Nome Completo";
     if(an) an.placeholder = r === "store" ? "Ex: Restaurante Central" : "Ex: João Silva";
+    updateRegistrationNote();
     updateRegistrationFields();
+  }
+
+  function updateRegistrationNote(){
+    var registering = window.__expressAuthMode === 'register';
+    var note = document.getElementById("registration-entry-note");
+    if (!note && registering) {
+      note = document.createElement('p');
+      note.id = 'registration-entry-note';
+      note.className = 'info';
+      document.getElementById('auth-form').before(note);
+    }
+    if (!note) return;
+    note.hidden = !registering;
+    note.textContent = window.__expressLoginRole === 'courier'
+      ? 'Cadastro de motoboy: informe CPF, nascimento, CNH e sua chave Pix. A foto é obrigatória para aprovação. Após criar a conta, aguarde a conferência da identificação e a aprovação do administrador.'
+      : 'Cadastro de lojista: após criar a conta, aguarde a conferência da identificação e a aprovação do administrador para usar o sistema.';
   }
 
   function updateRegistrationFields(){
@@ -477,8 +494,7 @@
     l.hidden = !registering;
     rg.hidden = registering;
     document.getElementById("login-account-prompt").textContent = registering ? "Já tem conta?" : "Ainda não tem conta?";
-    var note = document.getElementById("registration-entry-note");
-    if (note) note.hidden = !registering;
+    updateRegistrationNote();
     for (var id of ["field-name", "field-extra"]) {
       document.getElementById(id).style.display = registering ? "grid" : "none";
     }
@@ -801,7 +817,7 @@
   // Opens the existing registration UI. Account creation and approval stay on the server.
   window.__expressUI.selectLoginRole(profile);
   window.__expressUI.setAuthTab('register');
-  var note = document.createElement('p');
+  var note = document.getElementById('registration-entry-note') || document.createElement('p');
   note.id = 'registration-entry-note';
   note.className = 'info';
   note.textContent = profile === 'courier' ? 'Cadastro de motoboy: informe CPF, nascimento, CNH e sua chave Pix. A foto é obrigatória para aprovação. Após criar a conta, aguarde a conferência da identificação e a aprovação do administrador.' : 'Cadastro de lojista: após criar a conta, aguarde a conferência da identificação e a aprovação do administrador para usar o sistema.';
