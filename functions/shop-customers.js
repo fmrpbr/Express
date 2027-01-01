@@ -363,6 +363,26 @@ function createCustomerBase(deps) {
   const ACCOUNT_LOCK_MS = 15 * 60 * 1000;
   const ACCOUNT_MAX_FAILED = 5;
   const accountPath = phone => `shopCustomerAccounts/${phoneHash(phone)}`;
+  // Login do cliente por e-mail e senha (Fabio, 2027-01-01): cadastro novo
+  // exige e-mail + WhatsApp. Índice por hash do e-mail (sem dado pessoal
+  // legível, leitura direta negada nas rules); conta antiga por celular
+  // continua entrando pelo celular e pode adicionar o e-mail no perfil.
+  const normalizeEmail = value => {
+    const email = String(value || "").trim().toLowerCase();
+    fail(/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email) &&
+      email.length <= 160, "Informe um e-mail válido.", "invalid-argument");
+    return email;
+  };
+  const emailHash = email => sha256(`express-customer-email:${email}`);
+  const emailIndexPath = email =>
+    `shopCustomerAccountEmails/${emailHash(email)}`;
+  async function claimEmailIndex(email, accountKey) {
+    const result = await transact(emailIndexPath(email), current =>
+      current ? undefined : { accountKey, createdAt: clock() });
+    fail(result.committed,
+      "Este e-mail já tem conta. Entre com sua senha.",
+      "already-exists");
+  }
   const accountConsent = (overrides = {}) => ({
     reuse: true, storeOffers: true, expressOffers: true, crossStore: true,
     ...overrides,
@@ -407,6 +427,7 @@ function createCustomerBase(deps) {
     if (!account) return null;
     return {
       name: account.name, phone: account.phone,
+      email: account.email || null,
       addresses: normalizeAddresses(account.addresses),
       favorites: account.favoriteStores || [],
       consent: accountConsent(account.consent),
@@ -592,7 +613,8 @@ function createCustomerBase(deps) {
     return address;
   }
   async function createCustomerAccount({ name, phone, password, address,
-      deviceId, cross, expressToken, stores, source, proof = false }) {
+      deviceId, cross, expressToken, stores, source, proof = false,
+      email = null }) {
     const now = clock();
     const addresses = normalizeAddresses([
       ...(cross?.addresses || []), ...(address ? [address] : []),
@@ -600,6 +622,7 @@ function createCustomerBase(deps) {
     const account = {
       id: phoneHash(phone), binding: crypto.randomBytes(24).toString("hex"),
       name: text(name || cross?.name, 120, true), phone,
+      ...(email ? { email } : {}),
       password: passwordRecord(password),
       addresses, favoriteStores: cross?.favoriteStores || [],
       consent: { ...accountConsent(), version: CONSENT_VERSION,
@@ -609,8 +632,14 @@ function createCustomerBase(deps) {
       lastSourceSlug: cross?.lastSourceSlug || "express-delivery",
       createdAt: now, updatedAt: now, lastSeenAt: now,
     };
+    if (email) await claimEmailIndex(email, account.id);
     const result = await transact(accountPath(phone), current =>
       current ? undefined : account);
+    if (!result.committed && email) {
+      await transact(emailIndexPath(email), current =>
+        current?.accountKey === account.id ? null : undefined)
+        .catch(() => {});
+    }
     fail(result.committed,
       "Este celular já tem conta. Entre com sua senha ou recupere pelo SMS.",
       "already-exists");
@@ -625,6 +654,7 @@ function createCustomerBase(deps) {
     const operation = text(input.operation, 40, true);
     if (operation === "register") {
       const phone = normalizePhone(input.phone);
+      const email = normalizeEmail(input.email);
       const password = validPassword(input.password);
       fail(input.acceptTerms === true || input.consentAccepted === true,
         "Leia e aceite os termos para criar a conta.", "failed-precondition");
@@ -642,7 +672,7 @@ function createCustomerBase(deps) {
             "Confirme o código SMS para criar sua senha e assumir a conta." };
       }
       return createCustomerAccount({
-        name: input.name, phone, password,
+        name: input.name, phone, password, email,
         address: accountAddressInput(input, now),
         deviceId: input.deviceId, cross: proof ? cross : null,
         expressToken: input.expressToken, stores: input.stores,
@@ -650,9 +680,18 @@ function createCustomerBase(deps) {
       });
     }
     if (operation === "login") {
-      const phone = normalizePhone(input.phone);
       const deviceHash = deviceHashOf(input.deviceId);
-      const account = await read(accountPath(phone));
+      let phone = null;
+      let account = null;
+      if (input.email) {
+        const index = await read(emailIndexPath(normalizeEmail(input.email)));
+        account = index?.accountKey
+          ? await read(`shopCustomerAccounts/${index.accountKey}`) : null;
+        phone = account?.phone || null;
+      } else {
+        phone = normalizePhone(input.phone);
+        account = await read(accountPath(phone));
+      }
       if (account?.failed?.lockedUntil > now) {
         fail(false, "Muitas tentativas. Aguarde alguns minutos ou " +
           "recupere a senha pelo SMS.", "resource-exhausted");
@@ -667,7 +706,7 @@ function createCustomerBase(deps) {
                 ? now + ACCOUNT_LOCK_MS : null } };
           });
         }
-        fail(false, "Celular ou senha incorretos.", "unauthenticated");
+        fail(false, "E-mail ou senha incorretos.", "unauthenticated");
       }
       const recognized = (account.devices || []).some(entry =>
         entry.hash === deviceHash && entry.expiresAt > now);
@@ -758,6 +797,11 @@ function createCustomerBase(deps) {
           consent[name] = consentInput[name];
         }
       }
+      const newEmail = input.email !== undefined
+        ? normalizeEmail(input.email) : null;
+      if (newEmail && newEmail !== account.email) {
+        await claimEmailIndex(newEmail, account.id || phoneHash(account.phone));
+      }
       const result = await transact(accountPath(account.phone), current => {
         if (!current ||
             !accountOwnsSession(current, input.accountToken,
@@ -767,6 +811,7 @@ function createCustomerBase(deps) {
               current.consent?.acceptedAt || now, source: "account-profile" },
           updatedAt: now, lastSeenAt: now };
         if (input.name !== undefined) next.name = text(input.name, 120, true);
+        if (newEmail) next.email = newEmail;
         if (input.addresses !== undefined) {
           next.addresses = validAddresses(input.addresses, now);
         }
@@ -848,6 +893,7 @@ function createCustomerBase(deps) {
         granted: false, revoke: true, source: "account-deleted",
         accountProof: true }).catch(() => {});
       await db.ref().update({
+        ...(account.email ? { [emailIndexPath(account.email)]: null } : {}),
         [accountPath(account.phone)]: null,
         [`shopExpressCustomers/${phoneHash(account.phone)}`]: null,
       });

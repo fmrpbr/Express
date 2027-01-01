@@ -83,6 +83,7 @@ const smsAuth = (phone = PHONE, at = NOW) => ({
 });
 const registerInput = (overrides = {}) => ({
   operation: "register", name: "Maria Exemplo", phone: PHONE,
+  email: "maria@exemplo.com",
   password: "senha-forte-1", consentAccepted: true, deviceId: DEVICE,
   addresses: [{ label: "Casa", street: "Rua das Flores", number: "10",
     complement: "", reference: "Perto da praça", neighborhood: "Guanabara",
@@ -90,7 +91,7 @@ const registerInput = (overrides = {}) => ({
   ...overrides,
 });
 
-test("conta celular+senha: cadastro fora do pedido, hash e sessão", async () => {
+test("conta e-mail+senha: cadastro fora do pedido, hash e sessão", async () => {
   const { data, account } = setup();
   await assert.rejects(account(null, registerInput({ consentAccepted: false })),
     /aceite os termos/);
@@ -269,4 +270,22 @@ test("saída revoga todas as sessões deste aparelho e mantém a outra sessão e
   const remaining=await session(other.accountToken,DEVICE2);
   assert.equal(remaining.account.name,initial.account.name);
   assert.deepEqual(remaining.account.addresses,initial.account.addresses);
+});
+
+test("cadastro exige e-mail e WhatsApp; login por e-mail e legado por celular", async () => {
+  const { data, account } = setup();
+  await assert.rejects(account(null, registerInput({ email: "" })),
+    /e-mail válido/);
+  await assert.rejects(account(null, registerInput({ email: "sem-arroba" })),
+    /e-mail válido/);
+  const created = await account(null, registerInput());
+  assert.equal(created.account.email, "maria@exemplo.com");
+  assert.ok(!JSON.stringify(data.shopCustomerAccountEmails)
+    .includes("maria@exemplo.com"));
+  const byEmail = await account(null, { operation: "login",
+    email: "MARIA@exemplo.com", password: "senha-forte-1",
+    deviceId: DEVICE });
+  assert.ok(byEmail.accountToken);
+  await assert.rejects(account(null, registerInput({
+    phone: "27999990002" })), /e-mail já tem conta/);
 });

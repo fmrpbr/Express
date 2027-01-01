@@ -347,3 +347,9 @@ main{max-width:1090px;padding-inline:3%}
 #merchant-invite a {display:inline-flex;align-items:center;min-height:42px;color:#903000;font-weight:700;font-size:13px}
 #merchant-invite a:first-child {background:#ab3900;color:white;padding:0 14px;border-radius:13px;text-decoration:none}
 .delivery-market .site-footer {margin-bottom:14px}
+.top-link{margin-left:auto;color:#fff;font-weight:800;font-size:14px;text-decoration:none;padding:9px 12px;border-radius:999px;background:#ffffff2b;white-space:nowrap}
+.top-link+.top-link{margin-left:6px}
+.top-entrar{background:#fff;color:#b33c00}
+@media(max-width:430px){.brand{flex-wrap:wrap}.brand strong{font-size:16px}.brand-logo{width:36px}.top-link{font-size:13px;padding:8px 11px}.brand button{width:28px}}
+.skeleton{display:grid;gap:12px}.skeleton span{display:block;height:92px;border-radius:18px;background:linear-gradient(100deg,#f3e7db 40%,#fff6ec 50%,#f3e7db 60%);background-size:200% 100%;animation:skeleton-pulse 1.2s infinite}
+@keyframes skeleton-pulse{to{background-position:-200% 0}}

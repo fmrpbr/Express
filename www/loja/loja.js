@@ -2173,7 +2173,7 @@ function merchantLinks() {
     ${link(site + "/loja/","Express Delivery (dashboard)","loja",true)}
     ${storeLink ? link(storeLink,"Abrir minha loja","loja") : ""}
     <h4>Páginas públicas</h4>
-    ${link(site + "/loja/vitrine/","Vitrine de lojas","loja")}
+    ${link(site + "/","Vitrine de lojas","loja")}
     ${link(site + "/cadastro/","Cadastro (lojistas e motoboys)","clientes")}
     ${link(site + "/motoboys/","Motoboys","entrega")}
     ${link(site + "/delivery/","Delivery para clientes","retirada")}
@@ -6874,7 +6874,7 @@ async function signOutDash() {
   const fb = initFirebase();
   try { if (fb) await fb.signOut(fb.auth); } catch { /* sessão já encerrada */ }
   // Sair volta para a Central (login único do lojista), nunca para a demo.
-  location.replace("/central/");
+  location.replace("/entrar/");
 }
 
 /* Estado vazio do modo real: nenhum dado da demonstração aparece
@@ -7277,6 +7277,11 @@ $("#register-form")?.addEventListener("submit", async (e) => {
     selectedAddressId = null;
   }
   const password = $("#register-password")?.value || "";
+  const email = $("#register-email")?.value.trim() || "";
+  if (password && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    toast("Para criar a conta com senha, informe um e-mail válido.");
+    return;
+  }
   if (password && password.length < 8) {
     toast("A senha precisa ter pelo menos 8 caracteres, ou deixe em branco.");
     return;
@@ -7308,7 +7313,7 @@ $("#register-form")?.addEventListener("submit", async (e) => {
       const stores = slug && storedToken(customerTokenKey(slug))
         ? [{ slug, customerToken: storedToken(customerTokenKey(slug)) }] : [];
       const result = await callShop("customerAccount", {
-        operation: "register", name, phone, password,
+        operation: "register", name, phone, password, email,
         deviceId: accountDeviceId(), consentAccepted: true,
         expressToken: storedToken(EXPRESS_TOKEN_KEY), stores,
         ...(address ? { addresses: [address] } : {}),
@@ -7327,7 +7332,7 @@ $("#register-form")?.addEventListener("submit", async (e) => {
               store.customerToken);
           }
         } catch { /* ok */ }
-        toast("Conta criada com celular e senha. Confira a sacola e finalize.");
+        toast("Conta criada com e-mail e senha. Confira a sacola e finalize.");
       }
     } catch (error) {
       toast(error?.message ||

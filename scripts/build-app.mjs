@@ -24,16 +24,27 @@ export async function buildApp(name, out, source = 'www') {
   }
 
   if (name === 'central') {
-    const central = (await readFile(join(source, 'central/index.html'), 'utf8'))
-      .replace('<meta name="robots" content="noindex, nofollow">',
-        '<link rel="canonical" href="https://www.expressentregas.com.br/">')
-      .replaceAll('./central-logica.js', './central/central-logica.js')
-      .replaceAll('./central.js', './central/central.js')
-      .replaceAll('../', './');
-    if (!central.includes('Central do lojista') || central.includes('id="login-screen"')) {
-      throw Error('Raiz do Hosting precisa ser a Central do lojista.');
+    // Raiz = vitrine Express Delivery (Fabio, 2027-01-01): quem digita o
+    // domínio cai nas lojas (200, sem redirect). Login tem rota própria
+    // /entrar/ (mesma Central atual; novo layout aguarda aprovação) e
+    // /central/ continua funcionando. /loja/vitrine/ redireciona 301
+    // para a raiz no Hosting (build-browser-phone).
+    const vitrine = await readFile(join(source, 'loja/vitrine/index.html'), 'utf8');
+    if (!vitrine.includes('Express Delivery') ||
+        !vitrine.includes('href="https://www.expressentregas.com.br/"') ||
+        vitrine.includes('id="central-login"') ||
+        vitrine.includes('id="login-screen"')) {
+      throw Error('Raiz do Hosting precisa ser a vitrine do Express Delivery.');
     }
-    await writeFile(join(out, 'index.html'), central);
+    await writeFile(join(out, 'index.html'), vitrine);
+    const entrar = (await readFile(join(source, 'central/index.html'), 'utf8'))
+      .replaceAll('./central-logica.js', '../central/central-logica.js')
+      .replaceAll('./central.js', '../central/central.js');
+    if (!entrar.includes('id="central-login"')) {
+      throw Error('Rota /entrar/ precisa ser o login atual da Central.');
+    }
+    await mkdir(join(out, 'entrar'), { recursive: true });
+    await writeFile(join(out, 'entrar/index.html'), entrar);
   }
 
   if (name === 'entregas') {

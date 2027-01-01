@@ -27,7 +27,7 @@ test('ajuda aponta para /ajuda/ existente, sem tópicos 404',()=>{
     assert.doesNotMatch(read(p),/ajuda\/lojista\//,p);
 });
 
-test('build do Hosting: raiz Central, /entregas/ reescrito, SW no painel',async()=>{
+test('build do Hosting: raiz vitrine, /entrar/ login, /entregas/ reescrito, SW no painel',async()=>{
   const fs = require('node:fs/promises');
   const os = require('node:os');
   const path = require('node:path');
@@ -36,7 +36,9 @@ test('build do Hosting: raiz Central, /entregas/ reescrito, SW no painel',async(
   try {
     await buildApp('central', out);
     const central = await fs.readFile(path.join(out,'index.html'),'utf8');
-    assert.match(central,/Central do lojista/);
+    assert.match(central,/Express Delivery/);
+    assert.doesNotMatch(central,/id="central-login"/);
+    assert.match(await fs.readFile(path.join(out,'entrar/index.html'),'utf8'),/id="central-login"/);
     for (const app of ['entregas','admin','delivery']) await buildApp(app, out);
     assert.equal(await fs.readFile(path.join(out,'index.html'),'utf8'), central);
     assert.match(await fs.readFile(path.join(out,'entregas/index.html'),'utf8'),/\.\.\/vendor\/firebase.bundle.js/);
@@ -51,9 +53,9 @@ test('build do Hosting: raiz Central, /entregas/ reescrito, SW no painel',async(
 
 test('logout e motoboy direto preservados (PR #95)',()=>{
   const panel=read('www/index.html');
-  assert.match(panel,/location\.replace\("\/central\/"\)/);
+  assert.match(panel,/location\.replace\("\/entrar\/"\)/);
   assert.match(panel,/explicitWebLogin && !isNativeApp\(\) && role !== "courier"/);
-  assert.match(read('www/loja/loja.js'),/location\.replace\("\/central\/"\)/);
+  assert.match(read('www/loja/loja.js'),/location\.replace\("\/entrar\/"\)/);
   assert.match(read('www/central/central-logica.js'),/kind: "courier", redirect: "\.\.\/entregas\/"/);
 });
 

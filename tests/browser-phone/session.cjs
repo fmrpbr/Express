@@ -5,7 +5,7 @@ const password='test-password-123';
 // Criar um perfil pendente fictício só nos emuladores evita acoplar os cenários
 // de pedidos e avisos à evolução dos campos e termos do cadastro.
 async function login(page,email,pending=false){
- await page.goto(base);
+ await page.goto(base+'entrar/');
  await expect(page.getByRole('heading',{name:'Central do lojista'})).toBeVisible();
  await page.locator('#central-email').fill(email);
  await page.locator('#central-password').fill(password);

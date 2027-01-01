@@ -83,7 +83,7 @@
           href: `../loja/?loja=${slug}`, external: true }] : []),
       ] },
       { title: "Páginas públicas", links: [
-        { label: "Vitrine de lojas", href: "../loja/vitrine/", external: true },
+        { label: "Vitrine de lojas", href: "../", external: true },
         { label: "Cadastro (lojistas e motoboys)", href: "../cadastro/", external: true },
         { label: "Motoboys", href: "../motoboys/", external: true },
         { label: "Delivery para clientes", href: "../delivery/", external: true },

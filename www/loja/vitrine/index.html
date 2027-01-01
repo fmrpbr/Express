@@ -6,34 +6,36 @@
 <meta name="theme-color" content="#e87b15">
 <title>Lojas de Aracruz — Express Delivery, da Express Entregas</title>
 <meta name="robots" content="index,follow">
-<link rel="canonical" href="https://www.expressentregas.com.br/loja/vitrine/">
+<link rel="canonical" href="https://www.expressentregas.com.br/">
 <meta property="og:type" content="website"><meta property="og:locale" content="pt_BR">
 <meta property="og:title" content="Express Delivery — Peça das lojas de Aracruz 🛍️">
 <meta property="og:description" content="Suas lojas favoritas de Aracruz na palma da mão: escolha, peça pelo celular, pague no Pix, cartão ou dinheiro e acompanhe seu pedido até a entrega. Peça agora!">
-<meta property="og:url" content="https://www.expressentregas.com.br/loja/vitrine/">
+<meta property="og:url" content="https://www.expressentregas.com.br/">
 <meta property="og:image" content="https://www.expressentregas.com.br/loja/icons/delivery-512.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Express Delivery — Peça das lojas de Aracruz 🛍️">
 <meta name="twitter:description" content="Suas lojas favoritas de Aracruz na palma da mão: escolha, peça pelo celular, pague no Pix, cartão ou dinheiro e acompanhe seu pedido até a entrega. Peça agora!">
 <meta name="twitter:image" content="https://www.expressentregas.com.br/loja/icons/delivery-512.png">
-<link rel="manifest" href="../manifest.webmanifest">
-<script defer src="../pwa.js"></script>
+<link rel="manifest" href="/delivery.webmanifest">
+<script defer src="/loja/pwa.js"></script>
 <meta name="description" content="Suas lojas favoritas de Aracruz na palma da mão: escolha, peça pelo celular, pague no Pix, cartão ou dinheiro e acompanhe seu pedido até a entrega. Peça agora!">
-<link rel="icon" href="../icons/delivery-32.png" sizes="32x32" type="image/png">
-<link rel="icon" href="../icons/delivery-192.png" sizes="192x192" type="image/png">
-<link rel="apple-touch-icon" href="../icons/delivery-180.png">
+<link rel="icon" href="/loja/icons/delivery-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="/loja/icons/delivery-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="/loja/icons/delivery-180.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Delivery">
-<link rel="stylesheet" href="vitrine.css?v=auditoria-vitrine-1-cliente33-sem-cards-vazios1-topo-texto1-logos1-city47">
-<link rel="stylesheet" href="../experience.css?v=7-central-min-journey-help-app47">
+<link rel="stylesheet" href="/loja/vitrine/vitrine.css?v=raiz-vitrine1-auditoria-vitrine-1-cliente33-sem-cards-vazios1-topo-texto1-logos1-city47">
+<link rel="stylesheet" href="/loja/experience.css?v=7-central-min-journey-help-app47">
 </head>
 <body class="delivery-market">
 <header class="top">
   <div class="brand">
-    <img class="brand-logo" src="../icons/delivery-192.png" alt="" width="192" height="192">
+    <img class="brand-logo" src="/loja/icons/delivery-192.png" alt="" width="192" height="192">
     <div><strong>Express Delivery</strong></div>
     <button data-view="pedidos" aria-label="Acompanhar pedidos"><svg viewBox="0 0 24 24"><path d="M4 18h16l-2-4V9a6 6 0 0 0-12 0v5zM10 21h4M12 2v1"/></svg></button>
+    <a class="top-link" href="/rastreio/">Rastrear</a>
+    <a class="top-link top-entrar" href="/entrar/">Entrar</a>
     <button data-view="perfil" aria-label="Abrir perfil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-8 16-8 16 0q-8 3-16 0Z"/></svg></button>
   </div>
   <label class="loc">
@@ -136,22 +138,23 @@
     <h2 id="titulo-perfil" class="view-title">Meu perfil</h2>
     <section id="account-access" class="panel" aria-labelledby="account-title">
       <h3 id="account-title">Conta Express Delivery</h3>
-      <p class="muted" id="account-intro">Entre com celular e senha ou crie sua conta fora do pedido. Ela vale para todas as lojas e guarda nome e endereço para finalizar mais rápido.</p>
+      <p class="muted" id="account-intro">Entre com e-mail e senha ou crie sua conta fora do pedido. Ela vale para todas as lojas e guarda nome e endereço para finalizar mais rápido.</p>
       <div id="account-auth">
         <div class="account-tabs" role="tablist" aria-label="Conta do cliente">
           <button type="button" data-account-tab="login" aria-selected="true">Entrar</button>
           <button type="button" data-account-tab="register" aria-selected="false">Criar conta</button>
         </div>
         <form id="account-login-form" class="account-form">
-          <label>Celular cadastrado<input name="phone" required inputmode="tel" autocomplete="username" placeholder="(27) 99999-0000"></label>
+          <label>E-mail<input name="login" required type="text" inputmode="email" autocomplete="username" placeholder="seuemail@exemplo.com"></label>
           <label>Senha<input name="password" required type="password" autocomplete="current-password" placeholder="Sua senha"></label>
           <button class="btn" type="submit">Entrar</button>
           <button class="btn-soft" type="button" id="account-forgot">Esqueci minha senha</button>
-          <p class="muted">Neste aparelho reconhecido, só celular e senha. Em aparelho novo, confirmamos um código SMS no celular cadastrado.</p>
+          <p class="muted">Neste aparelho reconhecido, só e-mail e senha. Em aparelho novo, confirmamos um código SMS no WhatsApp cadastrado.</p>
         </form>
         <form id="account-register-form" class="account-form" hidden>
           <label>Seu nome<input name="name" required autocomplete="name" placeholder="Nome e sobrenome"></label>
-          <label>Celular (WhatsApp)<input name="phone" required inputmode="tel" autocomplete="username" placeholder="(27) 99999-0000"></label>
+          <label>E-mail<input name="email" required type="email" autocomplete="email" placeholder="seuemail@exemplo.com"></label>
+          <label>WhatsApp (celular)<input name="phone" required inputmode="tel" autocomplete="tel" placeholder="(27) 99999-0000"></label>
           <label>Crie uma senha<input name="password" required type="password" minlength="8" autocomplete="new-password" placeholder="Pelo menos 8 caracteres"></label>
           <label>Repita a senha<input name="passwordConfirm" required type="password" minlength="8" autocomplete="new-password" placeholder="Repita a senha"></label>
           <fieldset class="account-address">
@@ -176,10 +179,10 @@
             <summary>Ler os termos antes de aceitar</summary>
             <p>Ao tocar em <strong>Aceitar e criar conta</strong>, você aceita tudo junto:</p>
             <ul>
-              <li>guardar nome, celular, senha protegida e endereço na sua conta Express Delivery;</li>
+              <li>guardar nome, e-mail, WhatsApp, senha protegida e endereço na sua conta Express Delivery;</li>
               <li>usar seu cadastro e endereço nas lojas da Express, sem cadastrar de novo em cada uma;</li>
               <li>receber ofertas das lojas e da Express Delivery no seu WhatsApp;</li>
-              <li>os <a href="../../termos/" target="_blank" rel="noopener">Termos de Utilização</a> e a <a href="../../privacidade/" target="_blank" rel="noopener">Política de Privacidade</a>.</li>
+              <li>os <a href="/termos/" target="_blank" rel="noopener">Termos de Utilização</a> e a <a href="/privacidade/" target="_blank" rel="noopener">Política de Privacidade</a>.</li>
             </ul>
             <p>Você pode alterar consentimentos, trocar a senha ou apagar a conta no Meu perfil.</p>
           </details>
@@ -211,14 +214,14 @@
 
 <footer class="site-footer">
   <nav aria-label="Ajuda e informações legais">
-    <a href="../../ajuda/">Ajuda</a><a href="../../termos/">Termos de uso</a><a href="../../privacidade/">Privacidade</a>
+    <a href="/ajuda/">Ajuda</a><a href="/termos/">Termos de uso</a><a href="/privacidade/">Privacidade</a>
   </nav>
   <details>
     <summary>Sobre a Express Delivery e área do lojista</summary>
     <p>Express Delivery está em fase de testes em Aracruz. A loja vende e recebe o pagamento. Express Entregas realiza as entregas solicitadas pela loja.</p>
     <p>Dimension Solutions LTDA · CNPJ 67.731.179/0001-28 · Aracruz/ES</p>
     <p><a href="https://wa.me/5527997042327" target="_blank" rel="noopener noreferrer">WhatsApp (27) 99704-2327</a></p>
-    <p><a href="../../central/">Entrar como lojista</a> · <a href="/cadastro/">Cadastrar minha loja</a> · <a href="../../lojista/">Pix e cartão para lojistas</a></p>
+    <p><a href="/entrar/">Entrar como lojista</a> · <a href="/cadastro/">Cadastrar minha loja</a> · <a href="/lojista/">Pix e cartão para lojistas</a></p>
   </details>
 </footer>
 
@@ -241,13 +244,13 @@
   </button>
 </nav>
 
-<script src="../../firebase-config.js"></script>
-<script src="../loja-modo.js?v=dinheiro-mp-cartao-1-bag38-nomes1-401"></script>
-<script src="../avaliacao.js?v=20261225-navegacao-simples"></script>
-<script src="account.bundle.js?v=conta-celular-senha-1"></script>
-<script src="../atendimento.js?v=2"></script>
-<script src="../acompanhamento.js?v=3"></script>
-<script src="../sessao-cliente.js?v=1"></script>
-<script src="vitrine.js?v=dinheiro-mp-cartao-journey-help-1-priv32-cliente33-nomes1-bag38-app47"></script>
+<script src="/firebase-config.js"></script>
+<script src="/loja/loja-modo.js?v=dinheiro-mp-cartao-1-bag38-nomes1-401"></script>
+<script src="/loja/avaliacao.js?v=20261225-navegacao-simples"></script>
+<script src="/loja/vitrine/account.bundle.js?v=conta-celular-senha-1"></script>
+<script src="/loja/atendimento.js?v=2"></script>
+<script src="/loja/acompanhamento.js?v=3"></script>
+<script src="/loja/sessao-cliente.js?v=1"></script>
+<script src="/loja/vitrine/vitrine.js?v=raiz-vitrine1-dinheiro-mp-cartao-journey-help-1-priv32-cliente33-nomes1-bag38-app47"></script>
 </body>
 </html>

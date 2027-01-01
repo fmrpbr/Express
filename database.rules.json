@@ -610,6 +610,10 @@
       ".read": false,
       ".write": false
     },
+    "shopCustomerAccountEmails": {
+      ".read": false,
+      ".write": false
+    },
     "shopDeliveryAccounts": {
       ".read": false,
       ".write": false
