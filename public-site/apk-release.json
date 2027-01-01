@@ -1,5 +1,9 @@
 {
   "version": "2.2.1",
-  "file": "Express-Motoboy-2.2.1.apk",
-  "url": "https://github.com/fmrpbr/Express/releases/download/v2.2.1/Express-Motoboy-2.2.1.apk"
+  "status": "em geracao",
+  "previous": {
+    "version": "2.0.16",
+    "file": "Express-Entregas-V2-2.0.16-Teste.apk",
+    "url": "https://raw.githubusercontent.com/fmrpbr/Express/main/downloads/Express-Entregas-V2-2.0.16-Teste.apk"
+  }
 }

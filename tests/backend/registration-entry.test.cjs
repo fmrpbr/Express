@@ -41,5 +41,5 @@ test('versão unificada e app sem acesso administrativo separado',()=>{
  assert.match(html,/html\.native-app #admin-entry-button\{display:none!important\}/);
  assert.match(html,/id="login-role-tabs"[^>]*hidden/);
  const dl=fs.readFileSync('www/download/index.html','utf8');
- assert.match(dl,/versão 2\.2\.1/); assert.doesNotMatch(dl,/2\.0\.16/);
+ assert.match(dl,/versão 2\.2\.1/); assert.match(dl,/APK anterior 2\.0\.16/);
 });
