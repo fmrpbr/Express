@@ -167,6 +167,15 @@
     show("areas");
   }
 
+  $("#central-toggle-password").addEventListener("click", () => {
+    const input = $("#central-password");
+    const show = input.type === "password";
+    input.type = show ? "text" : "password";
+    const btn = $("#central-toggle-password");
+    btn.setAttribute("aria-pressed", String(show));
+    btn.setAttribute("aria-label", show ? "Ocultar senha" : "Mostrar senha");
+    input.focus({ preventScroll: true });
+  });
   $("#central-login-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const email = $("#central-email").value.trim();
@@ -203,7 +212,7 @@
       }
       $("#central-password").value = "";
     } finally {
-      submit.disabled = false; submit.textContent = "Entrar";
+      submit.disabled = false; submit.innerHTML = 'Entrar <span aria-hidden="true">→</span>';
     }
   });
   $("#central-sms-form").addEventListener("submit", async (event) => {
