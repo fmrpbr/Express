@@ -67,9 +67,9 @@ if(!gradle.includes('com.google.firebase:firebase-messaging:')){
   if(!/^dependencies\s*\{/m.test(gradle))throw Error('Bloco de dependências do Android ausente');
   gradle=gradle.replace(/^dependencies\s*\{/m,"dependencies {\n    implementation 'com.google.firebase:firebase-messaging:24.1.0'");
 }
-const versionCode=200001+Number(process.env.GITHUB_RUN_NUMBER || 1);
+const [major,minor,patch]=release.version.split('.').map(Number); const versionCode=major*1000000+minor*1000+patch;
 if(!Number.isSafeInteger(versionCode)||versionCode<=0||versionCode>2100000000) throw new Error('Código de versão inválido');
-gradle=gradle.replace(/versionCode \d+/,`versionCode ${versionCode}`).replace(/versionName "[^"]+"/,`versionName "${release.version}-beta"`);
+gradle=gradle.replace(/versionCode \d+/,`versionCode ${versionCode}`).replace(/versionName "[^"]+"/,`versionName "${release.version}"`);
 await writeFile(gradlePath,gradle);
 if(!gradle.includes("apply plugin: 'com.google.gms.google-services'")) throw new Error('Plugin Google Services ausente');
 const google=JSON.parse(await readFile('android/app/google-services.json','utf8'));

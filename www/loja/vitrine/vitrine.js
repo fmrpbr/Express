@@ -139,19 +139,13 @@ function toggleFavorite(slug) {
   return next;
 }
 
-function deliveryArea(st) {
-  if ($("bairro").selectedIndex <= 0) return null;
-  return st.areas?.find(a => a.zone === $("bairro").value);
-}
-function listedFee(st) {
-  return $("bairro").selectedIndex > 0 && st.areas
-    ? deliveryArea(st)?.deliveryFeeCents : st.minDeliveryFeeCents;
-}
+function deliveryArea() { return null; }
+function listedFee(st) { return st.minDeliveryFeeCents; }
 
 function cardInfo(st) {
   const rating = window.LojaAvaliacao?.ratingLineHtml(st.rating);
   const open = st.acceptingOrders;
-  const zone = $("bairro").selectedIndex > 0 ? $("bairro").value : "";
+  const zone = "";
   const area = deliveryArea(st);
   const fee = listedFee(st);
   const delivery = zone && st.areas && !area ? "Sem entrega neste bairro"
@@ -344,7 +338,7 @@ function render() {
   recentStores();
   $("merchant-invite").hidden = !summary.hidden || !stores.length;
   const score = st => st.rating?.count > 0 && Number.isFinite(st.rating.average) ? st.rating.average : -1;
-  const free = st => listedFee(st) === 0 || (st.freeDelivery && ($("bairro").selectedIndex <= 0 || Boolean(deliveryArea(st))));
+  const free = st => listedFee(st) === 0 || (st.freeDelivery && true);
   list.sort((a, b) => ord === "gratis" ? Number(free(b)) - Number(free(a))
     : ord === "avaliacao" ? score(b)-score(a) || (b.rating?.count||0)-(a.rating?.count||0) || a.name.localeCompare(b.name,"pt-BR")
     : ord === "nome" ? a.name.localeCompare(b.name)
@@ -434,11 +428,10 @@ function deviceTokens() {
 }
 
 
-/* Conta do cliente da plataforma (Fabio, 2026-12-26): celular +
- * senha fora do pedido, aparelho reconhecido por identificador
- * aleatório deste navegador. SMS do Firebase só em aparelho não
- * reconhecido, recuperação de senha e reivindicação de cadastro
- * rápido já existente. Sem conta Google. */
+/* Conta do cliente da plataforma: e-mail e senha no login unico
+ * (/entrar/), aparelho reconhecido por identificador aleatório
+ * deste navegador. SMS do Firebase só em aparelho não reconhecido,
+ * recuperação de senha e reivindicação de cadastro rápido. */
 const ACCOUNT_TOKEN_KEY = "express-delivery-conta-cliente";
 
 let accountProfile = null;
@@ -502,90 +495,26 @@ async function loadAccountProfile() {
   } catch (error) {
     if (error.code==="unauthenticated" && accountToken()===token) {
       window.DeliverySession.clear();
-      if (!accountToken()) location.replace("./?aba=perfil");
+      if (!accountToken()) location.replace("/entrar/");
     }
     accountProfile = null;
     return null;
   }
 }
-function setAccountTab(tab) {
-  document.querySelector(".account-tabs").hidden = false;
-  document.querySelectorAll("[data-account-tab]").forEach((button) => {
-    if (button.closest(".account-tabs")) {
-      button.setAttribute("aria-selected", String(button.dataset.accountTab === tab));
-    }
-  });
-  $("account-login-form").hidden = tab !== "login";
-  $("account-register-form").hidden = tab !== "register";
-  $("account-reset-form").hidden = tab !== "reset";
-  if (tab !== "sms") $("account-sms").hidden = true;
-}
-function showAccountSms(context, message) {
-  accountSmsContext = context;
-  $("account-auth").hidden = false;
-  document.querySelector(".account-tabs").hidden = true;
-  $("account-session").hidden = true;
-  $("account-login-form").hidden = true;
-  $("account-register-form").hidden = true;
-  $("account-reset-form").hidden = true;
-  $("account-sms").hidden = false;
-  $("account-sms-text").textContent = message ||
-    "Enviaremos um código ao celular cadastrado.";
-  $("account-sms-code").value = "";
-  accountStatus("");
-}
 async function renderAccount(legacy = null) {
-  const authBox = $("account-auth");
   const sessionBox = $("account-session");
-  if (!authBox || !sessionBox) return null;
+  if (!sessionBox) return null;
   const profile = await loadAccountProfile();
   if (!profile) {
-    // Cadastro antigo (modelo anterior) reconhecido neste aparelho:
-    // a sessao original valida quem e, entao nao parece deslogado
-    // nem pede Entrar/Criar conta. So oferece criar a senha vinculada
-    // ao celular ja cadastrado (Fabio, 2026-12-26).
-    if (legacy?.name && legacy?.phone) {
-      legacyProfile = legacy;
-      authBox.hidden = true;
-      sessionBox.hidden = false;
-      $("account-intro").textContent =
-        "Você já está reconhecido neste aparelho pelo seu cadastro. " +
-        "Crie uma senha para entrar com celular e senha em qualquer aparelho.";
-      sessionBox.innerHTML = `
-    <div class="account-session-head">
-      <span class="profile-avatar" aria-hidden="true">${esc(initials(legacy.name))}</span>
-      <span class="profile-who"><strong>${esc(legacy.name)}</strong>
-      <small>${esc(maskPhone(legacy.phone))} · cadastro reconhecido neste aparelho</small></span>
-    </div>
-    <form id="account-legacy-password-form" class="account-form">
-      <label>E-mail<input name="email" required type="email" autocomplete="email" placeholder="seuemail@exemplo.com"></label>
-      <label>Crie uma senha<input name="password" required type="password" minlength="8" autocomplete="new-password" placeholder="Pelo menos 8 caracteres"></label>
-      <label>Repita a senha<input name="passwordConfirm" required type="password" minlength="8" autocomplete="new-password" placeholder="Repita a senha"></label>
-      <details class="more-info account-terms">
-        <summary>Ler os termos antes de aceitar</summary>
-        <p>Ao tocar em <strong>Aceitar e criar senha</strong>, sua senha fica vinculada ao celular já cadastrado e vale para todas as lojas, com os mesmos consentimentos do Meu perfil. Você pode alterar consentimentos, trocar a senha ou apagar a conta aqui.</p>
-      </details>
-      <button class="btn" type="submit">Aceitar e criar senha</button>
-    </form>
-    <button type="button" id="account-logout" class="btn-soft">Remover acesso deste navegador</button>`;
-      return null;
-    }
-    legacyProfile = null;
-    authBox.hidden = false;
-    document.querySelector(".account-tabs").hidden = false;
-    sessionBox.hidden = true;
-    sessionBox.innerHTML = "";
-    $("account-intro").textContent =
-      "Entre com celular e senha ou crie sua conta fora do pedido. " +
-      "Ela vale para todas as lojas e guarda nome e endereço para " +
-      "finalizar mais rápido.";
+    /* Login unico (Fabio, 2027-01-01): sem login, a aba Perfil nao
+     * mostra formulario proprio; vai para a tela de login unica. */
+    location.replace("/entrar/");
     return null;
   }
   legacyProfile = null;
-  authBox.hidden = true;
   sessionBox.hidden = false;
   $("account-intro").textContent =
-    "Conta vinculada ao seu celular e reconhecida neste aparelho.";
+    "Conta Express Delivery reconhecida neste aparelho.";
   const consent = profile.consent || {};
   const primary = (profile.addresses || []).find((a) => a.isPrimary) ||
     profile.addresses?.[0];
@@ -618,139 +547,6 @@ async function renderAccount(legacy = null) {
     <button class="btn-soft" type="button" id="account-logout">Sair da conta neste aparelho</button>`;
   return profile;
 }
-function fillAccountZones(areas) {
-  const select = $("account-zone");
-  if (!select || !Array.isArray(areas)) return;
-  const current = select.value;
-  select.innerHTML = '<option value="">Escolha a região</option>' +
-    areas.map((area) => `<option value="${esc(area.zone)}">${esc(area.zone)}</option>`).join("");
-  if ([...select.options].some((option) => option.value === current)) {
-    select.value = current;
-  }
-  const list = $("bairros-conta");
-  if (list && window.LojaModo?.ARACRUZ_NEIGHBORHOODS) {
-    list.innerHTML = window.LojaModo.ARACRUZ_NEIGHBORHOODS
-      .map((name) => `<option value="${esc(name)}">`).join("");
-  }
-}
-function accountAddressFromForm(form) {
-  const data = new FormData(form);
-  const address = {
-    label: "Casa",
-    street: String(data.get("street") || "").trim(),
-    number: String(data.get("number") || "").trim(),
-    complement: String(data.get("complement") || "").trim(),
-    reference: String(data.get("reference") || "").trim(),
-    neighborhood: String(data.get("neighborhood") || "").trim(),
-    zone: String(data.get("zone") || "").trim(),
-    isPrimary: true,
-  };
-  const any = [address.street, address.number, address.neighborhood]
-    .some(Boolean);
-  if (!any) return null;
-  if (!address.street || !address.number || !address.neighborhood ||
-      !address.zone) {
-    throw new Error("Confira o endereço: rua, número, bairro e região.");
-  }
-  return address;
-}
-function applyAccountAddressSuggestion(suggestion) {
-  const form = $("account-register-form");
-  if (!form || !suggestion) return "";
-  const set = (name, value) => {
-    if (value && form.elements[name]) form.elements[name].value = value;
-  };
-  set("street", suggestion.street);
-  set("number", suggestion.number);
-  set("neighborhood", suggestion.neighborhood);
-  const zones = [...($("account-zone")?.options || [])]
-    .map((option) => option.value).filter(Boolean);
-  const zone = window.LojaModo?.zoneForNeighborhood(
-    suggestion.neighborhood, zones);
-  if (zone) $("account-zone").value = zone;
-  renderAccountAddressSummary();
-  return zone || "";
-}
-function renderAccountAddressSummary() {
-  const form = $("account-register-form");
-  const summary = $("account-address-summary");
-  if (!form || !summary) return;
-  const street = form.elements.street.value.trim();
-  const number = form.elements.number.value.trim();
-  const neighborhood = form.elements.neighborhood.value.trim();
-  summary.textContent = street
-    ? `Entregar em: ${street}${number ? `, ${number}` : ""}` +
-      `${neighborhood ? ` · ${neighborhood}` : ""} — está certo?`
-    : "";
-}
-async function lookupAccountCep() {
-  const input = $("account-cep");
-  const status = $("account-address-status");
-  const cep = input.value.replace(/\D/g, "").slice(0, 8);
-  input.value = cep.length > 5 ? `${cep.slice(0, 5)}-${cep.slice(5)}` : cep;
-  if (cep.length !== 8) return;
-  status.textContent = "Buscando seu CEP…";
-  try {
-    const response = await fetch(`https://viacep.com.br/ws/${cep}/json/`,
-      { headers: { Accept: "application/json" } });
-    if (!response.ok) throw new Error("cep");
-    const suggestion = window.LojaModo?.cepSuggestionFromViaCep(
-      await response.json());
-    if (!suggestion) throw new Error("cep");
-    const zone = applyAccountAddressSuggestion(suggestion);
-    status.textContent = `${suggestion.display}. Confira e complete o número. ` +
-      (suggestion.city && !/aracruz/i.test(suggestion.city)
-        ? "Este CEP não é de Aracruz — confira antes de continuar. " : "") +
-      (zone ? "Região selecionada; a taxa vem do servidor."
-        : /cupido/i.test(suggestion.neighborhood || "")
-          ? "No Cupido, escolha até ou após o viaduto."
-          : "Escolha a região correspondente ao bairro.");
-    $("account-register-form").elements.number.focus();
-  } catch {
-    status.textContent = "Não encontrei esse CEP. Use sua localização ou " +
-      "escolha o bairro na lista — funciona igual.";
-  }
-}
-async function useAccountLocation() {
-  const status = $("account-address-status");
-  if (!navigator.geolocation) {
-    status.textContent = "Localização indisponível. Preencha o endereço manualmente.";
-    return;
-  }
-  status.textContent = "Pedindo sua localização… você pode negar e preencher manualmente.";
-  let position;
-  try {
-    position = await new Promise((resolve, reject) =>
-      navigator.geolocation.getCurrentPosition(resolve, reject,
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }));
-  } catch (error) {
-    status.textContent = error?.code === 1
-      ? "Você negou a localização — sem problema. Preencha manualmente."
-      : "Não consegui obter sua localização. Preencha manualmente.";
-    return;
-  }
-  try {
-    const { latitude, longitude } = position.coords;
-    const response = await fetch(
-      "https://nominatim.openstreetmap.org/reverse?format=jsonv2" +
-      `&lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}` +
-      "&zoom=18&addressdetails=1", { headers: { Accept: "application/json" } });
-    if (!response.ok) throw new Error("reverse");
-    const suggestion = window.LojaModo?.gpsSuggestionFromNominatim(
-      await response.json());
-    if (!suggestion) throw new Error("suggestion");
-    const zone = applyAccountAddressSuggestion(suggestion);
-    status.textContent =
-      `Sugestão pela sua localização: ${suggestion.display || "bairro identificado"} ` +
-      "(© OpenStreetMap). Confira rua, número, bairro e região — " +
-      (zone ? "região selecionada. " : "escolha a região. ") +
-      "A coordenada não foi guardada.";
-  } catch {
-    status.textContent = "Obtive a localização, mas não consegui transformar " +
-      "em rua/bairro. Preencha manualmente — a coordenada não foi guardada.";
-  }
-}
-
 async function loadProfiles() {
   if (profilesLoaded) return profilesLoaded;
   const tokens = deviceTokens();
@@ -992,6 +788,7 @@ function addressForm(slug, a, index) {
 }
 
 async function renderPerfil() {
+  if (!accountToken()) { location.replace("/entrar/"); return; }
   const box = $("perfil-conteudo");
   box.innerHTML = '<p class="muted">Buscando seu perfil neste aparelho…</p>';
   const profiles = await loadProfiles();
@@ -1016,8 +813,7 @@ async function renderPerfil() {
   if (!accountProfile && !token && !profiles.length && !choices.length && !favs.length) {
     box.innerHTML = `<div class="empty"><div class="icon">${svg(ICON.user)}</div>
       <strong>Nenhum perfil guardado neste aparelho</strong><br>
-      Crie sua conta acima com celular e senha, ou ao pedir em uma loja
-      você escolhe uma única vez o que quer guardar.
+      Ao pedir em uma loja você escolhe uma única vez o que quer guardar.
       Sem essa permissão, nada fica guardado e o pedido funciona igual,
       acompanhado pelo código + telefone na aba Pedidos.</div>`;
     return;
@@ -1188,15 +984,15 @@ function showView(name, navigate = true) {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   if (name === "pedidos") renderPedidos();
-  if (name === "perfil") renderPerfil();
+  if (name === "perfil") {
+    if (!accountToken()) { location.replace("/entrar/"); return; }
+    renderPerfil();
+  }
 }
 
 async function loadZones(city) {
   try {
     const z = await callShop("deliveryZones", {});
-    $("bairro").innerHTML = "<option>" + esc(city) + "</option>" +
-      (z.areas || []).map((a) => `<option>${esc(a.zone)}</option>`).join("");
-    fillAccountZones(z.areas || []);
   } catch { /* localização continua Aracruz */ }
 }
 
@@ -1208,7 +1004,7 @@ async function load() {
     renderSavedBags();
     const city = d.cityName || "Aracruz";
     $("titulo-lojas").textContent = "Lojas em " + city;
-    $("bairro").options[0].textContent = city;
+    $("cidade").textContent = city;
     render();
     const queue = [...stores];
     Promise.all([loadDetails(queue), loadDetails(queue)]).then(render);
@@ -1224,6 +1020,15 @@ async function load() {
 
 document.addEventListener("click", async (e) => {
   if (e.target.closest("[data-retry-vitrine]")) { load(); return; }
+  /* Boneco do topo (Fabio, 2027-01-01): sem login vai para a tela
+   * de login unica; logado mostra pedidos e historico. */
+  if (e.target.closest("[data-top-perfil]")) {
+    if (!accountToken()) { location.href = "/entrar/"; return; }
+    await loadAccountProfile();
+    if (accountToken()) showView("pedidos");
+    else location.href = "/entrar/";
+    return;
+  }
   const viewBtn = e.target.closest("[data-view]");
   if (viewBtn) { showView(viewBtn.dataset.view); return; }
 
@@ -1343,7 +1148,7 @@ document.addEventListener("click", async (e) => {
         }
       } catch { /* ok */ }
       window.DeliverySession.clear();
-      location.replace("./?aba=perfil");
+      location.replace("/entrar/");
     } catch (error) { window.alert(error.message || "Não foi possível apagar agora."); }
     return;
   }
@@ -1371,7 +1176,6 @@ document.addEventListener("click", async (e) => {
   }
 });
 
-$("bairro").addEventListener("change", render);
 $("clear-search").onclick = $("todas").onclick = () => {
   $("busca").value = category = filter = "";
   $("ordenar").selectedIndex = 0;
@@ -1526,7 +1330,7 @@ document.addEventListener("submit", async (e) => {
 });
 
 
-/* Eventos da conta celular + senha. */
+/* Eventos da conta do cliente (login unico em /entrar/). */
 async function finishAccountResult(result, message) {
   saveAccountResult(result);
   accountSmsContext = null;
@@ -1536,12 +1340,6 @@ async function finishAccountResult(result, message) {
 }
 document.addEventListener("click", async (e) => {
   if (e.target.closest("[data-retry-vitrine]")) { load(); return; }
-  const tab = e.target.closest("[data-account-tab]");
-  if (tab) { setAccountTab(tab.dataset.accountTab); accountStatus(""); return; }
-  if (e.target.closest("#account-forgot")) {
-    setAccountTab("reset"); accountStatus(""); return;
-  }
-  if (e.target.closest("#account-gps")) { useAccountLocation(); return; }
   if (e.target.closest("#account-logout")) {
     const button = e.target.closest("#account-logout");
     const token = accountToken();
@@ -1559,38 +1357,8 @@ document.addEventListener("click", async (e) => {
       if (!cleared) window.alert("Limpeza local incompleta. Feche o navegador e confira os dados do site.");
       else if (!confirmed) window.alert("Saída local concluída. A revogação no servidor não foi confirmada.");
     }
-    location.replace("./?aba=perfil");
+    location.replace("/entrar/");
     return;
-  }
-  if (e.target.closest("#account-sms-send")) {
-    if (!accountSmsContext) return;
-    const button = e.target.closest("#account-sms-send");
-    button.disabled = true;
-    accountStatus("Enviando código SMS…");
-    try {
-      if (!window.ExpressCustomerSms) throw new Error("SMS indisponível agora.");
-      await window.ExpressCustomerSms.sendCode(accountSmsContext.phone);
-      accountStatus("Código enviado. Confira o SMS do celular cadastrado.");
-      $("account-sms-code").focus();
-    } catch (error) {
-      accountStatus(error.message || "Não foi possível enviar o SMS.");
-    } finally { button.disabled = false; }
-    return;
-  }
-  if (e.target.closest("#account-sms-confirm")) {
-    if (!accountSmsContext) return;
-    const button = e.target.closest("#account-sms-confirm");
-    button.disabled = true;
-    accountStatus("Confirmando código…");
-    try {
-      if (!window.ExpressCustomerSms) throw new Error("SMS indisponível agora.");
-      const result = await window.ExpressCustomerSms.confirmCode(
-        $("account-sms-code").value, accountSmsContext.input);
-      await finishAccountResult(result,
-        "Celular confirmado. Conta conectada neste aparelho.");
-    } catch (error) {
-      accountStatus(error.message || "Código não confirmado. Confira e tente de novo.");
-    } finally { button.disabled = false; }
   }
 });
 document.addEventListener("change", async (e) => {
@@ -1623,106 +1391,28 @@ document.addEventListener("change", async (e) => {
 });
 document.addEventListener("submit", async (e) => {
   const form = e.target;
-  if (!["account-login-form", "account-register-form",
-    "account-reset-form", "account-password-form",
-    "account-legacy-password-form"].includes(form.id)) return;
+  if (form.id !== "account-password-form") return;
   e.preventDefault();
   const data = new FormData(form);
   const button = form.querySelector('[type="submit"]');
   if (button) button.disabled = true;
   accountStatus("");
   try {
-    if (form.id === "account-password-form") {
-      const password = String(data.get("password") || "");
-      if (password !== String(data.get("passwordConfirm") || "")) {
-        throw new Error("As senhas não conferem.");
-      }
-      const result = await callAccount("changePassword", {
-        accountToken: accountToken(), deviceId: accountDeviceId(),
-        currentPassword: String(data.get("currentPassword") || ""),
-        password,
-      });
-      await finishAccountResult(result,
-        "Senha trocada. Outros aparelhos foram desconectados.");
-      return;
-    }
-    const loginId = String(data.get("login") || "").trim();
-    const phone = form.id === "account-legacy-password-form"
-      ? accountPhone(legacyProfile?.phone)
-      : form.id === "account-login-form" && loginId.includes("@")
-        ? "" : accountPhone(data.get("phone") || loginId);
     const password = String(data.get("password") || "");
-    if (form.id === "account-login-form") {
-      const input = { operation: "confirmSmsLogin", phone,
-        deviceId: accountDeviceId(), stores: accountStoreProofs() };
-      const result = await callAccount("login", {
-        ...(loginId.includes("@") ? { email: loginId } : { phone }),
-        password, deviceId: accountDeviceId(),
-        expressToken: expressToken(), stores: accountStoreProofs(),
-      });
-      if (result.requiresSms) {
-        input.challenge = result.challenge;
-        showAccountSms({ phone, input },
-          "Aparelho não reconhecido. Para proteger sua conta, " +
-          "confirme o código SMS enviado ao celular cadastrado.");
-        return;
-      }
-      await finishAccountResult(result, "Bem-vindo de volta.");
-      return;
-    }
     if (password !== String(data.get("passwordConfirm") || "")) {
       throw new Error("As senhas não conferem.");
     }
-    if (form.id === "account-register-form" ||
-        form.id === "account-legacy-password-form") {
-      const legacy = form.id === "account-legacy-password-form";
-      const address = legacy ? null : accountAddressFromForm(form);
-      const input = { operation: "register",
-        name: legacy ? legacyProfile.name
-          : String(data.get("name") || "").trim(), phone, password,
-        email: String(data.get("email") || "").trim(),
-        deviceId: accountDeviceId(), consentAccepted: true,
-        expressToken: expressToken(), stores: accountStoreProofs(),
-        favorites: favoriteSlugs(),
-        ...(address ? { addresses: [address] } : {}) };
-      const result = await callAccount("register", input);
-      if (result.requiresSms) {
-        showAccountSms({ phone, input },
-          "Já existe um cadastro rápido neste celular. Para vincular " +
-          "à sua conta com segurança, confirme o código SMS.");
-        return;
-      }
-      await finishAccountResult(result, legacy
-        ? "Senha criada e vinculada ao seu celular."
-        : "Conta criada. Bem-vindo à Express Delivery.");
-      return;
-    }
-    const input = { operation: "resetPassword", phone, password,
-      deviceId: accountDeviceId(), stores: accountStoreProofs() };
-    showAccountSms({ phone, input },
-      "Enviaremos um código ao celular cadastrado para trocar a senha.");
-    if (!window.ExpressCustomerSms) throw new Error("SMS indisponível agora.");
-    accountStatus("Enviando código SMS…");
-    await window.ExpressCustomerSms.sendCode(phone);
-    accountStatus("Código enviado. Confira o SMS do celular cadastrado.");
-    $("account-sms-code").focus();
+    const result = await callAccount("changePassword", {
+      accountToken: accountToken(), deviceId: accountDeviceId(),
+      currentPassword: String(data.get("currentPassword") || ""),
+      password,
+    });
+    await finishAccountResult(result,
+      "Senha trocada. Outros aparelhos foram desconectados.");
   } catch (error) {
     accountStatus(error.message || "Não foi possível concluir agora.");
   } finally { if (button) button.disabled = false; }
 });
-$("account-cep")?.addEventListener("input", lookupAccountCep);
-$("account-register-form")?.addEventListener("input", (e) => {
-  if (["street", "number", "neighborhood"].includes(e.target.name)) {
-    renderAccountAddressSummary();
-  }
-  if (e.target.name === "neighborhood") {
-    const zones = [...($("account-zone")?.options || [])]
-      .map((option) => option.value).filter(Boolean);
-    const zone = window.LojaModo?.zoneForNeighborhood(e.target.value, zones);
-    if (zone) $("account-zone").value = zone;
-  }
-});
-
 function restoreView() {
   const aba = new URLSearchParams(location.search).get("aba");
   showView((aba === "perfil" || aba === "pedidos" || aba === "lojas") ? aba : "inicio", false);
@@ -1731,7 +1421,7 @@ window.addEventListener("popstate", restoreView);
 if (new URLSearchParams(location.search).has("aba")) restoreView();
 load();
 
-window.DeliverySession.watch(()=>location.replace("./?aba=perfil"));
+window.DeliverySession.watch(()=>location.replace("/entrar/"));
 
 function rotateHighlights() {
   if (document.hidden || !stores.length) return;

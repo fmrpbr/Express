@@ -1,5 +1,7 @@
 // Executar em uma árvore de build isolada, após cap sync android.
 import {readFile,writeFile} from 'node:fs/promises';
+import {readFileSync} from 'node:fs';
+const release=JSON.parse(readFileSync('release.json','utf8')); const [va,vb,vc]=release.version.split('.').map(Number); const versionCode=va*1000000+vb*1000+vc;
 import assert from 'node:assert/strict';
 import {pathToFileURL} from 'node:url';
 const id='com.fmrpbr.express.motoboy';
@@ -18,7 +20,7 @@ export function courierPage(html){
      "window.__expressUI.selectLoginRole('courier'); var selected = new URLSearchParams(window.location.search).get('cadastro');"],
     ["selected === 'lojista' ? 'store' : selected === 'motoboy'", "selected === 'motoboy'"],
     ['if (storeSnap.exists()) {\n          sessionRole = "store";\n          sessionProfile = storeSnap.val();\n        } else if (courierSnap.exists()) {','if (courierSnap.exists()) {'],
-    ['Cadastro incompleto. Abra Criar Conta e informe os mesmos dados para concluir.', 'Use uma conta de motoboy ou crie seu cadastro de entregador.'],
+    ['Esta conta não tem cadastro de lojista nem de motoboy no Express Entregas. Se você é cliente, use o Express Delivery (www.expressentregas.com.br). Se é lojista ou motoboy, abra Criar Conta e informe os mesmos dados para concluir.', 'Use uma conta de motoboy ou crie seu cadastro de entregador.'],
     ['      currentUser = user;\n      leavingPushSession = false;',`      if(sessionRole !== "courier") {
         await signOut(auth);
         throw new Error("Este aplicativo é exclusivo para motoboys.");
@@ -36,7 +38,7 @@ export function courierPage(html){
   html=html.replace(/<div class="login-account">\s*<span>Entregas e Delivery juntos\?<\/span>[^]*?<\/div>/,"")
     .replace(/<a [^>]*href="[^"]+\/ajuda\/lojista\/cadastro-acesso\/"[^>]*>[^<]*<\/a>/,"");
   assert(!html.includes("Central do lojista</a>"));
-  return html.replaceAll(/Versão [0-9.]+ Beta/g,"Versão 5.0 Beta").replace(/const APP_VERSION="[0-9.]+";/,'const APP_VERSION="5.0.0";');
+  return html.replaceAll(/Versão [0-9.]+(?: Beta)?/g,"Versão "+release.version).replace(/const APP_VERSION="[0-9.]+";/,'const APP_VERSION="'+release.version+'";');
 }
 async function prepare(){
   const base='android/app/';
@@ -48,7 +50,7 @@ async function prepare(){
   const config=JSON.parse(await read(assets+'capacitor.config.json'));
   const page=courierPage(await readFile('www/index.html','utf8'));
   const gradle=replace((await read('build.gradle')).replace('applicationId "'+id+'"','applicationId "com.fmrpbr.express.v2"'),'applicationId "com.fmrpbr.express.v2"','applicationId "'+id+'"')
-    .replace(/versionName "[^"]+"/,'versionName "5.0.0-beta"').replace(/versionCode \d+/,'versionCode 5000001');
+    .replace(/versionName "[^"]+"/,'versionName "'+release.version+'"').replace(/versionCode \d+/,'versionCode '+versionCode);
   const strings='src/main/res/values/strings.xml';
   const labels=(await read(strings)).replaceAll('>Express<','>'+name+'<').replaceAll('com.fmrpbr.express.v2',id);
   assert(labels.includes('name="app_name">'+name+'<'));

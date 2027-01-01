@@ -61,6 +61,9 @@
   .divider{display:flex;align-items:center;gap:16px;color:#777;margin:20px 0 16px;font-size:14px}
   .divider:before,.divider:after{content:"";height:1px;background:#e5d8c8;flex:1}
   .create{background:linear-gradient(180deg,#ffe7ca,#ffd9ae);color:#7c3205;box-shadow:none}
+  .terms{color:#7a5a42;font-size:13px;line-height:1.55;margin:4px 0 16px}.terms a{color:#c24e02;font-weight:750}
+  .reg-progress{margin:0 0 18px}.reg-progress p{margin:0 0 8px;text-align:center;color:#7a5a42;font-size:13px;font-weight:750}.reg-bar{height:8px;border-radius:99px;background:#ffe3c2;overflow:hidden}.reg-bar i{display:block;height:100%;width:33.3%;border-radius:99px;background:linear-gradient(90deg,#ff8a00,#f65302);transition:width .25s}.reg-steps-labels{display:flex;justify-content:space-between;margin-top:7px;color:#9a7a5f;font-size:12px;font-weight:700}.reg-steps-labels .on{color:#c24e02}.reg-nav{display:flex;gap:10px;margin-top:4px}.reg-nav .btn{flex:1}.reg-summary{background:#fff;border:1px solid #ffe4c7;border-radius:16px;padding:16px;margin-bottom:16px;line-height:1.65;font-size:15px}.reg-summary strong{color:#c24e02}
+  .addr-title{margin:22px 0 4px;font-size:17px}.addr-hint{color:#7a5a42;font-size:13px;line-height:1.5;margin:0 0 14px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:420px){.grid2{grid-template-columns:1fr}}
   .register-links{text-align:center;margin:14px 0 0;color:#7a5a42;font-size:14px;line-height:1.7}
   .register-links a{color:#c24e02;font-weight:750}
   .track{display:flex;align-items:center;justify-content:center;gap:9px;margin-top:18px;color:#555;font-weight:650;text-underline-offset:3px}
@@ -96,9 +99,9 @@
   <p id="central-loading" role="status">Verificando sua conta…</p>
 
   <section class="card" id="central-login" hidden aria-label="Entrar na conta Express">
-    <h2>Entrar na sua conta</h2>
+    <h2 id="central-card-title">Entrar na sua conta</h2>
     <div class="title-line" aria-hidden="true"></div>
-    <p class="identify">Entre com e-mail e senha. O sistema identifica seu perfil e leva você para a área certa.</p>
+    <p class="identify" id="central-identify">Entre com e-mail e senha. O sistema identifica seu perfil e leva você para a área certa.</p>
     <form id="central-login-form" novalidate>
       <div class="field">
         <label for="central-email">E-mail</label>
@@ -151,8 +154,64 @@
       <button type="button" class="btn soft" id="central-recovery-back">Voltar para entrar</button>
     </section>
 
+    <section id="central-register" hidden aria-label="Criar conta de cliente">
+      <p class="identify">Cadastro de cliente com e-mail e senha, válido para todas as lojas da Express Delivery.</p>
+      <div class="reg-progress" aria-label="Progresso do cadastro">
+        <p id="central-register-progress-text">Etapa 1 de 3 · Dados da conta</p>
+        <div class="reg-bar"><i id="central-register-progress-bar"></i></div>
+        <div class="reg-steps-labels"><span class="on" data-reg-label="1">Conta</span><span data-reg-label="2">Endereço</span><span data-reg-label="3">Confirmação</span></div>
+      </div>
+      <form id="central-register-form" novalidate>
+        <div class="reg-step" data-reg-step="1">
+        <div class="field"><label for="central-register-name">Seu nome</label>
+          <div class="input-wrap"><input type="text" id="central-register-name" required autocomplete="name" placeholder="Nome e sobrenome" style="padding-left:16px"></div></div>
+        <div class="field"><label for="central-register-email">E-mail</label>
+          <div class="input-wrap"><input type="email" id="central-register-email" required autocomplete="email" placeholder="seuemail@exemplo.com" style="padding-left:16px"></div></div>
+        <div class="field"><label for="central-register-phone">WhatsApp (celular)</label>
+          <div class="input-wrap"><input type="tel" id="central-register-phone" required autocomplete="tel" inputmode="tel" placeholder="(27) 99999-0000" style="padding-left:16px"></div></div>
+        <div class="field"><label for="central-register-password">Crie uma senha</label>
+          <div class="input-wrap"><input type="password" id="central-register-password" required minlength="8" autocomplete="new-password" placeholder="Pelo menos 8 caracteres" style="padding-left:16px"></div></div>
+        <div class="field"><label for="central-register-password-confirm">Repita a senha</label>
+          <div class="input-wrap"><input type="password" id="central-register-password-confirm" required minlength="8" autocomplete="new-password" placeholder="Repita a senha" style="padding-left:16px"></div></div>
+        </div>
+        <div class="reg-step" data-reg-step="2" hidden>
+        <h3 class="addr-title" style="margin-top:0">Seu endereço de entrega</h3>
+        <p class="addr-hint">Comece pelo CEP ou use sua localização: rua e bairro são preenchidos para você conferir. O endereço fica salvo no seu perfil para os pedidos.</p>
+        <div class="field"><label for="central-register-cep">CEP</label>
+          <div class="input-wrap"><input type="text" id="central-register-cep" autocomplete="postal-code" inputmode="numeric" placeholder="29190-000" style="padding-left:16px"></div></div>
+        <button type="button" class="btn soft" id="central-register-gps" style="margin:0 0 16px">📍 Usar minha localização</button>
+        <div class="feedback" id="central-register-cep-status" role="status" aria-live="polite" hidden></div>
+        <div class="field"><label for="central-register-street">Rua</label>
+          <div class="input-wrap"><input type="text" id="central-register-street" required autocomplete="street-address" placeholder="Nome da rua" style="padding-left:16px"></div></div>
+        <div class="grid2">
+          <div class="field"><label for="central-register-number">Número</label>
+            <div class="input-wrap"><input type="text" id="central-register-number" required autocomplete="off" placeholder="123" style="padding-left:16px"></div></div>
+          <div class="field"><label for="central-register-neighborhood">Bairro</label>
+            <div class="input-wrap"><input type="text" id="central-register-neighborhood" required list="central-bairros-aracruz" autocomplete="off" placeholder="Seu bairro" style="padding-left:16px"></div>
+            <datalist id="central-bairros-aracruz"></datalist></div>
+        </div>
+        <div class="field"><label for="central-register-complement">Complemento (opcional)</label>
+          <div class="input-wrap"><input type="text" id="central-register-complement" autocomplete="off" placeholder="Casa, apartamento, bloco…" style="padding-left:16px"></div></div>
+        <div class="field"><label for="central-register-reference">Referência (opcional)</label>
+          <div class="input-wrap"><input type="text" id="central-register-reference" autocomplete="off" placeholder="Perto de…" style="padding-left:16px"></div></div>
+        </div>
+        <div class="reg-step" data-reg-step="3" hidden>
+        <h3 class="addr-title" style="margin-top:0">Confira e aceite</h3>
+        <div class="reg-summary" id="central-register-summary"></div>
+        <p class="terms">Ao tocar em <strong>Aceitar e criar conta</strong>, você aceita guardar nome, e-mail, WhatsApp, senha protegida e endereço na sua conta Express Delivery, usar seu cadastro nas lojas da Express, receber ofertas das lojas e da Express Delivery no seu WhatsApp, os <a href="../termos/" target="_blank" rel="noopener">Termos de Utilização</a> e a <a href="../privacidade/" target="_blank" rel="noopener">Política de Privacidade</a>. Você pode alterar consentimentos, trocar a senha ou apagar a conta no Meu perfil.</p>
+        <button type="submit" class="btn primary" id="central-register-submit">Aceitar e criar conta</button>
+        </div>
+        <div class="reg-nav">
+          <button type="button" class="btn soft" id="central-register-prev" hidden style="margin-top:0">← Voltar</button>
+          <button type="button" class="btn primary" id="central-register-next">Continuar →</button>
+        </div>
+      </form>
+      <div class="feedback" id="central-register-feedback" role="status" aria-live="polite" hidden></div>
+      <button type="button" class="btn soft" id="central-register-back">Voltar para entrar</button>
+    </section>
+
     <div class="divider" aria-hidden="true">ou</div>
-    <a class="btn create" href="../?aba=perfil"><span aria-hidden="true">＋</span> Criar conta</a>
+    <button type="button" class="btn create" id="central-open-register"><span aria-hidden="true">＋</span> Criar conta</button>
     <p class="register-links">Tem uma loja ou faz entregas?<br><a href="../entregas/?cadastro=lojista">Cadastrar minha loja</a> · <a href="../entregas/?cadastro=motoboy">Cadastrar como motoboy</a></p>
     <a class="track" href="../rastreio/"><span class="track-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>Rastrear uma entrega</a>
     <nav class="access" aria-label="Informações"><a href="../cadastro/">Serviços para lojas</a><a href="../download/">Aplicativos</a><a href="../ajuda/">Ajuda</a></nav>
@@ -176,9 +235,11 @@
 </main>
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
+<script src="../loja/loja-modo.js?v=endereco-cadastro1"></script>
 <script src="../loja/sessao-cliente.js?v=1"></script>
 <script src="../loja/vitrine/account.bundle.js?v=conta-celular-senha-1"></script>
 <script src="./central-logica.js?v=5-login-unico"></script>
-<script src="./central.js?v=6-login-modelo"></script>
+<script src="./central.js?v=10-cadastro-etapas"></script>
+<script defer src="../pwa-install.js?v=1" data-app="Express Parceiros"></script>
 </body>
 </html>

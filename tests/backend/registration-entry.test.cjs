@@ -25,3 +25,21 @@ test('aviso azul acompanha a alternância lojista/motoboy',()=>{
  assert.match(html,/function updateRegistrationNote\(\)\{[\s\S]*?window\.__expressLoginRole === 'courier'[\s\S]*?Cadastro de motoboy:[\s\S]*?Cadastro de lojista:/);
  assert.match(html,/function setAuthTabLocal\(mode\)\{[\s\S]*?updateRegistrationNote\(\);/);
 });
+test('conta de cliente não entra no app Entregas e é direcionada ao Delivery',()=>{
+ assert.match(html,/tryCustomerAccount\(email, password\)/);
+ assert.match(html,/Esta é uma conta de cliente\. Ela não entra no aplicativo do motoboy/);
+ assert.match(html,/Abrir o Express Delivery/);
+ assert.match(html,/expressentregas\.com\.br\/\?aba=pedidos/);
+ assert.match(html,/não tem cadastro de lojista nem de motoboy/);
+});
+
+test('versão unificada e app sem acesso administrativo separado',()=>{
+ const release=JSON.parse(fs.readFileSync('release.json','utf8'));
+ assert.equal(release.version,'2.2.1'); assert.equal(release.display_version,'2.2.1');
+ assert.match(html,/const APP_VERSION="2\.2\.1";/); assert.match(html,/Versão 2\.2\.1/);
+ assert.doesNotMatch(html,/2\.2 Beta/);
+ assert.match(html,/html\.native-app #admin-entry-button\{display:none!important\}/);
+ assert.match(html,/id="login-role-tabs"[^>]*hidden/);
+ const dl=fs.readFileSync('www/download/index.html','utf8');
+ assert.match(dl,/versão 2\.2\.1/); assert.doesNotMatch(dl,/2\.0\.16/);
+});

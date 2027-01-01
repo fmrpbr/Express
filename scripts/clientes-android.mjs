@@ -1,7 +1,7 @@
 import {readFile,writeFile} from "node:fs/promises";
 import assert from "node:assert/strict";
 import {androidShell} from "./android-shell.mjs";
-const web=await androidShell("com.fmrpbr.express.clientes","Express Clientes",{code:5000002,version:"5.0.1-beta"});
+const web=await androidShell("com.fmrpbr.express.clientes","Express Clientes",{});
 
 const read=file=>readFile("www/"+file,"utf8");
 function patch(s,a,b){
