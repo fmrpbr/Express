@@ -1584,8 +1584,14 @@ test("revisão administrativa do teste: vínculo, distinto, adiar e concorrênci
   await approve("recadastro");
   assert.equal(data.storefronts.recadastro.commercialTrial,undefined);
   assert.equal(data.storefronts.recadastro.commercialTrialReview,"sem-identidade-confiavel");
+  await approve("recadastro");
   const recadastroView = (await call({uid:"recadastro"},"mySubscription")).current;
+  const coupon = {code:"REVISAO",type:"percent",value:10};
+  const saveCoupon = () => call({uid:"recadastro"},"saveCoupon",coupon);
+  await assert.rejects(saveCoupon(), /não inclui cupons/);
   assert.equal(recadastroView.trial,null);
+  assert.equal(recadastroView.phase,"Aguardando revisão");
+  assert.equal(recadastroView.canChange,false);
   assert.equal(recadastroView.trialReview.status,"pending");
   assert.equal(recadastroView.trialReview.reasonCode,"sem-identidade-confiavel");
   assert.equal(recadastroView.commercialState.id,"teste-em-revisao");
@@ -1621,6 +1627,7 @@ test("revisão administrativa do teste: vínculo, distinto, adiar e concorrênci
     reason:"Mesmo estabelecimento, conta nova conferida",decisionId:"vinculo-1",
     expectedVersion:recadastroPendency.version,expectedTrialEnd:originalEnd};
   const linked = await decide(admin,linkInput);
+  assert.equal((await saveCoupon()).code,"REVISAO");
   assert.equal(linked.trialEnd,originalEnd); // dia 30, sem renovar para o dia 40
   assert.equal(data.storefronts.recadastro.commercialTrial.start,NOW);
   assert.equal(data.storefronts.recadastro.commercialTrial.trialEnd,originalEnd);
@@ -2328,4 +2335,32 @@ test("4.0.10 permissões personalizadas por funcionário são do Premium e pausa
   desk = await staff("teamDesk");
   assert.equal(desk.canPrepare,false);
   assert.ok(Array.isArray(desk.orders));
+});
+
+test("aplicação atrasada da primeira decisão preserva o prazo da segunda", async () => {
+  const data = {storefronts:{nova:{slug:"nova"}, anterior:{slug:"anterior",
+    commercialTrial:{start:NOW-86400000,trialEnd:NOW+29*86400000}}}};
+  const db = fakeDb(data);
+  const read = async path => (await db.ref(path).once("value")).val();
+  const writes = [];
+  const transact = async (path, update) => {
+    const apply = async () => {
+      const value = update(await read(path));
+      await db.ref(path).set(value);
+      return {committed:true,value};
+    };
+    if (path === "storefronts/nova") { writes.push(apply); return; }
+    return apply();
+  };
+  const {decide} = require("../shop-trial-review").createTrialReview({
+    read,transact,clock:()=>NOW,requireAdmin:()=>{},key:v=>v,text:v=>v,
+    fail:(ok,msg)=>assert.ok(ok,msg),defaults:require("../shop-subscriptions").defaults});
+  const auth = {uid:"admin"};
+  await decide(auth,{uid:"nova",reason:"Conferência",decision:"distinct",decisionId:"a",expectedVersion:0});
+  await decide(auth,{uid:"nova",reason:"Vínculo conferido",decision:"link",
+    previousUid:"anterior",decisionId:"b",expectedVersion:1});
+  assert.equal(writes.length,2);
+  await writes[1]();
+  await writes[0]();
+  assert.equal(data.storefronts.nova.commercialTrial.trialEnd,data.storefronts.anterior.commercialTrial.trialEnd);
 });

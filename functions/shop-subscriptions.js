@@ -70,6 +70,7 @@ function annualEnd(start) {
   return d.getTime();
 }
 function project(contract, now) {
+  if (contract?.reviewPending) return {name:"Elegibilidade em revisão", cents:0, phase:"Aguardando revisão"};
   if (!contract) return { name: "Acesso integral", cents: 0, phase: "Sem adesão" };
   const { trialEnd, founder, exempt, end } = contract;
   const discount = contract.discount || 0;
@@ -185,7 +186,7 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
       const trial = contract?.commercialDemo
         ? require("./shop-trial").trialNotice(contract, now) : null;
       const monthly = statement(monthlyRecord, today.slice(0,7), today);
-      const canChange = Boolean(contract && !contract.commercialDemo && contract.plan &&
+      const canChange = Boolean(contract && !contract.reviewPending && !contract.commercialDemo && contract.plan &&
         (!contract.end || now < contract.end));
       const current = awaiting ? {name:"Escolha seu plano", cents:0,
         phase:"Aguardando escolha", trial, trialReview, commercialState, monthly} :
@@ -217,7 +218,9 @@ function subscriptions({ read, transact, approvedStore, requireAdmin, key, text,
         featured: Math.max(plan?.featured ?? 10, extra.featured ?? extra.highlights ?? 0),
         aiQuota: plan ? Math.max(plan.aiQuota ?? 0, extra.aiQuota || 0) : null,
       };
-      const nextStep = awaiting
+      const nextStep = contract?.reviewPending
+        ? {id:"aguardar-revisao",title:"Aguarde a revisão do cadastro",detail:"Os recursos básicos estão disponíveis enquanto a equipe verifica o período de teste."}
+        : awaiting
         ? {id:"escolher-plano", title:"Escolha seu plano para voltar a receber pedidos",
            detail:"O teste terminou. Pedidos em andamento e o Express Entregas continuam acessíveis; nada foi apagado."}
         : trial?.warn

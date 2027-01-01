@@ -262,16 +262,17 @@ function createTrialReview({ read, transact, requireAdmin, key, text, fail, cloc
         previousStore?.commercialTrial?.plan || defaults.profissional;
       await transact(`storefronts/${uid}`, current => {
         if (!current) return undefined;
-        return { ...current, commercialTrialReview: null,
+        if ((current.trialReviewVersion || 0) >= outcome.version) return current;
+        return { ...current, trialReviewVersion:outcome.version, commercialTrialReview: null,
           commercialTrial: { start: outcome.trialStart,
             trialEnd: outcome.trialEnd, plan } };
       });
     } else if (decision === "postpone") {
-      await transact(`storefronts/${uid}`, current => current
-        ? { ...current,
+      await transact(`storefronts/${uid}`, current => current && (current.trialReviewVersion || 0) < outcome.version
+        ? { ...current, trialReviewVersion:outcome.version,
             commercialTrialReview: current.commercialTrialReview ||
               outcome.reasonCode }
-        : undefined);
+        : current);
     }
     return { uid, status: outcome.status, version: outcome.version,
       trialStart: outcome.trialStart, trialEnd: outcome.trialEnd,

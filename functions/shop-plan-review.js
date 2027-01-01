@@ -71,7 +71,7 @@ async function review({read, uid, now, root, benefits, defaults, ceiling, effect
   if (commercialPlans) usage.activeProducts = values(products).filter(p => p.available !== false).length;
   const {normalizePlans} = require("./shop-subscriptions");
   const plans = normalizePlans(catalog);
-  const activeContract = effectiveContract ? effectiveContract(contract, shop?.commercialTrial) : contract;
+  const activeContract = effectiveContract ? effectiveContract(contract, shop?.commercialTrial, shop?.commercialTrialReview) : contract;
   const expired = activeContract?.end && now >= activeContract.end;
   const currentId = expired ? "inicial" : activeContract?.planId;
   const current = expired ? plans.inicial
