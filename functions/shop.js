@@ -1231,7 +1231,11 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   // Pix/telefone/endereço. Banner editável em config/shopMarketplace
   // (title, subtitle, ctaLabel, ctaUrl); sem config, texto honesto.
   const highlights = require("./shop-highlights");
-  function effectiveContract(contract, trial) {
+  function effectiveContract(contract, trial, review) {
+    if (imageOptions.commercialPlans && !contract && !trial &&
+        ["sem-identidade-confiavel","cnpj-ja-utilizado"].includes(review)) {
+      return {reviewPending:true, planId:"inicial", plan:require("./shop-subscriptions").defaults.inicial};
+    }
     if (contract || !imageOptions.commercialPlans || !trial) return contract;
     return {...trial, commercialDemo:true, planId:"profissional", end:trial.trialEnd,
       plan: trial.plan || require("./shop-subscriptions").defaults.profissional};
@@ -1240,7 +1244,8 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
   async function storeContract(uid) {
     const contract = await read(`shopSubscriptions/stores/${uid}`);
     if (contract || !imageOptions.commercialPlans) return contract;
-    return effectiveContract(null, await read(`storefronts/${uid}/commercialTrial`));
+    const storefront = await read(`storefronts/${uid}`);
+    return effectiveContract(null, storefront?.commercialTrial, storefront?.commercialTrialReview);
   }
 
   function awaitingPlan(trial, contract, now) {
@@ -1365,7 +1370,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
       .filter(([, st]) => st?.approvalStatus === "approved" && st.slug && st.name &&
         (!st.cityId || st.cityId === cityId))
       .map(([uid, st]) => {
-        const limits0 = planLimits(effectiveContract(memberships?.[uid],st.commercialTrial),grants?.[uid]);
+        const limits0 = planLimits(effectiveContract(memberships?.[uid],st.commercialTrial,st.commercialTrialReview),grants?.[uid]);
         const discountConfig = hasCommercialFeature(limits0, "freight")
           ? deliveryDiscountOf(st)
           : {type:"none", value:0, minOrderCents:0, passExtraPercent:0};
@@ -1424,7 +1429,7 @@ function createShop(db, clock = Date.now, execute = null, openBucket = null, ima
           rating: reviews.summaryView(ratingSummaries?.[uid]),
           productCount: catalog.products.length,
           categories: catalog.categories.map(c => c.name),
-          spotlight: st.spotlight === true && highlights(effectiveContract(memberships?.[uid],st.commercialTrial),now,grants?.[uid]).rotate,
+          spotlight: st.spotlight === true && highlights(effectiveContract(memberships?.[uid],st.commercialTrial,st.commercialTrialReview),now,grants?.[uid]).rotate,
           sponsored: boosts?.[uid]?.until > now, sponsoredUntil: boosts?.[uid]?.until > now ? boosts[uid].until : 0, featured: st.featured === true,
           updatedAt: Number(st.updatedAt) || 0,
           link: `/loja/?loja=${st.slug}&origem=vitrine`,

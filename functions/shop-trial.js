@@ -81,7 +81,8 @@ async function claimTrial({ transact, now, uid, profile, storefront, plan, legac
   if (!keys.length) {
     return existing?.trialEnd
       ? { trial: existing, review: "identidade-insuficiente" }
-      : { trial: null, review: "identidade-insuficiente" };
+      : { trial: null, review: storefront?.commercialTrialReview ||
+          (legacyReviewed ? "identidade-insuficiente" : "sem-identidade-confiavel") };
   }
   let outcome;
   await transact(ROOT, previous => {
@@ -104,6 +105,10 @@ async function claimTrial({ transact, now, uid, profile, storefront, plan, legac
       return state;
     }
     if (!reliable.length && !existing?.trialEnd) {
+      if (storefront?.commercialTrialReview === "sem-identidade-confiavel") {
+        outcome = { trial:null, review:"sem-identidade-confiavel" };
+        return state;
+      }
       if (legacyReviewed) {
         outcome = { trial: null, review: "legado-sem-identificacao" };
         return state;
