@@ -62,7 +62,28 @@ test("página central: login único, sem seletor de perfil, noindex", () => {
   const js = fs.readFileSync(path.join(__dirname, "central.js"), "utf8");
   assert.match(js, /customerAccount/);
   assert.match(js, /confirmSmsLogin/);
-  assert.match(js, /\.\.\/\?aba=perfil/);
+  assert.match(html, /id="central-register-form"/);
+  assert.match(html, /Aceitar e criar conta/);
+  assert.doesNotMatch(html, /href="\.\.\/\?aba=perfil"/);
+  assert.match(js, /operation: "register"/);
+  // Cadastro em etapas com endereço (Fabio, 2027-01-01)
+  for (const id of ["central-register-cep", "central-register-street",
+      "central-register-number", "central-register-neighborhood",
+      "central-register-complement", "central-register-reference",
+      "central-register-gps", "central-register-next",
+      "central-register-prev", "central-register-summary",
+      "central-register-progress-bar"])
+    assert.match(html, new RegExp(`id="${id}"`), id);
+  assert.equal((html.match(/data-reg-step=/g) || []).length, 3);
+  assert.match(html, /Etapa 1 de 3 · Dados da conta/);
+  assert.match(js, /validateRegisterStep/);
+  assert.match(js, /showRegisterStep/);
+  assert.match(js, /viacep\.com\.br/);
+  assert.match(js, /address, stores: \[\]/);
+  assert.match(html, /id="central-card-title"/);
+  assert.match(js, /"Criar sua conta"/);
+  assert.match(html, /Cadastro de cliente com e-mail e senha, válido para todas as lojas/);
+  assert.match(js, /\.\.\/\?aba=pedidos/);
 });
 
 test("raiz é a vitrine, /entrar/ é o login e painel Entregas tem entrada própria", async () => {

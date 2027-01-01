@@ -67,7 +67,7 @@ test("Meu perfil aprovado: menu, chaves, cupons, favoritas e apagar conta", () =
   assert.match(css, /\.switch:checked\{background:var\(--red\)\}/);
 });
 
-test("sacola/cadastro: aceite único, conta celular+senha sem Google", () => {
+test("sacola/cadastro: aceite único, conta e-mail+senha sem Google", () => {
   const lojaHtml = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
   const lojaJs = fs.readFileSync(path.join(__dirname, "..", "loja.js"), "utf8");
   const cartStep = lojaHtml.split('id="step-cart"')[1].split('id="step-register"')[0];
@@ -87,17 +87,13 @@ test("sacola/cadastro: aceite único, conta celular+senha sem Google", () => {
   assert.match(lojaJs, /consent: pendingConsent/);
   assert.doesNotMatch(html, /Continuar com Google/);
   assert.match(html, /Conta Express Delivery/);
-  assert.match(html, /Aceitar e criar conta/);
-  assert.match(html, /account\.bundle\.js\?v=conta-celular-senha-1/);
   assert.match(js, /customerAccount/);
-  // Um formulario por vez no Meu perfil (print Fabio 2026-12-26):
-  // display:grid da conta nao pode vencer o atributo hidden.
-  assert.match(css, /#account-access \[hidden\]\{display:none!important\}/);
-  assert.match(html, /id="account-register-form" class="account-form" hidden/);
-  assert.match(html, /id="account-reset-form" class="account-form" hidden/);
-  assert.match(html, /id="account-sms" class="account-form" hidden/);
+  // Login unico (Fabio, 2027-01-01): aba Perfil sem login vai para
+  // /entrar/, sem formulario duplicado nem texto celular e senha.
+  assert.doesNotMatch(html, /account-login-form|account-register-form|account-reset-form|account-sms/);
+  assert.doesNotMatch(html + js, /celular e senha/);
   assert.match(html, /id="account-session" hidden/);
-  assert.match(js, /\$\("account-reset-form"\)\.hidden = tab !== "reset"/);
+  assert.match(js, /if \(!accountToken\(\)\) \{ location\.replace\("\/entrar\/"\); return; \}/);
   assert.match(register, /id="register-password"/);
 });
 
@@ -170,17 +166,19 @@ test("checkout limpo: sem blocos circulados, alteração só no perfil", () => {
     /Total do pedido/, /Fazer pedido/]) assert.match(checkout, re);
 });
 
-test("cadastro antigo reconhecido nao parece deslogado (Fabio 2026-12-26)", () => {
-  // Quem ja tem cadastro do modelo antigo neste aparelho ve o perfil
-  // reconhecido e so cria a senha vinculada; Entrar/Criar conta so
-  // sem cadastro/sessao. A sessao original valida no servidor via
-  // expressToken + provas das lojas, nunca so o telefone.
-  assert.match(js, /cadastro reconhecido neste aparelho/);
-  assert.match(js, /account-legacy-password-form/);
-  assert.match(js, /Aceitar e criar senha/);
+test("perfil sem login vai ao login unico (Fabio 2027-01-01)", () => {
+  // Sem duplicacao: Perfil nao tem login/cadastro proprio; sem
+  // sessao de cliente redireciona para /entrar/ e logado mostra
+  // perfil/pedidos. Criar conta fica na tela de login unico.
+  assert.doesNotMatch(js, /account-legacy-password-form|Aceitar e criar senha/);
   assert.match(js, /renderAccount\(centralProfile\?\.profile \|\| profiles\[0\]\?\.profile/);
-  assert.match(js, /legacyProfile\.name/);
-  assert.match(html, /vitrine\.js\?v=raiz-vitrine1-/);
+  assert.match(html, /vitrine\.js\?v=perfil-login1/);
+  const centralHtml = fs.readFileSync(path.join(__dirname, "..", "..", "central", "index.html"), "utf8");
+  const centralJs = fs.readFileSync(path.join(__dirname, "..", "..", "central", "central.js"), "utf8");
+  assert.match(centralHtml, /id="central-register-form"/);
+  assert.match(centralHtml, /Aceitar e criar conta/);
+  assert.doesNotMatch(centralHtml, /href="\.\.\/\?aba=perfil"/);
+  assert.match(centralJs, /operation: "register"/);
 });
 
 test("auditoria 2026-12-26: titulo lojas, estados, rodape legal e SEO", () => {
@@ -191,9 +189,15 @@ test("auditoria 2026-12-26: titulo lojas, estados, rodape legal e SEO", () => {
   assert.doesNotMatch(html, /vitrine da Express Entregas<\/small>/);
   assert.doesNotMatch(html, /Peça pelo link, sem baixar aplicativo/);
   assert.match(html, /rel="canonical" href="https:\/\/www\.expressentregas\.com\.br\/"/);
-  assert.match(html, /href="\/entrar\/">Entrar/);
-  assert.match(html, /href="\/rastreio\/">Rastrear/);
-  assert.match(html, /name="email" required type="email"/);
+  // Topo limpo (Fabio, 2026-12-31): sem sino, Rastrear ou Entrar;
+  // so o icone de perfil e Aracruz como nome da cidade, sem filtro.
+  assert.doesNotMatch(html, /href="\/rastreio\/">Rastrear/);
+  assert.doesNotMatch(html, /top-entrar/);
+  assert.match(html, /class="top-perfil" data-top-perfil/);
+  assert.match(js, /data-top-perfil[\s\S]*accountToken\(\)[\s\S]*\/entrar\//);
+  assert.match(js, /showView\("pedidos"\)/);
+  assert.match(html, /<span id="cidade">Aracruz<\/span>/);
+  assert.doesNotMatch(html, /<select id="bairro"/);
   assert.match(html, /property="og:title"/);
   assert.match(html, /<noscript>/);
   assert.match(html, /Dimension Solutions LTDA · CNPJ 67\.731\.179\/0001-28/);
@@ -232,4 +236,19 @@ test("tela do lojista: indicação MP, benefícios e credenciais", () => {
   assert.match(page, /nunca envie seu Access Token por WhatsApp/);
   assert.match(page, /dinheiro<\/strong> na entrega ou retirada/);
   assert.doesNotMatch(page, /Sem dinheiro/);
+});
+
+test("localizacao compacta e download direto ao tocar no app (Fabio, 2027-01-01)", () => {
+  assert.match(css, /\.loc\{display:inline-flex;width:auto;max-width:none/);
+  assert.match(html, /pwa-install\.js\?v=1" data-app="Express Delivery"/);
+  const download = fs.readFileSync(path.join(__dirname, "..", "..", "download", "index.html"), "utf8");
+  assert.match(download, /data-app="motoboy"/);
+  assert.match(download, /data-app-primary>Baixar agora/);
+  assert.match(download, /href="\.\.\/entrar\/\?instalar=1" data-app-primary>Instalar agora/);
+  assert.match(download, /href="\.\.\/\?instalar=1" data-app-primary>Instalar agora/);
+  assert.match(download, /querySelector\('\[data-app-primary\]'\)\?\.click\(\)/);
+  assert.doesNotMatch(download, /card mobi" data-app/);
+  const install = fs.readFileSync(path.join(__dirname, "..", "..", "pwa-install.js"), "utf8");
+  assert.match(install, /beforeinstallprompt/);
+  assert.match(install, /instalar'\) !== '1'/);
 });

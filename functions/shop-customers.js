@@ -120,6 +120,7 @@ function createCustomerBase(deps) {
   // bairro confirmados pelo cliente no checkout/chat.
   const validLabel = value => text(value, 30) || "Outro";
   const addressContent = address => ({
+    cep: address.cep || "",
     street: address.street || "", number: address.number || "",
     complement: address.complement || "", reference: address.reference || "",
     neighborhood: address.neighborhood || "", zone: address.zone || "",
@@ -1310,6 +1311,7 @@ function createCustomerBase(deps) {
     return normalizeAddresses(value.map(item => ({
       id: typeof item?.id === "string" ? text(item.id, 64) : undefined,
       label: validLabel(item?.label),
+      cep: text(item?.cep, 9),
       street: text(item?.street, 160, true),
       number: text(item?.number, 40, true),
       complement: text(item?.complement, 120),

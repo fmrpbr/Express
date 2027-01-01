@@ -85,7 +85,7 @@ const registerInput = (overrides = {}) => ({
   operation: "register", name: "Maria Exemplo", phone: PHONE,
   email: "maria@exemplo.com",
   password: "senha-forte-1", consentAccepted: true, deviceId: DEVICE,
-  addresses: [{ label: "Casa", street: "Rua das Flores", number: "10",
+  addresses: [{ label: "Casa", cep: "29190-000", street: "Rua das Flores", number: "10",
     complement: "", reference: "Perto da praça", neighborhood: "Guanabara",
     zone: "Sede e Bairros", isPrimary: true }],
   ...overrides,
@@ -101,6 +101,7 @@ test("conta e-mail+senha: cadastro fora do pedido, hash e sessão", async () => 
   assert.equal(created.created, true);
   assert.equal(created.account.phone, PHONE);
   assert.equal(created.account.addresses[0].neighborhood, "Guanabara");
+  assert.equal(created.account.addresses[0].cep, "29190-000");
   assert.ok(created.accountToken && created.expressToken);
   const stored = Object.values(data.shopCustomerAccounts)[0];
   assert.equal(stored.password.algo, "scrypt");

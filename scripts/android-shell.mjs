@@ -1,7 +1,8 @@
 import {readFile,writeFile} from "node:fs/promises";
 import assert from "node:assert/strict";
 const dir="android/app/",base=dir+"src/main/",assets=base+"assets/",web=assets+"public/";
-export async function androidShell(id,name,{code=5000001,version="5.0.0-beta"}={}){
+import {readFileSync} from "node:fs"; const release=JSON.parse(readFileSync("release.json","utf8")); const [a,b,c]=release.version.split(".").map(Number);
+export async function androidShell(id,name,{code=a*1000000+b*1000+c,version=release.version}={}){
 const read=p=>readFile(p,"utf8");
 const google=JSON.parse(await read(dir+"google-services.json"));
 assert.equal(google.project_info.project_id,"express-entregas-2-testes");

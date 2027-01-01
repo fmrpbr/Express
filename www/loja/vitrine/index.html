@@ -25,7 +25,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Delivery">
-<link rel="stylesheet" href="/loja/vitrine/vitrine.css?v=raiz-vitrine1-auditoria-vitrine-1-cliente33-sem-cards-vazios1-topo-texto1-logos1-city47">
+<link rel="stylesheet" href="/loja/vitrine/vitrine.css?v=topo-loc1">
 <link rel="stylesheet" href="/loja/experience.css?v=7-central-min-journey-help-app47">
 </head>
 <body class="delivery-market">
@@ -33,15 +33,12 @@
   <div class="brand">
     <img class="brand-logo" src="/loja/icons/delivery-192.png?v=logo2" alt="" width="192" height="192">
     <div><strong>Express Delivery</strong></div>
-    <button data-view="pedidos" aria-label="Acompanhar pedidos"><svg viewBox="0 0 24 24"><path d="M4 18h16l-2-4V9a6 6 0 0 0-12 0v5zM10 21h4M12 2v1"/></svg></button>
-    <a class="top-link" href="/rastreio/">Rastrear</a>
-    <a class="top-link top-entrar" href="/entrar/">Entrar</a>
-    <button data-view="perfil" aria-label="Abrir perfil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-8 16-8 16 0q-8 3-16 0Z"/></svg></button>
+    <button class="top-perfil" data-top-perfil aria-label="Entrar ou ver meus pedidos"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-8 16-8 16 0q-8 3-16 0Z"/></svg></button>
   </div>
-  <label class="loc">
+  <p class="loc" aria-label="Cidade: Aracruz">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-5.5-7-11a7 7 0 1 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>
-    <select id="bairro" aria-label="Bairro em Aracruz"><option>Aracruz</option></select>
-  </label>
+    <span id="cidade">Aracruz</span>
+  </p>
   <svg class="wave" viewBox="0 0 390 30" preserveAspectRatio="none" aria-hidden="true"><path d="M0 3H210C265 3 270 46 390 15V30H0Z"/></svg>
 </header>
 
@@ -138,73 +135,7 @@
     <h2 id="titulo-perfil" class="view-title">Meu perfil</h2>
     <section id="account-access" class="panel" aria-labelledby="account-title">
       <h3 id="account-title">Conta Express Delivery</h3>
-      <p class="muted" id="account-intro">Entre com e-mail e senha ou crie sua conta fora do pedido. Ela vale para todas as lojas e guarda nome e endereço para finalizar mais rápido.</p>
-      <div id="account-auth">
-        <div class="account-tabs" role="tablist" aria-label="Conta do cliente">
-          <button type="button" data-account-tab="login" aria-selected="true">Entrar</button>
-          <button type="button" data-account-tab="register" aria-selected="false">Criar conta</button>
-        </div>
-        <form id="account-login-form" class="account-form">
-          <label>E-mail<input name="login" required type="text" inputmode="email" autocomplete="username" placeholder="seuemail@exemplo.com"></label>
-          <label>Senha<input name="password" required type="password" autocomplete="current-password" placeholder="Sua senha"></label>
-          <button class="btn" type="submit">Entrar</button>
-          <button class="btn-soft" type="button" id="account-forgot">Esqueci minha senha</button>
-          <p class="muted">Neste aparelho reconhecido, só e-mail e senha. Em aparelho novo, confirmamos um código SMS no WhatsApp cadastrado.</p>
-        </form>
-        <form id="account-register-form" class="account-form" hidden>
-          <label>Seu nome<input name="name" required autocomplete="name" placeholder="Nome e sobrenome"></label>
-          <label>E-mail<input name="email" required type="email" autocomplete="email" placeholder="seuemail@exemplo.com"></label>
-          <label>WhatsApp (celular)<input name="phone" required inputmode="tel" autocomplete="tel" placeholder="(27) 99999-0000"></label>
-          <label>Crie uma senha<input name="password" required type="password" minlength="8" autocomplete="new-password" placeholder="Pelo menos 8 caracteres"></label>
-          <label>Repita a senha<input name="passwordConfirm" required type="password" minlength="8" autocomplete="new-password" placeholder="Repita a senha"></label>
-          <fieldset class="account-address">
-            <legend>Endereço principal (opcional agora)</legend>
-            <div class="account-row">
-              <label class="grow">CEP (comece por aqui)<input id="account-cep" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="29190-000"></label>
-              <button class="btn-soft" type="button" id="account-gps">Usar minha localização</button>
-            </div>
-            <p class="muted" id="account-address-status" role="status" aria-live="polite"></p>
-            <div class="account-row">
-              <label class="grow">Rua<input name="street" autocomplete="street-address" placeholder="Rua / avenida"></label>
-              <label class="small">Número<input name="number" placeholder="123"></label>
-            </div>
-            <label>Complemento<input name="complement" placeholder="Apto, bloco… (opcional)"></label>
-            <label>Referência<input name="reference" placeholder="Perto de… (opcional)"></label>
-            <datalist id="bairros-conta"></datalist>
-            <label>Bairro<input name="neighborhood" list="bairros-conta" placeholder="Digite e escolha — ou escreva o seu"></label>
-            <label>Região de entrega<select name="zone" id="account-zone"><option value="">Carregando regiões…</option></select></label>
-            <p class="muted" id="account-address-summary" role="status"></p>
-          </fieldset>
-          <details class="more-info account-terms">
-            <summary>Ler os termos antes de aceitar</summary>
-            <p>Ao tocar em <strong>Aceitar e criar conta</strong>, você aceita tudo junto:</p>
-            <ul>
-              <li>guardar nome, e-mail, WhatsApp, senha protegida e endereço na sua conta Express Delivery;</li>
-              <li>usar seu cadastro e endereço nas lojas da Express, sem cadastrar de novo em cada uma;</li>
-              <li>receber ofertas das lojas e da Express Delivery no seu WhatsApp;</li>
-              <li>os <a href="/termos/" target="_blank" rel="noopener">Termos de Utilização</a> e a <a href="/privacidade/" target="_blank" rel="noopener">Política de Privacidade</a>.</li>
-            </ul>
-            <p>Você pode alterar consentimentos, trocar a senha ou apagar a conta no Meu perfil.</p>
-          </details>
-          <button class="btn" type="submit">Aceitar e criar conta</button>
-        </form>
-        <form id="account-reset-form" class="account-form" hidden>
-          <h4>Recuperar senha pelo SMS</h4>
-          <label>Celular cadastrado<input name="phone" required inputmode="tel" autocomplete="username" placeholder="(27) 99999-0000"></label>
-          <label>Nova senha<input name="password" required type="password" minlength="8" autocomplete="new-password" placeholder="Pelo menos 8 caracteres"></label>
-          <label>Repita a nova senha<input name="passwordConfirm" required type="password" minlength="8" autocomplete="new-password" placeholder="Repita a senha"></label>
-          <button class="btn" type="submit">Enviar código SMS</button>
-          <button class="btn-soft" type="button" data-account-tab="login">Voltar para entrar</button>
-        </form>
-        <div id="account-sms" class="account-form" hidden>
-          <h4>Confirmar celular por SMS</h4>
-          <p class="muted" id="account-sms-text">Enviaremos um código ao celular cadastrado.</p>
-          <button class="btn" type="button" id="account-sms-send">Enviar código SMS</button>
-          <label>Código recebido<input id="account-sms-code" inputmode="numeric" autocomplete="one-time-code" placeholder="Código do SMS"></label>
-          <button class="btn" type="button" id="account-sms-confirm">Confirmar código</button>
-          <div id="account-captcha"></div>
-        </div>
-      </div>
+      <p class="muted" id="account-intro">Sua conta Express Delivery, reconhecida neste aparelho.</p>
       <div id="account-session" hidden></div>
       <p id="account-status" role="status" aria-live="polite"></p>
     </section>
@@ -251,6 +182,7 @@
 <script src="/loja/atendimento.js?v=2"></script>
 <script src="/loja/acompanhamento.js?v=3"></script>
 <script src="/loja/sessao-cliente.js?v=1"></script>
-<script src="/loja/vitrine/vitrine.js?v=raiz-vitrine1-dinheiro-mp-cartao-journey-help-1-priv32-cliente33-nomes1-bag38-app47"></script>
+<script src="/loja/vitrine/vitrine.js?v=perfil-login1"></script>
+<script defer src="/pwa-install.js?v=1" data-app="Express Delivery"></script>
 </body>
 </html>

@@ -353,3 +353,13 @@ main{max-width:1090px;padding-inline:3%}
 @media(max-width:430px){.brand{flex-wrap:wrap}.brand strong{font-size:16px}.brand-logo{width:36px}.top-link{font-size:13px;padding:8px 11px}.brand button{width:28px}}
 .skeleton{display:grid;gap:12px}.skeleton span{display:block;height:92px;border-radius:18px;background:linear-gradient(100deg,#f3e7db 40%,#fff6ec 50%,#f3e7db 60%);background-size:200% 100%;animation:skeleton-pulse 1.2s infinite}
 @keyframes skeleton-pulse{to{background-position:-200% 0}}
+
+.top-perfil{margin-left:auto}
+.loc{margin:0}
+.loc span{font-weight:700}
+
+/* localizacao compacta e harmoniosa (Fabio, 2027-01-01): so o nome da cidade, pequeno, sob a marca */
+.loc{display:inline-flex;width:auto;max-width:none;margin-top:8px;padding:5px 11px 5px 9px;font-size:13px;line-height:1.2;gap:4px;box-shadow:0 2px 8px #7a2b0033}
+.loc svg{width:14px;height:14px}
+.loc span{font-weight:700;letter-spacing:.01em}
+@media(min-width:600px){.loc{margin-top:12px;font-size:13.5px}}

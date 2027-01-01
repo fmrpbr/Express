@@ -189,6 +189,7 @@
 #auth-feedback{display:none;margin-top:12px;padding:12px;border-radius:12px;border:1px solid #A6F4C5;background:#ECFDF3;color:#067647;font-size:12px;line-height:1.5}
 #auth-feedback.error{display:block;background:#FEF3F2;border-color:#FECDC2;color:#B42318}
 #auth-feedback.info{display:block}
+#auth-feedback .customer-delivery-link{display:block;margin-top:10px;padding:12px;border-radius:10px;background:#EA580C;color:#fff;font-weight:700;text-align:center;text-decoration:none;font-size:14px}
 
 /* Tela de Rastreio Externo (#track) */
 #public-track-screen{position:fixed;inset:0;background:rgba(0,0,0,0.85);backdrop-filter:blur(6px);z-index:500;display:none;padding:20px;overflow-y:auto;align-items:center;justify-content:center}
@@ -374,6 +375,7 @@
 <script>if(new URLSearchParams(location.search).has("adminEmbed"))document.documentElement.classList.add("admin-embed-pending");addEventListener("DOMContentLoaded",()=>{if(document.documentElement.classList.contains("admin-embed-pending"))document.body.classList.add("admin-embed")});</script>
 <link rel="stylesheet" href="./support.css">
 <link rel="stylesheet" href="./express-routes.css">
+<style>html.native-app #admin-entry-button{display:none!important}</style>
 </head>
 <body>
 
@@ -781,7 +783,7 @@
     </nav>
     <div class="login-install">
       <small class="login-version">
-        <span data-app-version>Versão 2.2 Beta</span>
+        <span data-app-version>Versão 2.2.1</span>
         <strong class="login-company">Dimension Solutions LTDA · CNPJ 67.731.179/0001-28</strong>
       </small>
     </div>
@@ -1164,10 +1166,10 @@
 <script src="./legal-registration.js"></script>
 <script src="./registration-review.js"></script>
 <script type="module">
-  const APP_VERSION="2.2.0";
+  const APP_VERSION="2.2.1";
   window.EXPRESS_APP_VERSION=APP_VERSION;
   const simulationMode = window.ExpressSimulation === true;
-  document.querySelectorAll("[data-app-version]").forEach(el=>el.textContent="Versão 2.2 Beta");
+  document.querySelectorAll("[data-app-version]").forEach(el=>el.textContent="Versão 2.2.1");
   const { initializeApp, getDatabase, ref, set, update, push, get, onValue, query, orderByChild, equalTo, limitToFirst, limitToLast, startAt, endAt, onDisconnect, serverTimestamp,
     getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged, getIdTokenResult, sendPasswordResetEmail, sendEmailVerification, setPersistence, browserLocalPersistence,
     getFunctions, httpsCallable, connectDatabaseEmulator, connectAuthEmulator, connectFunctionsEmulator } = window.ExpressFirebase;
@@ -1518,6 +1520,7 @@
   // motoboy fica na área dele. Sessão restaurada por link direto não redireciona.
   let explicitWebLogin = false;
   const isNativeApp = () => Boolean(window.Capacitor?.isNativePlatform?.());
+  if (isNativeApp()) document.documentElement.classList.add('native-app');
   let adminLoginMode=false,recoveryIntent='reset',recoveryBusy=false;
   let busy = false;
   let currentAuthMode = window.__expressAuthMode || "login";
@@ -2014,6 +2017,35 @@
     box.style.display = message ? "block" : "none";
   }
 
+  /* Conta de cliente não entra no Express Entregas (app do motoboy/
+   * lojista): ela é do Express Delivery. Se as credenciais forem de
+   * cliente, avisa com clareza e oferece abrir a vitrine já logado. */
+  function showCustomerAccountNotice(result) {
+    try {
+      if (result?.accountToken) localStorage.setItem("express-delivery-conta-cliente", result.accountToken);
+      if (result?.expressToken) localStorage.setItem("express-delivery-cliente-express", result.expressToken);
+    } catch { /* abre a vitrine mesmo sem guardar a sessão */ }
+    setAuthFeedback("Esta é uma conta de cliente. Ela não entra no aplicativo do motoboy — use o Express Delivery para pedir nas lojas e acompanhar seus pedidos.", "info");
+    const link = document.createElement("a");
+    link.className = "customer-delivery-link";
+    link.href = "https://www.expressentregas.com.br/?aba=pedidos";
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = "Abrir o Express Delivery";
+    document.getElementById("auth-feedback").append(link);
+  }
+
+  async function tryCustomerAccount(email, password) {
+    try {
+      const result = (await httpsCallable(functions, "shop", { timeout: 20000 })({
+        action: "customerAccount",
+        input: { operation: "login", email, password, deviceId: "", stores: [] }
+      })).data;
+      if (result?.account || result?.requiresSms) { showCustomerAccountNotice(result); return true; }
+    } catch { /* não é conta de cliente: mantém o erro original */ }
+    return false;
+  }
+
   function stopDataListeners() {
     nativeManagedAlerts = false;
     expressRoutes.reset();
@@ -2257,7 +2289,7 @@
           sessionCity = (await load(get(ref(db, 'courierPresence/'+user.uid+'/activeCityId')))).val() || "";
         } else {
           await signOut(auth);
-          throw new Error("Cadastro incompleto. Abra Criar Conta e informe os mesmos dados para concluir.");
+          throw new Error("Esta conta não tem cadastro de lojista nem de motoboy no Express Entregas. Se você é cliente, use o Express Delivery (www.expressentregas.com.br). Se é lojista ou motoboy, abra Criar Conta e informe os mesmos dados para concluir.");
         }
       }
       if (!stillCurrent()) return;
@@ -2762,6 +2794,8 @@
       console.warn("Falha no cadastro/login:", err.code, err.message);
       if (releaseProfileWait) releaseProfileWait();
       pendingProfileWrite = null;
+      const credentialError = ["auth/invalid-credential", "auth/user-not-found", "auth/wrong-password"].includes(err.code);
+      if (!registering && credentialError && await tryCustomerAccount(email, password)) return;
       setAuthFeedback(authError(err), "error");
     } finally {
       busy = false; submit.disabled = false;
