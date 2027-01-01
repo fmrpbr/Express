@@ -1990,7 +1990,7 @@
     operationsStartedAt = 0; operationPeriodReady = false; adminOrderScope = 'current';
     // Na web, sair volta para a Central (login único); no app Android,
     // permanece na tela de login do próprio app.
-    if (!isNativeApp()) { location.replace("/central/"); return; }
+    if (!isNativeApp()) { location.replace("/entrar/"); return; }
     showSessionSurface("login");
   };
 
@@ -2284,7 +2284,7 @@
       if (explicitWebLogin && !isNativeApp() && role !== "courier") {
         explicitWebLogin = false;
         activeSessionUid = user.uid;
-        location.replace("/central/");
+        location.replace("/entrar/");
         return;
       }
       explicitWebLogin = false;

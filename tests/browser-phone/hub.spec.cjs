@@ -52,7 +52,7 @@ for (const role of ['admin', 'manager', 'client']) {
       await expect(page.locator('[data-copy]:visible')).toHaveCount(1);
       await page.click('[data-copy]:visible');
       await expect(page.locator('#link-status')).toHaveText('Link copiado');
-      expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe(base+'loja/vitrine/');
+      expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe(base);
       await page.click('[data-section=suporte]');
       await expect(page.locator('#embed')).toHaveAttribute('src',role==='admin'?/admin=atendimento/:/adminEmbed=support/);
       if (role==='admin') {

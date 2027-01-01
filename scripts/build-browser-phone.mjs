@@ -22,10 +22,14 @@ await writeFile('browser/database.rules.json',JSON.stringify(rules,null,2)+'\n')
 // Dedicated browser site. The rewrites are required on this domain: /webhook/ifood
 // receives iFood orders via iHub and /rastreio/rota serves the delivery route.
 // Dropping them (as happened on 2026-12-23) breaks both with 404s.
+const redirects=[
+  {source:'/loja/vitrine/',destination:'/',type:301},
+  {source:'/loja/vitrine',destination:'/',type:301},
+];
 const rewrites=[
   {source:'/webhook/ifood',function:{functionId:'ihubWebhook',region:'southamerica-east1'}},
   {source:'/rastreio/rota',function:{functionId:'publicDeliveryRoute',region:'southamerica-east1'}},
 ];
-await writeFile('firebase.browser.json',JSON.stringify({database:{rules:'browser/database.rules.json'},hosting:{site:'express-v2-web-fmrpbr',public:out,ignore:['**/.*','**/*.test.cjs','**/*.test.js','**/firebase-config.example.js'],rewrites,headers:[{source:'**',headers:[{key:'Cache-Control',value:'no-cache'},{key:'X-Content-Type-Options',value:'nosniff'}]}]}},null,2)+'\n');
+await writeFile('firebase.browser.json',JSON.stringify({database:{rules:'browser/database.rules.json'},hosting:{site:'express-v2-web-fmrpbr',public:out,ignore:['**/.*','**/*.test.cjs','**/*.test.js','**/firebase-config.example.js'],redirects,rewrites,headers:[{source:'**',headers:[{key:'Cache-Control',value:'no-cache'},{key:'X-Content-Type-Options',value:'nosniff'}]}]}},null,2)+'\n');
 const release=JSON.parse(await readFile('release.json','utf8'));
 console.log('Navegador '+release.version+' gerado a partir da mesma fonte do Android.');

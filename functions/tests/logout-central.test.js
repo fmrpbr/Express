@@ -6,8 +6,8 @@ const path = require('node:path');
 const painel = fs.readFileSync(path.join(__dirname, '../../www/index.html'), 'utf8');
 const loja = fs.readFileSync(path.join(__dirname, '../../www/loja/loja.js'), 'utf8');
 
-test('logout do Express Entregas na web volta para a Central', () => {
-  assert.match(painel, /if \(!isNativeApp\(\)\) \{ location\.replace\("\/central\/"\); return; \}/);
+test('logout do Express Entregas na web volta para o login /entrar/', () => {
+  assert.match(painel, /if \(!isNativeApp\(\)\) \{ location\.replace\("\/entrar\/"\); return; \}/);
 });
 
 test('login explícito de lojista/admin/gestor cai na Central; motoboy fica', () => {
@@ -15,7 +15,7 @@ test('login explícito de lojista/admin/gestor cai na Central; motoboy fica', ()
   assert.match(painel, /explicitWebLogin = true;\s*\n\s*await authReady;\s*\n\s*await signInWithEmailAndPassword/);
 });
 
-test('logout do Delivery volta para a Central, nunca para a demo', () => {
+test('logout do Delivery volta para o login /entrar/, nunca para a demo', () => {
   const signOut = loja.slice(loja.indexOf('async function signOutDash'));
-  assert.match(signOut.slice(0, 600), /location\.replace\("\/central\/"\)/);
+  assert.match(signOut.slice(0, 600), /location\.replace\("\/entrar\/"\)/);
 });

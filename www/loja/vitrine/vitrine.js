@@ -16,8 +16,8 @@ async function callShop(action, input = {}) {
     method: "POST", keepalive: action === "trackVisit",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ data: { action, input } }),
-    ...(action==="customerAccount" && input.operation==="logout" && window.AbortSignal?.timeout
-      ? {signal:AbortSignal.timeout(8000)} : {}),
+    ...(window.AbortSignal?.timeout
+      ? {signal:AbortSignal.timeout(action==="marketplace"?12000:15000)} : {}),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw Object.assign(new Error(j.error?.message || "indisponível agora"),
@@ -558,6 +558,7 @@ async function renderAccount(legacy = null) {
       <small>${esc(maskPhone(legacy.phone))} · cadastro reconhecido neste aparelho</small></span>
     </div>
     <form id="account-legacy-password-form" class="account-form">
+      <label>E-mail<input name="email" required type="email" autocomplete="email" placeholder="seuemail@exemplo.com"></label>
       <label>Crie uma senha<input name="password" required type="password" minlength="8" autocomplete="new-password" placeholder="Pelo menos 8 caracteres"></label>
       <label>Repita a senha<input name="passwordConfirm" required type="password" minlength="8" autocomplete="new-password" placeholder="Repita a senha"></label>
       <details class="more-info account-terms">
@@ -785,7 +786,7 @@ function orderCard({ slug, storeName, order, phone }) {
     <div class="order-review" hidden></div>
     <div class="btn-row">
       <button type="button" class="btn-soft" data-track>Acompanhar</button>
-      <a class="btn-soft" href="../?loja=${encodeURIComponent(slug)}&origem=vitrine">Pedir de novo</a>
+      <a class="btn-soft" href="/loja/?loja=${encodeURIComponent(slug)}&origem=vitrine">Pedir de novo</a>
       ${items ? '<button type="button" class="btn-soft" data-copy-items>Copiar itens</button>' : ""}
     </div>
     <div class="muted" role="status" data-copy-feedback>
@@ -1047,7 +1048,7 @@ async function renderPerfil() {
     (sum, entry) => sum + (entry.loyalty.benefits || []).length, 0);
   const favStores = favs.map((slug) =>
     stores.find((st) => st.slug === slug) || { slug, name: slug,
-      link: `../?loja=${encodeURIComponent(slug)}&origem=vitrine` });
+      link: `/loja/?loja=${encodeURIComponent(slug)}&origem=vitrine` });
   const menuRow = (icon, label, badge) =>
     `<summary><span class="menu-ico">${svg(icon)}</span>
       <span class="menu-label">${esc(label)}</span>
@@ -1200,7 +1201,7 @@ async function loadZones(city) {
 }
 
 async function load() {
-  $("lista").innerHTML = '<p class="muted" role="status">Carregando lojas de Aracruz…</p>';
+  $("lista").innerHTML = '<div class="skeleton" role="status" aria-label="Carregando lojas de Aracruz"><span></span><span></span><span></span></div>';
   try {
     const d = await callShop("marketplace", {});
     stores = d.stores || [];
@@ -1645,15 +1646,18 @@ document.addEventListener("submit", async (e) => {
         "Senha trocada. Outros aparelhos foram desconectados.");
       return;
     }
+    const loginId = String(data.get("login") || "").trim();
     const phone = form.id === "account-legacy-password-form"
       ? accountPhone(legacyProfile?.phone)
-      : accountPhone(data.get("phone"));
+      : form.id === "account-login-form" && loginId.includes("@")
+        ? "" : accountPhone(data.get("phone") || loginId);
     const password = String(data.get("password") || "");
     if (form.id === "account-login-form") {
       const input = { operation: "confirmSmsLogin", phone,
         deviceId: accountDeviceId(), stores: accountStoreProofs() };
       const result = await callAccount("login", {
-        phone, password, deviceId: accountDeviceId(),
+        ...(loginId.includes("@") ? { email: loginId } : { phone }),
+        password, deviceId: accountDeviceId(),
         expressToken: expressToken(), stores: accountStoreProofs(),
       });
       if (result.requiresSms) {
@@ -1676,6 +1680,7 @@ document.addEventListener("submit", async (e) => {
       const input = { operation: "register",
         name: legacy ? legacyProfile.name
           : String(data.get("name") || "").trim(), phone, password,
+        email: String(data.get("email") || "").trim(),
         deviceId: accountDeviceId(), consentAccepted: true,
         expressToken: expressToken(), stores: accountStoreProofs(),
         favorites: favoriteSlugs(),

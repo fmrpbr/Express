@@ -50,14 +50,18 @@ test("página central: login único, sem seletor de perfil, noindex", () => {
   assert.match(html, /twitter:image" content="https:\/\/www\.expressentregas\.com\.br\/icons\/parceiros-512\.png"/);
 });
 
-test("raiz usa o canonical da Central e painel Entregas tem entrada própria", async () => {
+test("raiz é a vitrine, /entrar/ é o login e painel Entregas tem entrada própria", async () => {
   const {buildApp} = await import("../../scripts/build-app.mjs");
   const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "central-"));
   try {
     await buildApp("central",dir);
     await buildApp("entregas",dir);
-    assert.ok(fs.readFileSync(path.join(dir,"index.html"),"utf8")
-      .includes('<link rel="canonical" href="https://www.expressentregas.com.br/">'));
+    const raiz = fs.readFileSync(path.join(dir,"index.html"),"utf8");
+    assert.ok(raiz.includes('<link rel="canonical" href="https://www.expressentregas.com.br/">'));
+    assert.ok(raiz.includes("Express Delivery"));
+    assert.ok(!raiz.includes('id="central-login"'));
+    assert.ok(fs.readFileSync(path.join(dir,"entrar/index.html"),"utf8")
+      .includes('id="central-login"'));
     assert.ok(fs.readFileSync(path.join(dir,"entregas/index.html"),"utf8").includes('id="login-screen"'));
   } finally {
     fs.rmSync(dir,{recursive:true,force:true});
@@ -68,7 +72,7 @@ test("todos os links: grupos completos e minha loja só com slug real", () => {
   const sem = linksFor({});
   assert.deepEqual(sem.map((g) => g.title), ["Áreas", "Páginas públicas", "Suporte"]);
   const hrefs = sem.flatMap((g) => g.links.map((l) => l.href));
-  for (const h of ["../central/", "../entregas/", "../loja/", "../loja/vitrine/",
+  for (const h of ["../central/", "../entregas/", "../loja/", "../",
     "../cadastro/", "../motoboys/", "../delivery/", "../download/", "../lojista/",
     "../rastreio/", "../ajuda/", "../termos/", "../privacidade/"])
     assert.ok(hrefs.includes(h), h);

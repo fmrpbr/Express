@@ -150,7 +150,7 @@ test('Delivery: catálogo, sacola, retirada em dinheiro e pedido no painel do lo
   // o pedido por sua própria consulta ao callable listOrders.
   merchant=await isolatedContext(browser);
   const dash=await merchant.newPage();
-  await dash.goto(base);
+  await dash.goto(base+'entrar/');
   await dash.locator('#central-email').fill(email);
   await dash.locator('#central-password').fill(password);
   await dash.locator('#central-login-submit').click();
@@ -365,7 +365,7 @@ test('Delivery: navegação, ordenação, histórico, favoritos e filtros da vit
    if(!result) return route.abort();
    return route.fulfill({json:{result},headers:{'Access-Control-Allow-Origin':'*'}});
   });
-  await page.goto(base+'loja/vitrine/');
+  await page.goto(base);
   const card=page.locator('#lista .card-main');
   await expect(card).toHaveText(/Loja local/);
   await page.click('#lista [data-fav]');
@@ -405,7 +405,7 @@ test('Delivery: mapa acompanha GPS, respeita a fila e encerra no destino',async(
     const page=await ctx.newPage();
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
-    await page.goto(base+'loja/vitrine/');
+    await page.goto(base);
     const order={code:'A',delivery:{status:'run',picked:true,orderCode:'TEST',trackingExpiresAt:expiresAt,
       trackingUrl:'https://www.expressentregas.com.br/rastreio/#track='+token}};
     await page.evaluate(()=>{
@@ -449,7 +449,7 @@ test('Vitrine: histórico recente, classificação por nota e rodapé compacto',
    const result=action==='marketplace'?{stores}:action==='getStorefront'?{products:[]}:{areas:[]};
    return route.fulfill({json:{result},headers:{'Access-Control-Allow-Origin':'*'}});
   });
-  await page.goto(base+'loja/vitrine/');
+  await page.goto(base);
   await expect(page.locator('#ultimas-sec')).toBeVisible();
   await expect(page.locator('#ultimas')).toBeHidden();
   await page.click('#ultimas-sec summary');

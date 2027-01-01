@@ -261,7 +261,7 @@
 
   const groups = {
     Clientes: [
-      ["Como comprar", "/delivery/"], ["Encontrar lojas", "/loja/vitrine/"],
+      ["Como comprar", "/delivery/"], ["Encontrar lojas", "/"],
     ],
     Lojistas: [
       ["Serviços para lojas", "/cadastro/"], ["Cadastrar loja", "/entregas/?cadastro=lojista"],
