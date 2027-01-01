@@ -5,21 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#081c3a">
 <meta name="robots" content="noindex, nofollow">
-<title>Central do lojista — Express Entregas e Express Delivery</title>
-<meta name="description" content="Loja própria, pedidos, Pix e cartão direto para você e motoboy no mesmo sistema. Nos testes, participar é grátis: você paga só a corrida, direto ao motoboy. Cadastre sua loja!">
+<title>Entrar — Express Delivery · O que você vai pedir hoje?</title>
+<meta name="description" content="O que você vai pedir hoje? Entre com seu e-mail e senha: o sistema identifica cliente, lojista, motoboy ou administrador e leva você para a área certa.">
 <meta property="og:type" content="website"><meta property="og:locale" content="pt_BR">
-<meta property="og:title" content="Express Parceiros — Sua loja vendendo e entregando em Aracruz 🏪">
-<meta property="og:description" content="Loja própria, pedidos, Pix e cartão direto para você e motoboy no mesmo sistema. Nos testes, participar é grátis: você paga só a corrida, direto ao motoboy. Cadastre sua loja!">
+<meta property="og:title" content="Express Delivery — O que você vai pedir hoje? 🛍️">
+<meta property="og:description" content="O que você vai pedir hoje? Entre com seu e-mail e senha: o sistema identifica cliente, lojista, motoboy ou administrador e leva você para a área certa.">
 <meta property="og:url" content="https://www.expressentregas.com.br/">
-<meta property="og:image" content="https://www.expressentregas.com.br/icons/parceiros-512.png">
+<meta property="og:image" content="https://www.expressentregas.com.br/loja/icons/delivery-512.png?v=logo2">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Express Parceiros — Sua loja vendendo e entregando em Aracruz 🏪">
-<meta name="twitter:description" content="Loja própria, pedidos, Pix e cartão direto para você e motoboy no mesmo sistema. Nos testes, participar é grátis: você paga só a corrida, direto ao motoboy. Cadastre sua loja!">
-<meta name="twitter:image" content="https://www.expressentregas.com.br/icons/parceiros-512.png">
+<meta name="twitter:title" content="Express Delivery — O que você vai pedir hoje? 🛍️">
+<meta name="twitter:description" content="O que você vai pedir hoje? Entre com seu e-mail e senha: o sistema identifica cliente, lojista, motoboy ou administrador e leva você para a área certa.">
+<meta name="twitter:image" content="https://www.expressentregas.com.br/loja/icons/delivery-512.png?v=logo2">
 <link rel="manifest" href="../parceiros.webmanifest">
-<link rel="icon" href="../icons/parceiros-32.png" sizes="32x32" type="image/png">
-<link rel="icon" href="../icons/parceiros-192.png" sizes="192x192" type="image/png">
-<link rel="apple-touch-icon" href="../icons/parceiros-180.png">
+<link rel="icon" href="../loja/icons/delivery-32.png?v=logo2" sizes="32x32" type="image/png">
+<link rel="icon" href="../loja/icons/delivery-192.png?v=logo2" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="../loja/icons/delivery-180.png?v=logo2">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Parceiros">
@@ -70,19 +70,14 @@
 <body class="portal">
 <main class="wrap">
   <div class="brand">
-    <img src="../icons/parceiros-192.png" alt="" width="48" height="48">
-    <h1>Central do <span>lojista</span></h1>
+    <img src="../loja/icons/delivery-192.png?v=logo2" alt="Logomarca do Express Delivery" width="48" height="48">
+    <h1>Express <span>Delivery</span></h1>
   </div>
-  <p class="sub">Gerencie pedidos no <strong>Express Delivery</strong> e solicite motoboys no <strong>Express Entregas</strong> com a mesma conta.</p>
+  <p class="sub"><strong>O que você vai pedir hoje?</strong> Entre com seu e-mail e senha — o sistema identifica se você é cliente, lojista, motoboy ou administrador e leva você para a área certa.</p>
 
   <p id="central-loading" role="status">Verificando sua conta…</p>
 
   <section class="card" id="central-login" hidden aria-label="Entrar na conta Express">
-    <nav class="role-nav" aria-label="Escolha seu perfil">
-      <a href="../central/" aria-current="page">Lojista<small>Gerir loja</small></a>
-      <a href="../">Cliente<small>Ver lojas</small></a>
-      <a href="../motoboys/">Motoboy<small>Ver como entrar</small></a>
-    </nav>
     <form id="central-login-form" novalidate>
       <div class="field">
         <label for="central-email">E-mail</label>
@@ -99,6 +94,20 @@
     </form>
     <div class="feedback" id="central-login-feedback" role="status" aria-live="polite" hidden></div>
 
+    <section id="central-sms" hidden aria-label="Confirmar código SMS">
+      <p class="sub" id="central-sms-text">Aparelho não reconhecido. Para proteger sua conta, confirme o código SMS enviado ao celular cadastrado.</p>
+      <form id="central-sms-form" novalidate>
+        <div class="field">
+          <label for="central-sms-code">Código SMS</label>
+          <input type="text" id="central-sms-code" inputmode="numeric" autocomplete="one-time-code" placeholder="Digite o código">
+        </div>
+        <button type="submit" class="btn primary" id="central-sms-submit">Confirmar e entrar</button>
+      </form>
+      <div class="feedback" id="central-sms-feedback" role="status" aria-live="polite" hidden></div>
+      <button type="button" class="btn soft" id="central-sms-resend">Reenviar código</button>
+      <div id="account-captcha"></div>
+    </section>
+
     <section id="central-recovery" hidden aria-label="Recuperar senha">
       <form id="central-recovery-form" novalidate>
         <div class="field">
@@ -111,7 +120,7 @@
       <button type="button" class="btn soft" id="central-recovery-back">Voltar para entrar</button>
     </section>
 
-    <p class="sub" style="margin:16px 0 0"><a href="../entregas/?cadastro=lojista">Cadastrar minha loja</a></p>
+    <p class="sub" style="margin:16px 0 0">Ainda não tem conta? <a href="../?aba=perfil">Criar conta de cliente</a> · <a href="../entregas/?cadastro=lojista">Cadastrar minha loja</a> · <a href="../entregas/?cadastro=motoboy">Cadastrar como motoboy</a></p>
     <nav class="access" aria-label="Informações"><a href="../cadastro/">Serviços para lojas</a><a href="../download/">Aplicativos</a><a href="../ajuda/">Ajuda</a></nav>
   </section>
 
@@ -133,7 +142,9 @@
 </main>
 <script src="../firebase-config.js"></script>
 <script src="../vendor/firebase.bundle.js"></script>
-<script src="./central-logica.js?v=4-admin-unico"></script>
-<script src="./central.js?v=4-admin-links"></script>
+<script src="../loja/sessao-cliente.js?v=1"></script>
+<script src="../loja/vitrine/account.bundle.js?v=conta-celular-senha-1"></script>
+<script src="./central-logica.js?v=5-login-unico"></script>
+<script src="./central.js?v=5-login-unico"></script>
 </body>
 </html>

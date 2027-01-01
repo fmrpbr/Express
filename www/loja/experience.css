@@ -140,7 +140,7 @@ button,input,select,textarea {font-family:inherit}
 }
 #login-screen.shop-login .login-wordmark::before {
   content:"";position:absolute;left:0;top:0;width:1.75em;height:1.75em;
-  background:url(express-delivery-logo.svg) center/contain no-repeat
+  background:url(express-delivery-logo.svg?v=logo2) center/contain no-repeat
 }
 #login-screen.shop-login .login-wordmark span {color:white}
 .login-visual small {display:block;margin:4px 0 14px clamp(42px,11vw,68px)}

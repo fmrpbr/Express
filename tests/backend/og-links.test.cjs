@@ -21,8 +21,10 @@ test("prévias de compartilhamento atrativas em todos os links públicos", () =>
     const html = fs.readFileSync(path.join(raiz, arquivo), "utf8");
     assert.ok(html.includes(`og:title" content="${titulo}"`), arquivo);
     assert.ok(html.includes(`twitter:title" content="${titulo}"`), arquivo);
-    assert.ok(html.includes(`og:image" content="https://www.expressentregas.com.br/icons/${imagem}"`), arquivo);
-    assert.ok(html.includes(`twitter:image" content="https://www.expressentregas.com.br/icons/${imagem}"`), arquivo);
+    // ?v=logo2 força a nova logomarca Delivery nos aparelhos (2026-12-31)
+    const bust = ["og-apps.png","og-ajuda.png"].includes(imagem) ? "?v=logo2" : "";
+    assert.ok(html.includes(`og:image" content="https://www.expressentregas.com.br/icons/${imagem}${bust}"`), arquivo);
+    assert.ok(html.includes(`twitter:image" content="https://www.expressentregas.com.br/icons/${imagem}${bust}"`), arquivo);
     assert.match(html, /name="description" content="[^"]{40,}"/, arquivo);
     assert.match(html, /og:description" content="[^"]{40,}"/, arquivo);
   }
@@ -48,9 +50,10 @@ test("página exclusiva de motoboys interligada e com cadastro direto", () => {
 
 test("logos padronizadas por contexto e sem subtítulo técnico", () => {
   const ler = (arquivo) => fs.readFileSync(path.join(raiz, arquivo), "utf8");
-  assert.ok(ler("www/loja/vitrine/index.html").includes('class="brand-logo" src="/loja/icons/delivery-192.png"'));
-  assert.ok(ler("www/loja/index.html").includes('src="./icons/delivery-192.png"'));
-  assert.ok(ler("www/delivery/index.html").includes("../loja/icons/delivery-192.png"));
+  assert.ok(ler("www/loja/vitrine/index.html").includes('class="brand-logo" src="/loja/icons/delivery-192.png?v=logo2"'));
+  assert.ok(ler("www/loja/index.html").includes('src="./icons/delivery-192.png?v=logo2"'));
+  assert.ok(ler("www/delivery/index.html").includes("../loja/icons/delivery-192.png?v=logo2"));
+  assert.ok(ler("www/central/index.html").includes("../loja/icons/delivery-192.png?v=logo2"));
   assert.ok(ler("www/lojista/index.html").includes("../icons/parceiros-192.png"));
   assert.ok(ler("www/loja/equipe/index.html").includes("../../icons/parceiros-192.png"));
   assert.ok(ler("www/cadastro/index.html").includes("../icons/motoboy-192.png"));

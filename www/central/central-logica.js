@@ -22,7 +22,7 @@
     const { store = null, courier = null, admin = false,
       manager = false, storefront = null } = input;
     if (admin || manager) {
-      return { kind: "admin", redirect: null, cards: [
+      return { kind: "admin", redirect: "../admin/", cards: [
         { id: "admin", title: "Painel do Administrador",
           desc: "Lojistas, motoboys, lojas, pedidos, pagamentos, suporte e planos num lugar só.",
           status: admin ? "Administrador" : "Gestor da cidade",
@@ -45,7 +45,10 @@
               ? { status: "Loja própria aguardando aprovação",
                   cta: "Abrir o Delivery", href: "../loja/" }
               : { status: "Ativo", cta: "Abrir o Delivery", href: "../loja/" };
-      return { kind: "store", redirect: null, cards: [
+      /* Lojista aprovado cai direto no dashboard Delivery (de lá
+       * transita para o Entregas sem novo login); pendente/bloqueado
+       * fica nos cartões para ver o status. */
+      return { kind: "store", redirect: storeApproved ? "../loja/" : null, cards: [
         { id: "entregas", title: "Express Entregas",
           desc: "Pedir motoboy, acompanhar corridas e ver tarifas.",
           status: statusLabel(store), href: "../entregas/", cta: "Abrir o Entregas" },
