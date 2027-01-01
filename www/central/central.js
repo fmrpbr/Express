@@ -53,6 +53,68 @@
     catch { return null; }
   };
 
+
+  /* Login único (Fabio, 2026-12-31): e-mail e senha, sem escolher
+   * tipo. Lojista/motoboy/admin são conta Firebase; cliente é conta
+   * própria do Delivery (shop/customerAccount). O sistema tenta a
+   * conta Firebase e, se ela não reconhecer o perfil, a conta de
+   * cliente com as mesmas credenciais, e redireciona para a área
+   * certa. Sessões existentes são preservadas. */
+  let pendingCredentials = null;
+  let smsContext = null;
+  const customerDeviceId = () => window.DeliverySession?.deviceId?.() || "";
+  function saveCustomerResult(result) {
+    try {
+      if (result.accountToken) {
+        localStorage.setItem("express-delivery-conta-cliente", result.accountToken);
+      }
+      if (result.expressToken) {
+        localStorage.setItem("express-delivery-cliente-express", result.expressToken);
+      }
+      for (const store of result.stores || []) {
+        localStorage.setItem("express-delivery-cliente-" + store.slug,
+          store.customerToken);
+      }
+    } catch { /* sessão continua na vitrine */ }
+  }
+  async function enterAsCustomer(result) {
+    saveCustomerResult(result);
+    pendingCredentials = null;
+    /* Cliente não usa a sessão Firebase: encerra para não misturar
+     * perfis neste aparelho. */
+    try { await fb.signOut(auth); } catch { /* sem sessão Firebase */ }
+    location.replace("../?aba=perfil");
+  }
+  async function tryCustomerLogin(email, password) {
+    const result = await callShop("customerAccount", {
+      operation: "login", email, password,
+      deviceId: customerDeviceId(), stores: [],
+    });
+    if (result?.requiresSms) {
+      smsContext = { phone: result.phone, challenge: result.challenge };
+      $("#central-login-form").hidden = true;
+      $("#central-sms").hidden = false;
+      feedback("#central-login-feedback", "");
+      if (!window.ExpressCustomerSms) {
+        feedback("#central-sms-feedback",
+          "SMS indisponível agora. Confira a conexão e tente de novo.", "error");
+        return true;
+      }
+      try {
+        await window.ExpressCustomerSms.sendCode(result.phone);
+        feedback("#central-sms-feedback",
+          "Código enviado ao celular cadastrado.", "ok");
+      } catch (error) {
+        feedback("#central-sms-feedback",
+          error.message || "Não foi possível enviar o código SMS.", "error");
+      }
+      $("#central-sms-code").focus({ preventScroll: true });
+      return true;
+    }
+    if (result?.account) { await enterAsCustomer(result); return true; }
+    return false;
+  }
+
   async function loadAreas(user) {
     show("loading");
     const [token, store, courier, managed] = await Promise.all([
@@ -71,6 +133,13 @@
     }
     if (auth.currentUser?.uid !== user.uid) return;
     const result = window.CentralLogica.areasFor({ store, courier, admin, manager, storefront });
+    if (result.kind === "none" && pendingCredentials) {
+      const { email, password } = pendingCredentials;
+      pendingCredentials = null;
+      try {
+        if (await tryCustomerLogin(email, password)) return;
+      } catch { /* cai nos cartões com o aviso abaixo */ }
+    }
     if (result.redirect && !stay) { location.replace(result.redirect); return; }
     $("#central-who").textContent = store?.name || courier?.name || user.email || "Sua conta Express";
     $("#central-cards").innerHTML = result.cards.map((card) => `
@@ -93,7 +162,7 @@
       allLinks.hidden = false;
     }
     feedback("#central-areas-feedback", result.kind === "none"
-      ? "Esta conta ainda não tem cadastro de lojista nem de motoboy. Complete o cadastro com os mesmos dados ou fale com a Express."
+      ? "Esta conta ainda não tem cadastro de cliente, lojista nem motoboy. Complete o cadastro ou fale com a Express."
       : "", result.kind === "none" ? "error" : "");
     show("areas");
   }
@@ -111,12 +180,61 @@
     feedback("#central-login-feedback", "");
     try {
       await authReady;
-      await fb.signInWithEmailAndPassword(auth, email, password);
+      pendingCredentials = { email, password };
+      try {
+        await fb.signInWithEmailAndPassword(auth, email, password);
+      } catch (firebaseError) {
+        /* Não é conta Firebase (ou senha de outra conta): tenta a
+         * conta de cliente do Delivery com as mesmas credenciais. */
+        let customerError = null;
+        try {
+          if (await tryCustomerLogin(email, password)) {
+            $("#central-password").value = "";
+            pendingCredentials = null;
+            return;
+          }
+        } catch (error) { customerError = error; }
+        pendingCredentials = null;
+        const locked = /Muitas tentativas/.test(customerError?.message || "");
+        feedback("#central-login-feedback", locked
+          ? customerError.message
+          : window.CentralLogica.authErrorMessage(firebaseError), "error");
+        return;
+      }
       $("#central-password").value = "";
-    } catch (error) {
-      feedback("#central-login-feedback", window.CentralLogica.authErrorMessage(error), "error");
     } finally {
       submit.disabled = false; submit.textContent = "Entrar";
+    }
+  });
+  $("#central-sms-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!smsContext || !window.ExpressCustomerSms) return;
+    const submit = $("#central-sms-submit");
+    submit.disabled = true; submit.textContent = "Confirmando…";
+    try {
+      const result = await window.ExpressCustomerSms.confirmCode(
+        $("#central-sms-code").value, {
+          operation: "confirmSmsLogin", phone: smsContext.phone,
+          challenge: smsContext.challenge,
+          deviceId: customerDeviceId(), stores: [],
+        });
+      smsContext = null;
+      await enterAsCustomer(result);
+    } catch (error) {
+      feedback("#central-sms-feedback",
+        error.message || "Código não confirmado. Confira e tente de novo.", "error");
+      submit.disabled = false; submit.textContent = "Confirmar e entrar";
+    }
+  });
+  $("#central-sms-resend").addEventListener("click", async () => {
+    if (!smsContext || !window.ExpressCustomerSms) return;
+    try {
+      await window.ExpressCustomerSms.sendCode(smsContext.phone);
+      feedback("#central-sms-feedback",
+        "Novo código enviado ao celular cadastrado.", "ok");
+    } catch (error) {
+      feedback("#central-sms-feedback",
+        error.message || "Não foi possível reenviar o código.", "error");
     }
   });
   $("#central-open-recovery").addEventListener("click", () => {

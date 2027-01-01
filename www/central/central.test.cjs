@@ -25,8 +25,13 @@ test("lojista pendente não promete Delivery ativo", () => {
   assert.match(r.cards[1].status, /após a aprovação/);
 });
 
-test("motoboy cai direto na área dele; admin vê só o Painel do Administrador", () => {
+test("login único redireciona por perfil sem escolher tipo", () => {
   assert.equal(areasFor({ courier: {} }).redirect, "../entregas/");
+  assert.equal(areasFor({ admin: true }).redirect, "../admin/");
+  assert.equal(areasFor({ manager: true }).redirect, "../admin/");
+  assert.equal(areasFor({ store: { accessStatus: "approved" } }).redirect, "../loja/");
+  assert.equal(areasFor({ store: { accessStatus: "pending" } }).redirect, null);
+  assert.equal(areasFor({ store: { accessStatus: "blocked" } }).redirect, null);
   assert.deepEqual(areasFor({ admin: true }).cards.map((c) => [c.id, c.href]),
     [["admin", "../admin/"]]);
   assert.equal(areasFor({}).kind, "none");
@@ -39,15 +44,20 @@ test("erro de login não vaza existência da conta", () => {
 
 test("página central: login único, sem seletor de perfil, noindex", () => {
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
-  assert.match(html, /Central do/);
+  assert.match(html, /Express <span>Delivery<\/span>/);
+  assert.match(html, /O que você vai pedir hoje\?/);
+  assert.doesNotMatch(html, /role-nav|Escolha seu perfil/);
+  assert.match(html, /loja\/icons\/delivery-192\.png\?v=logo2/);
   assert.match(html, /name="robots" content="noindex, nofollow"/);
   assert.doesNotMatch(html, /data-login-role|btn-login-store|btn-login-courier/);
   assert.match(html, /Dimension Solutions LTDA · CNPJ 67\.731\.179\/0001-28/);
-  assert.match(html, /og:title" content="Express Parceiros — Sua loja vendendo e entregando em Aracruz 🏪"/);
-  assert.match(html, /og:description" content="Loja própria, pedidos, Pix e cartão direto para você e motoboy no mesmo sistema\. Nos testes, participar é grátis: você paga só a corrida, direto ao motoboy\. Cadastre sua loja!"/);
-  assert.match(html, /og:image" content="https:\/\/www\.expressentregas\.com\.br\/icons\/parceiros-512\.png"/);
-  assert.match(html, /twitter:title" content="Express Parceiros — Sua loja vendendo e entregando em Aracruz 🏪"/);
-  assert.match(html, /twitter:image" content="https:\/\/www\.expressentregas\.com\.br\/icons\/parceiros-512\.png"/);
+  assert.match(html, /og:title" content="Express Delivery — O que você vai pedir hoje\? 🛍️"/);
+  assert.match(html, /og:image" content="https:\/\/www\.expressentregas\.com\.br\/loja\/icons\/delivery-512\.png\?v=logo2"/);
+  assert.match(html, /twitter:image" content="https:\/\/www\.expressentregas\.com\.br\/loja\/icons\/delivery-512\.png\?v=logo2"/);
+  const js = fs.readFileSync(path.join(__dirname, "central.js"), "utf8");
+  assert.match(js, /customerAccount/);
+  assert.match(js, /confirmSmsLogin/);
+  assert.match(js, /\.\.\/\?aba=perfil/);
 });
 
 test("raiz é a vitrine, /entrar/ é o login e painel Entregas tem entrada própria", async () => {
