@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#081c3a">
+<meta name="theme-color" content="#f96302">
 <meta name="robots" content="noindex, nofollow">
 <title>Entrar — Express Delivery · O que você vai pedir hoje?</title>
 <meta name="description" content="O que você vai pedir hoje? Entre com seu e-mail e senha: o sistema identifica cliente, lojista, motoboy ou administrador e leva você para a área certa.">
@@ -24,84 +24,112 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Parceiros">
 <style>
-  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#fff4e9;color:#152335}
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#fff3e4;color:#222}
   [hidden]{display:none!important}
-  .wrap{max-width:640px;margin:0 auto;padding:24px 16px calc(32px + env(safe-area-inset-bottom))}
-  .brand{display:flex;align-items:center;gap:12px;margin:8px 0 4px}
-  .brand img{width:48px;height:48px;border-radius:12px}
-  .brand h1{margin:0;font-size:26px;letter-spacing:-.03em}
-  .brand h1 span{color:#e74802}
-  .sub{color:#465568;margin:6px 0 20px;line-height:1.5}
-  .card{background:#fffdfb;border:1px solid #e9ddd3;border-radius:20px;padding:22px;box-shadow:0 12px 40px #63381214}
-  .field{display:grid;gap:6px;margin-bottom:14px}
-  label{font-weight:700;font-size:14px}
-  input{width:100%;padding:13px 14px;border:1px solid #d8c9bb;border-radius:12px;font-size:16px;background:#fdf9f5;color:#152335}
-  input:focus{outline:3px solid #e7480255;border-color:#e74802}
-  .btn{display:block;width:100%;border:0;border-radius:14px;padding:15px;font-size:16px;font-weight:800;cursor:pointer;text-align:center;text-decoration:none}
-  .btn.primary{background:#e74802;color:#fff}
+  .hero{position:relative;overflow:hidden;background:radial-gradient(circle at 88% -10%,#ff9d2e 0 18%,transparent 19%),radial-gradient(circle at -12% 78%,#ff8a00 0 24%,transparent 25%),linear-gradient(145deg,#ff7a00,#f65302 58%,#ff7d05);color:#fff;text-align:center;padding:34px 20px 72px}
+  .hero:after{content:"";position:absolute;left:-12%;right:-12%;bottom:-58px;height:92px;background:#fff3e4;border-radius:50% 50% 0 0/100% 100% 0 0;transform:rotate(-2deg)}
+  .brand{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:8px}
+  .brand img{width:92px;height:92px;border-radius:24px;box-shadow:0 14px 34px #8a2b0038}
+  .brand h1{margin:2px 0 0;font-size:38px;line-height:1;letter-spacing:-.04em;font-style:italic;font-weight:900;text-shadow:0 2px 12px #9a320033}
+  .brand h1 span{color:#ffe2bd}
+  .place{margin:2px 0 0;font-size:15px;letter-spacing:.14em;font-weight:650}
+  .slogan{margin:8px 0 0;font-size:17px;font-weight:800;color:#fff7ed}
+  .wrap{position:relative;z-index:2;max-width:520px;margin:-46px auto 0;padding:0 18px calc(30px + env(safe-area-inset-bottom))}
+  #central-loading{text-align:center;color:#8a4a1d;font-weight:700;padding:22px}
+  .card{background:linear-gradient(180deg,#fffaf2,#fff6ea);border:1px solid #ffe4c7;border-radius:30px;padding:28px 24px 24px;box-shadow:0 20px 48px #9a4a1230}
+  .card h2{margin:0;text-align:center;font-size:29px;letter-spacing:-.035em;color:#2b2b2b}
+  .title-line{width:54px;height:5px;border-radius:99px;background:linear-gradient(90deg,#ff8a00,#f65302);margin:12px auto 22px}
+  .identify{margin:-8px 0 20px;text-align:center;color:#7a5a42;font-size:14px;line-height:1.45}
+  .field{display:grid;gap:7px;margin-bottom:16px}
+  label{font-weight:750;font-size:15px;color:#333}
+  .input-wrap{position:relative}
+  .input-icon{position:absolute;left:15px;top:50%;transform:translateY(-50%);width:21px;height:21px;color:#8b8b8b;pointer-events:none}
+  input{width:100%;height:56px;padding:0 48px 0 46px;border:1.5px solid #e7ded2;border-radius:15px;font-size:16px;background:#fff;color:#222;box-shadow:inset 0 1px 2px #7a4a120d}
+  input::placeholder{color:#aaa}
+  input:focus{outline:3px solid #ff7a0038;border-color:#f96302}
+  .eye{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:40px;height:40px;border:0;border-radius:12px;background:transparent;color:#777;cursor:pointer;display:grid;place-items:center}
+  .eye svg{width:23px;height:23px}
+  .btn{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:58px;border:0;border-radius:17px;padding:15px;font-size:18px;font-weight:850;cursor:pointer;text-align:center;text-decoration:none}
+  .btn.primary{background:linear-gradient(180deg,#ff7d05,#f65302);color:#fff;box-shadow:0 12px 24px #f6530240}
   .btn.primary:disabled{opacity:.6}
-  .btn.soft{background:#fff6ed;color:#9f3609;border:1px solid #e9ddd3;margin-top:10px}
-  .link{background:none;border:0;color:#9f3609;font-weight:700;cursor:pointer;padding:6px 0;font-size:14px}
-  .row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+  .btn.soft{background:#ffe3c2;color:#8a3b08;margin-top:10px;font-size:16px}
+  .link{background:none;border:0;color:#e85d04;font-weight:750;cursor:pointer;padding:4px 0;font-size:14px}
+  .forgot-row{display:flex;justify-content:flex-end;margin:-6px 0 16px}
   .feedback{margin-top:12px;padding:12px;border-radius:12px;font-size:14px;line-height:1.5}
   .feedback.error{background:#fef3f2;border:1px solid #fecdca;color:#b42318}
   .feedback.ok{background:#ecfdf3;border:1px solid #a6f4c5;color:#067647}
-  .areas{display:grid;gap:14px;margin-top:6px}
-  .area{display:block;background:#fffdfb;border:1px solid #e9ddd3;border-radius:20px;padding:22px;text-decoration:none;color:#152335;box-shadow:0 12px 40px #63381214}
-  .area:focus-visible,.btn:focus-visible,.link:focus-visible{outline:3px solid #e7480255;outline-offset:2px}
-  .area h2{margin:0 0 6px;font-size:21px;letter-spacing:-.02em}
-  .area p{margin:0 0 10px;color:#465568;line-height:1.5}
-  .area .status{display:inline-block;background:#fff6ed;border:1px solid #e9ddd3;color:#9f3609;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:800}
-  .area .cta{display:block;margin-top:14px;background:#e74802;color:#fff;border-radius:14px;padding:14px;text-align:center;font-weight:800}
-  .all-links{margin-top:22px;background:#fffdfb;border:1px solid #e9ddd3;border-radius:20px;padding:20px 22px;box-shadow:0 12px 40px #63381214}
-  .all-links h2{margin:0 0 4px;font-size:19px;letter-spacing:-.02em}
-  .all-links h3{color:#9f3609;font-size:12px;text-transform:uppercase;letter-spacing:.06em;margin:16px 0 6px}
-  .all-links ul{list-style:none;margin:0;padding:0}
-  .all-links a{display:flex;align-items:center;min-height:44px;padding:8px 10px;border-radius:12px;color:#152335;text-decoration:none;font-weight:600}
-  .all-links a:hover,.all-links a:focus-visible{background:#fff6ed;outline:3px solid #e7480255;outline-offset:1px}
-  .all-links .out{margin-left:auto;color:#9f3609;font-size:13px}
-  .who{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap}
-  .who strong{overflow-wrap:anywhere}
-  footer{margin-top:26px;color:#465568;font-size:13px;line-height:1.6}
-  footer a{color:#9f3609;font-weight:700}
+  .divider{display:flex;align-items:center;gap:16px;color:#777;margin:20px 0 16px;font-size:14px}
+  .divider:before,.divider:after{content:"";height:1px;background:#e5d8c8;flex:1}
+  .create{background:linear-gradient(180deg,#ffe7ca,#ffd9ae);color:#7c3205;box-shadow:none}
+  .register-links{text-align:center;margin:14px 0 0;color:#7a5a42;font-size:14px;line-height:1.7}
+  .register-links a{color:#c24e02;font-weight:750}
+  .track{display:flex;align-items:center;justify-content:center;gap:9px;margin-top:18px;color:#555;font-weight:650;text-underline-offset:3px}
+  .track-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#ffe3c2;color:#e85d04}
+  .track-icon svg{width:19px;height:19px}
+  .access{display:flex;flex-wrap:wrap;justify-content:center;gap:10px 20px;margin-top:20px;padding-top:16px;border-top:1px solid #f0dfca;font-size:14px}
+  .access a{color:#8a4a1d;font-weight:700}
+  .areas{display:grid;gap:14px}
+  .area{display:block;background:#fffaf2;border:1px solid #ffe4c7;border-radius:24px;padding:22px;text-decoration:none;color:#222;box-shadow:0 14px 36px #9a4a1222}
+  .area h2{margin:0 0 6px;font-size:21px}.area p{margin:0 0 10px;color:#6b5544;line-height:1.5}
+  .area .status{display:inline-block;background:#fff0dc;border:1px solid #ffd9ae;color:#8a3b08;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:800}
+  .area .cta{display:block;margin-top:14px;background:linear-gradient(180deg,#ff7d05,#f65302);color:#fff;border-radius:15px;padding:14px;text-align:center;font-weight:850}
+  .all-links{margin-top:18px;background:#fffaf2;border:1px solid #ffe4c7;border-radius:24px;padding:20px 22px;box-shadow:0 14px 36px #9a4a1222}
+  .all-links h2{margin:0 0 4px;font-size:19px}.all-links h3{color:#c24e02;font-size:12px;text-transform:uppercase;letter-spacing:.06em;margin:16px 0 6px}
+  .all-links ul{list-style:none;margin:0;padding:0}.all-links a{display:flex;align-items:center;min-height:44px;padding:8px 10px;border-radius:12px;color:#333;text-decoration:none;font-weight:600}
+  .all-links .out{margin-left:auto;color:#c24e02;font-size:13px}
+  .who{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 4px 14px;flex-wrap:wrap}.who strong{overflow-wrap:anywhere}
+  footer{margin-top:24px;color:#7a5a42;font-size:13px;line-height:1.6;text-align:center}footer a{color:#c24e02;font-weight:700}
+  button:focus-visible,a:focus-visible{outline:3px solid #ff7a0066;outline-offset:3px}
+  @media(max-width:380px){.hero{padding-top:26px}.brand img{width:82px;height:82px}.brand h1{font-size:34px}.card{padding:24px 18px 20px}.card h2{font-size:26px}}
 </style>
-<link rel="stylesheet" href="../portal.css?v=1">
 </head>
-<body class="portal">
-<main class="wrap">
+<body>
+<header class="hero">
   <div class="brand">
-    <img src="../loja/icons/delivery-192.png?v=logo2" alt="Logomarca do Express Delivery" width="48" height="48">
+    <img src="../loja/icons/delivery-192.png?v=logo2" alt="Logomarca oficial do Express Delivery" width="92" height="92">
     <h1>Express <span>Delivery</span></h1>
+    <p class="place">⌖ Aracruz</p>
+    <p class="slogan">O que você vai pedir hoje?</p>
   </div>
-  <p class="sub"><strong>O que você vai pedir hoje?</strong> Entre com seu e-mail e senha — o sistema identifica se você é cliente, lojista, motoboy ou administrador e leva você para a área certa.</p>
-
+</header>
+<main class="wrap">
   <p id="central-loading" role="status">Verificando sua conta…</p>
 
   <section class="card" id="central-login" hidden aria-label="Entrar na conta Express">
+    <h2>Entrar na sua conta</h2>
+    <div class="title-line" aria-hidden="true"></div>
+    <p class="identify">Entre com e-mail e senha. O sistema identifica seu perfil e leva você para a área certa.</p>
     <form id="central-login-form" novalidate>
       <div class="field">
         <label for="central-email">E-mail</label>
-        <input type="email" id="central-email" required autocomplete="username" placeholder="seuemail@exemplo.com">
+        <div class="input-wrap">
+          <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
+          <input type="email" id="central-email" required autocomplete="username" placeholder="seuemail@exemplo.com">
+        </div>
       </div>
       <div class="field">
-        <div class="row">
-          <label for="central-password">Senha</label>
-          <button type="button" class="link" id="central-open-recovery">Esqueceu sua senha?</button>
+        <label for="central-password">Senha</label>
+        <div class="input-wrap">
+          <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          <input type="password" id="central-password" required autocomplete="current-password" placeholder="Digite sua senha">
+          <button type="button" class="eye" id="central-toggle-password" aria-label="Mostrar senha" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
         </div>
-        <input type="password" id="central-password" required autocomplete="current-password" placeholder="Digite sua senha">
       </div>
-      <button type="submit" class="btn primary" id="central-login-submit">Entrar</button>
+      <div class="forgot-row"><button type="button" class="link" id="central-open-recovery">Esqueci minha senha</button></div>
+      <button type="submit" class="btn primary" id="central-login-submit">Entrar <span aria-hidden="true">→</span></button>
     </form>
     <div class="feedback" id="central-login-feedback" role="status" aria-live="polite" hidden></div>
 
     <section id="central-sms" hidden aria-label="Confirmar código SMS">
-      <p class="sub" id="central-sms-text">Aparelho não reconhecido. Para proteger sua conta, confirme o código SMS enviado ao celular cadastrado.</p>
+      <p class="identify" id="central-sms-text">Aparelho não reconhecido. Para proteger sua conta, confirme o código SMS enviado ao celular cadastrado.</p>
       <form id="central-sms-form" novalidate>
         <div class="field">
           <label for="central-sms-code">Código SMS</label>
-          <input type="text" id="central-sms-code" inputmode="numeric" autocomplete="one-time-code" placeholder="Digite o código">
+          <div class="input-wrap"><input type="text" id="central-sms-code" inputmode="numeric" autocomplete="one-time-code" placeholder="Digite o código" style="padding-left:16px"></div>
         </div>
-        <button type="submit" class="btn primary" id="central-sms-submit">Confirmar e entrar</button>
+        <button type="submit" class="btn primary" id="central-sms-submit">Confirmar e entrar <span aria-hidden="true">→</span></button>
       </form>
       <div class="feedback" id="central-sms-feedback" role="status" aria-live="polite" hidden></div>
       <button type="button" class="btn soft" id="central-sms-resend">Reenviar código</button>
@@ -112,7 +140,10 @@
       <form id="central-recovery-form" novalidate>
         <div class="field">
           <label for="central-recovery-email">E-mail da conta</label>
-          <input type="email" id="central-recovery-email" required autocomplete="email" placeholder="seuemail@exemplo.com">
+          <div class="input-wrap">
+            <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
+            <input type="email" id="central-recovery-email" required autocomplete="email" placeholder="seuemail@exemplo.com">
+          </div>
         </div>
         <button type="submit" class="btn primary" id="central-recovery-submit">Enviar link de recuperação</button>
       </form>
@@ -120,7 +151,10 @@
       <button type="button" class="btn soft" id="central-recovery-back">Voltar para entrar</button>
     </section>
 
-    <p class="sub" style="margin:16px 0 0">Ainda não tem conta? <a href="../?aba=perfil">Criar conta de cliente</a> · <a href="../entregas/?cadastro=lojista">Cadastrar minha loja</a> · <a href="../entregas/?cadastro=motoboy">Cadastrar como motoboy</a></p>
+    <div class="divider" aria-hidden="true">ou</div>
+    <a class="btn create" href="../?aba=perfil"><span aria-hidden="true">＋</span> Criar conta</a>
+    <p class="register-links">Tem uma loja ou faz entregas?<br><a href="../entregas/?cadastro=lojista">Cadastrar minha loja</a> · <a href="../entregas/?cadastro=motoboy">Cadastrar como motoboy</a></p>
+    <a class="track" href="../rastreio/"><span class="track-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>Rastrear uma entrega</a>
     <nav class="access" aria-label="Informações"><a href="../cadastro/">Serviços para lojas</a><a href="../download/">Aplicativos</a><a href="../ajuda/">Ajuda</a></nav>
   </section>
 
@@ -145,6 +179,6 @@
 <script src="../loja/sessao-cliente.js?v=1"></script>
 <script src="../loja/vitrine/account.bundle.js?v=conta-celular-senha-1"></script>
 <script src="./central-logica.js?v=5-login-unico"></script>
-<script src="./central.js?v=5-login-unico"></script>
+<script src="./central.js?v=6-login-modelo"></script>
 </body>
 </html>

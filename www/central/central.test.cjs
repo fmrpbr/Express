@@ -50,6 +50,11 @@ test("página central: login único, sem seletor de perfil, noindex", () => {
   assert.match(html, /loja\/icons\/delivery-192\.png\?v=logo2/);
   assert.match(html, /name="robots" content="noindex, nofollow"/);
   assert.doesNotMatch(html, /data-login-role|btn-login-store|btn-login-courier/);
+  assert.match(html, /Entrar na sua conta/);
+  assert.match(html, /⌖ Aracruz/);
+  assert.match(html, /id="central-toggle-password"/);
+  assert.match(html, /Esqueci minha senha/);
+  assert.match(html, /Rastrear uma entrega/);
   assert.match(html, /Dimension Solutions LTDA · CNPJ 67\.731\.179\/0001-28/);
   assert.match(html, /og:title" content="Express Delivery — O que você vai pedir hoje\? 🛍️"/);
   assert.match(html, /og:image" content="https:\/\/www\.expressentregas\.com\.br\/loja\/icons\/delivery-512\.png\?v=logo2"/);
