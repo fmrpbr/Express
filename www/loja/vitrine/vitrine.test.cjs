@@ -27,7 +27,7 @@ test("ícones SVG modernos, sem emoji como ícone principal", () => {
   assert.match(html, /<svg viewBox="0 0 24 24"/);
   assert.match(js, /const ICON = \{/);
   // Emoji só no título de compartilhamento (OG/Twitter), nunca como ícone da tela.
-  assert.match(html, /og:title" content="Express Delivery — Peça das lojas de Aracruz 🛍️"/);
+  assert.match(html, /og:title" content="Express Delivery — O que você vai pedir hoje\? 🛍️"/);
   const semMetaCompartilhamento = html.replace(/<meta (?:property="og:|name="twitter:)[^>]*>/g, "");
   assert.doesNotMatch(semMetaCompartilhamento + js, /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
 });
@@ -187,7 +187,7 @@ test("auditoria 2026-12-26: titulo lojas, estados, rodape legal e SEO", () => {
   // Topo limpo (Fabio, 2026-12-29): so Express Delivery e a pergunta;
   // "Lojas de Aracruz" fica no <title> SEO, nao duplicado na tela.
   assert.match(html, /<title>Lojas de Aracruz — Express Delivery/);
-  assert.match(html, /<h1 class="discovery-title">O que você deseja pedir hoje\?<\/h1>/);
+  assert.match(html, /<h1 class="discovery-title">O que você vai pedir hoje\?<\/h1>/);
   assert.doesNotMatch(html, /vitrine da Express Entregas<\/small>/);
   assert.doesNotMatch(html, /Peça pelo link, sem baixar aplicativo/);
   assert.match(html, /rel="canonical" href="https:\/\/www\.expressentregas\.com\.br\/"/);

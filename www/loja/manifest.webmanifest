@@ -2,7 +2,7 @@
   "id": "./vitrine/",
   "name": "Express Delivery",
   "short_name": "Delivery",
-  "description": "Peça das lojas de Aracruz e acompanhe seu pedido.",
+  "description": "O que você vai pedir hoje? Peça das lojas de Aracruz e acompanhe seu pedido.",
   "lang": "pt-BR",
   "start_url": "/",
   "scope": "/",
