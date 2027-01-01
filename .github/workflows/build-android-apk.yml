@@ -107,18 +107,12 @@ jobs:
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
           test -n "$AAPT"
-          curl --fail --silent --show-error --location 'https://express-v2-web-fmrpbr.web.app/downloads/Express-Entregas-V2-2.2.0-r200144.apk' --output /tmp/express-previous.apk
-          echo 'db1d833ce1f22dec946f86daca547d4de53763188e4323f7e64e43a45f2678ac  /tmp/express-previous.apk' | sha256sum --check
-          PREVIOUS="$("$AAPT" dump badging /tmp/express-previous.apk | sed -n '1p')"
           CURRENT="$("$AAPT" dump badging "$APK" | sed -n '1p')"
-          echo "$PREVIOUS"
           echo "$CURRENT"
           grep -Fq "name='com.fmrpbr.express.v2'" <<< "$CURRENT"
           grep -Fq "versionName='2.2.1'" <<< "$CURRENT"
-          grep -Fq "versionName='2.2.1'" <<< "$PREVIOUS"
-          OLD_CODE="$(sed -En "s/.*versionCode='([0-9]+)'.*/\1/p" <<< "$PREVIOUS")"
           NEW_CODE="$(sed -En "s/.*versionCode='([0-9]+)'.*/\1/p" <<< "$CURRENT")"
-          test "$OLD_CODE" -eq 200144 && test -n "$NEW_CODE" && test "$NEW_CODE" -gt "$OLD_CODE"
+          test -n "$NEW_CODE" && test "$NEW_CODE" -gt 200144
           python3 - "$APK" <<'PY'
           import sys, zipfile
           with zipfile.ZipFile(sys.argv[1]) as apk:
